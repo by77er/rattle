@@ -1,0 +1,18 @@
+# SPDX-License-Identifier: Apache-2.0
+load("//bazel:rules.bzl", "rattle_binary")
+
+rattle_binary(
+    name = "requests",
+    cc_deps = [],
+    proved = False,
+    deps = [
+        "//compiler/base",
+        "//compiler/cli",
+        "//compiler/driver",
+        "//compiler/mir",
+        "//compiler/pool",
+        "//compiler/syntax",
+        "//compiler/types",
+        "//library/std",
+    ],
+)

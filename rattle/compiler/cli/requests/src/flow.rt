@@ -1,0 +1,102 @@
+// SPDX-License-Identifier: Apache-2.0
+//! Structured control flow for local request policies. Body 0 is the entry.
+use mir::{Body, Function, FunctionRef, Operand, Projection, Rvalue, Statement, Term, Ty};
+use types::{ItemKind, Items};
+
+fn operand(value: Operand) -> String {
+    match value {
+        Operand::Copy(n) => format!("v{n}"),
+        Operand::Constant(Ty::Bool, bit) => format!("{bit}"),
+        _ => String::from("?"),
+    }
+}
+
+fn place(items: &Items, terms: &[Option<base::ItemId>], p: mir::Place<'_>) -> Option<String> {
+    let base = operand(p.pointer);
+    let mut projections = p.projections;
+    let Some(projection) = projections.next() else { return Some(base) };
+    let Projection::Field(v, f) = projection else { return None };
+    if projections.next().is_some() { return None; }
+    let Ty::Term(t) = p.ty else { return None };
+    let item = items.find((*terms.get(t as usize)?)?)?;
+    let ItemKind::Type(def) = item.kind() else { return None };
+    let field = def.variants().get(v as usize)?.fields().get(f as usize)?;
+    Some(format!("{base}.{}", field.name()))
+}
+
+fn add<'a>(work: &mut Vec<(usize, Body<'a>)>, next: &mut usize, body: Body<'a>) -> usize {
+    let n = *next;
+    *next += 1;
+    work.push((n, body));
+    n
+}
+
+pub(super) fn emit(items: &Items, f: Function<'_>, owner: u64, out: &mut String) {
+    let mut terms = vec![None; f.generics.parameter_count as usize];
+    for term in f.generics.terms {
+        terms.push(match term { Term::Named(id, _) => Some(id), _ => None });
+    }
+    let mut work = vec![(0usize, f.body)];
+    let mut next = 1usize;
+    while let Some((n, body)) = work.pop() {
+        out.push_str(&format!("flow\t{owner}\t{n}\tbody\n"));
+        for stmt in body {
+            let line = match stmt {
+                Statement::Call(dest, target, args) => {
+                    let mut actuals = String::new();
+                    for arg in args {
+                        actuals.push_str(&format!(" {}", operand(arg)));
+                    }
+                    match target {
+                        FunctionRef::Function(id, _) => format!("call v{dest} {}{actuals}", id.to_bits()),
+                        FunctionRef::Method(_, id, index, _) => {
+                            let op = super::method(items, id, index as usize).unwrap_or(String::from("?"));
+                            format!("request v{dest} {op}{actuals}")
+                        }
+                        _ => String::from("opaque"),
+                    }
+                }
+                Statement::Assign(dest, rhs) => {
+                    let value = match rhs {
+                        Rvalue::Load(p) | Rvalue::AddressOf(p) => place(items, &terms, p),
+                        Rvalue::Operand(x) => Some(operand(x)),
+                        Rvalue::VariantOf(x) => Some(format!("tag {}", operand(x))),
+                        Rvalue::VariantAt(p) if p.projections.len() == 0 =>
+                            Some(format!("tagat {}", operand(p.pointer))),
+                        _ => None,
+                    };
+                    format!("set v{dest} {}", value.unwrap_or(String::from("?")))
+                }
+                Statement::Store(p, x) if p.projections.len() == 0 =>
+                    format!("store {} {}", operand(p.pointer), operand(x)),
+                Statement::Store(_, _) => String::from("forget"),
+                Statement::Bulk(dest, _, _) | Statement::Vector(dest, _)
+                | Statement::ReadConstant(dest, _, _, _) => format!("kill v{dest}"),
+                Statement::WithStorage(dest, _, inner) =>
+                    format!("storage v{dest} {}", add(&mut work, &mut next, inner)),
+                Statement::Block(inner) => format!("block {}", add(&mut work, &mut next, inner)),
+                Statement::Cond(test, yes, no) => {
+                    let a = add(&mut work, &mut next, yes);
+                    let b = add(&mut work, &mut next, no);
+                    format!("if {} {a} {b}", operand(test))
+                }
+                Statement::Switch(test, arms, last) => {
+                    let mut line = format!("switch {}", operand(test));
+                    for arm in arms {
+                        let arm_id = add(&mut work, &mut next, arm.body);
+                        for key in arm.keys {
+                            line.push_str(&format!(" {key}:{arm_id}"));
+                        }
+                    }
+                    line.push_str(&format!(" ?:{}", add(&mut work, &mut next, last)));
+                    line
+                }
+                Statement::Exit(level) => format!("exit {level}"),
+                Statement::Return(_) => String::from("return"),
+                Statement::Unreachable | Statement::Abort(_) => String::from("stop"),
+                _ => String::from("opaque"),
+            };
+            out.push_str(&format!("flow\t{owner}\t{n}\t{line}\n"));
+        }
+    }
+}

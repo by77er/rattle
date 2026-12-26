@@ -1,0 +1,91 @@
+// SPDX-License-Identifier: Apache-2.0
+//! Collect resolved call edges independently of machine permissions.
+#![targets("x86_64-linux")]
+
+mod flow;
+
+use base::ItemId;
+use cli::arguments::{Arguments, Step};
+use mir::{Declaration};
+use pool::Pool;
+use std::process::ExitCode;
+use syntax::{Parameter, PatternKind};
+use types::{ItemKind, Items};
+
+#[unconfined]
+fn main() -> ExitCode {
+    let words: Vec<String> = std::env::args().skip(1).collect();
+    cli::finish(run(&words))
+}
+
+fn method(items: &Items, id: ItemId, index: usize) -> Option<String> {
+    let item = items.find(id)?;
+    let ItemKind::Trait(t) = item.kind() else { return None };
+    let member = items.find(*t.methods().get(index)?)?;
+    Some(format!("{}::{}", item.path().as_str(), member.name()))
+}
+
+#[unconfined]
+fn run(words: &[String]) -> Result<(), String> {
+    let args = Arguments::parse(words)?;
+    if !matches!(args.step, Step::Mir) {
+        return Err(String::from("expected mir and its arguments"));
+    }
+    let pool = Pool::new(args.threads.unwrap_or(1));
+    let mut session = cli::steps::open(&args, &pool)?;
+    let batches = session.check(&pool).map_err(|e| cli::render::errors(&session, &e))?;
+    let items = session.items();
+    let mut out = String::new();
+    for item in items.all() {
+        if let ItemKind::Trait(t) = item.kind() {
+            for index in 0..t.methods().len() {
+                if let Some(path) = method(items, item.id(), index) {
+                    out.push_str(&format!("op\t{path}\n"));
+                }
+            }
+        }
+    }
+    let imported = session.codegen_interfaces();
+    for batch in batches.iter().chain(imported.iter()) {
+        for decl in batch.declarations() {
+            if let Declaration::Impl(t) = decl.item().get() {
+                for (index, m) in t.methods.into_iter().enumerate() {
+                    let path = method(items, t.trait_id, index).unwrap_or(String::from("?"));
+                    out.push_str(&format!("impl\t{}\t{}\n", m.function.to_bits(), path));
+                }
+            }
+        }
+    }
+    for batch in &batches {
+        for f in batch.functions() {
+            let caller = f.id().to_bits();
+            out.push_str(&format!("fn\t{caller}\t{}\n", f.name().as_str()));
+            let arity = f.item().get().parameters.len();
+            if let Some((_, written)) = session.written(f.id())
+                && let syntax::ItemKind::Function(function) = written.kind()
+                && function.parameters().len() == arity
+            {
+                for n in 0..arity {
+                    if let Some(name) = parameter(function, n) {
+                        out.push_str(&format!("arg\t{caller}\t{n}\t{name}\n"));
+                    }
+                }
+            }
+            flow::emit(items, f.item().get(), caller, &mut out);
+        }
+    }
+    cli::disk::write(args.output, out.as_bytes())
+}
+
+// Labels are for display only. Follow positional identities through calls.
+fn parameter(function: syntax::Function<'_>, n: usize) -> Option<&str> {
+    let name = match function.parameters().get(n)? {
+        Parameter::Receiver { name, .. } => name,
+        Parameter::Pattern { pattern, .. } => match pattern.kind() {
+            PatternKind::Path(path) => path.as_ident()?,
+            PatternKind::Binding { name, .. } => name,
+            _ => return None,
+        },
+    };
+    if name.origin() == syntax::Origin::Source { Some(name.as_str()) } else { None }
+}

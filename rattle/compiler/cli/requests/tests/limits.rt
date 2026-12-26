@@ -1,0 +1,13 @@
+pub trait Clock {
+    fn millis(&self) -> u64;
+}
+pub fn repeat<C: Clock>(clock: &C, mut n: u64) {
+    while n != 0 {
+        clock.millis();
+        n -= 1;
+    }
+}
+pub fn again<C: Clock>(clock: &C, n: u64) {
+    clock.millis();
+    if n != 0 { again(clock, n - 1); }
+}
