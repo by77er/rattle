@@ -1,5 +1,3 @@
-#![infer_effects]
-
 pub trait Clock {
     fn millis(&self) -> u64;
 }
@@ -57,4 +55,18 @@ pub fn stderr(bytes: &[u8]) -> Result<usize, std::io::Errno>
     effects { call_on "write" 2 }
 {
     write(2, bytes)
+}
+
+// The call through a free function is outside the forwarding fragment.
+// A proof that the branch is unreachable lets the exported limit stay empty.
+pub fn disabled<C: Clock>(clock: &C, enabled: bool) -> u64
+    requires { enabled ≡ false }
+{
+    if enabled { twice(clock) } else { 0 }
+}
+
+pub fn offline<C: Clock>(clock: &C) -> u64
+    effects {}
+{
+    disabled(clock, false)
 }

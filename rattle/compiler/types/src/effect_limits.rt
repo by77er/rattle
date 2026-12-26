@@ -31,12 +31,17 @@ pub fn inferred(
     Some(expand(arity, crate::effects::infer(item, function, arity)?.as_str()))
 }
 
-/// A crate-wide default affects ordinary free functions only. In particular,
+/// Try ordinary functions and inherent methods. In particular,
 /// do not synthesize a limit in place of a written spec, a trait's promise,
 /// an async contract or a method that the compiler supplied.
-pub fn eligible(item: syntax::Item<'_>, header: crate::FunctionRef<'_>) -> bool {
-    if !matches!(header.owner(), crate::OwnerRef::Module)
-        || item.is_async()
+pub fn eligible(item: syntax::Item<'_>, header: crate::FunctionRef<'_>, inherited: bool) -> bool {
+    match header.owner() {
+        crate::OwnerRef::Module => {}
+        crate::OwnerRef::Impl(owner) if owner.trait_of().is_none() => {}
+        _ => return false,
+    }
+    if item.is_async()
+        || header.item().path().as_str().split_once("::").is_some_and(|(_, name)| name == "main")
         || header.get().is_asm()
         || header.item().get().is_foreign_function()
     {
@@ -52,14 +57,20 @@ pub fn eligible(item: syntax::Item<'_>, header: crate::FunctionRef<'_>) -> bool 
         }
     }
     let clauses = function.clauses();
+    let mut post = false;
     for index in 0..clauses.len() {
         let clause = clauses.element(index);
-        if !matches!(clause.keyword().as_str(), "requires" | "ensures")
+        post = post || clause.keyword().as_str() == "ensures";
+        if clause.keyword().origin() != syntax::Origin::Source
+            || !matches!(clause.keyword().as_str(), "requires" | "ensures")
             || clause.has_star()
             || clause.name().is_some_and(|name| name.as_str() == "io")
         {
             return false;
         }
     }
-    function.body().is_some()
+    // Keep inherited defaults for uncontracted bodies. With a postcondition
+    // the existing verifier can check an additional limit alongside it.
+    (!inherited || post)
+        && crate::effects::infer(header.item(), function, header.signature().parameters().len()).is_some()
 }

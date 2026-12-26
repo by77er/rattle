@@ -26,7 +26,10 @@ fn names<'a>(function: Function<'a>, arity: usize) -> Option<Vec<&'a str>> {
                 _ => return None,
             },
         };
-        if name.origin() != syntax::Origin::Source || names.contains(&name.as_str()) {
+        if name.origin() != syntax::Origin::Source || names.contains(&name.as_str())
+            || matches!(name.as_str(), "result" | "run" | "limited_to" | "partial_triple"
+                | "total_triple" | "no_effects" | "only_if" | "Lift" | "call_on")
+        {
             return None;
         }
         names.push(name.as_str());
@@ -98,6 +101,63 @@ fn projection(item: ItemRef<'_>, names: &[&str], receiver: &str, method: &str) -
     found
 }
 
+/// A direct callback invocation carries the selected bound's allowance.
+/// Only accept the receiver forms for which the source parameter itself
+/// has the method's contract type. In particular, never silently erase a
+/// drop by pretending a borrowed Fn call consumes an owned callback.
+fn callback(
+    item: ItemRef<'_>,
+    names: &[&str],
+    callee: Expr<'_>,
+    arguments: syntax::List<'_, Expr<'_>>,
+) -> Option<String> {
+    let name = parameter(callee, names)?;
+    let ty = parameter_type(item, names, name)?;
+    let (subject, lang, method) = match ty.head() {
+        Head::Reference(crate::Access::Shared) =>
+            (ty.children().next()?, crate::LangItem::Fn, "call"),
+        Head::Reference(crate::Access::Unique) =>
+            (ty.children().next()?, crate::LangItem::FnMut, "call_mut"),
+        Head::Parameter(_) => (ty, crate::LangItem::FnOnce, "call_once"),
+        _ => return None,
+    };
+    let Head::Parameter(index) = subject.head() else {
+        return None;
+    };
+    let parameters = item.parameters();
+    let ParameterRef::Type(generic) = parameters.get(index as usize)? else {
+        return None;
+    };
+    let mut found = None;
+    for parameter in &parameters {
+        if let ParameterRef::Witness(bound) = parameter
+            && bound.subject.head() == Head::Parameter(index)
+            && bound.of.item().lang() == Some(lang)
+            && bound.binds == 0
+        {
+            if found.is_some() {
+                return None;
+            }
+            found = Some(bound.of.item().name());
+        }
+    }
+    let of = found?;
+    // Rattle represents the Arguments tuple as tt, a single value, or a product.
+    let mut tuple = String::new();
+    for i in 0..arguments.len() {
+        if i != 0 {
+            tuple.push_str(", ");
+        }
+        tuple.push_str(parameter(arguments.get(i)?, names)?);
+    }
+    let args = match arguments.len() {
+        0 => String::from("tt"),
+        1 => tuple,
+        _ => format!("({tuple})"),
+    };
+    Some(format!("{}-{of}.{method}-allows this-call {name} {args}", *generic))
+}
+
 /// A simple IO forwarding call. Its spelling selects a candidate only.
 /// The resolved callee, including a shadowing module, must meet that limit.
 fn io_call(callee: Expr<'_>, descriptor: Expr<'_>, names: &[&str]) -> Option<String> {
@@ -129,12 +189,20 @@ fn io_call(callee: Expr<'_>, descriptor: Expr<'_>, names: &[&str]) -> Option<Str
 
 /// Constants, parameter paths, operators and aggregate construction. Any
 /// hidden call still has to be proved quiet. Use a stack for deeply nested ASTs.
-fn quiet(root: Expr<'_>) -> bool {
+fn quiet(root: Expr<'_>, checked: bool) -> bool {
     let mut work = vec![root];
     while let Some(expr) = work.pop() {
         match expr.kind() {
             ExprKind::Literal(_) | ExprKind::Path(_) => {}
-            ExprKind::Binary { left, right, .. } => {
+            ExprKind::Field { operand, .. } | ExprKind::Cast { operand, .. } => work.push(operand),
+            ExprKind::Call { callee, arguments }
+                if matches!(callee.kind(), ExprKind::Path(path)
+                    if path.as_ident().is_some_and(|id| id.as_str() == "Some"))
+                    && arguments.len() == 1 => work.push(arguments.element(0)),
+            ExprKind::Binary { left, right, op } => {
+                if !checked && matches!(op, syntax::BinaryOp::Arithmetic(_)) {
+                    return false;
+                }
                 work.push(left);
                 work.push(right);
             }
@@ -154,7 +222,7 @@ fn quiet(root: Expr<'_>) -> bool {
     true
 }
 
-fn candidate(item: ItemRef<'_>, names: &[&str], expr: Expr<'_>) -> Option<String> {
+fn candidate(item: ItemRef<'_>, names: &[&str], expr: Expr<'_>, checked: bool) -> Option<String> {
     // The Option constructor around a sample contributes no additional budget.
     let expr = if let ExprKind::Call { callee, arguments } = expr.kind()
         && let ExprKind::Path(path) = callee.kind()
@@ -176,11 +244,14 @@ fn candidate(item: ItemRef<'_>, names: &[&str], expr: Expr<'_>) -> Option<String
             }
             Some(projected)
         }
+        ExprKind::Call { callee, arguments } if parameter(callee, names).is_some() => {
+            callback(item, names, callee, arguments)
+        }
         ExprKind::Call { callee, arguments } if arguments.len() == 2 => {
             parameter(arguments.get(1)?, names)?;
             io_call(callee, arguments.get(0)?, names)
         }
-        _ if quiet(expr) => Some(String::from("no_effects")),
+        _ if quiet(expr, checked) => Some(String::from("no_effects")),
         _ => None,
     }
 }
@@ -195,13 +266,14 @@ fn branch(
     block: Block<'_>,
     flag: Option<&str>,
     expected: &str,
+    checked: bool,
 ) -> Option<()> {
     let statements = block.statements();
     for i in 0..statements.len() {
         let StatementKind::Expr { value, .. } = statements.get(i)?.kind() else {
             return None;
         };
-        let effect = candidate(item, names, value)?;
+        let effect = candidate(item, names, value, checked)?;
         if effect != "no_effects" {
             let test = flag?;
             rows.insert(format!("only_if (Lift ({test} ≡ {expected})) ({effect})"));
@@ -210,19 +282,43 @@ fn branch(
     Some(())
 }
 
+/// An exact Boolean premise suggests an unreachable arm. This only narrows
+/// the proposal. The proof of the body must still rule out every such path.
+fn excluded(function: Function<'_>, flag: Option<&str>, value: &str) -> bool {
+    let Some(name) = flag else { return false };
+    let clauses = function.clauses();
+    for i in 0..clauses.len() {
+        let clause = clauses.element(i);
+        if clause.keyword().as_str() == "requires"
+            && clause.text().as_str().trim() == format!("{name} ≡ {value}").as_str()
+        {
+            return true;
+        }
+    }
+    false
+}
+
 fn collect(
     item: ItemRef<'_>,
     names: &[&str],
     block: Block<'_>,
+    function: Function<'_>,
 ) -> Option<BTreeSet<String>> {
     let mut rows = BTreeSet::new();
+    let checked = function.clauses().len() != 0;
+    let mut locals = false;
     let statements = block.statements();
     for i in 0..statements.len() {
-        let StatementKind::Expr { value, .. } = statements.get(i)?.kind() else {
-            return None;
+        let value = match statements.get(i)?.kind() {
+            StatementKind::Expr { value, .. } => value,
+            StatementKind::Let { value: Some(value), otherwise: None, .. } if checked => {
+                locals = true;
+                value
+            }
+            _ => return None,
         };
         if let ExprKind::If { condition, body, otherwise } = value.kind() {
-            if !quiet(condition) {
+            if !quiet(condition, checked) {
                 return None;
             }
             let flag = parameter(condition, names);
@@ -231,17 +327,35 @@ fn collect(
             {
                 return None;
             }
-            branch(item, names, &mut rows, body, flag, "true")?;
+            if !excluded(function, flag, "false") {
+                branch(item, names, &mut rows, body, flag, "true", checked)?;
+            }
             if let Some(other) = otherwise {
                 let ExprKind::Block { block, .. } = other.kind() else {
                     return None;
                 };
-                branch(item, names, &mut rows, block, flag, "false")?;
+                if !excluded(function, flag, "true") {
+                    branch(item, names, &mut rows, block, flag, "false", checked)?;
+                }
             }
         } else {
-            let effect = candidate(item, names, value)?;
+            let effect = candidate(item, names, value, checked)?;
             if effect != "no_effects" {
                 rows.insert(effect);
+            }
+        }
+    }
+    // A local can shadow an input. A seemingly quiet binding can also
+    // transfer ownership to a local whose destructor runs at scope exit.
+    // Until we can project that drop, restrict local computations to
+    // scalar and reference inputs. Empty bodies can drop inputs too.
+    if locals && !rows.is_empty() {
+        return None;
+    }
+    if locals || statements.len() == 0 {
+        for &name in names {
+            if !matches!(parameter_type(item, names, name)?.head(), Head::Scalar(_) | Head::Reference(_)) {
+                return None;
             }
         }
     }
@@ -253,7 +367,7 @@ fn collect(
 pub fn infer(item: ItemRef<'_>, function: Function<'_>, arity: usize) -> Option<String> {
     let names = names(function, arity)?;
     let body = syntax::parse_body_text(function.body()?, &mut syntax::Scratch::new()).ok()?;
-    let rows = collect(item, &names, body.block())?;
+    let rows = collect(item, &names, body.block(), function)?;
     let mut lambda = String::from("λ this-call");
     for name in names {
         lambda.push_str(" ");

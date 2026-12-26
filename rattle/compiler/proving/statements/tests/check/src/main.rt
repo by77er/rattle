@@ -175,7 +175,7 @@ impl Build {
         let marks = statements::Marks {
             is_total: crate_attribute(root, "total").is_some_and(|it| it.arguments().is_empty()),
             derives_are_total: crate_attribute(root, "total").is_some(),
-            infer_effects: crate_attribute(root, "infer_effects").is_some(),
+            is_runtime: resolved.definitions.claims_to_be_library(),
             never_panics: crate_attribute(root, "never_panics").is_some(),
             is_unconfined: resolved.definitions.is_unconfined(),
         };

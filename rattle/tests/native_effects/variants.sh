@@ -112,7 +112,6 @@ mutate 'preserved postcondition' 'goal returns|quiet.*has goals' 's/result ≡ x
 mutate 'preserved precondition' 'goal quiet-requires|effects.*has goals' '0,/^    x$/s//    quiet(0)/'
 
 cat >"$baseline" <<'RT'
-#![infer_effects]
 
 pub fn echo(x: u8) -> u8
     ensures { result ≡ x }
@@ -136,8 +135,8 @@ pub fn checked_increment(x: u8) -> u8
 }
 RT
 cp "$baseline" "$source_file"
-check 'implicit-only callee, marked opt-out and explicit caller' ''
-mutate 'unsupported body needs a limit' 'cannot infer|no place' '/effects {}/d'
+check 'inferred callee, total function and explicit caller' ''
+mutate 'unsupported body retains default' '' '/effects {}/d'
 mutate 'implicit postcondition preserved' 'goal returns|echo.*has goals' '0,/result ≡ x/s//result ≡ 0/'
 
 # A separate crate checks the protocol law and the caller's permissions.
@@ -152,3 +151,47 @@ cp "$baseline" "$source_file"
 check 'explicit handler implementations' ''
 mutate 'trace exceeds production budget' 'goal inspect-allowed' 's/inspect(\&Silent/inspect(\&Trace/'
 mutate 'silent breaks return law' 'impl-Tap-for-Silent-observe.*has goals' '0,/^        byte$/s//        0/'
+
+baseline=$root/rows/src/lib.rt
+cp "$baseline" "$source_file"
+check 'Boolean premise excludes an unsupported branch' ''
+mutate 'weakened premise loses the inferred empty limit' 'goal disabled-allowed' '/requires { enabled ≡ false }/d'
+mutate 'incorrect call violates the premise' 'goal disabled-requires' 's/disabled(clock, false)/disabled(clock, true)/'
+mutate 'a shadowed flag cannot hide a clock read' 'goal twice-allowed' '/if enabled { twice(clock)/i\    let enabled = true;'
+
+baseline=$root/exclusions/src/lib.rt
+cp "$baseline" "$source_file"
+check 'panic exclusion with conditional termination and permitted IO' ''
+mutate 'a panic-free callback can still diverge' 'goal f-ends' 's/total_if { .* }/total_if { ⊤ }/'
+mutate 'a terminating callback can still panic' 'goal f-allowed' '/pub fn run_once/,$ { /requires safe/d; }'
+mutate 'a write needs more than an empty allowance' 'goal write-allowed' '/pub fn send/,/^{/s/all_but panics/no_effects/'
+
+cat >"$tmp/arithmetic" <<'RT'
+pub fn successor(x: u8) -> u8
+    requires { x < 255 }
+{
+    x + 1
+}
+
+pub fn one() -> u8
+    effects {}
+{
+    successor(0)
+}
+RT
+baseline=$tmp/arithmetic
+cp "$baseline" "$source_file"
+check 'a bound proves addition fits the empty limit' ''
+mutate 'weakening the bound leaves an overflow obligation' 'goal overflow_add-result' 's/x < 255/x ≤ 255/'
+
+cat >"$tmp/drop" <<'RT'
+pub fn release<T: Drop>(value: T)
+    ensures { T-Drop.dropped value }
+{
+    let _it = value;
+}
+RT
+baseline=$tmp/drop
+cp "$baseline" "$source_file"
+check 'an owned local keeps the destructor allowance' ''
+mutate 'an arbitrary destructor cannot promise silence' 'goal drop-_it-allowed' '/ensures { T-Drop.dropped value }/a\    effects {}'

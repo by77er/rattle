@@ -125,9 +125,11 @@ impl<'a> Clauses<'a> {
         }
         clauses.parameters = names;
 
-        if written.crate_infer_effects
-            && types::effect_limits::eligible(written.syntax, clauses.function)
-        {
+        if !written.crate_is_runtime && types::effect_limits::eligible(
+            written.syntax,
+            clauses.function,
+            written.crate_is_total || written.crate_never_panics,
+        ) {
             let expanded = types::effect_limits::inferred(written.item, function, count)
                 .ok_or(Error::NoPlace)?;
             if !is_just_a_limit(expanded.as_str())

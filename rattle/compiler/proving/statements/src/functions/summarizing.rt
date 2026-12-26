@@ -69,12 +69,14 @@ fn summarize_clauses(
         || has_attribute(written, "total")
         || outer.is_total && !has_attribute(written, "partial");
     let has_starred = has_starred_clause(written);
-    let implicit = outer.infer_effects
-        && written.is_some_and(|item| types::effect_limits::eligible(item, function));
+    // Match descriptions::Clauses::new. Explicit limits still take precedence.
+    let implicit = !outer.is_runtime && written.is_some_and(|item| {
+        types::effect_limits::eligible(item, function, outer.is_total || outer.never_panics)
+    });
     let has_limit = implicit || clauses::limit_of(written).is_some();
     let mut keywords = words_of(function, written);
     if implicit {
-        keywords.push(Name::new("infer_effects"));
+        keywords.push(Name::new("implicit_limit"));
     }
 
     let has_io = has_named("requires", "io")

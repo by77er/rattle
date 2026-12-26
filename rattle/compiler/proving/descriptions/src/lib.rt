@@ -103,7 +103,7 @@ pub struct Written<'a> {
     /// The crate's `#![total]` and `#![never_panics]`, and what its dialect implies.
     pub crate_is_total: bool,
     pub crate_never_panics: bool,
-    pub crate_infer_effects: bool,
+    pub crate_is_runtime: bool,
     pub crate_is_unconfined: bool,
     /// The ghost members that the crate's `specs/Impls.antt` gives.
     pub specified: &'a BTreeSet<Name>,

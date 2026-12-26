@@ -506,7 +506,7 @@ impl<'a> Terms<'a> {
                         is_unconfined: false,
                         is_total: false,
                         derives_are_total: false,
-                        infer_effects: false,
+                        is_runtime: false,
                         never_panics: false,
                     },
                 ),

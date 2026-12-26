@@ -1,5 +1,3 @@
-#![infer_effects]
-
 // The application knows the protocol and has no knowledge of Linux.
 pub effect Tap {
     fn observe(&self, byte: u8) -> u8

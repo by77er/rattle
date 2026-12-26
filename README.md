@@ -26,8 +26,6 @@ The more interesting improvement comes when a function *does* need permissions, 
 An **effect** names a family of operations. A **handler** supplies their implementation. Our [smallest example](rattle/tests/native_effects/requests/src/lib.rt) has one operation, `observe`. Its `ensures` clause says the returned byte must equal the input byte.
 
 ```rattle
-#![infer_effects]
-
 pub effect Tap {
     fn observe(&self, byte: u8) -> u8
         ensures { result ≡ byte };
@@ -77,7 +75,7 @@ An empty limit allows ordinary memory changes. It rules out operations Rattle tr
 
 **Infer what a helper needs. Write down what a caller must be able to rely on.**
 
-Put `#![infer_effects]` at the top of a crate to enable inference for eligible free functions. Here’s a [clock example](rattle/tests/native_effects/rows/src/lib.rt) from the tests.
+Inference runs automatically for ordinary user code. The compiler preserves the handwritten contracts of its built-in runtime crates, because their low-level proofs depend on the precise form of those contracts. Here’s a [clock example](rattle/tests/native_effects/rows/src/lib.rt) from the tests.
 
 ```rattle
 pub fn gated<C: Clock>(left: &C, right: &C, enabled: bool) -> u64
@@ -94,7 +92,67 @@ pub fn gated<C: Clock>(left: &C, right: &C, enabled: bool) -> u64
 
 The compiler keeps track of *which clock* is used, even though both have type `C`. A caller that always passes `false` can promise to use only the right clock. Move the left read outside the conditional and the helper’s inferred limit broadens. The caller’s written promise catches the change.
 
-Why opt in? The current pass understands simple forwarding, sequences of expressions and single-level Boolean branches. If it can’t infer an eligible body, it asks for an explicit limit. Enabling that rule globally would break existing crates. Methods, async functions and custom contracts still follow separate rules. There’s no per-function inference marker.
+## How does a proof change the inferred limit?
+
+A caller can supply a fact that rules out a whole branch. Consider a helper that must work offline. The clock is still an argument, but the contract says it will never be enabled.
+
+```rattle
+pub fn disabled<C: Clock>(clock: &C, enabled: bool) -> u64
+    requires { enabled ≡ false }
+{
+    if enabled { twice(clock) } else { 0 }
+}
+
+pub fn offline<C: Clock>(clock: &C) -> u64
+    effects {}
+{
+    disabled(clock, false)
+}
+```
+
+The compiler recognizes the Boolean equality and proposes an empty allowance for `disabled`. The prover checks the body under that premise. In particular it must establish that the call to `twice` is unreachable. The caller has its own obligation to pass `false`. [Try the two mutations](rattle/tests/native_effects/variants.sh) that remove the premise or pass `true`. They fail for different reasons.
+
+This first version recognizes direct premises written as `requires { flag ≡ false }` or `requires { flag ≡ true }`. It also lets ordinary arithmetic proofs justify a quiet expression. More complicated facts may still need a written limit. Inference never supplies a proof of termination or invents a functional postcondition.
+
+## What if the caller supplies a function?
+
+A callback can read a clock, log a message, or do neither. **Effect polymorphism** lets one helper carry the permissions of whichever callback the caller supplies.
+
+```rattle
+pub fn pair<F: Fn(u8), G: Fn(u8)>(first: &F, next: &G, value: u8)
+    requires { F-Fn.pre first.now value }
+    requires { G-Fn.pre next.now value }
+{
+    first(value);
+    next(value);
+    first(value);
+}
+```
+
+The caller must meet both callbacks’ preconditions. The inferred limit combines the permission to call `first(value)` with the permission to call `next(value)`. Calling the first callback again spends no additional permission. All three calls still run. The [callback tests](rattle/tests/native_effects/callbacks/src/lib.rt) cover shared, mutable and consuming calls, including a two-argument callback.
+
+The compiler gets these permissions from the callback’s generic bound. It handles direct calls with named arguments, simple forwarding, aggregate construction and single-level Boolean branches. It cannot solve arbitrary recursive call graphs or infer an arbitrary row variable. When the whole body falls outside the supported fragment, Rattle keeps its ordinary default contract. A caller with a narrow limit can then fail until you supply a more precise contract. If an inferred limit itself fails verification, you see a proof error.
+
+## Can I exclude panic and divergence?
+
+Use `effects { all_but panics }` to exclude panic while allowing other operations. For example, a logger may write to a file descriptor. A heap abort is a separate effect. This is a broad public limit. To preserve an inferred callback allowance, put the no-panic requirement on the callback instead.
+
+Divergence is different. An infinite loop can perform no restricted operations. To promise that a call ends, Rattle needs a termination argument. Here is a [checked example](rattle/tests/native_effects/exclusions/src/lib.rt) with both obligations.
+
+```rattle
+pub fn run_once<F: Fn()>(f: &F)
+    requires { F-Fn.pre f.now tt }
+    requires safe { ¬ (F-Fn.call-allows this-call f tt panic) }
+    total_if { F-Fn.call-total_if this-call f tt }
+    effects { all_but panics }
+{
+    f()
+}
+```
+
+The second premise says the callback cannot panic on these arguments. The `total_if` clause promises termination whenever the callback guarantees it. Replace that condition with `⊤` and the prover asks why `f` must end. Remove the safety premise and it asks why `f` cannot panic. Neither argument proves the other.
+
+You can read “no divergence” as a goal for the proof system. The syntax today is `total_if`. For a loop, the proof can use a decreasing natural number, as in the retry example below.
 
 ## Who decides what happens after a request?
 
@@ -163,7 +221,7 @@ An effect limit says which operations may happen. Calling the same operation twi
 3. **Prove the limit.** The [contract generator](rattle/compiler/types/src/effect_limits.rt) turns both written and inferred limits into the same kind of obligation for AnTT, Rattle’s proof assistant. A bad guess still has to pass the checker. Callers use the checked contract without reopening the function body.
 4. **Check the assembled program.** The [example application](rattle/tests/native_effects/app/src/main.rt) uses both byte handlers. Its [entry-point proof](rattle/tests/native_effects/app/proofs/Guarantee.antt) permits writes only to descriptor 2. The executable passed its verdict on x86-64 Linux. We observed one `R` on standard error and exit status 0. The permission alone doesn’t guarantee that a write succeeds.
 
-The seven changed compiler modules passed their theorem and typing checks. That result covers their stated contracts. Rattle’s backend connects proofs about its intermediate code (MIR) to executable bytes under the [upstream assumptions](rattle/docs/THREAT_MODEL.md). Correct translation from source to MIR is still trusted. The development compiler itself has no end-to-end correctness verdict.
+Rattle’s backend connects proofs about its intermediate code (MIR) to executable bytes under the [upstream assumptions](rattle/docs/THREAT_MODEL.md). Correct translation from source to MIR is still trusted. The development compiler itself has no end-to-end correctness verdict.
 
 ## Try it
 

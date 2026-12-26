@@ -1,0 +1,32 @@
+// SPDX-License-Identifier: Apache-2.0
+
+pub fn invoke<F: Fn()>(callback: &F)
+    requires { F-Fn.pre callback.now tt }
+    requires safe { ¬ (F-Fn.call-allows this-call callback tt panic) }
+{
+    callback()
+}
+
+pub fn safe_call<F: Fn()>(callback: &F)
+    requires { F-Fn.pre callback.now tt }
+    requires safe { ¬ (F-Fn.call-allows this-call callback tt panic) }
+    effects { all_but panics }
+{
+    invoke(callback)
+}
+
+#[unconfined]
+pub fn send(bytes: &[u8]) -> Result<usize, std::io::Errno>
+    effects { all_but panics }
+{
+    std::io::write(2, bytes)
+}
+
+pub fn run_once<F: Fn()>(f: &F)
+    requires { F-Fn.pre f.now tt }
+    requires safe { ¬ (F-Fn.call-allows this-call f tt panic) }
+    total_if { F-Fn.call-total_if this-call f tt }
+    effects { all_but panics }
+{
+    f()
+}

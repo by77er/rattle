@@ -68,7 +68,7 @@ pub(crate) fn limit_of<'a>(item: Option<syntax::Item<'a>>) -> Option<syntax::Ter
 
 impl crate::Summary {
     pub(crate) fn implicit_limit(&self) -> bool {
-        self.has_limit && self.written.iter().any(|part| part.as_str() == "infer_effects")
+        self.has_limit && self.written.iter().any(|part| part.as_str() == "implicit_limit")
     }
 }
 

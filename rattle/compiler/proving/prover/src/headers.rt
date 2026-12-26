@@ -110,7 +110,7 @@ pub fn state(
     let marks = statements::Marks {
         is_total: mark("total").is_some_and(|it| it.arguments().is_empty()),
         derives_are_total: mark("total").is_some(),
-        infer_effects: mark("infer_effects").is_some(),
+        is_runtime: definitions.claims_to_be_library(),
         never_panics: mark("never_panics").is_some(),
         is_unconfined: definitions.is_unconfined(),
     };

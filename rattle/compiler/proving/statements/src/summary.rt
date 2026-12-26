@@ -22,7 +22,8 @@ pub struct Marks {
     pub is_total: bool,
     /// The same, for all but the functions whose bodies are written.
     pub derives_are_total: bool,
-    pub infer_effects: bool,
+    /// The compiler and runtime rely on the exact shape of these contracts.
+    pub is_runtime: bool,
     pub never_panics: bool,
     pub is_unconfined: bool,
 }
@@ -32,7 +33,7 @@ impl Marks {
     pub const OF_UPCAST: Marks = Marks {
         is_total: true,
         derives_are_total: true,
-        infer_effects: false,
+        is_runtime: false,
         never_panics: true,
         is_unconfined: false,
     };
@@ -51,7 +52,7 @@ impl Marks {
                 && is_own
                 && !is_partial,
             derives_are_total: self.derives_are_total,
-            infer_effects: self.infer_effects && is_own && is_written,
+            is_runtime: self.is_runtime,
             never_panics: self.never_panics && is_own,
             is_unconfined: self.is_unconfined
                 || located.names_unconfined && located.is_unwritten_method(),
@@ -73,7 +74,7 @@ impl Marks {
         Marks {
             is_total: false,
             derives_are_total: false,
-            infer_effects: false,
+            is_runtime: false,
             never_panics: false,
             is_unconfined: self.is_unconfined,
         }

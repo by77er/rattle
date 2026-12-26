@@ -528,7 +528,7 @@ pub fn state_constant(
     let marks = crate::summary::Marks {
         is_total: true,
         derives_are_total: true,
-        infer_effects: false,
+        is_runtime: false,
         never_panics: true,
         is_unconfined,
     };
