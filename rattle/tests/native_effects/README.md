@@ -39,6 +39,12 @@ The executable tests ownership, shared and exclusive re-entry, nested delimiters
 
 The generator in compiler/types/src/effects.rt inspects a restricted fragment. It recognizes some direct calls through a unique generic bound, simple IO forwarding, quiet expressions and Boolean branches. It does not solve arbitrary call graphs or infer principal polymorphic rows. If any reachable expression is unsupported, the whole proposal is discarded and the existing default applies. A direct Boolean equality in requires can exclude one branch from the proposal. The body proof still checks the entire conditional. For local bindings the compiler limits this analysis to scalar and reference inputs. Moving an owned value to a local can invoke a destructor at scope exit. A failed proof never triggers fallback. A proposed bound for an operator, shadowed name or destructor still needs an ordinary proof. The frontend builds an AnTT limited_to term and follows the existing contract machinery. This design removes duplicated spelling while retaining a check on the generated candidate.
 
+## Automatic permission proofs
+
+The retry target checks a changing mutable receiver with only the default tactic in Lib.antt. The last group in variants.sh checks shared receivers, a guarded read and a callback with a fixed receiver. The negative cases demand a failure at the specific call when the program changes the operation, reads at zero or enables a callback in a silent client.
+
+For a call through a generic bound the proof generator recognizes a method allowance missing its final argument under `at_some`, optionally guarded by `only_if (Lift ...)`. It suggests the actual argument and uses `grind_qf` for the guard. The generated term must still prove `DoesNoMore`, including any applicable panic condition. Other shapes use the ordinary proof path. Explicit proofs remain available.
+
 ## Proof boundary
 
 An abstract operation's result law and permission projection are independently useful. A client can prove its property once relative to both. Each implementation must meet the law and discharge its own concrete bound. At composition the caller must show the instantiated permission fits its budget. A concrete root limit keeps that last proof from becoming vacuous. A broader inferred limit can still pass if nobody pins the boundary.

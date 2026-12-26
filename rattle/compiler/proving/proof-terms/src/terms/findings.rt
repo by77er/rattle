@@ -58,6 +58,7 @@ impl<'a> Finding<'a> {
                 | Node::LemmaProof(..)
                 | Node::Given(..)
                 | Node::LetInstance(..)
+                | Node::GrindQf
                 | Node::Snippet(..) => is_movable = false,
                 node => {
                     let (first, last) = node.parts();
@@ -139,6 +140,7 @@ pub(crate) fn free_variables<'a>(x: &'a Exprs, terms: &[Expr<'a>]) -> Option<Vec
             | Node::LemmaProof(..)
             | Node::Given(..)
             | Node::LetInstance(..)
+            | Node::GrindQf
             | Node::Snippet(..) => return None,
             _ => {
                 let (first, last) = node.parts();

@@ -82,6 +82,8 @@ pub(crate) enum Node<'a> {
     Cases(ModuleRef<'a>, Expr<'a>),
     Let(Binder<'a>, Expr<'a>, Expr<'a>),
     LetInstance(Expr<'a>, Expr<'a>),
+    /// A generated, independently checked goal for the local arithmetic context.
+    GrindQf,
     /// An author's text, with the file and the offset where it starts, and its name for the level.
     Snippet(Word<'a>, u32, u32, Word<'a>),
     /// The binder stands for the first term, wherever the second has it free.

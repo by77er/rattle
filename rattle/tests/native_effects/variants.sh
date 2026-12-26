@@ -195,3 +195,49 @@ baseline=$tmp/drop
 cp "$baseline" "$source_file"
 check 'an owned local keeps the destructor allowance' ''
 mutate 'an arbitrary destructor cannot promise silence' 'goal drop-_it-allowed' '/ensures { T-Drop.dropped value }/a\    effects {}'
+
+cat >"$tmp/witnesses" <<'RT'
+#![total]
+pub fn notify<F: Fn(u8)>(f: &F, enabled: bool)
+    requires { enabled ≡ true → F-Fn.pre f.now 7 }
+    effects { λ this-call f enabled. only_if (Lift (enabled ≡ true)) (at_some _ (F-Fn.call-allows this-call f)) }
+{
+    if enabled { f(7); }
+}
+
+pub fn quiet<F: Fn(u8)>(f: &F)
+    effects {}
+{
+    notify(f, false)
+}
+
+pub trait Meter {
+    fn read(&self) -> u64;
+    fn reset(&self) -> u64;
+}
+
+pub fn choose<M: Meter>(a: &M, b: &M, first: bool) -> u64
+    effects { λ this-call a b first. at_some _ (M-Meter.read-allows this-call) }
+{
+    if first { a.read() } else { b.read() }
+}
+
+pub fn positive<M: Meter>(a: &M, n: u64) -> u64
+    effects { λ this-call a n. only_if (Lift (0 < n)) (at_some _ (M-Meter.read-allows this-call)) }
+{
+    if n > 0 { a.read() } else { 0 }
+}
+RT
+baseline=$tmp/witnesses
+cp "$baseline" "$source_file"
+check 'supply the receiver or final callback argument at the call site' ''
+mutate 'a read still needs a positive budget' 'goal read-allowed' 's/if n > 0/if n >= 0/'
+mutate 'a read allowance does not cover reset' 'goal reset-allowed' 's/else { b.read()/else { b.reset()/'
+mutate 'an enabled callback cannot promise silence' 'goal notify-allowed' '/^pub fn quiet/a\    requires { F-Fn.pre f.now 7 }
+s/notify(f, false)/notify(f, true)/'
+mutate 'the existential argument cannot change the fixed callback' 'goal g-allowed' '
+/^pub fn quiet/,$d
+s/f: &F, enabled/f: \&F, g: \&F, enabled/
+s/this-call f enabled/this-call f g enabled/
+s/F-Fn.pre f.now/F-Fn.pre g.now/
+s/f(7)/g(7)/'

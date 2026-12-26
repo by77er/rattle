@@ -11,6 +11,7 @@ mod defaults;
 mod derived;
 mod drops;
 mod failures;
+mod effects;
 mod inherited;
 mod methods;
 mod named_bounds;

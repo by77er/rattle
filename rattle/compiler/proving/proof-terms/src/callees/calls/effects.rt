@@ -1,0 +1,81 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! Supply the last argument of a trait call as an existential witness.
+//! For a method with no explicit arguments this is the receiver, including
+//! the old and new values of a mutable borrow at this particular call.
+
+use crate::builder::Builder;
+use crate::callees::bounds::Called;
+use crate::certificate::wordings::term_of;
+use crate::ownership::values::Typed;
+use crate::terms::expr::{Expr, Node};
+use antt::Form;
+
+/// Match `at_some _ (T-Trait.method-allows this-call ...)` under an optional
+/// lifted guard. The checker verifies the actual witness and fixed arguments.
+/// Anything else keeps the usual tactic and the original DoesNoMore goal.
+fn guarded_projection(summary: &statements::Summary, method: &str, arity: usize) -> Option<bool> {
+    let limit = term_of(summary, "limit")?.body().0.argument_of("limited_to")?.body().0;
+    let (guarded, row) = match limit.form() {
+        Form::Applied("only_if", args) if args.len() == 2
+            && args.first()?.head() == Some(("Lift", 1)) => (true, *args.get(1)?),
+        _ => (false, limit),
+    };
+    let Form::Applied("at_some", args) = row.form() else { return None };
+    let (projection, fixed) = args.get(1)?.head()?;
+    let (_, operation) = projection.rsplit_once(".")?;
+    if args.len() == 2 && fixed == arity && operation.strip_suffix("-allows") == Some(method) {
+        Some(guarded)
+    } else {
+        None
+    }
+}
+
+impl<'a> Builder<'a> {
+    pub(super) fn witnessed_limit(
+        &mut self,
+        called: &Called<'a>,
+        values: &[Typed<'a>],
+        effects: Typed<'a>,
+    ) -> Option<Expr<'a>> {
+        let summary = self.own.summary();
+        if called.bound.is_none() || self.has_allowance() || !summary.has_limit
+            || crate::certificate::plain::limits_panics_apart(summary)
+        {
+            return None;
+        }
+        let method = called.function.declared.item().name();
+        let guarded = guarded_projection(summary, method, values.len())?;
+        let x = self.exprs;
+        let does = x.the("does");
+        let some = x.pair(x.as_written(values.last()?.term), does);
+        let permission = if guarded {
+            x.pair(x.lifted(x.add(Node::GrindQf)), some)
+        } else {
+            some
+        };
+
+        // The written permission is intersected with the ordinary contract.
+        // A total caller must separately account for panics of its bounds.
+        let default = if summary.never_panics {
+            let source = self.written?.start;
+            let arguments = values.iter().map(|value| x.as_written(value.term)).collect::<Vec<_>>();
+            let previous = self.calling.is_at_named_bounds;
+            self.calling.is_at_named_bounds = true;
+            let passes = self.passes_panic(called, &arguments, x.the("cause"));
+            self.calling.is_at_named_bounds = previous;
+            // AnTT infers the panic predicate from the expected second
+            // conjunct. Its proof uses the ordinary bound traversal.
+            let condition = x.add(Node::Snippet(
+                x.word("_"), source.file(), source.span().start(), x.word(""),
+            ));
+            x.call("only_panics", &[
+                x.as_written(effects.term), condition, x.function(&["cause"], passes?),
+                x.the("operation"), x.the("bannable"), does,
+            ])
+        } else {
+            x.unit()
+        };
+        Some(self.for_each_operation(x.pair(permission, default)))
+    }
+}

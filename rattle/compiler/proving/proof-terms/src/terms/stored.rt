@@ -243,6 +243,7 @@ enum Stored {
     Cases(Module, Part),
     Let(Named, Part, Part),
     LetInstance(Part, Part),
+    GrindQf,
     Snippet(Spelled, u32, u32, Spelled),
     Given(Named, Part, Part),
     Hole(Hole),
@@ -316,6 +317,7 @@ impl Slot {
             | Stored::UniverseAboveBothLevels
             | Stored::Bound(_)
             | Stored::EmptyRecord(_)
+            | Stored::GrindQf
             | Stored::Snippet(_, _, _, _)
             | Stored::Hole(_)
             | Stored::HigherRanked(_, _)
@@ -368,6 +370,7 @@ impl Stored {
             Node::Cases(module, a) => Stored::Cases(Module::clone(module), share(a)),
             Node::Let(binder, a, b) => Stored::Let(Named::new(binder), share(a), share(b)),
             Node::LetInstance(a, b) => Stored::LetInstance(share(a), share(b)),
+            Node::GrindQf => Stored::GrindQf,
             Node::Snippet(text, file, start, level) => Stored::Snippet(
                 Spelled::clone(text),
                 file,
@@ -420,6 +423,7 @@ impl Stored {
             Stored::Cases(module, a) => Node::Cases(module, a),
             Stored::Let(named, a, b) => Node::Let(named.binder(), a, b),
             Stored::LetInstance(a, b) => Node::LetInstance(a, b),
+            Stored::GrindQf => Node::GrindQf,
             Stored::Snippet(text, file, start, level) => Node::Snippet(text, *file, *start, level),
             Stored::Given(named, a, b) => Node::Given(named.binder(), a, b),
             Stored::Hole(hole) => Node::Hole(*hole),
@@ -500,6 +504,7 @@ impl Key<Part> for Node<'_> {
             Node::Cases(_, a) => hash_of(31, &[a.number]),
             Node::Let(it, a, b) => hash_of(16, &[it.name.number, it.number, a.number, b.number]),
             Node::LetInstance(a, b) => hash_of(17, &[a.number, b.number]),
+            Node::GrindQf => hash_of(32, &[]),
             Node::Snippet(text, file, start, _) => hash_of(18, &[text.number, file, start]),
             Node::Given(it, a, b) => hash_of(19, &[it.name.number, it.number, a.number, b.number]),
             Node::Hole(hole) => hash_of(20, &[hole.0]),

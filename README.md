@@ -214,6 +214,21 @@ while n < limit {
 
 An effect limit says which operations may happen. Calling the same operation twice needs the same permission as calling it once. To prove the count, the [loop invariant](rattle/tests/native_effects/retry/proofs/Invariants.antt) ties `n` to the handler’s counter on every iteration. The function stops at the first success. If it returns failure, it has used exactly its budget. A limit of zero needs no attempt permission.
 
+## How can an effect contract shorten a proof?
+
+Inside the loop, `retry` needs permission to call `attempt` on a handler that changes after every try. Its contract allows attempts at any handler state when the budget is positive.
+
+```rattle
+effects { λ this-call a limit.
+    only_if (Lift (0 < limit)) (at_some _ (A-Attempt.attempt-allows this-call)) }
+```
+
+Previously the proof had to name the handler’s old and new values at that exact borrow. The compiler already has both. It now supplies them as the witness for `at_some`. AnTT proves `0 < limit` from the loop test `n < limit` and checks the separate panic obligation. This removed the entire handwritten permission proof from [Lib.antt](rattle/tests/native_effects/retry/proofs/Lib.antt). The counting invariant and termination measure still do real work.
+
+The same rule works for a callback. In `at_some _ (F-Fn.call-allows this-call f)`, the callback is fixed. A call to `f(7)` supplies the missing argument. Its precondition still has to hold.
+
+Use `at_some` only when the contract really allows the final argument to vary per operation. If only one particular receiver may be used, pin it in the contract. The compiler checks the original goal and never broadens a written limit to make a proof pass.
+
 ## How the compiler checks it
 
 1. **Parse the request.** The fork uses Rattle’s existing traits for `effect`, implementations for `handler`, and method lookup for ordinary `perform` calls. This keeps the language’s type and borrowing rules in force.

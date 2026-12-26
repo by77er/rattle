@@ -567,6 +567,7 @@ impl<'p, 'a> Exporter<'p, 'a> {
             Node::OwnUniverse => Term::OwnUniverse,
             Node::UniverseAboveBothLevels => Term::UniverseAboveBothLevels,
             Node::Bound(binder) => Term::Local(self.position(binder)?),
+            Node::GrindQf => Term::Tactic(Name::new("grind_qf"), Box::new(Fields::Empty)),
             Node::Snippet(word, file, start, level) => {
                 let text = x.text(word);
                 let location = Location::new(file, Span::new(start, count(text.len())));

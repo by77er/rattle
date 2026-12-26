@@ -75,7 +75,7 @@ impl<'a> Restating<'a> {
             }
             Node::Bound(binder) => !self.unbound.contains(&binder),
             Node::Known(entry, field) => !left_out.contains(&field.unwrap_or(entry.binder)),
-            Node::Snippet(..) | Node::Hole(_) => false,
+            Node::GrindQf | Node::Snippet(..) | Node::Hole(_) => false,
             _ => true,
         }
     }

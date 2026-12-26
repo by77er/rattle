@@ -222,6 +222,11 @@ impl<'a> Builder<'a> {
         }
         if is_limited {
             let effects = self.clause(called.function, "allows", &called.arguments, values);
+            if let Some(proof) = self.witnessed_limit(called, values, effects) {
+                let sides = [effects, self.own_clause("allows", None)];
+                let claim = Typed::apply(x, x.library("DoesNoMore"), &sides);
+                return self.ask_answered(&format!("{name}-allowed"), claim, proof);
+            }
             return self.ask_within_limit(name, effects);
         }
         if self.has_allowance() {
