@@ -23,10 +23,10 @@ The more interesting improvement comes when a function *does* need permissions, 
 
 ## One request, two handlers
 
-An **effect** names a family of operations. A **handler** supplies their implementation. Our [smallest example](rattle/tests/native_effects/requests/src/lib.rt) has one operation, `observe`. Its `ensures` clause says the returned byte must equal the input byte.
+A **trait** declares operations and their laws. An ordinary **implementation** serves as the handler. Our [smallest example](rattle/tests/native_effects/requests/src/lib.rt) has one operation, `observe`. Its `ensures` clause says the returned byte must equal the input byte.
 
 ```rattle
-pub effect Tap {
+pub trait Tap {
     fn observe(&self, byte: u8) -> u8
         ensures { result ≡ byte };
 }
@@ -34,9 +34,11 @@ pub effect Tap {
 pub fn inspect<H: Tap>(tap: &H, byte: u8) -> u8
     ensures { result ≡ byte }
 {
-    perform tap.observe(byte)
+    tap.observe(byte)
 }
 ```
+
+There is no separate effect interface to maintain. Existing traits participate in inference without migration. An empty machine allowance can still permit a call to a handler that needs no restricted operations.
 
 Read `H: Tap` as “any handler that provides Tap.” The caller passes one in as `tap`. The compiler works out that `inspect` needs whatever permissions this particular handler needs to observe this particular byte.
 
@@ -46,7 +48,7 @@ Here’s the [production handler and its caller](rattle/tests/native_effects/ada
 #[derive(Clone, Copy)]
 pub struct Silent;
 
-handler Tap for Silent {
+impl Tap for Silent {
     fn observe(&self, byte: u8) -> u8
         effects {}
     {
@@ -231,7 +233,7 @@ Use `at_some` only when the contract really allows the final argument to vary pe
 
 ## How the compiler checks it
 
-1. **Parse the request.** The fork uses Rattle’s existing traits for `effect`, implementations for `handler`, and method lookup for ordinary `perform` calls. This keeps the language’s type and borrowing rules in force.
+1. **Resolve the call.** Use `trait`, `impl` and ordinary method calls. The older spellings `effect`, `handler` and `perform receiver.method(...)` remain available for compatibility. Inside `handle!`, the leading `perform` marks where to capture the rest of the block.
 2. **Work out a candidate limit.** The [inference pass](rattle/compiler/types/src/effects.rt) reads the body and the types of its arguments. It combines permissions, removes duplicates and keeps conditions such as the clock flag.
 3. **Prove the limit.** The [contract generator](rattle/compiler/types/src/effect_limits.rt) turns both written and inferred limits into the same kind of obligation for AnTT, Rattle’s proof assistant. A bad guess still has to pass the checker. Callers use the checked contract without reopening the function body.
 4. **Check the assembled program.** The [example application](rattle/tests/native_effects/app/src/main.rt) uses both byte handlers. Its [entry-point proof](rattle/tests/native_effects/app/proofs/Guarantee.antt) permits writes only to descriptor 2. The executable passed its verdict on x86-64 Linux. We observed one `R` on standard error and exit status 0. The permission alone doesn’t guarantee that a write succeeds.

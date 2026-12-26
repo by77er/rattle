@@ -1,14 +1,14 @@
 use core::marker::Unconditional;
 use effects::handle;
 
-pub effect Ask {
+pub trait Ask {
     fn ask<K: FnOnce(bool) -> bool + Unconditional>(&self, reply: bool, k: K) -> bool;
 }
 
 #[derive(Clone, Copy)]
 struct Flip;
 
-handler Ask for Flip {
+impl Ask for Flip {
     fn ask<K: FnOnce(bool) -> bool + Unconditional>(&self, reply: bool, k: K) -> bool {
         let answer = k(reply);
         !answer
@@ -26,11 +26,11 @@ fn run<H: Ask>(h: &H, slot: &mut bool, value: bool) -> bool {
 
 // Two possible replies from one decision point. Each evaluation sees the
 // same immutable configuration. The handler observes both returned values.
-pub effect Choice {
+pub trait Choice {
     fn choose<K: Fn(bool) -> bool + Drop + Unconditional>(&self, k: K) -> (bool, bool);
 }
 
-handler Choice for Flip {
+impl Choice for Flip {
     fn choose<K: Fn(bool) -> bool + Drop + Unconditional>(&self, k: K) -> (bool, bool) {
         let first = k(false);
         let second = k(true);
@@ -47,11 +47,11 @@ fn explore<H: Choice>(h: &H, config: &bool) -> (bool, bool) {
 
 // The continuation keeps an exclusive loan across calls. Re-entering it
 // sequentially exposes the state left by its predecessor.
-pub effect Sequence {
+pub trait Sequence {
     fn feed<K: FnMut(bool) -> bool + Drop + Unconditional>(&self, k: K) -> (bool, bool);
 }
 
-handler Sequence for Flip {
+impl Sequence for Flip {
     fn feed<K: FnMut(bool) -> bool + Drop + Unconditional>(&self, mut k: K) -> (bool, bool) {
         let first = k(true);
         let second = k(false);
@@ -70,11 +70,11 @@ fn advance<H: Sequence>(h: &H, slot: &mut bool) -> (bool, bool) {
 
 // A distinct operation permits cancellation. Only a droppable capture set
 // can be supplied. The handler consumes k without executing its body.
-pub effect Gate {
+pub trait Gate {
     fn enter<K: FnOnce(bool) -> bool + Drop + Unconditional>(&self, open: bool, k: K) -> bool;
 }
 
-handler Gate for Flip {
+impl Gate for Flip {
     fn enter<K: FnOnce(bool) -> bool + Drop + Unconditional>(&self, open: bool, k: K) -> bool {
         if open { k(true) } else { false }
     }

@@ -3,7 +3,7 @@ use requests::{Tap, inspect};
 #[derive(Clone, Copy)]
 pub struct Silent;
 
-handler Tap for Silent {
+impl Tap for Silent {
     fn observe(&self, byte: u8) -> u8
         effects {}
     {
@@ -14,7 +14,7 @@ handler Tap for Silent {
 #[derive(Clone, Copy)]
 pub struct Trace;
 
-handler Tap for Trace {
+impl Tap for Trace {
     #[unconfined]
     fn observe(&self, byte: u8) -> u8
         effects { call_on "write" 2 }

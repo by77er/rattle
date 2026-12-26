@@ -1,7 +1,7 @@
 // A successful attempt closes this protocol. The next call requires a fresh handler.
 #![total]
 
-pub effect Attempt {
+pub trait Attempt {
     ghost calls: { Self → ℕ };
     ghost done: { Self → Bool };
 
@@ -25,7 +25,7 @@ pub fn retry<A: Attempt>(a: &mut A, limit: u64) -> (u64, bool)
 {
     let mut n = 0u64;
     while n < limit {
-        let success = perform a.attempt();
+        let success = a.attempt();
         n += 1;
         if success {
             return (n, true);
@@ -40,7 +40,7 @@ pub struct Counter {
     pub threshold: u64,
 }
 
-handler Attempt for Counter {
+impl Attempt for Counter {
     ghost calls = { λ it. it.calls };
     ghost done = { λ it. leb it.threshold it.calls };
 
