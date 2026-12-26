@@ -1,15 +1,29 @@
-# Rattle experiments with algebraic effects
+# Algebraic effects in Rattle
 
-This fork of [Anthropic’s Rattle](https://github.com/anthropics/rattle) explores a question about verified systems programming. Can a library describe the operations it needs in its own vocabulary, while a caller still proves which system calls the executable may make?
+Imagine adding a debug trace to a network parser. In development you want to see each byte on standard error. In production you want the build to fail if the parser can write anything at all to a file descriptor. You’d like to use the same parser in both builds.
 
-The experiment lives in the Rattle compiler. It adds operation declarations, explicit handlers and inferred effect limits. It uses the existing AnTT proof machinery to check those limits. There is no source translation step.
+This fork of [Anthropic’s Rattle](https://github.com/anthropics/rattle) lets a library **ask for an operation**, lets its caller **choose how to handle it**, and checks **what the resulting program is allowed to do**. The parser can say “observe this byte” without knowing anything about Linux. The application can still prove which system calls it permits.
+
+Rattle already had a way to prove limits on what a function does. Even a function that needed no special permissions could require a line like this, with a different number of underscores depending on its arguments.
+
+```rattle
+spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+```
+
+In this fork you can write the same promise directly.
+
+```rattle
+effects {}
+```
+
+The more interesting improvement comes when a function *does* need permissions, and which ones depend on the caller. In many cases you can leave the line out entirely.
 
 > [!WARNING]
-> This is a research prototype. Rattle has not been security audited. Do not use it for deployment or to verify untrusted code.
+> Research prototype. Rattle has not been security audited. Do not use it for deployment or to verify untrusted code.
 
-## One operation, two implementations
+## One request, two handlers
 
-The [request library](rattle/tests/native_effects/requests/src/lib.rt) asks to observe a byte. The operation must return that same byte.
+An **effect** names a family of operations. A **handler** supplies their implementation. Our [smallest example](rattle/tests/native_effects/requests/src/lib.rt) has one operation, `observe`. Its `ensures` clause says the returned byte must equal the input byte.
 
 ```rattle
 #![infer_effects]
@@ -26,36 +40,67 @@ pub fn inspect<H: Tap>(tap: &H, byte: u8) -> u8
 }
 ```
 
-The compiler infers that `inspect` needs the permissions of the chosen handler’s `observe` operation on that byte. The request library never mentions Linux.
+Read `H: Tap` as “any handler that provides Tap.” The caller passes one in as `tap`. The compiler works out that `inspect` needs whatever permissions this particular handler needs to observe this particular byte.
 
-The [adapter library](rattle/tests/native_effects/adapters/src/lib.rt) supplies two handlers. Both must prove the return law.
+Here’s the [production handler and its caller](rattle/tests/native_effects/adapters/src/lib.rt).
 
-| Handler | Written limit | What a caller can rely on |
-| --- | --- | --- |
-| `Silent` | `effects {}` | No restricted operations. Ordinary memory changes are still possible. |
-| `Trace` | `effects { call_on "write" 2 }` | Writes may target standard error. The limit says nothing about how many writes succeed. |
+```rattle
+#[derive(Clone, Copy)]
+pub struct Silent;
 
-The production wrapper promises an empty allowance. Replacing its silent handler with the tracing handler fails a permission proof. Making the silent handler return zero fails a different proof, the operation’s return law. Both changes are [regression tests](rattle/tests/native_effects/variants.sh).
+handler Tap for Silent {
+    fn observe(&self, byte: u8) -> u8
+        effects {}
+    {
+        byte
+    }
+}
 
-## When to write a limit
+pub fn production(byte: u8) -> u8
+    ensures { result ≡ byte }
+    effects {}
+{
+    inspect(&Silent, byte)
+}
+```
 
-Use `#![infer_effects]` once per crate to infer omitted limits on eligible free functions. Existing crates keep their defaults. Ordinary preconditions and postconditions still apply. See [the examples](rattle/tests/native_effects/rows/src/lib.rt) for conditional permissions, repeated requests and descriptor forwarding.
+The same file defines `Trace`. It tries to write the byte to standard error, then returns it. Its limit is `effects { call_on "write" 2 }`. On Linux, file descriptor 2 means standard error.
 
-Write a limit when a change in permissions should break the build. An inferred contract can broaden with its implementation. A caller with a fixed budget can catch that change even when the library still verifies on its own.
+Two [tests](rattle/tests/native_effects/variants.sh) show why the return value and the permission limit are separate promises.
 
-[The inference pass](rattle/compiler/types/src/effects.rt) handles a small fragment of Rattle. It proposes bounds for simple forwarding, expression sequences and Boolean branches. Unsupported eligible bodies require explicit limits. Methods, async functions and custom contracts have separate rules.
+- Replace `&Silent` with `&Trace` in `production`. The byte still comes back unchanged, but the build fails because the caller promised no restricted operations.
+- Make `Silent` return zero. It still performs no I/O, but the build fails because zero needn’t equal the input byte.
 
-## What is verified?
+An empty limit allows ordinary memory changes. It rules out operations Rattle treats as chargeable, including system calls, panic and heap abort. It doesn’t mean that all program state stays unchanged.
 
-The [example program](rattle/tests/native_effects/app/src/main.rt) calls both handlers. Its [guarantee proof](rattle/tests/native_effects/app/proofs/Guarantee.antt) pins the entry point’s allowance to writes on descriptor 2. The executable verdict passed on x86-64 Linux. In one run the program wrote `R` to standard error and exited successfully.
+## When should I write a limit?
 
-Rattle checks program obligations over MIR. Its backend connects those proofs to executable bytes under the [upstream assumptions](rattle/docs/THREAT_MODEL.md). The source-to-MIR translation is trusted. An executable verdict does not prove the modified compiler correct.
+**Infer what a helper needs. Write down what a caller must be able to rely on.**
 
-A second [executable example](rattle/tests/native_effects/retry/src/main.rt) bounds the number of attempts and stops at the first success. Its explicit loop issues a fresh request on each attempt. The [loop invariant](rattle/tests/native_effects/retry/proofs/Invariants.antt) accounts for each call, a property that an effect set alone cannot express.
+Put `#![infer_effects]` at the top of a crate to enable inference for eligible free functions. Here’s a [clock example](rattle/tests/native_effects/rows/src/lib.rt) from the tests.
 
-## Capturing the rest of a block
+```rattle
+pub fn gated<C: Clock>(left: &C, right: &C, enabled: bool) -> u64
+{
+    if enabled { left.millis(); }
+    right.millis()
+}
+```
 
-The [effects library](rattle/effects/src/lib.rt) exports a native Rattle macro. Its first statement names a request. The compiler captures the remaining statements as a move closure and passes it as the final argument to the handler.
+| Input | Permissions the caller needs |
+| --- | --- |
+| `enabled = false` | Read the right clock |
+| `enabled = true` | Read both clocks |
+
+The compiler keeps track of *which clock* is used, even though both have type `C`. A caller that always passes `false` can promise to use only the right clock. Move the left read outside the conditional and the helper’s inferred limit broadens. The caller’s written promise catches the change.
+
+Why opt in? The current pass understands simple forwarding, sequences of expressions and single-level Boolean branches. If it can’t infer an eligible body, it asks for an explicit limit. Enabling that rule globally would break existing crates. Methods, async functions and custom contracts still follow separate rules. There’s no per-function inference marker.
+
+## Who decides what happens after a request?
+
+Normally a handler returns a value and the caller carries on. Sometimes the handler needs to decide whether the caller carries on, or try several replies. The work left after the request is called its **continuation**.
+
+Here’s the body of [a function that updates a borrowed slot](rattle/tests/native_effects/capture/src/main.rt). The `handle!` block marks exactly how much code the handler gets to run.
 
 ```rattle
 handle! {
@@ -66,23 +111,68 @@ handle! {
 }
 ```
 
-In [the executable](rattle/tests/native_effects/capture/src/main.rt), the handler supplies true, then false. The second invocation sees the first write. The handler's bound determines how it may use the captured state.
+The [macro](rattle/effects/src/lib.rt) turns the statements after the request into a closure, a function that remembers the variables it uses. In this example it remembers the exclusive borrow of `slot`. The compiler figures out what to capture. The programmer doesn’t write a frame or clone the stack.
 
-| Bound on the continuation | Example |
+The handler gets that closure as its last argument, called `k`. Here is its body.
+
+```rattle
+let first = k(true);
+let second = k(false);
+(first, second)
+```
+
+Starting with a false slot, the first call returns false and leaves true in the slot. The second returns true and restores false. Both calls use the **same slot**. Copying the entire computation would get this example wrong if it also copied the destination.
+
+The operation’s signature tells the compiler how the handler may use the continuation.
+
+| Bound in the example | What it lets the handler do |
 | --- | --- |
-| `FnOnce` without `Drop` or `Copy` | Consume the continuation on a returning path and invert the answer |
-| `FnOnce + Drop` | Cancel by dropping the frame, or invoke it once |
-| `FnMut + Drop` | Reuse an exclusive loan sequentially |
-| `Fn + Drop` | Explore two replies with a shared configuration |
+| `FnOnce` without `Copy` or `Drop` | Consume the continuation once on a normal return. Trying to call it twice or silently lose it fails. |
+| `FnOnce + Drop` | Call once or cancel by dropping the captured state. |
+| `FnMut + Drop` | Call repeatedly, one call at a time. Each call can see changes left by the previous one. |
+| `Fn + Drop` | Try several replies through shared access, as in the example that reads immutable configuration. |
 
-These examples also require `Unconditional`, which permits invoking the closure without a precondition. The bounds control access. They do not promise that outputs are deterministic or that each branch sees the same snapshot.
+The examples also use `Unconditional`, so a handler can call the closure without first proving a precondition. The compiler [rejects](rattle/tests/native_effects/capture/rejections.sh) using the slot-changing closure where shared access is required.
 
-## Current scope
+The request must come first in the block. Nest another block for another request. The handler is passed explicitly, and the macro cannot reach up the stack and suspend arbitrary callers. See the [continuation study](rattle/tests/native_effects/CONTINUATIONS.md) for that open problem.
 
-Effect declarations use trait machinery, handlers use implementations, and `perform` uses method resolution. The caller supplies the handler explicitly. Ordinary requests return directly. The explicit handle! form captures one lexical suffix. It cannot suspend through arbitrary callers or discover handlers implicitly. A [hand-written replay example](rattle/tests/native_effects/replay/src/lib.rt) proves repeated use of a shared input with a fresh exclusive output borrow on each call. The [continuation study](rattle/tests/native_effects/CONTINUATIONS.md) describes what would need to change in lowering, ownership and cancellation.
+## Does retry need a continuation?
+
+Usually a loop is enough. A read handler can try three times and give the parser one answer. Resuming the parser three times would parse three answers.
+
+Our [retry example](rattle/tests/native_effects/retry/src/main.rt) issues a fresh request on each attempt. The handler keeps a count and records whether it has succeeded.
+
+```rattle
+let mut n = 0u64;
+while n < limit {
+    let success = perform a.attempt();
+    n += 1;
+    if success {
+        return (n, true);
+    }
+}
+(n, false)
+```
+
+An effect limit says which operations may happen. Calling the same operation twice needs the same permission as calling it once. To prove the count, the [loop invariant](rattle/tests/native_effects/retry/proofs/Invariants.antt) ties `n` to the handler’s counter on every iteration. The function stops at the first success. If it returns failure, it has used exactly its budget. A limit of zero needs no attempt permission.
+
+## How the compiler checks it
+
+1. **Parse the request.** The fork uses Rattle’s existing traits for `effect`, implementations for `handler`, and method lookup for ordinary `perform` calls. This keeps the language’s type and borrowing rules in force.
+2. **Work out a candidate limit.** The [inference pass](rattle/compiler/types/src/effects.rt) reads the body and the types of its arguments. It combines permissions, removes duplicates and keeps conditions such as the clock flag.
+3. **Prove the limit.** The [contract generator](rattle/compiler/types/src/effect_limits.rt) turns both written and inferred limits into the same kind of obligation for AnTT, Rattle’s proof assistant. A bad guess still has to pass the checker. Callers use the checked contract without reopening the function body.
+4. **Check the assembled program.** The [example application](rattle/tests/native_effects/app/src/main.rt) uses both byte handlers. Its [entry-point proof](rattle/tests/native_effects/app/proofs/Guarantee.antt) permits writes only to descriptor 2. The executable passed its verdict on x86-64 Linux. We observed one `R` on standard error and exit status 0. The permission alone doesn’t guarantee that a write succeeds.
+
+The seven changed compiler modules passed their theorem and typing checks. That result covers their stated contracts. Rattle’s backend connects proofs about its intermediate code (MIR) to executable bytes under the [upstream assumptions](rattle/docs/THREAT_MODEL.md). Correct translation from source to MIR is still trusted. The development compiler itself has no end-to-end correctness verdict.
 
 ## Try it
 
-Follow [the build instructions and example walkthrough](rattle/tests/native_effects/README.md). Keep a bootstrap compiler in `rattle/build/rattle`. The experimental compiler goes in `rattle/build/effects`.
+Follow the [build and test walkthrough](rattle/tests/native_effects/README.md) from the `rattle/` directory. It keeps the bootstrap compiler at `build/rattle` and the experiment at `build/effects`. After building, run the examples directly.
 
-The [original project overview](UPSTREAM.md), [language guide](rattle/README.md), [AnTT documentation](antt/README.md) and [x86 model](x86-model/README.md) describe the underlying system. See [LICENSE](LICENSE) and [NOTICE](NOTICE) for licensing and attribution.
+```sh
+bazel-bin/tests/native_effects/app/app          # writes R to standard error
+bazel-bin/tests/native_effects/retry/retry      # exits 0 on success
+bazel-bin/tests/native_effects/capture/capture  # exits 0 on success
+```
+
+For background, see the [original project overview](UPSTREAM.md), [Rattle guide](rattle/README.md), [AnTT documentation](antt/README.md) and [x86 model](x86-model/README.md). See [LICENSE](LICENSE) and [NOTICE](NOTICE) for licensing and attribution.
