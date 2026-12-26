@@ -6,7 +6,8 @@ This experiment changes the Rattle parser, type-aware contract generation and pr
 bazel build //compiler/cli/rattle:rattle.effects_dev --jobs=4 --output_groups=default
 install -m755 bazel-bin/compiler/cli/rattle/rattle.effects_dev build/effects
 flag=--//bazel:rattle=//:native_effects
-bazel build "$flag" //tests/native_effects/app //tests/native_effects/rows:inferred_rows //tests/native_effects/frames //tests/native_effects/replay //tests/native_effects/retry
+bazel build "$flag" //tests/native_effects/app //tests/native_effects/rows:inferred_rows //tests/native_effects/frames //tests/native_effects/replay //tests/native_effects/retry //tests/native_effects/capture
+tests/native_effects/capture/rejections.sh
 tests/native_effects/variants.sh "$flag"
 ```
 
@@ -20,6 +21,12 @@ The two stages keep the bootstrap compiler separate from the compiler used for t
 4. [rows](rows/src/lib.rt) exercises receiver unions, repeats, Boolean guards and a variable descriptor. Repeated permissions are idempotent. They cannot express call count, order or liveness.
 
 The contextual words effect, handler and perform build trait, impl and method-call syntax. The supported request form is `perform receiver.operation(args)` with a named receiver. A handler is passed explicitly. Resolution follows ordinary method lookup, so perform does not by itself enforce membership in a distinct class of operations. A reply returns directly. See [continuations](CONTINUATIONS.md) for the additional work needed to capture a caller.
+
+## Lexically delimited capture
+
+[The capture example](capture/src/main.rt) imports the [handle! macro](../../effects/src/lib.rt) from //effects. It consumes the leading request and binds the remaining tokens as a closure. Normal closure inference selects the captured variables. Each handler signature restricts what can be done with the closure. The macro accepts a named handler, a method with positional arguments, and a typed reply binding. Nest another block to delimit a second request. Return and ? inside a suffix return from the closure. Break and continue cannot target a surrounding loop outside the closure. A move capture can transfer ownership even when the handler cancels.
+
+The executable tests ownership, shared and exclusive re-entry, nested delimiters and cancellation. The rejection script checks that calling a one-shot continuation twice, silently losing it, and promising shared access to an exclusive update fail. The runtime checks of returned values are separate from the proof of safety. The macro has no inference rule for its whole block yet, so give that function an explicit limit in an opted-in crate.
 
 ## Authoring contracts
 

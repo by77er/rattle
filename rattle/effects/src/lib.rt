@@ -1,0 +1,13 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! Delimited requests using the compiler's closure capture and borrow checking.
+//! The operation accepts a continuation as its final argument. Quantifying over
+//! K: FnOnce without Copy or Drop requires consumption on normal return.
+//! The request starts the block. Everything after it runs in the continuation,
+//! including any return or ? expression. Start another handle! for another site.
+#[macro_export]
+macro_rules! handle {
+    (let $name:ident : $ty:ty = perform $h:ident . $op:ident ($($arg:expr),*); $($rest:tt)*) => {
+        $h.$op($($arg,)* move |$name: $ty| { $($rest)* })
+    };
+}

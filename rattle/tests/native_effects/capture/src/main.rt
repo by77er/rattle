@@ -1,0 +1,105 @@
+use core::marker::Unconditional;
+use effects::handle;
+
+pub effect Ask {
+    fn ask<K: FnOnce(bool) -> bool + Unconditional>(&self, reply: bool, k: K) -> bool;
+}
+
+#[derive(Clone, Copy)]
+struct Flip;
+
+handler Ask for Flip {
+    fn ask<K: FnOnce(bool) -> bool + Unconditional>(&self, reply: bool, k: K) -> bool {
+        let answer = k(reply);
+        !answer
+    }
+}
+
+fn run<H: Ask>(h: &H, slot: &mut bool, value: bool) -> bool {
+    handle! {
+        let reply: bool = perform h.ask(value);
+        let old = *slot;
+        *slot = reply;
+        old
+    }
+}
+
+// Two possible replies from one decision point. Each evaluation sees the
+// same immutable configuration. The handler observes both returned values.
+pub effect Choice {
+    fn choose<K: Fn(bool) -> bool + Drop + Unconditional>(&self, k: K) -> (bool, bool);
+}
+
+handler Choice for Flip {
+    fn choose<K: Fn(bool) -> bool + Drop + Unconditional>(&self, k: K) -> (bool, bool) {
+        let first = k(false);
+        let second = k(true);
+        (first, second)
+    }
+}
+
+fn explore<H: Choice>(h: &H, config: &bool) -> (bool, bool) {
+    handle! {
+        let branch: bool = perform h.choose();
+        if *config { !branch } else { branch }
+    }
+}
+
+// The continuation keeps an exclusive loan across calls. Re-entering it
+// sequentially exposes the state left by its predecessor.
+pub effect Sequence {
+    fn feed<K: FnMut(bool) -> bool + Drop + Unconditional>(&self, k: K) -> (bool, bool);
+}
+
+handler Sequence for Flip {
+    fn feed<K: FnMut(bool) -> bool + Drop + Unconditional>(&self, mut k: K) -> (bool, bool) {
+        let first = k(true);
+        let second = k(false);
+        (first, second)
+    }
+}
+
+fn advance<H: Sequence>(h: &H, slot: &mut bool) -> (bool, bool) {
+    handle! {
+        let reply: bool = perform h.feed();
+        let previous = *slot;
+        *slot = reply;
+        previous
+    }
+}
+
+// A distinct operation permits cancellation. Only a droppable capture set
+// can be supplied. The handler consumes k without executing its body.
+pub effect Gate {
+    fn enter<K: FnOnce(bool) -> bool + Drop + Unconditional>(&self, open: bool, k: K) -> bool;
+}
+
+handler Gate for Flip {
+    fn enter<K: FnOnce(bool) -> bool + Drop + Unconditional>(&self, open: bool, k: K) -> bool {
+        if open { k(true) } else { false }
+    }
+}
+
+fn guarded<H: Gate + Ask>(h: &H, slot: &mut bool, open: bool) -> bool {
+    handle! {
+        let allowed: bool = perform h.enter(open);
+        handle! {
+            let value: bool = perform h.ask(allowed);
+            *slot = value;
+            !value
+        }
+    }
+}
+
+fn main() -> u8 {
+    let mut slot = false;
+    let result = run(&Flip, &mut slot, true);
+    if !result || !slot { return 1; }
+    let (off, on) = explore(&Flip, &true);
+    if !off || on { return 2; }
+    slot = false;
+    let (first, second) = advance(&Flip, &mut slot);
+    if first || !second || slot { return 3; }
+    if guarded(&Flip, &mut slot, false) || slot { return 4; }
+    if !guarded(&Flip, &mut slot, true) || !slot { 5 } else { 0 }
+}

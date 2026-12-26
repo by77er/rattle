@@ -53,9 +53,33 @@ Rattle checks program obligations over MIR. Its backend connects those proofs to
 
 A second [executable example](rattle/tests/native_effects/retry/src/main.rt) bounds the number of attempts and stops at the first success. Its explicit loop issues a fresh request on each attempt. The [loop invariant](rattle/tests/native_effects/retry/proofs/Invariants.antt) accounts for each call, a property that an effect set alone cannot express.
 
+## Capturing the rest of a block
+
+The [effects library](rattle/effects/src/lib.rt) exports a native Rattle macro. Its first statement names a request. The compiler captures the remaining statements as a move closure and passes it as the final argument to the handler.
+
+```rattle
+handle! {
+    let reply: bool = perform h.feed();
+    let previous = *slot;
+    *slot = reply;
+    previous
+}
+```
+
+In [the executable](rattle/tests/native_effects/capture/src/main.rt), the handler supplies true, then false. The second invocation sees the first write. The handler's bound determines how it may use the captured state.
+
+| Bound on the continuation | Example |
+| --- | --- |
+| `FnOnce` without `Drop` or `Copy` | Consume the continuation on a returning path and invert the answer |
+| `FnOnce + Drop` | Cancel by dropping the frame, or invoke it once |
+| `FnMut + Drop` | Reuse an exclusive loan sequentially |
+| `Fn + Drop` | Explore two replies with a shared configuration |
+
+These examples also require `Unconditional`, which permits invoking the closure without a precondition. The bounds control access. They do not promise that outputs are deterministic or that each branch sees the same snapshot.
+
 ## Current scope
 
-Effect declarations use trait machinery, handlers use implementations, and `perform` uses method resolution. The caller supplies the handler explicitly. Each operation returns directly. General resumable continuations and automatic handler lookup remain open work. A [hand-written replay example](rattle/tests/native_effects/replay/src/lib.rt) proves repeated use of a shared input with a fresh exclusive output borrow on each call. The [continuation study](rattle/tests/native_effects/CONTINUATIONS.md) describes what would need to change in lowering, ownership and cancellation.
+Effect declarations use trait machinery, handlers use implementations, and `perform` uses method resolution. The caller supplies the handler explicitly. Ordinary requests return directly. The explicit handle! form captures one lexical suffix. It cannot suspend through arbitrary callers or discover handlers implicitly. A [hand-written replay example](rattle/tests/native_effects/replay/src/lib.rt) proves repeated use of a shared input with a fresh exclusive output borrow on each call. The [continuation study](rattle/tests/native_effects/CONTINUATIONS.md) describes what would need to change in lowering, ownership and cancellation.
 
 ## Try it
 
