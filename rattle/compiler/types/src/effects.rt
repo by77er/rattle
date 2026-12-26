@@ -1,0 +1,278 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! Propose the argument of limited_to from a small fragment of a function's
+//! body. This is a contract generator. A candidate never discharges a goal.
+//! In particular, resolving an overloaded operator or a destructor may still
+//! leave the ordinary DoesNoMore obligation for the generated limit.
+
+use crate::{Head, ItemRef, KindRef, ParameterRef, Scalar};
+use std::collections::BTreeSet;
+use syntax::{Block, Expr, ExprKind, Function, Literal, Parameter, PatternKind, StatementKind};
+
+/// Use the same source names for both the description and the statement.
+/// Refuse hidden parameters, macros and destructuring here.
+fn names<'a>(function: Function<'a>, arity: usize) -> Option<Vec<&'a str>> {
+    let parameters = function.parameters();
+    if parameters.len() != arity {
+        return None;
+    }
+    let mut names = Vec::new();
+    for i in 0..parameters.len() {
+        let name = match parameters.get(i)? {
+            Parameter::Receiver { name, .. } => name,
+            Parameter::Pattern { pattern, .. } => match pattern.kind() {
+                PatternKind::Path(path) => path.as_ident()?,
+                PatternKind::Binding { name, .. } => name,
+                _ => return None,
+            },
+        };
+        if name.origin() != syntax::Origin::Source || names.contains(&name.as_str()) {
+            return None;
+        }
+        names.push(name.as_str());
+    }
+    Some(names)
+}
+
+fn parameter<'a>(expr: Expr<'a>, names: &[&str]) -> Option<&'a str> {
+    let ExprKind::Path(path) = expr.kind() else {
+        return None;
+    };
+    let name = path.as_ident()?;
+    if name.origin() == syntax::Origin::Source && names.contains(&name.as_str()) {
+        Some(name.as_str())
+    } else {
+        None
+    }
+}
+
+fn parameter_type<'a>(
+    item: ItemRef<'a>,
+    names: &[&str],
+    name: &str,
+) -> Option<crate::TypeRef<'a>> {
+    let KindRef::Function(function) = item.kind() else {
+        return None;
+    };
+    let mut types = function.signature().parameters();
+    for &parameter in names {
+        let ty = types.next()?;
+        if parameter == name {
+            return Some(ty);
+        }
+    }
+    None
+}
+
+/// A unique header witness whose subject is the receiver's type parameter.
+/// Use the trait declaration's name, so an import alias does not change it.
+fn projection(item: ItemRef<'_>, names: &[&str], receiver: &str, method: &str) -> Option<String> {
+    let ty = parameter_type(item, names, receiver)?;
+    let Head::Reference(_) = ty.head() else {
+        return None;
+    };
+    let Head::Parameter(index) = ty.children().next()?.head() else {
+        return None;
+    };
+    let parameters = item.parameters();
+    let ParameterRef::Type(subject) = parameters.get(index as usize)? else {
+        return None;
+    };
+    let mut found = None;
+    for parameter in &parameters {
+        if let ParameterRef::Witness(bound) = parameter
+            && bound.subject.head() == Head::Parameter(index)
+            && bound.binds == 0
+        {
+            for candidate in bound.of.methods() {
+                if candidate.item().name() == method {
+                    if found.is_some() {
+                        return None;
+                    }
+                    let of = bound.of.item().name();
+                    found = Some(format!("{}-{of}.{method}-allows this-call {receiver}", *subject));
+                }
+            }
+        }
+    }
+    found
+}
+
+/// A simple IO forwarding call. Its spelling selects a candidate only.
+/// The resolved callee, including a shadowing module, must meet that limit.
+fn io_call(callee: Expr<'_>, descriptor: Expr<'_>, names: &[&str]) -> Option<String> {
+    let ExprKind::Path(path) = callee.kind() else {
+        return None;
+    };
+    let segments = path.segments();
+    let operation = match segments.len() {
+        2 if segments.get(0)?.name().as_str() == "io" => segments.get(1)?,
+        3 if segments.get(0)?.name().as_str() == "std"
+            && segments.get(1)?.name().as_str() == "io" => segments.get(2)?,
+        _ => return None,
+    };
+    let name = operation.name().as_str();
+    if name != "read" && name != "write" {
+        return None;
+    }
+    let arg = match descriptor.kind() {
+        ExprKind::Literal(token) => {
+            let Literal::Integer { value, .. } = token.value().ok()? else {
+                return None;
+            };
+            format!("{value}")
+        }
+        _ => String::from(parameter(descriptor, names)?),
+    };
+    Some(format!("call_on \"{name}\" {arg}"))
+}
+
+/// Constants, parameter paths, operators and aggregate construction. Any
+/// hidden call still has to be proved quiet. Use a stack for deeply nested ASTs.
+fn quiet(root: Expr<'_>) -> bool {
+    let mut work = vec![root];
+    while let Some(expr) = work.pop() {
+        match expr.kind() {
+            ExprKind::Literal(_) | ExprKind::Path(_) => {}
+            ExprKind::Binary { left, right, .. } => {
+                work.push(left);
+                work.push(right);
+            }
+            ExprKind::Struct { fields, base: None, .. } => {
+                for i in 0..fields.len() {
+                    work.push(fields.element(i).value());
+                }
+            }
+            ExprKind::Tuple(values) | ExprKind::Array(values) => {
+                for i in 0..values.len() {
+                    work.push(values.element(i));
+                }
+            }
+            _ => return false,
+        }
+    }
+    true
+}
+
+fn candidate(item: ItemRef<'_>, names: &[&str], expr: Expr<'_>) -> Option<String> {
+    // The Option constructor around a sample contributes no additional budget.
+    let expr = if let ExprKind::Call { callee, arguments } = expr.kind()
+        && let ExprKind::Path(path) = callee.kind()
+        && path.as_ident().map(|it| it.as_str()) == Some("Some")
+        && arguments.len() == 1
+    {
+        arguments.get(0)?
+    } else {
+        expr
+    };
+    match expr.kind() {
+        ExprKind::MethodCall { receiver, method, arguments } => {
+            let name = parameter(receiver, names)?;
+            let mut projected = projection(item, names, name, method.name().as_str())?;
+            for i in 0..arguments.len() {
+                let argument = parameter(arguments.get(i)?, names)?;
+                projected.push_str(" ");
+                projected.push_str(argument);
+            }
+            Some(projected)
+        }
+        ExprKind::Call { callee, arguments } if arguments.len() == 2 => {
+            parameter(arguments.get(1)?, names)?;
+            io_call(callee, arguments.get(0)?, names)
+        }
+        _ if quiet(expr) => Some(String::from("no_effects")),
+        _ => None,
+    }
+}
+
+
+// Each expression in a branch must be supported. Failing on one statement
+// rejects the entire inference request, even after earlier successes.
+fn branch(
+    item: ItemRef<'_>,
+    names: &[&str],
+    rows: &mut BTreeSet<String>,
+    block: Block<'_>,
+    flag: Option<&str>,
+    expected: &str,
+) -> Option<()> {
+    let statements = block.statements();
+    for i in 0..statements.len() {
+        let StatementKind::Expr { value, .. } = statements.get(i)?.kind() else {
+            return None;
+        };
+        let effect = candidate(item, names, value)?;
+        if effect != "no_effects" {
+            let test = flag?;
+            rows.insert(format!("only_if (Lift ({test} ≡ {expected})) ({effect})"));
+        }
+    }
+    Some(())
+}
+
+fn collect(
+    item: ItemRef<'_>,
+    names: &[&str],
+    block: Block<'_>,
+) -> Option<BTreeSet<String>> {
+    let mut rows = BTreeSet::new();
+    let statements = block.statements();
+    for i in 0..statements.len() {
+        let StatementKind::Expr { value, .. } = statements.get(i)?.kind() else {
+            return None;
+        };
+        if let ExprKind::If { condition, body, otherwise } = value.kind() {
+            if !quiet(condition) {
+                return None;
+            }
+            let flag = parameter(condition, names);
+            if let Some(name) = flag
+                && parameter_type(item, names, name)?.head() != Head::Scalar(Scalar::Bool)
+            {
+                return None;
+            }
+            branch(item, names, &mut rows, body, flag, "true")?;
+            if let Some(other) = otherwise {
+                let ExprKind::Block { block, .. } = other.kind() else {
+                    return None;
+                };
+                branch(item, names, &mut rows, block, flag, "false")?;
+            }
+        } else {
+            let effect = candidate(item, names, value)?;
+            if effect != "no_effects" {
+                rows.insert(effect);
+            }
+        }
+    }
+    Some(rows)
+}
+
+/// Returns a lambda, without its enclosing parentheses. The set normalizes
+/// permissions only. Every call in the original body still runs and is checked.
+pub fn infer(item: ItemRef<'_>, function: Function<'_>, arity: usize) -> Option<String> {
+    let names = names(function, arity)?;
+    let body = syntax::parse_body_text(function.body()?, &mut syntax::Scratch::new()).ok()?;
+    let rows = collect(item, &names, body.block())?;
+    let mut lambda = String::from("λ this-call");
+    for name in names {
+        lambda.push_str(" ");
+        lambda.push_str(name);
+    }
+    lambda.push_str(". ");
+    if rows.is_empty() {
+        lambda.push_str("no_effects");
+    } else {
+        let mut first = true;
+        for effect in &rows {
+            if !first {
+                lambda.push_str(" ∪ ");
+            }
+            first = false;
+            lambda.push_str("(");
+            lambda.push_str(effect.as_str());
+            lambda.push_str(")");
+        }
+    }
+    Some(lambda)
+}

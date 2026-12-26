@@ -1,0 +1,16 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+from Rattle.retry.crate.needs use retry-attempt-success-allowed-goal
+from RattleStatements.Proofs.Effects use only_panics
+from std.Logic use inl
+
+pub retry-attempt-success-allowed {𝓁} : retry-attempt-success-allowed-goal {𝓁}
+retry-attempt-success-allowed g known op bannable does =
+    ((record { lower = omega known.loop-n-test.is },
+      (record { old = known.loop-n.a; new = known.borrow-attempt.new }, does)),
+      only_panics (g.A-Attempt.attempt-allows known.this-call
+        (record { old = known.loop-n.a; new = known.borrow-attempt.new })) _
+        (λ p. inl (inl (_, p))) op bannable does)

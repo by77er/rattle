@@ -1,0 +1,67 @@
+// A successful attempt closes this protocol. The next call requires a fresh handler.
+#![total]
+
+pub effect Attempt {
+    ghost calls: { Self → ℕ };
+    ghost done: { Self → Bool };
+
+    fn attempt(&mut self) -> bool
+        requires open { done self.old ≡ false }
+        requires room { calls self.old < 2 ^ 64 - 1 }
+        ensures counted { calls self.new ≡ calls self.old + 1 }
+        ensures closed { done self.new ≡ result };
+}
+
+/// Returns the number of attempts made and whether the final one succeeded.
+pub fn retry<A: Attempt>(a: &mut A, limit: u64) -> (u64, bool)
+    requires open { A-Attempt.done a.old ≡ false }
+    requires room { A-Attempt.calls a.old + limit < 2 ^ 64 }
+    effects { λ this-call a limit. only_if (Lift (0 < limit)) (at_some _ (A-Attempt.attempt-allows this-call)) }
+    ensures bound { result.0 ≤ limit }
+    ensures counted { A-Attempt.calls a.new ≡ A-Attempt.calls a.old + result.0 }
+    ensures closed { A-Attempt.done a.new ≡ result.1 }
+    ensures exhausted { result.1 ≡ false → result.0 ≡ limit }
+    ensures tried { result.1 ≡ true → 0 < result.0 }
+{
+    let mut n = 0u64;
+    while n < limit {
+        let success = perform a.attempt();
+        n += 1;
+        if success {
+            return (n, true);
+        }
+    }
+    (n, false)
+}
+
+#[derive(Drop)]
+pub struct Counter {
+    pub calls: u64,
+    pub threshold: u64,
+}
+
+handler Attempt for Counter {
+    ghost calls = { λ it. it.calls };
+    ghost done = { λ it. leb it.threshold it.calls };
+
+    fn attempt(&mut self) -> bool
+        effects {}
+    {
+        self.calls += 1;
+        self.calls >= self.threshold
+    }
+}
+
+fn main() -> u8 {
+    let mut counter = Counter { calls: 0, threshold: 3 };
+    let (zero, unexpected) = retry(&mut counter, 0);
+    if zero != 0 || unexpected {
+        return 1;
+    }
+    let (misses, done) = retry(&mut counter, 2);
+    if misses != 2 || done {
+        return 2;
+    }
+    let (hits, closed) = retry(&mut counter, 5);
+    if hits != 1 || !closed { 3 } else { 0 }
+}

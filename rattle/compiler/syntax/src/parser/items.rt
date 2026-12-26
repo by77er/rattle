@@ -13,9 +13,9 @@ ghost {
   from Rattle.syntax.specs.Internal.Productions use
     attribute, attribute_list, attribute_name, attributes, const_item, declaration,
     enum_item, extern_crate, extern_item, file, function, ghost_item, ghost_use, impl_item,
-    impl_types, import, imports_up_to, item, item_list, item_list_end, item_or_broken, items_up_to,
+    impl_keyword, impl_types, import, imports_up_to, item, item_list, item_list_end, item_or_broken, items_up_to,
     modifiers, module_item, plain_function, skip_head, skip_item, skip_to_item, static_item,
-    struct_item, trait_item, type_alias, typed_value, use_item, visibility
+    struct_item, trait_item, trait_keyword, type_alias, typed_value, use_item, visibility
 };
 ghost {
   from Rattle.syntax.specs.Internal.State use
@@ -24,8 +24,8 @@ ghost {
 ghost { from Rattle.syntax.specs.Internal.Tasks use rank };
 ghost {
   from Rattle.syntax.specs.Internal.Tests use
-    at_asm, at_extern_crate, at_ghost_use, at_global_import, at_item, at_macro_item,
-    at_modifier_word, at_restriction
+    at_asm, at_extern_crate, at_ghost_use, at_global_import, at_impl, at_item, at_macro_item,
+    at_modifier_word, at_restriction, at_trait, effect_head, handler_head
 };
 
 use crate::error::Error;
@@ -240,10 +240,56 @@ fn item<'src>(parser: &mut Parser<'src>, tasks: &mut Pending<ItemTask<'src>>)
     declaration(parser, tasks);
 }
 
+// Contextual item heads keep identifiers such as handler and effect! usable.
+fn effect_head(parser: &Parser<'_>) -> bool
+    ensures { result ≡ passes effect_head parser.now }
+{
+    parser.at_word("effect") && parser.second_is(Identifier)
+}
+
+fn handler_head(parser: &Parser<'_>) -> bool
+    ensures { result ≡ passes handler_head parser.now }
+{
+    parser.at_word("handler") && parser.second_is(Identifier)
+}
+
+fn at_trait(parser: &Parser<'_>) -> bool
+    ensures { result ≡ passes at_trait parser.now }
+{
+    parser.at(Trait) || effect_head(parser)
+}
+
+fn at_impl(parser: &Parser<'_>) -> bool
+    ensures { result ≡ passes at_impl parser.now }
+{
+    parser.at(Impl) || handler_head(parser)
+}
+
+fn trait_keyword(parser: &mut Parser<'_>)
+    ensures parses { Parses trait_keyword parser.old parser.new }
+{
+    if effect_head(parser) {
+        parser.skip()
+    } else {
+        parser.expect(Trait)
+    }
+}
+
+fn impl_keyword(parser: &mut Parser<'_>)
+    ensures parses { Parses impl_keyword parser.old parser.new }
+{
+    if handler_head(parser) {
+        parser.skip()
+    } else {
+        parser.expect(Impl)
+    }
+}
+
 fn at_macro_item(parser: &Parser<'_>) -> bool
     ensures { result ≡ passes at_macro_item parser.now }
 {
-    (at_plain_path(parser) && !at_modifier_word(parser) && !at_macro_rules(parser))
+    (at_plain_path(parser) && !at_modifier_word(parser) && !at_macro_rules(parser)
+        && !effect_head(parser) && !handler_head(parser))
         || (parser.at(Pound) && at_hinted_call(parser))
 }
 
@@ -370,9 +416,9 @@ fn declaration<'src>(parser: &mut Parser<'src>, tasks: &mut Pending<ItemTask<'sr
         struct_item(parser);
     } else if parser.at(Enum) {
         enum_item(parser);
-    } else if parser.at(Trait) {
+    } else if at_trait(parser) {
         trait_item(parser, tasks);
-    } else if parser.at(Impl) {
+    } else if at_impl(parser) {
         impl_item(parser, tasks);
     } else if parser.at(TypeKeyword) {
         type_alias(parser);
@@ -468,7 +514,7 @@ fn trait_item<'src>(parser: &mut Parser<'src>, tasks: &mut Pending<ItemTask<'src
     ensures order { KeepsNested parser.old tasks.old parser.new tasks.new }
 {
     let start = parser.mark();
-    parser.expect(Trait);
+    trait_keyword(parser);
     parser.token(Identifier);
     generic_list(parser);
     optional_bounds(parser);
@@ -482,7 +528,7 @@ fn impl_item<'src>(parser: &mut Parser<'src>, tasks: &mut Pending<ItemTask<'src>
     ensures order { KeepsNested parser.old tasks.old parser.new tasks.new }
 {
     let start = parser.mark();
-    parser.expect(Impl);
+    impl_keyword(parser);
     generic_list(parser);
     if parser.at(Bang) || parser.at(Question) {
         parser.keep()

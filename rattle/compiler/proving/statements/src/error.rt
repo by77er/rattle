@@ -39,6 +39,7 @@ pub enum Error {
     GuaranteeTwice,
     DuplicateClauseName,
     UnknownClause,
+    CannotInferEffects,
     SpecNotAlone,
     MisplacedBinder,
     MisplacedSpec,
@@ -174,6 +175,8 @@ impl Error {
             Error::GuaranteeTwice => "this says twice when it ends, or when it may panic",
             Error::DuplicateClauseName =>
                 "two clauses have the same name; a first `ensures` with no name is called `value`",
+            Error::CannotInferEffects =>
+                "cannot infer this function's effects. Write an explicit `effects { ... }` limit",
             Error::UnknownClause => "one of these clauses isn't allowed here",
             Error::SpecNotAlone =>
                 "a `spec` takes the place of every other clause and mark, its crate's and its impls' too; under `#![total]`, add `#[partial]`",

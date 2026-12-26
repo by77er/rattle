@@ -273,6 +273,10 @@ keyword_expr structs =
 unfoldable pub primary : (structs : Bool) → Rule (Ast Sort.expr)
 primary structs =
     when at_prove prove
+    ∣ when (at_word (codes "perform") and second_is Identifier)
+        (is (λ receiver name. Ast.method_call (Ast.named (name_path receiver))
+           (Ast.plain_segment name Ast.nil)) <· any_token · identifier ~ "." · identifier
+           ~ "(" · list expr ")")
     ∣ when at_path (path_expr structs)
     ∣ when at_literal (is Ast.literal · any_token)
     ∣ when (next "_") (is (λ it. Ast.named (name_path it)) · any_token)

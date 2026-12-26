@@ -1,0 +1,46 @@
+// Explicit target for a single suspension. The frame owns an exclusive borrow.
+// No Copy, Drop or public constructor. Each returning path must consume the frame.
+#![total]
+
+pub struct Pending<'a> {
+    slot: &'a mut u8,
+}
+
+pub fn suspend(slot: &mut u8) -> Pending<'_>
+    ensures { result.slot ≡ slot }
+{
+    Pending { slot }
+}
+
+impl<'a> Pending<'a> {
+    pub fn resume(self, reply: u8) -> u8
+        ensures { self.slot.new ≡ reply × result ≡ self.slot.old }
+    {
+        let Pending { slot } = self;
+        let previous = *slot;
+        *slot = reply;
+        previous
+    }
+
+    pub fn cancel(self)
+        ensures { self.slot.new ≡ self.slot.old }
+    {
+        let Pending { slot: _ } = self;
+    }
+}
+
+// The handler observes the resumed computation's result after resume returns.
+pub fn handle(slot: &mut u8, reply: u8, commit: bool) -> bool
+    ensures { commit ≡ true → slot.new ≡ reply }
+    ensures { commit ≡ false → slot.new ≡ slot.old }
+    ensures { result ≡ true → slot.old ≡ reply }
+{
+    let k = suspend(slot);
+    if commit {
+        let returned = k.resume(reply);
+        returned == reply
+    } else {
+        k.cancel();
+        false
+    }
+}

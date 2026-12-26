@@ -70,6 +70,11 @@ pub parser-primaries-from_primary-returns-then-at_prove :
 unfolding primary
 parser-primaries-from_primary-returns-then-at_prove known = (grind_qf, grind)
 
+pub parser-primaries-from_primary-returns-then-second_is :
+    goal.parser-primaries-from_primary-returns-then-second_is-goal
+unfolding primary
+parser-primaries-from_primary-returns-then-second_is known = (grind_qf, grind)
+
 pub parser-primaries-from_primary-returns-then-at_path :
     goal.parser-primaries-from_primary-returns-then-at_path-goal
 unfolding primary

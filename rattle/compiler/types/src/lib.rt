@@ -11,7 +11,9 @@
 #![never_panics]
 
 mod closed;
+pub mod effect_limits;
 mod definition;
+pub mod effects;
 mod family;
 mod full_name;
 mod handles;

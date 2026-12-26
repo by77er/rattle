@@ -21,6 +21,7 @@ rattle_library(
         "//compiler/limits",
         "//compiler/pool",
         "//compiler/pool/parallel",
+        "//compiler/syntax",
         "//library/std",
     ],
 )

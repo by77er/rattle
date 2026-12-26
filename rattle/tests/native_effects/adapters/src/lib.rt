@@ -1,0 +1,44 @@
+use requests::{Tap, inspect};
+
+#[derive(Clone, Copy)]
+pub struct Silent;
+
+handler Tap for Silent {
+    fn observe(&self, byte: u8) -> u8
+        effects {}
+    {
+        byte
+    }
+}
+
+#[derive(Clone, Copy)]
+pub struct Trace;
+
+handler Tap for Trace {
+    #[unconfined]
+    fn observe(&self, byte: u8) -> u8
+        effects { call_on "write" 2 }
+    {
+        let payload = [byte];
+        match std::io::write(2, &payload) {
+            Ok(_) => (),
+            Err(_) => (),
+        };
+        byte
+    }
+}
+
+pub fn production(byte: u8) -> u8
+    ensures { result ≡ byte }
+    effects {}
+{
+    inspect(&Silent, byte)
+}
+
+#[unconfined]
+pub fn debug(byte: u8) -> u8
+    ensures { result ≡ byte }
+    effects { call_on "write" 2 }
+{
+    inspect(&Trace, byte)
+}

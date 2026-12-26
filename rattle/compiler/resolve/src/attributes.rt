@@ -101,7 +101,7 @@ pub(crate) fn check_marks_agree(attributes: Attributes<'_>) -> Outcome<()> {
 pub(crate) fn check_on_crate(attribute: Attribute<'_>, is_rs: bool) -> Outcome<()> {
     match attribute.name().as_str() {
         "total" if is_for_derives(attribute) => Ok(()),
-        "never_panics" | "total" => check_mark(attribute, true),
+        "never_panics" | "total" | "infer_effects" => check_mark(attribute, true),
         "no_std" if is_rs && is_bare(attribute) => Ok(()),
         _ => refuse_inner(attribute),
     }

@@ -155,6 +155,7 @@ pub fn modules<'a>(
                 file: it.file,
                 crate_is_total: marks.is_total,
                 crate_never_panics: marks.never_panics,
+                crate_infer_effects: marks.infer_effects,
                 crate_is_unconfined: marks.is_unconfined,
                 specified: &summaries.specified,
                 choices: &choices,

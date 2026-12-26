@@ -1,0 +1,7 @@
+load("//bazel:rules.bzl", "rattle_library")
+
+rattle_library(
+    name = "adapters",
+    visibility = ["//tests/native_effects:__subpackages__"],
+    deps = ["//tests/native_effects/requests", "//library/std"],
+)

@@ -1,0 +1,14 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Rattle.replay.crate.given use repeat-given
+from RattleGenerated.Prelude use cond, eqb, ◌-◌, ◌<◌, ◌≤◌, ◌≡◌
+
+abbrev pub repeat {𝓁} : repeat-given {𝓁, _}
+repeat = record {
+  loop-i = λ now.
+    (now.i ≤ now.count) × (now.hits ≤ now.i)
+    × (now.i ≡ 0 → now.slot.old ≡ now.args.slot.old)
+    × (0 < now.i → now.slot.old ≡ now.input.now)
+    × (now.hits ≡ cond (eqb now.args.slot.old now.input.now) now.i (now.i - 1));
+  loop-i-measure = λ now. now.count - now.i;
+}

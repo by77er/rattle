@@ -89,26 +89,26 @@ parser-items-declaration-returns-clause-plans known = elim known.if-at.branch [
       | inl way_3 ↦
           bridge.but known.args.tasks.new
             (simp way_3.end-tasks (finished declaration grind_qf, refl))
-      | inr way_3 ↦ elim way_3.if-at-else-at-3.branch [
+      | inr way_3 ↦ elim way_3.if-at_trait.branch [
         | inl way_4 ↦ preceded declaration way_4.trait_item.ensures.plans grind_qf grind_qf
-        | inr way_4 ↦ elim way_4.if-at-else-at-4.branch [
+        | inr way_4 ↦ elim way_4.if-at_impl.branch [
           | inl way_5 ↦ preceded declaration way_5.impl_item.ensures.plans grind_qf grind_qf
-          | inr way_5 ↦ elim way_5.if-at-else-at-5.branch [
+          | inr way_5 ↦ elim way_5.if-at-else-at_impl.branch [
             | inl way_6 ↦
                 bridge.but known.args.tasks.new
                   (simp way_6.end-tasks (finished declaration grind_qf, refl))
-            | inr way_6 ↦ elim way_6.if-at-else-at-6.branch [
+            | inr way_6 ↦ elim way_6.if-at-else-at-3.branch [
               | inl way_7 ↦ rw way_7.end-tasks (finished declaration grind_qf)
-              | inr way_7 ↦ elim way_7.if-at-else-at-7.branch [
+              | inr way_7 ↦ elim way_7.if-at-else-at-4.branch [
                 | inl way_8 ↦ rw way_8.end-tasks (finished declaration grind_qf)
-                | inr way_8 ↦ elim way_8.if-at-else-at-8.branch [
+                | inr way_8 ↦ elim way_8.if-at-else-at-5.branch [
                   | inl way_9 ↦
                       preceded declaration way_9.module_item.ensures.plans grind_qf grind_qf
                   | inr way_9 ↦ elim way_9.if-at_ghost_use.branch [
                     | inl way_10 ↦ rw way_10.end-tasks (finished declaration grind_qf)
                     | inr way_10 ↦ elim way_10.if-at-else-at_ghost_use.branch [
                       | inl way_11 ↦ rw way_11.end-tasks (finished declaration grind_qf)
-                      | inr way_11 ↦ elim way_11.if-at-else-at-9.branch [
+                      | inr way_11 ↦ elim way_11.if-at-else-at-6.branch [
                         | inl way_12 ↦ rw way_12.end-tasks (finished declaration grind_qf)
                         | inr way_12 ↦ elim way_12.if-at_extern_crate.branch [
                           | inl way_13 ↦ rw way_13.end-tasks (finished declaration grind_qf)
@@ -197,7 +197,7 @@ parser-items-impl_item-returns-clause-plans known =
         (known.eat.ensures.found, known.eat.ensures.parses.0.4, known.if-eat.branch) in
     let first =
       known.generic_list.ensures.value.0.4
-      ∙ ap (generic_list unlimited) known.expect.ensures.parses.0.4 in
+      ∙ ap (generic_list unlimited) known.impl_keyword.ensures.parses.0.4 in
     let typed = third ∙ ap (impl_types unlimited) (second ∙ ap (polarity unlimited) first) in
     let head =
       known.where_clause.ensures.value.0.4
@@ -212,7 +212,7 @@ pub parser-items-impl_item-returns-clause-order :
     goal.parser-items-impl_item-returns-clause-order-goal
 parser-items-impl_item-returns-clause-order known =
     let first : GoesOn known.args.parser.old known.borrow-generic_list.new =
-      grind only (known.expect.ensures.parses, known.generic_list.ensures.value) in
+      grind only (known.impl_keyword.ensures.parses, known.generic_list.ensures.value) in
     let second : GoesOn known.borrow-generic_list.new (known).after-if-at.parser =
       grind only ((known).after-if-at.branch, (known).after-if-at.branch) in
     let third : GoesOn (known).after-if-at.parser known.borrow-impl_types.new =

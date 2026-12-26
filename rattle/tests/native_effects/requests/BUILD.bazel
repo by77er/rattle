@@ -1,0 +1,6 @@
+load("//bazel:rules.bzl", "rattle_library")
+
+rattle_library(
+    name = "requests",
+    visibility = ["//tests/native_effects:__subpackages__"],
+)

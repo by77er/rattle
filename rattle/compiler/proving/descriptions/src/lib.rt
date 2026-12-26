@@ -103,6 +103,7 @@ pub struct Written<'a> {
     /// The crate's `#![total]` and `#![never_panics]`, and what its dialect implies.
     pub crate_is_total: bool,
     pub crate_never_panics: bool,
+    pub crate_infer_effects: bool,
     pub crate_is_unconfined: bool,
     /// The ghost members that the crate's `specs/Impls.antt` gives.
     pub specified: &'a BTreeSet<Name>,
@@ -158,6 +159,12 @@ impl<'a> Written<'a> {
     /// Its first line is at column 0 wherever it is in the file, so it means what its text alone does.
     fn snippet(&self, text: syntax::Term<'_>) -> Term {
         self.seeing_constants(text.as_str(), self.snippet_over_types(text))
+    }
+
+    /// Keep errors on a generated AnTT term attached to its source clause.
+    fn expanded_snippet(&self, text: &str, span: Span) -> Term {
+        let snippet = Snippet::new(text, 0, Location::new(self.file, span));
+        self.seeing_constants(text, Term::Snippet(snippet.naming_level(self.level())))
     }
 
     /// The same, where no const parameter is in scope.

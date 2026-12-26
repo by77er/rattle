@@ -528,6 +528,7 @@ pub fn state_constant(
     let marks = crate::summary::Marks {
         is_total: true,
         derives_are_total: true,
+        infer_effects: false,
         never_panics: true,
         is_unconfined,
     };
@@ -782,7 +783,7 @@ impl<'a> Written<'a> {
         ))
     }
 
-    fn snippet_at(&self, text: &str, column: usize, span: Span) -> Term {
+    pub(crate) fn snippet_at(&self, text: &str, column: usize, span: Span) -> Term {
         let snippet = self.as_written(text, column, span);
         drafts::seeing_constants(self.item.get().generics(), text, snippet)
     }

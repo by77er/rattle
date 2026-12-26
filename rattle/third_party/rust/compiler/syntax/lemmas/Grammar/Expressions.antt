@@ -27,7 +27,7 @@ from Rattle.syntax.specs.Lemmas.Grammar.Types use
     alternative, binary, block_like, borrow_access, const_or_mut, expression, path, pattern,
     result_type, segment, ty
 from Rattle.syntax.specs.Lookahead use
-    at, at_list_end, at_word, closure_is_second, holds, non, second_is, starts_braced_call, ◌and◌,
+    after_token, at, at_list_end, at_word, closure_is_second, holds, non, second_is, starts_braced_call, ◌and◌,
     ◌or◌
 use Rattle.syntax.specs.Notation as N
 from Rattle.syntax.specs.Notation use ◌<·◌
@@ -709,6 +709,9 @@ keyword_expression structs =
 abbrev primary_steps : (structs : Bool) → Rule
 primary_steps structs =
     at_prove ⇒ prove
+    ∣ at_word (codes "perform") and second_is Identifier ⇒
+        skip >> marked (λ start. token Identifier >> expect Dot >> token Identifier
+          >> (at OpenParen ⇒ expression_list CloseParen >> close start Form.MethodCall ∣ fail))
     ∣ at_path ⇒ path_expression structs
     ∣ at_literal or at Underscore ⇒ keep
     ∣ at OpenParen ⇒ tuple
@@ -720,10 +723,10 @@ primary_steps structs =
 
 primary_gives : (structs : Bool) → Gives (primary_steps structs) as_an_expr (G.primary structs)
 unfolding G.primary
-primary_gives structs cx text = grind_qf
+primary_gives structs cx text = grind_qf (name_is_no_other (after_token text))
 
 pub primary_agrees : (structs : Bool) → Agrees (M.primary structs) as_an_expr (G.primary structs)
-unfolding same_steps M.primary M.prove M.tuple M.expression M.array
+unfolding same_steps M.primary M.prove M.tuple M.expression M.array M.expression_list S.close
 primary_agrees structs =
     by_steps (primary_steps structs) as_an_expr (G.primary structs) (primary_gives structs)
 
@@ -733,7 +736,7 @@ primary_fitting structs text before = grind_qf
 
 pub primary_makes :
     (structs : Bool) (cx : Context) → Makes (M.primary structs cx.deeper) (one_of Sort.expr)
-unfolding same_steps M.primary M.prove M.tuple M.expression M.array
+unfolding same_steps M.primary M.prove M.tuple M.expression M.array M.expression_list S.close
 primary_makes structs =
     by_fitting (primary_steps structs) (one_of Sort.expr) (primary_fitting structs)
 

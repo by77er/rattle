@@ -281,6 +281,9 @@ pub primary : (structs : Bool) → Tame Start.defers (M.primary structs)
 unfolding M.primary
 primary structs =
     at_prove ⇒ prove
+    ∣ at_word (codes "perform") and second_is Identifier ⇒
+        skip >> marked (λ start. token Identifier >> expect Dot >> token Identifier
+          >> (at OpenParen ⇒ expression_list CloseParen >> close start Form.MethodCall ∣ fail))
     ∣ at_path ⇒ path_expression structs
     ∣ at_literal or at Underscore ⇒ keep
     ∣ at OpenParen ⇒ tuple

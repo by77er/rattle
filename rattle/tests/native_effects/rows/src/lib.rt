@@ -1,0 +1,60 @@
+#![infer_effects]
+
+pub trait Clock {
+    fn millis(&self) -> u64;
+}
+
+pub fn both<C: Clock>(left: &C, right: &C) -> u64
+{
+    left.millis();
+    right.millis()
+}
+
+pub fn twice<C: Clock>(clock: &C) -> u64
+{
+    clock.millis();
+    clock.millis()
+}
+
+pub fn gated<C: Clock>(left: &C, right: &C, enabled: bool) -> u64
+{
+    if enabled { left.millis(); }
+    right.millis()
+}
+
+pub fn choose<C: Clock>(left: &C, right: &C, enabled: bool) -> u64 {
+    if enabled { left.millis() } else { right.millis() }
+}
+
+// Even after a repeated request, callers need one permission for this receiver.
+pub fn permit_twice<C: Clock>(clock: &C) -> u64
+    effects { λ this-call clock. C-Clock.millis-allows this-call clock }
+{
+    twice(clock)
+}
+
+// A false guard removes only the first requirement.
+pub fn bypass<C: Clock>(left: &C, right: &C) -> u64
+    effects { λ this-call left right. C-Clock.millis-allows this-call right }
+{
+    gated(left, right, false)
+}
+
+// Whichever branch the caller selects, the other receiver is outside the budget.
+pub fn choose_left<C: Clock>(left: &C, right: &C) -> u64
+    effects { λ this-call left right. C-Clock.millis-allows this-call left }
+{
+    choose(left, right, true)
+}
+
+#[unconfined]
+pub fn write(file: u32, bytes: &[u8]) -> Result<usize, std::io::Errno> {
+    std::io::write(file, bytes)
+}
+
+#[unconfined]
+pub fn stderr(bytes: &[u8]) -> Result<usize, std::io::Errno>
+    effects { call_on "write" 2 }
+{
+    write(2, bytes)
+}

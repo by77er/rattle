@@ -1,0 +1,54 @@
+// A hand-written replayable frame. Only a shared input survives between calls.
+// Each invocation borrows its destination exclusively for that call alone.
+#![total]
+
+#[derive(Clone, Copy)]
+pub struct Replay<'a> {
+    input: &'a u8,
+}
+
+impl<'a> Replay<'a> {
+    pub fn resume(self, slot: &mut u8, use_input: bool, reply: u8) -> u8
+        effects {}
+        ensures { result ≡ slot.old }
+        ensures { slot.new ≡ cond use_input self.input.now reply }
+    {
+        let previous = *slot;
+        *slot = if use_input { *self.input } else { reply };
+        previous
+    }
+}
+
+// The second call observes the first write through a fresh reborrow.
+pub fn twice(input: &u8, slot: &mut u8, reply: u8) -> (u8, u8)
+    effects {}
+    ensures { result.0 ≡ slot.old }
+    ensures { result.1 ≡ input.now }
+    ensures { slot.new ≡ reply }
+{
+    let frame = Replay { input };
+    let first = frame.resume(slot, true, reply);
+    let second = frame.resume(slot, false, reply);
+    (first, second)
+}
+
+// Reuse one frame for a run-time count. Count the calls that found the
+// requested value already present. Only the first call can miss.
+pub fn repeat(input: &u8, slot: &mut u8, count: usize) -> usize
+    effects {}
+    ensures { count ≡ 0 → slot.new ≡ slot.old }
+    ensures { 0 < count → slot.new ≡ input.now }
+    ensures { result ≡ cond (eqb slot.old input.now) count (count - 1) }
+{
+    let frame = Replay { input };
+    let mut hits = 0usize;
+    let mut i = 0usize;
+    while i < count {
+        let previous = frame.resume(slot, true, 0);
+        if previous == *input {
+            hits += 1;
+        }
+        i += 1;
+    }
+    hits
+}

@@ -190,7 +190,12 @@ fn check_function(item: ItemRef<'_>, function: syntax::Function<'_>) -> Result<(
         let (text, is_spec) = (clause.text().as_str(), clause.keyword().as_str() == "spec");
 
         let is_bound = if kind_of(&clause).as_str() == LIMIT {
-            each_binds(&antt::arguments(text, "limited_to", 0), 1, &names)
+            if clause.keyword().as_str() == "effects" {
+                let expanded = types::effect_limits::expand(names.len(), text);
+                each_binds(&antt::arguments(expanded.as_str(), "limited_to", 0), 1, &names)
+            } else {
+                each_binds(&antt::arguments(text, "limited_to", 0), 1, &names)
+            }
         } else if kind_of(&clause).as_str() == BESIDE {
             each_binds(&antt::arguments(text, "partial", 0), 1, &names)
                 && each_binds(&antt::arguments(text, "total", 0), 1, &names)

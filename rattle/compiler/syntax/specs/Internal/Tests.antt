@@ -55,6 +55,7 @@ abbrev pub at_clause_word : Test
 at_clause_word =
     at_word (codes "always")
     or at_word (codes "canceled")
+    or at_word (codes "effects")
     or at_word (codes "panics_only_if")
     or at_word (codes "spec")
     or at_word (codes "total_if")
@@ -197,9 +198,22 @@ at_input_name = (at Identifier or at Underscore) and second_is Colon
 abbrev pub at_receiver : Test
 at_receiver = at Lifetime or at_pin or at SelfValue or at Mut and second_is SelfValue
 
+abbrev pub effect_head : Test
+effect_head = at_word (codes "effect") and second_is Identifier
+
+abbrev pub handler_head : Test
+handler_head = at_word (codes "handler") and second_is Identifier
+
+abbrev pub at_trait : Test
+at_trait = at Trait or effect_head
+
+abbrev pub at_impl : Test
+at_impl = at Impl or handler_head
+
 abbrev pub at_macro_item : Test
 at_macro_item =
-    at_plain_path and non at_modifier_word and non at_macro_rules or at Pound and at_hinted_call
+    at_plain_path and non at_modifier_word and non at_macro_rules and non effect_head and non handler_head
+    or at Pound and at_hinted_call
 
 abbrev pub at_ghost_use : Test
 at_ghost_use = at Ghost and second_is OpenBrace

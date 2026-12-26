@@ -51,6 +51,19 @@ pub(super) fn from_primary(parser: &mut Parser<'_>, lowest: u8, structs: bool)
         prove(parser);
         return after_primary(parser, start, lowest, structs);
     }
+    // An explicit request uses ordinary method resolution and borrowing.
+    // Require the operation and its argument list, even for nullary requests.
+    if parser.at_word("perform") && parser.second_is(Identifier) {
+        parser.skip();
+        let receiver = parser.mark();
+        parser.token(Identifier);
+        parser.expect(Dot);
+        parser.token(Identifier);
+        return parser.later(&[
+            Task::MethodArguments(receiver),
+            Task::Suffixes(start, lowest, structs, MAX_FILE_BYTES),
+        ]);
+    }
     if at_path(parser) {
         return from_path(parser, lowest, structs);
     }

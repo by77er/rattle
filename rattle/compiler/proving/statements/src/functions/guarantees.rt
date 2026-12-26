@@ -195,8 +195,8 @@ impl<'w, 'a> Function<'w, 'a> {
     pub(super) fn define_limit(&mut self, stated: &mut Stated) -> Result<(), Error>
         panics_only_if { AnttMayPanic }
     {
-        if let Some(text) = limit_of(self.written.syntax) {
-            self.define_written_limit(stated, text)?;
+        if self.summary.implicit_limit() || limit_of(self.written.syntax).is_some() {
+            self.define_written_limit(stated)?;
         }
         let has_both = self.limits_panics_apart();
         if has_both {
@@ -237,7 +237,7 @@ impl<'w, 'a> Function<'w, 'a> {
         panics_only_if { AnttMayPanic }
     {
         let (written, summary) = (self.written, self.summary);
-        if limit_of(written.syntax).is_some() {
+        if summary.implicit_limit() || limit_of(written.syntax).is_some() {
             return Ok(Some(self.narrowed_limit()?));
         }
         if summary.has_limit && spec_beside(written.syntax).is_some() {
@@ -260,15 +260,18 @@ impl<'w, 'a> Function<'w, 'a> {
     }
 
     /// antt checks that the spec is `λ run. limited_to allows this-clauses run` at this `allows`.
-    fn define_written_limit(
-        &mut self,
-        stated: &mut Stated,
-        text: syntax::Term<'_>,
-    ) -> Result<(), Error> {
+    fn define_written_limit(&mut self, stated: &mut Stated) -> Result<(), Error> {
         let binders = self.terms.bind(Selection::Plain, 0)?;
         let (ghosts, names) = self.ghosts_of_guarantees(binders.len())?;
 
-        let mut text = self.written.snippet(text);
+        let syntax = self.written.syntax;
+        let expanded = crate::clauses::expanded_limit(syntax, self.header, self.summary.implicit_limit())
+            .ok_or(Error::CannotInferEffects)?;
+        let span = match limit_of(syntax) {
+            Some(text) => text.span(),
+            None => syntax.ok_or(Error::CannotInferEffects)?.span(),
+        };
+        let mut text = self.written.snippet_at(expanded.as_str(), 0, span);
         for name in ["this-clauses", "limited_to", "_", "_", "_"] {
             text = Term::lambda(name, text);
         }

@@ -1,0 +1,65 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! Native effects clauses share the ordinary contract checker's limit representation.
+//! Only the AnTT term is constructed here. Rattle source and the function body are untouched.
+
+use crate::ItemRef;
+
+/// Translate an unnamed effects clause into the exact term checked for a written limit.
+/// An empty row or a constant predicate ignores the call and all arguments, including
+/// the hidden caller location. An explicit lambda can depend on each argument.
+pub fn expand(arity: usize, source: &str) -> String {
+    let text = source.trim();
+    let limit = if text.starts_with("λ") {
+        String::from(text)
+    } else {
+        let mut binders = String::from("λ _");
+        for _ in 0..arity {
+            binders.push_str(" _");
+        }
+        let predicate = if text.is_empty() { "no_effects" } else { text };
+        format!("{binders}. {predicate}")
+    };
+    format!("λ run. limited_to ({limit}) this-clauses run")
+}
+
+pub fn inferred(
+    item: ItemRef<'_>,
+    function: syntax::Function<'_>,
+    arity: usize,
+) -> Option<String> {
+    Some(expand(arity, crate::effects::infer(item, function, arity)?.as_str()))
+}
+
+/// A crate-wide default affects ordinary free functions only. In particular,
+/// do not synthesize a limit in place of a written spec, a trait's promise,
+/// an async contract or a method that the compiler supplied.
+pub fn eligible(item: syntax::Item<'_>, header: crate::FunctionRef<'_>) -> bool {
+    if !matches!(header.owner(), crate::OwnerRef::Module)
+        || item.is_async()
+        || header.get().is_asm()
+        || header.item().get().is_foreign_function()
+    {
+        return false;
+    }
+    let syntax::ItemKind::Function(function) = item.kind() else {
+        return false;
+    };
+    let attrs = item.attributes();
+    for index in 0..attrs.len() {
+        if matches!(attrs.element(index).name().as_str(), "total" | "never_panics") {
+            return false;
+        }
+    }
+    let clauses = function.clauses();
+    for index in 0..clauses.len() {
+        let clause = clauses.element(index);
+        if !matches!(clause.keyword().as_str(), "requires" | "ensures")
+            || clause.has_star()
+            || clause.name().is_some_and(|name| name.as_str() == "io")
+        {
+            return false;
+        }
+    }
+    function.body().is_some()
+}

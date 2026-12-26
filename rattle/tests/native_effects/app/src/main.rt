@@ -1,0 +1,7 @@
+#[unconfined]
+fn main() -> u8
+    effects { call_on "write" 2 }
+{
+    let b = adapters::production(b'R');
+    if adapters::debug(b) == b { 0 } else { 1 }
+}

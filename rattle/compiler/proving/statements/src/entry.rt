@@ -124,7 +124,7 @@ pub(crate) fn define_claim(written: &Written<'_>, summary: &Summary, stated: &mu
             },
         )
         .with("detaches", quote_bool(!summary.may_be_total))
-        .with("limit", optional_limit(written));
+        .with("limit", optional_limit(written, summary));
     written.define(
         stated,
         Library::Contracts,
@@ -139,7 +139,7 @@ pub(crate) fn define_claim(written: &Written<'_>, summary: &Summary, stated: &mu
     let wanted = Named::new()
         .with("is_total", quote_bool(summary.may_be_total))
         .with("may_panic", may_panic(written, summary))
-        .with("limit", optional_limit(written));
+        .with("limit", optional_limit(written, summary));
     let claim = Named::new()
         .with("id", quote_id(written.item.id()))
         .with("wanted", wanted.into_record())
@@ -182,8 +182,8 @@ pub(crate) fn define_claim(written: &Written<'_>, summary: &Summary, stated: &mu
     );
 }
 
-fn optional_limit(written: &Written<'_>) -> Term {
-    if crate::clauses::limit_of(written.syntax).is_some() {
+fn optional_limit(written: &Written<'_>, summary: &Summary) -> Term {
+    if summary.implicit_limit() || crate::clauses::limit_of(written.syntax).is_some() {
         quote::some(Library::Contracts.cite(written.item.path(), "limit"))
     } else {
         quote::none()

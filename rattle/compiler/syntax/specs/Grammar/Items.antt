@@ -145,10 +145,16 @@ any_import =
 abbrev pub members : Rule (Ast (Sort.many Sort.item))
 members = λ inner. inner.members
 
+abbrev pub effect_head : Test
+effect_head = at_word (codes "effect") and second_is Identifier
+
+abbrev pub handler_head : Test
+handler_head = at_word (codes "handler") and second_is Identifier
+
 unfoldable pub impl : Rule (Ast Sort.declaration)
 impl =
     is Ast.impl_item
-      ~ "impl"
+      <· (when handler_head any_token ∣ token (next "impl"))
       · generics
       · (when (next "!" or next "?") (is Some · its_kind) ∣ is None)
     >>= λ head.
@@ -194,8 +200,10 @@ declaration =
     "fn" ⇒ function None
     ∣ "struct" ⇒ struct
     ∣ "enum" ⇒ is Ast.enum_item · identifier · generics · predicates ~ "{" · list variant "}"
-    ∣ "trait" ⇒ is Ast.trait_item · identifier · generics · maybe_bounds · predicates · members
-    ∣ when (next "impl") impl
+    ∣ when (next "trait" or effect_head) (
+        is Ast.trait_item <· (when effect_head any_token ∣ token (next "trait"))
+          · identifier · generics · maybe_bounds · predicates · members)
+    ∣ when (next "impl" or handler_head) impl
     ∣ "type" ⇒ is Ast.type_alias
         · identifier
         · generics
@@ -240,7 +248,7 @@ item =
     when (next "#" and second "!")
       (is (Ast.declared Ast.nil Ast.private no_modifiers) · (is Ast.inner_attribute · attribute))
     ∣ when
-        (at_plain_path and non at_modifier_word and non at_macro_rules
+        (at_plain_path and non at_modifier_word and non at_macro_rules and non effect_head and non handler_head
           or next "#" and at_hinted_call)
         (is (Ast.declared Ast.nil Ast.private no_modifiers)
           · (is Ast.macro_item · hinted (path false) ~ "!" · item_group))

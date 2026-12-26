@@ -56,13 +56,39 @@ fn is_special(clause: &Clause<'_>) -> bool {
 /// `spec { λ run. limited_to allows this-clauses run }`, which may stand beside other clauses.
 pub(crate) fn is_limit(clause: &Clause<'_>) -> bool {
     !clause.has_star()
-        && clause.keyword().as_str() == "spec"
         && clause.name().is_none()
-        && syntax::antt_mentions(clause.text().as_str().as_bytes(), "this-clauses".as_bytes())
+        && (clause.keyword().as_str() == "effects"
+            || clause.keyword().as_str() == "spec"
+                && syntax::antt_mentions(clause.text().as_str().as_bytes(), "this-clauses".as_bytes()))
 }
 
 pub(crate) fn limit_of<'a>(item: Option<syntax::Item<'a>>) -> Option<syntax::Term<'a>> {
     Some(all_clauses(item).iter().find(|it| is_limit(it))?.text())
+}
+
+impl crate::Summary {
+    pub(crate) fn implicit_limit(&self) -> bool {
+        self.has_limit && self.written.iter().any(|part| part.as_str() == "infer_effects")
+    }
+}
+
+/// The same term feeds the exported summary and the checked contract.
+pub(crate) fn expanded_limit(
+    item: Option<syntax::Item<'_>>,
+    function: types::FunctionRef<'_>,
+    implicit: bool,
+) -> Option<String> {
+    let arity = crate::callable::parameter_count(function);
+    if implicit {
+        return types::effect_limits::inferred(function.item(), function_of(item)?, arity);
+    }
+    let clause = all_clauses(item).into_iter().find(|it| is_limit(it))?;
+    let source = clause.text().as_str();
+    if clause.keyword().as_str() == "effects" {
+        Some(types::effect_limits::expand(arity, source))
+    } else {
+        Some(String::from(source))
+    }
 }
 
 /// `spec { λ run. .. requires run ensures }`, which names the other clauses.
@@ -138,7 +164,12 @@ pub(crate) fn check_keywords(item: Option<syntax::Item<'_>>) -> Result<(), Error
     let mut special = Vec::new();
     for clause in all_clauses(item) {
         let keyword = clause.keyword().as_str();
-        let key = (keyword, clause.name().map_or("", |name| name.as_str()));
+        // A shorthand limit and a written spec occupy the same slot.
+        let key = if is_limit(&clause) {
+            ("spec", "")
+        } else {
+            (keyword, clause.name().map_or("", |name| name.as_str()))
+        };
 
         if special.contains(&key) {
             return Err(Error::DuplicateClauseName);

@@ -81,6 +81,7 @@ pub struct Clauses<'a> {
     pub parameters: Vec<&'a str>,
     /// Each with its kind.
     all: Vec<(String, Clause<'a>)>,
+    expanded_limit: Option<(String, base::Span)>,
 }
 
 impl<'a> Clauses<'a> {
@@ -99,6 +100,7 @@ impl<'a> Clauses<'a> {
             parameter_types,
             parameters: vec!["_"; count],
             all: Vec::new(),
+            expanded_limit: None,
         };
 
         // A derived function's syntax is its type's, and a future's or a closure's method's is its function's.
@@ -123,6 +125,19 @@ impl<'a> Clauses<'a> {
         }
         clauses.parameters = names;
 
+        if written.crate_infer_effects
+            && types::effect_limits::eligible(written.syntax, clauses.function)
+        {
+            let expanded = types::effect_limits::inferred(written.item, function, count)
+                .ok_or(Error::NoPlace)?;
+            if !is_just_a_limit(expanded.as_str())
+                || misplaces_a_name(expanded.as_str(), &clauses.parameters)
+            {
+                return Err(Error::AmbiguousName);
+            }
+            clauses.expanded_limit = Some((expanded, written.syntax.span()));
+        }
+
         let listed = function.clauses();
         for index in 0..listed.len() {
             let clause = listed.element(index);
@@ -132,12 +147,19 @@ impl<'a> Clauses<'a> {
             {
                 return Err(Error::NoPlace);
             }
+            let text = if clause.keyword().as_str() == "effects" {
+                let expanded = types::effect_limits::expand(count, clause.text().as_str());
+                clauses.expanded_limit = Some((expanded, clause.text().span()));
+                clauses.expanded_limit.as_ref().ok_or(Error::NoPlace)?.0.as_str()
+            } else {
+                clause.text().as_str()
+            };
             if (kind.as_str() == "spec" || kind.as_str() == LIMIT || kind.as_str() == BESIDE)
-                && misplaces_a_name(clause.text().as_str(), &clauses.parameters)
+                && misplaces_a_name(text, &clauses.parameters)
             {
                 return Err(Error::AmbiguousName);
             }
-            if kind.as_str() == LIMIT && !is_just_a_limit(clause.text().as_str()) {
+            if kind.as_str() == LIMIT && !is_just_a_limit(text) {
                 return Err(Error::NoPlace);
             }
             if kind.as_str() == BESIDE {
@@ -153,7 +175,7 @@ impl<'a> Clauses<'a> {
         }
 
         for index in 0..parameters.len() {
-            if !clauses.all.is_empty() && is_taken_apart(function, parameters.element(index)) {
+            if !clauses.is_empty() && is_taken_apart(function, parameters.element(index)) {
                 return Err(Error::AmbiguousName);
             }
         }
@@ -239,9 +261,8 @@ impl<'a> Clauses<'a> {
 
     /// Whether it has a clause of any of these kinds.
     pub fn has(&self, kinds: &[&str]) -> bool {
-        self.all
-            .iter()
-            .any(|(kind, _)| kinds.contains(&kind.as_str()))
+        self.expanded_limit.is_some() && kinds.contains(&LIMIT)
+            || self.all.iter().any(|(kind, _)| kinds.contains(&kind.as_str()))
     }
 
     /// A crate's mark doesn't reach a function with clauses about IO. A method that the library supplies does nothing.
@@ -261,7 +282,7 @@ impl<'a> Clauses<'a> {
     }
 
     pub fn is_empty(&self) -> bool {
-        self.all.is_empty()
+        self.all.is_empty() && self.expanded_limit.is_none()
     }
 
     pub fn has_io(&self) -> bool {
@@ -269,10 +290,8 @@ impl<'a> Clauses<'a> {
     }
 
     pub fn allow_only(&self, kinds: &[&str]) -> Result<(), Error> {
-        if self
-            .all
-            .iter()
-            .all(|(kind, _)| kinds.contains(&kind.as_str()))
+        if (self.expanded_limit.is_none() || kinds.contains(&LIMIT))
+            && self.all.iter().all(|(kind, _)| kinds.contains(&kind.as_str()))
         {
             Ok(())
         } else {
@@ -319,6 +338,9 @@ impl<'a> Clauses<'a> {
 
     /// The text of each clause of a kind, with its name.
     pub fn texts(&self, wanted: &str) -> Vec<(&'a str, Term)> {
+        if wanted == LIMIT && let Some((text, span)) = &self.expanded_limit {
+            return vec![("", self.written.expanded_snippet(text.as_str(), *span))];
+        }
         let mut texts = Vec::new();
         for (kind, clause) in &self.all {
             if kind.as_str() == wanted {
@@ -371,7 +393,7 @@ impl<'a> Clauses<'a> {
 
     /// `members` are those of its trait. A function with no clause may use any names.
     pub fn check_names(&self, generics: &Generics<'_>, members: &[&'a str]) -> Result<(), Error> {
-        if self.all.is_empty() {
+        if self.is_empty() {
             return Ok(());
         }
 
@@ -627,6 +649,9 @@ pub fn kind_of(clause: &Clause<'_>) -> String {
     );
     if clause.has_star() {
         return format!("{keyword}*");
+    }
+    if keyword == "effects" && clause.name().is_none() {
+        return String::from(LIMIT);
     }
     if keyword == "spec"
         && clause.name().is_none()

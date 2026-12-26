@@ -20,3 +20,14 @@ filegroup(
     ),
     visibility = ["//visibility:public"],
 )
+
+# Build :rattle.effects_dev with the bootstrap compiler and copy it to build/effects first.
+genrule(
+    name = "native_effects",
+    srcs = ["build/effects"],
+    outs = ["rattle_effects"],
+    cmd = "cp $< $@",
+    executable = True,
+    tags = ["manual"],
+    visibility = ["//visibility:public"],
+)
