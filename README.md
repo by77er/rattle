@@ -1,8 +1,12 @@
 # Algebraic effects in Rattle
 
-This experimental fork of [Anthropic’s Rattle](https://github.com/anthropics/rattle) adds effect inference, explicit permission limits, and proofs about how often a program requests an operation. It implements these features in the Rattle compiler and its AnTT proof system.
+We started with a question. **Could Rattle’s per-function permission annotations become an algebraic effect system that makes verified software easier to write?**
 
-A library can request an operation through a trait without knowing how the caller implements it. For example, a library can pass a byte to an observer. One implementation returns the byte unchanged. Another also writes it to standard error. The compiler checks the permissions at each call site. The library author can state the rule about the returned byte once and leave the permissions to inference.
+[Anthropic’s Rattle](https://github.com/anthropics/rattle) already lets programmers specify which operations a function may perform. A generic library often has to repeat a rule its body makes clear. If a helper calls a callback, it needs permission to do whatever that callback does. This experimental fork teaches the compiler to infer that rule and asks AnTT, Rattle’s proof assistant, to check it.
+
+A second question came up as we tried this on libraries. **What can we prove about an abstract operation that we cannot recover from machine behavior alone?** Consider a library that passes a byte to an observer. One implementation returns the byte unchanged. Another also writes it to standard error. Adding a call to the silent observer changed the request bound we could prove, even though the compiler produced [identical executables](#native-verification).
+
+The examples below follow three questions through the compiler. Which operations may the library request? What must each implementation guarantee? How often can the program make those requests? The [library results](#what-changed-in-two-libraries) measure the annotation savings. The [verification assessment](#how-close-are-we-to-upstream-rattles-standard) describes what remains before the fork meets upstream’s standard.
 
 > [!WARNING]
 > Research prototype. Rattle has not been security audited. Do not use it for deployment or to verify untrusted code.
@@ -149,6 +153,20 @@ pub fn run_once<F: Fn()>(f: &F)
 
 The safety premise excludes panic for this invocation. Heap abort remains a separate effect. An infinite loop can satisfy an empty permission limit, so excluding divergence requires a termination proof.
 
+## What changed in two libraries
+
+We compared local copies of two libraries with the same eight permission guarantees. We first wrote all eight limits explicitly, then removed the ones the compiler could infer. The original libraries left these guarantees implicit, so counting annotations against their original sources would give a misleading result.
+
+| Library | Handwritten limits before inference | Handwritten limits after inference |
+| --- | ---: | ---: |
+| `rattle-service` | 3 | 1 |
+| `rattle-async` | 5 | 1 |
+| **Total** | **8** | **2** |
+
+Inference removed six of the eight limits. We checked six downstream callers that required `effects {}` so we could tell whether callers could actually use the inferred guarantees. Two limits remained explicit. `Holding::cancel` permits the effects of both field destructors. `Budget::ask` promises an empty limit across a branch that calls `Budget::full`.
+
+The service, async core, async runtime and six callers passed theorem and typing checks on an earlier experimental build. The patches stayed local. We still need to repeat the comparison on the current compiler. Separate manual proof edits saved 29 lines of proof code across the two libraries. We count those savings separately from inference.
+
 ## Continuations
 
 The [`handle!` macro](rattle/effects/src/lib.rt) packages the statements following the first request into a closure. The handler receives that closure as its final argument. In this [example](rattle/tests/native_effects/capture/src/main.rt), the closure captures an exclusive borrow of `slot`.
@@ -227,7 +245,22 @@ Use `--verdict --all-threads` to check from the native entry point. The [three-c
 
 The [example application](rattle/tests/native_effects/app/src/main.rt) calls both byte handlers. Its [entry-point proof](rattle/tests/native_effects/app/proofs/Guarantee.antt) permits writes only to descriptor 2. The x86-64 Linux executable passed its verdict and emitted one `R` on standard error in testing. The permission does not guarantee that a write succeeds.
 
-The [three-crate test](rattle/compiler/cli/requests/tests/boundaries.sh) checks a limit of two `observe` requests. Adding a second call to `production` fails at two and passes at three. Both versions produced byte-for-byte identical executables. The [proof](rattle/compiler/cli/requests/INVESTIGATION.md) shows that an observed Linux trace has an explanation in the linked MIR within the request bound, given the backend’s trace guarantee.
+We changed the [three-crate application](rattle/compiler/cli/requests/tests/boundaries.sh) by adding one more call to the silent production handler.
+
+| Version | Checked upper bound on `observe` | Calls to `_write` in compiled `main` | Output on stderr |
+| --- | ---: | ---: | --- |
+| Original | 2 | 1 | `R` |
+| Extra silent call | 3 | 1 | `R` |
+
+**The executables were byte-for-byte identical.** The modified application failed the original request limit of two and passed at three. A restriction on writes alone would accept either version. The same distinction matters when a retry policy limits attempts even if a handler answers from a cache.
+
+The [proof](rattle/compiler/cli/requests/INVESTIGATION.md) connects these results to the backend’s trace guarantee. An observed Linux trace has an explanation in the linked MIR that satisfies the request bound. The trace omits internal trait dispatch, so the bound tells us nothing about how many native call instructions executed.
+
+## How close are we to upstream Rattle’s standard?
+
+[Upstream Rattle](rattle/README.md#bootstrapping) defines its formal semantics at MIR and trusts the frontend to translate source into MIR. Its verified backend relates MIR behavior to executable behavior under the [threat model](rattle/docs/THREAT_MODEL.md). The compiler builds from AnTT, recompiles itself and checks that the final two optimized builds match byte for byte. AnTT can [independently recheck the backend proofs](rattle/bootstrap/recheck/README.md). The final compiler executable still links trusted components.
+
+Our goal is to preserve those guarantees and identify any new assumptions the effects system introduces. A successful verdict for an application establishes a property of that application. Verifying the compiler that produced it is a separate task.
 
 ### Verifying the compiler
 
@@ -242,6 +275,16 @@ bazel test --jobs=4 --//bazel:rattle=//:native_effects //compiler:effects_proofs
 bazel test --jobs=4 --//bazel:rattle=//:native_effects //compiler/cli/rattle:rattle_verdict_test
 ```
 
-The backend relates executable behavior to the abstract machine under the [upstream assumptions](rattle/docs/THREAT_MODEL.md). Its system call traces omit internal trait dispatch. The request counts above therefore do not establish a count of native call instructions. The modified compiler itself has no end-to-end correctness verdict. Translation from source to MIR remains trusted.
+The request checker passed 77 regression checks at [the revision assessed here](https://github.com/by77er/rattle/commit/20c49841bf6759be49762250b69049ba39a618f6), including deliberate violations. The fork still lacks a whole-compiler verdict and a reproduced bootstrap.
+
+### What remains
+
+1. **Reproduce upstream’s verification process.** Run the aggregate compiler proofs and verdicts, verify the standard library and complete a clean bootstrap from AnTT. Check that the final optimized builds match, independently recheck the backend proofs and document the remaining trust assumptions. Measure clean and incremental build times against upstream.
+2. **Make inference predictable across library boundaries.** Extend coverage to recursion, dynamic dispatch, owned captures and implicit drops. Preserve checked summaries across crates and invalidate them when dependencies change. When inference falls back to a broad contract, show the programmer which call or destructor caused it.
+3. **Make the compiler specify the request theorem.** Today AnTT checks the statement supplied by a separate certificate generator. The compiler should independently resolve the user’s operation, entry point, thread scope and bound, then require a proof of precisely that statement against the linked program. A mistake in the generator should only be able to prevent a proof from succeeding. Users should be able to request the check in an ordinary build.
+4. **Scale quantitative proofs to larger programs.** Prove summaries once per library and compose them at call sites. Infer relationships between multiple loop variables and discover recurring thread states. Distinguish an exhausted proof search from a demonstrated budget violation. The [two receiver examples](rattle/compiler/cli/requests/INVESTIGATION.md#native-proof-search) show why this matters. Finish the unsafe launcher’s source safety proof and repeat the library experiments on the current fork.
+5. **Specify resumable handlers beyond a single block.** Define how nested handlers propagate requests, what happens to captured resources on cancellation or panic, and which invariants each resumption must preserve. Extending capture across callers would also require a lowering strategy with verified ownership and resource behavior.
+
+The first priority is compiler verification. The existing examples already let us test whether fewer annotations preserve useful guarantees and whether abstract request bounds catch changes invisible in native code. We can evaluate both results against upstream’s standards while continuation support remains scoped to a block.
 
 See the [verification investigation](rattle/compiler/cli/requests/INVESTIGATION.md), [upstream overview](UPSTREAM.md), [Rattle guide](rattle/README.md), [AnTT documentation](antt/README.md), [x86 model](x86-model/README.md), [license](LICENSE) and [notices](NOTICE).
