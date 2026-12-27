@@ -187,9 +187,20 @@ fn io_call(callee: Expr<'_>, descriptor: Expr<'_>, names: &[&str]) -> Option<Str
     Some(format!("call_on \"{name}\" {arg}"))
 }
 
+fn scalar_operand(item: ItemRef<'_>, names: &[&str], expr: Expr<'_>) -> bool {
+    if let ExprKind::Literal(token) = expr.kind() {
+        let Ok(value) = token.value() else { return false };
+        return matches!(value, Literal::Bool(_) | Literal::Integer { .. } | Literal::Float { .. }
+            | Literal::Byte(_) | Literal::Char(_));
+    }
+    let Some(name) = parameter(expr, names) else { return false };
+    let Some(ty) = parameter_type(item, names, name) else { return false };
+    matches!(ty.head(), Head::Scalar(_))
+}
+
 /// Constants, parameter paths, operators and aggregate construction. Any
 /// hidden call still has to be proved quiet. Use a stack for deeply nested ASTs.
-fn quiet(root: Expr<'_>, checked: bool) -> bool {
+fn quiet(item: ItemRef<'_>, names: &[&str], root: Expr<'_>, checked: bool) -> bool {
     let mut work = vec![root];
     while let Some(expr) = work.pop() {
         match expr.kind() {
@@ -203,8 +214,11 @@ fn quiet(root: Expr<'_>, checked: bool) -> bool {
                 if !checked && matches!(op, syntax::BinaryOp::Arithmetic(_)) {
                     return false;
                 }
-                work.push(left);
-                work.push(right);
+                // Field and reference comparisons can dispatch to user-defined
+                // PartialEq implementations with their own permissions.
+                if !scalar_operand(item, names, left) || !scalar_operand(item, names, right) {
+                    return false;
+                }
             }
             ExprKind::Struct { fields, base: None, .. } => {
                 for i in 0..fields.len() {
@@ -251,7 +265,7 @@ fn candidate(item: ItemRef<'_>, names: &[&str], expr: Expr<'_>, checked: bool) -
             parameter(arguments.get(1)?, names)?;
             io_call(callee, arguments.get(0)?, names)
         }
-        _ if quiet(expr, checked) => Some(String::from("no_effects")),
+        _ if quiet(item, names, expr, checked) => Some(String::from("no_effects")),
         _ => None,
     }
 }
@@ -318,7 +332,7 @@ fn collect(
             _ => return None,
         };
         if let ExprKind::If { condition, body, otherwise } = value.kind() {
-            if !quiet(condition, checked) {
+            if !quiet(item, names, condition, checked) {
                 return None;
             }
             let flag = parameter(condition, names);
