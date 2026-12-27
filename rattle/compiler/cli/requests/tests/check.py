@@ -44,3 +44,33 @@ for name, reason in [("repeat", "unsupported control flow"), ("again", "recursiv
         print("PASS composition refused", name, reason)
     else:
         raise RuntimeError("unsupported composition accepted")
+
+from certify import generate_tree, join_crates
+
+# Two records for one imported operation are normal. Two definitions for
+# one function ID would let concatenation change what discover() sees.
+operation = ["op", "lib::Clock::read", "42", "0"]
+client = [operation, ["fn", "7", "app::main"],
+          ["flow", "7", "0", "call v1 9"], ["flow", "7", "0", "call v1 9"]]
+library = [operation, ["fn", "9", "lib::read"], ["flow", "9", "0", "request v1 lib::Clock::read"]]
+policy = {"reads": {"root": "app::main", "operation": operation[1], "maximum": 2}}
+joined = join_crates([client, library])
+if joined.count(operation) != 1 or joined.count(client[-1]) != 2:
+    raise RuntimeError("joining changed call multiplicity")
+verdict = generate_tree(joined, policy, verdict=True)
+if "src.read" in verdict or "bodies 9" not in verdict or "reads_native" not in verdict:
+    raise RuntimeError("missing linked proof")
+print("PASS cross-crate plan")
+for dependencies, reason in [
+    ([], "missing helper body"),
+    ([library, library], "duplicate function ID"),
+    ([library, [["op", operation[1], "42", "1"]]], "expected one"),
+]:
+    try:
+        generate_tree(join_crates([client] + dependencies), policy, verdict=True)
+    except ValueError as error:
+        if reason not in str(error):
+            raise
+        print("PASS verdict refused", reason)
+    else:
+        raise RuntimeError("ambiguous or missing dependency accepted")

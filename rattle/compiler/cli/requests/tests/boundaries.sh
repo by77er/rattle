@@ -8,7 +8,14 @@ trap 'rm -rf "$tmp"' EXIT
 cp -r "$root/app" "$tmp/"
 sed -i "s/let b = adapters::production(b'R');/let b = adapters::production(adapters::production(b'R'));/" "$tmp/app/src/main.rt"
 grep -F 'production(adapters::production(' "$tmp/app/src/main.rt"
-"${BAZEL:-bazel}" build --//bazel:rattle=//:native_effects "//$tmp/app:app"
+# A second mutation keeps app::main unchanged but increases the imported
+# helper's cost. Build its normal proof before checking the stale budget.
+mkdir "$tmp/changed"
+cp -r "$root/app" "$root/adapters" "$tmp/changed/"
+sed -i "s|//$root/adapters|//$tmp/changed/adapters|" "$tmp/changed/app/BUILD.bazel"
+sed -i 's/inspect(\&Silent, byte)/inspect(\&Silent, inspect(\&Silent, byte))/' "$tmp/changed/adapters/src/lib.rt"
+"${BAZEL:-bazel}" build --jobs=4 --//bazel:rattle=//:native_effects \
+    "//$root/app:app" "//$tmp/app:app" "//$tmp/changed/app:app"
 args=(--library-crates core,os,access,global,alloc,heap,std)
 add_interface() {
     args+=(--interface "$1.rti" --codegen-interface "$1.rtc")
@@ -25,39 +32,65 @@ for n in requests adapters; do
 done
 extract app original "$root/app/src/main.rt"
 extract app extra "$tmp/app/src/main.rt"
-PYTHONPATH=compiler/cli/requests python3 -B - "$tmp" <<'PY'
-import sys
-from pathlib import Path
-from certify import discover, generate_tree
+dir=compiler/cli/requests
+mapfile -t logic <"$dir/tests/logic.args"
+# Use the verdict's Linux logic in place of the library-only cache.
+logic[1]=bazel-bin/bazel/linux_logic.hashes
+logic=("${logic[@]:0:${#logic[@]}-2}" --logic RattleLinuxHost=logic/linux/host/src
+       --checked-logic bazel-bin/bazel/checked_linux_logic)
+theorems=()
+for name in core os access global alloc heap std; do
+    theorems+=("bazel-bin/library/$name/$name.theorem")
+done
+theorems+=("bazel-bin/$root/requests/requests.theorem")
+adapters="bazel-bin/$root/adapters/adapters.theorem"
 
-def read(name):
-    return [line.split("\t") for line in (Path(sys.argv[1]) / (name + ".ir")).read_text().splitlines()]
+generate() {
+    python3 "$dir/certify.py" --verdict "$tmp/$1.ir" "$2" \
+        --dependency "$tmp/adapters.ir" --dependency "$tmp/requests.ir" >"$tmp/$3.antt"
+}
+verdict() {
+    local out="$tmp/$1" proof="$tmp/$2.antt" app="$3" reject=${4:-}
+    # Each check gets a fresh AnTT cache beside its output.
+    if bash "$dir/verdict.sh" "$out" "$proof" --threads 2 --crate-name app "${logic[@]}" \
+         "${theorems[@]}" "$adapters" "$app" >"$out.log" 2>&1; then
+        if [[ -n $reject ]]; then echo "Unexpected acceptance of $1"; exit 1; fi
+        echo "PASS $1 verdict"
+    elif [[ -n $reject && ! -e $out ]] && grep -Fq "$reject" "$out.log"; then
+        echo "PASS $1 rejected at $reject"
+    else
+        cat "$out.log"
+        exit 1
+    fi
+}
+original=bazel-bin/$root/app/app.theorem
+extra=bazel-bin/$tmp/app/app.theorem
+generate original "$dir/tests/app.json" two
+sed 's/"maximum": 2/"maximum": 3/' "$dir/tests/app.json" >"$tmp/three.json"
+generate extra "$tmp/three.json" three
+verdict original_app two "$original"
+verdict too_many two "$extra" '.cost ≤ 2'
+verdict extra_app three "$extra"
+# Change the trait slot without changing any implementation IDs.
+sed '/^    slot = slot_price /s/ 0;/ 1;/' "$tmp/two.antt" >"$tmp/wrong.antt"
+verdict wrong_slot wrong "$original" '.slot '
 
-operation = "requests::Tap::observe"
-for version in ("original", "extra"):
-    app = read(version)
-    rule = {"test": dict(root="app::main", operation=operation, maximum=3)}
-    try:
-        generate_tree(app, rule)
-    except ValueError as error:
-        print(version, "local generation:", error)
-    # Diagnostic only. Identical imported metadata occurs in multiple projections.
-    rows = app + read("adapters") + read("requests")
-    metadata = dict.fromkeys(tuple(r) for r in rows if r[0] in ("op", "impl"))
-    joined = [list(r) for r in metadata] + [r for r in rows if r[0] not in ("op", "impl")]
-    root = next(int(r[1]) for r in app if r[0] == "fn" and r[2] == "app::main")
-    _, _, names, _, bounds, _ = discover(joined, operation, [root])
-    print(version, "unchecked bounds:", {names[k]: v for k, v in bounds.items()})
-    for line in generate_tree(joined, rule).splitlines():
-        if line.startswith("test_bodies = "):
-            print(line)
-PY
-for binary in "bazel-bin/$root/app/app" "bazel-bin/$tmp/app/app"; do
+# A cheaper root cannot stand in for the executable's real entry.
+entry=$(awk -F '\t' '$1 == "fn" && $3 == "app::main" {print $2}' "$tmp/original.ir")
+helper=$(awk -F '\t' '$1 == "fn" && $3 == "adapters::production" {print $2}' "$tmp/adapters.ir")
+[[ $entry =~ ^[0-9]+$ && $helper =~ ^[0-9]+$ ]]
+sed "s/$entry/$helper/g" "$tmp/two.antt" >"$tmp/wrong_entry.antt"
+verdict wrong_entry wrong_entry "$original" 'executable_program executable_entry 2'
+
+adapters="bazel-bin/$tmp/changed/adapters/adapters.theorem"
+verdict changed_helper two "bazel-bin/$tmp/changed/app/app.theorem" '.cost ≤ 1'
+
+for binary in "$tmp/original_app" "$tmp/extra_app"; do
     "$binary" 2>"$tmp/stderr"
-    od -tx1 "$tmp/stderr"
+    printf R | cmp - "$tmp/stderr"
     objdump -d --disassemble=app::main "$binary"
 done
-if cmp -s "bazel-bin/$root/app/app" "bazel-bin/$tmp/app/app"; then
+if cmp -s "$tmp/original_app" "$tmp/extra_app"; then
     echo 'Identical executables'
 else
     echo 'Executables differ'

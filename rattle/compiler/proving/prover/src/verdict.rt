@@ -68,6 +68,7 @@ impl Prover {
         main_crate: &str,
         limits: CompilationConfig,
         allows_avx512: bool,
+        request_proofs: Vec<antt::File>,
     ) -> Result<Verdict, Vec<Error>>
         panics_only_if { AnttMayPanic }
         ensures { IfOk result λ it. allows_avx512 ≡ false → it.uses_avx512 ≡ false }
@@ -105,6 +106,19 @@ impl Prover {
             uses_avx512,
         );
         project.add_module(program_path(), program);
+        // Keep the standard program proof intact. Check an optional companion
+        // library against exactly the ordered MIR supplied to the backend.
+        if !request_proofs.is_empty() {
+            let mut input = Module::new();
+            input.define(
+                "crates",
+                staged::list_type(cite("RattleGuarantees", "Crates", "CrateCode")),
+                quoting::code(&layers),
+                None,
+            );
+            project.add_module(ItemPath::root("RequestInput"), input);
+            project.add_files(ItemPath::root("TreeBudget"), request_proofs);
+        }
         let axioms = match self.check_generated(project) {
             Ok(it) => it,
             Err(errors) => {

@@ -124,3 +124,25 @@ check swapped read_prices
 # The machine preservation proof must depend on the actual cost update.
 sed -i '/^  cost_step d (calls /s/= charge_call d i/= suc (charge_call d i)/' "$tmp/bad_meter/proofs/TreeBudget.antt"
 check bad_meter 'advance n d .* live' 'expected type `Account'
+mkdir -p "$tmp/quiet"/{src,proofs}
+cat >"$tmp/quiet/src/main.rt" <<'RT'
+pub trait Poll {
+    fn poll(&self);
+}
+
+pub fn spin<P: Poll>(p: &P, wait: bool) {
+    while wait {
+        let _value = wait;
+    }
+}
+RT
+cp tests/native_effects/retry/proofs/Lib.antt "$tmp/quiet/proofs/"
+echo 'pub mod TreeBudget' >>"$tmp/quiet/proofs/Lib.antt"
+echo '{"spin":{"root":"retry::spin","operation":"*","maximum":0}}' >"$tmp/spin.json"
+bazel-bin/compiler/cli/requests/requests mir "${common[@]}" "${interfaces[@]}" \
+    --output "$tmp/spin.ir" "$tmp/quiet/src/main.rt"
+python3 "$dir/certify.py" --tree "$tmp/spin.ir" "$tmp/spin.json" >"$tmp/quiet/proofs/TreeBudget.antt"
+check quiet ''
+cp -r "$tmp/quiet" "$tmp/polling"
+sed -i 's/let _value = wait;/p.poll();/' "$tmp/polling/src/main.rt"
+check polling spin_tree

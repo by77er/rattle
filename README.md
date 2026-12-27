@@ -210,13 +210,13 @@ The optional [request checker](rattle/compiler/cli/requests/README.md) generates
 
 The [rules](rattle/compiler/cli/requests/tests/tree.json) are external to the library. AnTT checks the function bodies and the mapping from method slots to runtime callees. For named operations, it checks every finite execution prefix of the initial thread under Rattle's abstract machine semantics. The count follows local helpers and excludes requests inside handlers and other threads.
 
-The general theorem requires the linked program to supply matching function bodies and implementation tables. The local check discharges these conditions for a fragment containing the crate’s own MIR. It omits imported bodies, statics, thread locals and system call implementations. Arbitrary loops and automatic certification of a complete multi-crate program remain open.
+The local check uses only the current crate’s MIR. The optional `--verdict` mode checks imported helpers and implementation tables against the linked program. Both modes require supported MIR. The tree checker handles loops whose bodies cost zero. The scalar retry checker covers a separate counter pattern.
 
 ## Native verification
 
 The [example application](rattle/tests/native_effects/app/src/main.rt) calls both byte handlers. Its [entry-point proof](rattle/tests/native_effects/app/proofs/Guarantee.antt) permits writes only to descriptor 2. The x86-64 Linux executable passed its verdict and emitted one `R` on standard error in testing. The permission does not guarantee that a write succeeds.
 
-Adding a second call to `production` raised the estimated number of `observe` requests from two to three. Both versions produced byte-for-byte identical executables in the [comparison](rattle/compiler/cli/requests/INVESTIGATION.md). These cross-crate counts are estimates. The proof generator cannot yet check the imported helper bodies.
+The [three-crate test](rattle/compiler/cli/requests/tests/boundaries.sh) checks a limit of two `observe` requests. Adding a second call to `production` fails at two and passes at three. Both versions produced byte-for-byte identical executables. The [proof](rattle/compiler/cli/requests/INVESTIGATION.md) shows that an observed Linux trace has an explanation in the linked MIR within the request bound, given the backend’s trace guarantee.
 
 The backend relates executable behavior to the abstract machine under the [upstream assumptions](rattle/docs/THREAT_MODEL.md). Its system call traces omit internal trait dispatch. The request counts above therefore do not establish a count of native call instructions. The modified compiler itself has no end-to-end correctness verdict. Translation from source to MIR remains trusted.
 

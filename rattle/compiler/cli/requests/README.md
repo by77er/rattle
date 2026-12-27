@@ -98,7 +98,7 @@ gated_tree = prove_function src.gated 1 grind
 
 The proof uses Rattle's tree laws to add bounds across sequential computations. It takes the maximum across both arms of a conditional. AnTT computes the cost from the referenced MIR body and checks its proof together. The generator only selects the function and claimed limit. No scalar state projection or helper summary appears in this theorem.
 
-Supported forms include calls, operand copies, taking the address of a dereference or one of its fields, direct loads and stores through a dereference, conditionals, returns and empty bodies. Unsupported instructions, including loops and arbitrary projections, and exhaustion of the 40-level syntax inspection depth leave an impossible obligation. Execution prefixes have no such depth limit.
+Supported forms include calls, operand copies, equality tests, aggregate construction, static addresses, taking the address of a dereference or one of its fields, direct loads and stores through a dereference, conditionals, blocks, exits, returns and empty bodies. A loop can pass the tree check if its body costs zero under the selected rates. The named helper planner still refuses opaque control flow. Unsupported instructions and exhaustion of the 40-level syntax inspection depth leave an impossible obligation. Execution prefixes have no such depth limit.
 
 ### Follow a named operation through helpers
 
@@ -133,6 +133,31 @@ This adds a local program built with Rattle's `link` from the extracted function
 
 All these claims are upper bounds. They allow early termination, failed lookup and faults. They establish neither fault freedom nor that the maximum is attainable. Keep the ordinary verification steps. The scalar retry and branch projections still have separate semantics.
 
-The abstract machine theorem measures internal steps. The native backend's observable system call traces do not preserve internal function identities. Carrying this property to an executable would require an additional observation or refinement argument. A count of CPU call instructions is a different property.
+### Check a native program
 
-The [verification investigation](INVESTIGATION.md) compares two versions of a three-crate application and explains what would be needed to check the linked program.
+Use the experimental compiler for the entire build. From `rattle/` run the [three-crate test](tests/boundaries.sh) after building the request tool and installing the compiler.
+
+```sh
+bash compiler/cli/requests/tests/boundaries.sh
+```
+
+The script builds the ordinary application, a variant with an extra request in `main` and another with a changed imported helper. It extracts the MIR projections with the same dependency interfaces used to build the crates. Here is the generation step for the original app, using short filenames.
+
+```sh
+dir=compiler/cli/requests
+python3 "$dir/certify.py" --verdict app.ir "$dir/tests/app.json" \
+    --dependency adapters.ir --dependency requests.ir > Lib.antt
+```
+
+Use [verdict.sh](verdict.sh) to check the generated file and produce the binary. Give it an unused output path, the certificate, then the ordinary standalone verdict arguments excluding `--output`. The [test script](tests/boundaries.sh) constructs the arrays of logic options and theorem files for this example.
+
+```bash
+bash "$dir/verdict.sh" ./checked-app Lib.antt --threads 2 --crate-name app \
+    "${logic[@]}" "${theorems[@]}" "$adapters" "$original"
+```
+
+The wrapper passes `--antt Lib.antt=Lib.antt` to the experimental verdict step and uses a fresh cache. It requires both the quoted input and the companion module in the cache before publishing the binary. This catches older compilers that ignore the extra argument. Use the generated file unchanged. As with any hand-authored proof, replacing the statement could change the guarantee. If the compiler reports a type failure in `core`, read the nested AnTT diagnostic. The verdict currently attributes some companion failures to the wrong crate.
+
+The generator accepts one or more named upper bounds rooted at the app's `main`. It merges repeated imports and rejects duplicate function IDs. Each call site still contributes separately. The [verdict](../../proving/prover/src/verdict.rt) supplies the ordered list of quoted crate bodies to the [companion proof](Verdict.antt.in). The check runs before the compiler writes the executable. Ordinary builds without a companion proof retain the existing verdict.
+
+The [worked example](INVESTIGATION.md) describes the result and trust assumptions.

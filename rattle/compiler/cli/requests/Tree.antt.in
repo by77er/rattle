@@ -9,11 +9,11 @@ from RattleLanguage.Limits use CompilationConfig
 from Prim.Native.Nat use max, suc, zero, ℕ, ◌+◌, ◌≤◌
 from RattleDenotation.Operations use Op, Call, Invocation, Builtin, BuiltinAnswer, Room, reserve, call as invoke, abort
 from RattleTrees.Node use Node, ret, fault, choose, op, graft, ◌⊕◌
-from RattleTrees.Tree use Tree, root, node, pure, trigger, ◌>>=◌
-from RattleTrees.Proofs.Tree use pure-bind, root-node, root-bind
+from RattleTrees.Tree use iterate, Tree, root, node, pure, trigger, ◌>>=◌
+from RattleTrees.Proofs.Tree use again, iterate_unfold, pure-bind, root-node, root-bind
 from native.Bool use eqb, eqb-eq-true_iff
 from std.Path use ◌≡◌, refl
-from std.Logic use inl, inr
+from std.Logic use inl, inr, ◌⊎◌
 from std.Option use Option, some, none
 from RattleLanguage.Options use bind, traverse, only_if, is_some
 from RattleDenotation.Tables use builds_tables, late_method
@@ -23,13 +23,16 @@ from RattleDenotation.Operations use for_tables, for_frame
 from std.List use List, [], ◌∷◌, ◌++◌
 from std.Bool use Bool, true, false, cond
 from RattleLanguage.Value use Callee, Value, ptr, unit, has_nan
+from RattleLanguage.Operators use binary_value
+from RattleLanguage.Syntax use loop, exit, block, binary, eq, construct, static_pointer
+from RattleLanguage.Value use aggregate, to_values
 from RattleLanguage.Syntax use field_of, Impl, function, method, indirect, indirect_c, Operand, load, store, deref, address_of, FunctionRef, type_overflow, Function, Statement, Ty, Body, skip, call, assign, operand, return, local_types, ◌⨾◌
 from RattleLanguage.Layout use Layout, layout_of
 from RattleLanguage.Layout use shape_of
 from RattleLanguage.Types use variants_of, Environment, Concrete, Declarations, no_args, witness_of, from_args, lookup, instantiate
-from RattleLanguage.MemoryOp use load as mem_load, store as mem_store
+from RattleLanguage.MemoryOp use find_static, load as mem_load, store as mem_store
 from RattleDenotation.Operations use on_memory
-from RattleTrees.Node use ω
+from RattleTrees.Node use fin, ω
 from RattleDenotation.Program use Program, enter
 from RattleMachine.Thread use new_thread, Thread, ThreadStep, Caller, Computation, at_node, calls, returns, reserves, chooses
 from RattleMachine.Statics use initial_memory
@@ -42,8 +45,8 @@ from native.List use set
 from std.Path use subst, sym, ◌∙◌
 from std.Option use some-injective, none-ne-some
 from RattleDenotation.Context use Context, Action, performs, with_layout, as_pointer, gives, concrete, as_bool, have_types
-from RattleDenotation.Expressions use offset_by, method_of, read_generic, read_known, Locals, holds_of, read, read_callee, callee_too_deep
-from RattleDenotation.Denotation use context_of, check_result, goes_on, denotation, run_body, run_function, run_statement, Flow, or_fault, reserving, and_then, finish_with, normally, exiting, returning, aborting, run_action, write, returned_value, choose_nans
+from RattleDenotation.Expressions use read_as, offset_by, method_of, read_generic, read_known, Locals, holds_of, read, read_callee, callee_too_deep
+from RattleDenotation.Denotation use after_block, after_iteration, context_of, check_result, goes_on, denotation, run_body, run_function, run_statement, Flow, or_fault, reserving, and_then, finish_with, normally, exiting, returning, aborting, run_action, write, returned_value, choose_nans
 
 abbrev pub T : Type 0 → Type 0
 T A = Tree (Op ⊕ Call) A
@@ -54,9 +57,10 @@ pub record Rates : Type 0 where
   pub direct : ℕ → ℕ
   pub slot : ℕ → ℕ → ℕ
   pub indirect_cost : ℕ
+  pub known : ℕ → Bool
 
 abbrev pub every : Rates
-every = record { direct = λ _. 1; slot = λ _ _. 1; indirect_cost = 1 }
+every = record { direct = λ _. 1; slot = λ _ _. 1; indirect_cost = 1; known = λ _. true }
 
 abbrev pub slot_price : ℕ → ℕ → ℕ → ℕ → ℕ
 slot_price trait slot t i = cond (eqb trait t) (cond (eqb slot i) 1 0) 0
@@ -84,7 +88,7 @@ mod _ (rates : Rates) where
       method_ok (λ c. rates.direct c.id ≡ rates.slot t i) (method_of decl w t i more)
 
   abbrev pub Allowed : FunctionRef → Type 0
-  Allowed (function _ _) = ⊤
+  Allowed (function id _) = rates.known id ≡ true
   Allowed (method _ _ _ _) = ⊤
   Allowed _ = (id : ℕ) → rates.direct id ≡ rates.indirect_cost
 
@@ -219,6 +223,41 @@ mod _ (rates : Rates) where
       combine a b _ _ (tables (is_some (late_method st)) _ a (first ctx tys ls agree))
         (resume_body ctx tys rest b later agree)
 
+  -- When every iteration spends zero, the same budget is available at
+  -- every back edge. Re-entry through 'again' consumes one prefix step.
+  mod _ {A B : Type 0} (body : A → T (A ⊎ B)) (ok : (x : A) → Bound (body x) 0) where
+    pub iteration : (d n c : ℕ) → n ≤ c → (t : T (A ⊎ B)) → prefix d c n t
+        → prefix d c n (t >>= again body)
+    iteration zero n c le t p = record {}
+    iteration (suc d) n c le t p =
+        rw (root-bind t (again body)) (go (root t) (λ i h. iteration d i c h) p)
+      where
+        go : (r : Node (Op ⊕ Call) (A ⊎ B) (T (A ⊎ B)))
+            → ((i : ℕ) → i ≤ c → (u : T (A ⊎ B)) → prefix d c i u → prefix d c i (u >>= again body))
+            → view (prefix d c) n c r
+            → view (prefix d c) n c (graft (λ x. root (again body x)) (λ u. u >>= again body) r)
+        go (ret (inr x)) ih v = free x n c grind (suc d)
+        go (ret (inl x)) ih v =
+            rw (root-node (choose (fin 0) (λ _. iterate body x)), iterate_unfold body x)
+              (λ _. ih n le (body x) (ok x n c grind d))
+        go fault ih v = record {}
+        go (choose a next) ih v = λ x. ih n le (next x) (v x)
+        go (op (inl o) next) ih v = λ x. ih n le (next x) (v x)
+        go (op (inr o) next) ih v = (v.0, λ x. ih (n + weight o) v.0 (next x) (v.1 x))
+
+    pub repeating : (x : A) → Bound (iterate body x) 0
+    repeating x n c le d =
+        rw (iterate_unfold body x) (iteration d n c grind (body x) (ok x n c le d))
+
+  pub quiet_loop : (b : Body) → BodyLimit b 0 → StepLimit (loop b) 0
+  quiet_loop b proof ctx tys ls agree =
+      repeating (λ current. run_body ctx tys b current >>= λ flow. pure (after_iteration flow))
+        (λ current. combine 0 0 _ _ (proof ctx tys current agree) (λ flow. free (after_iteration flow))) ls
+
+  pub nested_block : (b : Body) (a : ℕ) → BodyLimit b a → StepLimit (block b) a
+  nested_block b a proof ctx tys ls agree =
+      widen {a = a + 0} grind (combine a 0 _ _ (proof ctx tys ls agree) (λ flow. free (after_block flow)))
+
   pub branch : (test : Operand) (taken other : Body) (a b : ℕ)
       → BodyLimit taken a → BodyLimit other b → StepLimit (Statement.cond test taken other) (max a b)
   branch test taken other a b left right ctx tys ls agree =
@@ -249,6 +288,24 @@ mod _ (rates : Rates) where
   via none k good = optional none
   via (some x) k good = good x
 
+  pub construction : (d : ℕ) (ty : Ty) (tag : ℕ) (fields : List Operand)
+      → StepLimit (assign d (construct ty tag fields)) 0
+  construction d ty tag fields ctx tys ls _ =
+      combine 0 0 _ _
+        (via (concrete ctx ty) _ λ own.
+          via (traverse (read ctx ls) fields) (λ xs. gives (aggregate own tag (to_values xs))) λ xs.
+            free (aggregate own tag (to_values xs)))
+        (finish ctx tys ls d)
+
+  pub equality : (d : ℕ) (ty : Ty) (x y : Operand)
+      → StepLimit (assign d (binary eq ty x y)) 0
+  equality d ty x y ctx tys ls _ =
+      combine 0 0 _ _
+        (via (read_as ctx ls ty x) _ λ a.
+          via (read ctx ls y) (λ b. bind (binary_value eq a b) gives) λ b.
+            copied (binary_value eq a b))
+        (finish ctx tys ls d)
+
   pub address : (d : ℕ) (v : Operand) (ty : Ty)
       → StepLimit (assign d (address_of (deref v ty))) 0
   address d v ty ctx tys ls _ =
@@ -263,6 +320,11 @@ mod _ (rates : Rates) where
   builtin o k n c le zero = record {}
   builtin o k n c le (suc d) = rw (root-node (op (inl o) (λ x. or_fault (k x))))
       (λ x. optional (k x) n c le d)
+
+  pub static_address : (d id : ℕ) → StepLimit (assign d (static_pointer id)) 0
+  static_address d id ctx tys ls _ =
+      combine 0 0 _ _ (builtin (on_memory (find_static id)) (λ pointer. some (ptr pointer)))
+        (finish ctx tys ls d)
 
   pub layout_step : (l : Option Layout) (k : Layout → Option Action)
       → ((y : Layout) → Bound (run_action (k y)) 0)
@@ -326,6 +388,12 @@ mod _ (rates : Rates) where
         sound = λ h. sequence (call d ref args) b (price ref) rest.cost
           (λ ctx tys ls agree. one_call ctx tys ls d ref args agree h.0) (rest.sound h.1);
       }
+  inspect (suc f) (assign d (static_pointer id) ⨾ b) =
+      prepend (assign d (static_pointer id)) b 0 (static_address d id) (inspect f b)
+  inspect (suc f) (assign d (construct ty tag xs) ⨾ b) =
+      prepend (assign d (construct ty tag xs)) b 0 (construction d ty tag xs) (inspect f b)
+  inspect (suc f) (assign d (binary eq ty x y) ⨾ b) =
+      prepend (assign d (binary eq ty x y)) b 0 (equality d ty x y) (inspect f b)
   inspect (suc f) (assign d (operand v) ⨾ b) =
       prepend (assign d (operand v)) b 0 (λ ctx tys ls _. copy_value ctx tys ls d v) (inspect f b)
   inspect (suc f) (assign d (address_of (deref v ty)) ⨾ b) =
@@ -337,6 +405,26 @@ mod _ (rates : Rates) where
       prepend (assign d (load (deref v ty))) b 0 (reading d v ty) (inspect f b)
   inspect (suc f) (store (deref v ty) x ⨾ b) =
       prepend (store (deref v ty) x) b 0 (writing v ty x) (inspect f b)
+  inspect (suc f) (exit d ⨾ b) =
+      prepend (exit d) b 0 (λ _ _ ls _. free (exiting d ls)) (inspect f b)
+  inspect (suc f) (block inner ⨾ b) =
+      let part = inspect f inner in
+      let rest = inspect f b in
+      record {
+        cost = part.cost + rest.cost;
+        supported = part.supported × rest.supported;
+        sound = λ h. sequence (block inner) b part.cost rest.cost
+          (nested_block inner part.cost (part.sound h.0)) (rest.sound h.1);
+      }
+  inspect (suc f) (loop inner ⨾ b) =
+      let part = inspect f inner in
+      let rest = inspect f b in
+      record {
+        cost = 0 + rest.cost;
+        supported = part.supported × ((part.cost ≤ 0) × rest.supported);
+        sound = λ h. sequence (loop inner) b 0 rest.cost
+          (quiet_loop inner (λ ctx tys ls agree. widen h.1.0 (part.sound h.0 ctx tys ls agree))) (rest.sound h.1.1);
+      }
   inspect (suc f) (return x ⨾ b) =
       prepend (return x) b 0 (λ ctx tys ls _. optional (bind (read ctx ls x) λ value. some (returning value))) (inspect f b)
   inspect (suc f) (Statement.cond test taken other ⨾ b) =
@@ -831,7 +919,7 @@ mod _ (rates : Rates) (hs : Helpers) (program : Program) where
   Initial i _ = ⊥
 
   pub initially : (i : Invocation) (s : State) → Starts program i s → Initial i s
-  initially i s (placement, eq) = begin (initial_memory program placement) eq
+  initially i s (placement, same) = begin (initial_memory program placement) same
     where
       begin : (mem : Result Memory) → start i mem ≡ some s → Initial i s
       begin (done mem) e = subst (Initial i) (some-injective _ s e) refl

@@ -516,6 +516,16 @@ pub fn verdict(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String>
     let (prover, known) = start(arguments)?;
     let (theorems, proved, ids) = read_theorems(arguments, &known, pool)?;
 
+    let mut request_proofs = Vec::new();
+    for word in &arguments.antt_files {
+        let (name, path) = name_and_path(word)?;
+        let text = String::from_utf8(disk::read(path)?).map_err(|_| disk::damaged(path))?;
+        request_proofs.push(antt::File::new(
+            name,
+            &text,
+            antt::Location::new(0, base::Span::new(0, 0)),
+        ));
+    }
     let verdict = prover
         .check_program(
             theorems,
@@ -523,6 +533,7 @@ pub fn verdict(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String>
             arguments.crate_name,
             arguments.limits,
             arguments.uses_avx512,
+            request_proofs,
         )
         .map_err(without_sources)?;
 

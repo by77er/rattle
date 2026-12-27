@@ -1,0 +1,7 @@
+{
+  "observe": {
+    "root": "app::main",
+    "operation": "requests::Tap::observe",
+    "maximum": 2
+  }
+}

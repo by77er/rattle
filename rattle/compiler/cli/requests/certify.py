@@ -201,7 +201,13 @@ pub {title}_expanded : unfold_body (expand {ends} {plan} {cap}) {body} (λ n. n 
     return "".join(output)
 
 
-def emit_linked(records, op, roots, title, output):
+def function_term(name, key, verdict):
+    if verdict:
+        return f"(require_body (bodies {key}) grind)"
+    return body_name(name).removesuffix(".body")
+
+
+def emit_linked(records, op, roots, title, output, verdict=False):
     """Share one runtime price map and one proof per helper per operation."""
     trait, slot, names, helpers, bounds, terminals = discover(records, op, roots)
     # Every referenced concrete implementation and every local implementation
@@ -213,12 +219,14 @@ def emit_linked(records, op, roots, title, output):
             if row[2] == "?" or terminals.setdefault(key, int(row[2] == op)) != int(row[2] == op):
                 raise ValueError(f"ambiguous local method {key}")
     direct = "(external id)"
+    known = "false"
     for key, cost in sorted(list(terminals.items()) + [(k, bounds[k]) for k in helpers]):
         direct = f"(cond (eqb id {key}) {cost} {direct})"
+        known = f"(cond (eqb id {key}) true {known})"
     prices, plan = title + "_rates", title + "_bodies"
     bindings, proofs = "[]", "record {}"
     for key in reversed(helpers):
-        fn = body_name(names[key]).removesuffix(".body")
+        fn = function_term(names[key], key, verdict)
         bindings = f"({key}, {fn}) ∷ {bindings}"
         proofs = f"(certify_tree ({prices} external) {fn} {bounds[key]} grind, {proofs})"
     output.append(f"""
@@ -228,6 +236,7 @@ abbrev pub {prices} : (ℕ → ℕ) → Rates
     direct = λ id. {direct};
     slot = slot_price {trait} {slot};
     indirect_cost = 0;
+    known = λ id. {known};
 }}
 abbrev pub {plan} : Helpers
 {plan} = {bindings}
@@ -269,13 +278,41 @@ local_program target config = link target config (λ _. none) (local_code ∷ []
 """
 
 
-def generate_tree(records, rules, local=False):
+def join_crates(projections):
+    """Combine scoped bodies while preserving each call site and its order."""
+    result, metadata, functions = [], set(), set()
+    for rows in projections:
+        for row in rows:
+            if row[0] in ("op", "impl"):
+                key = tuple(row)
+                if key in metadata:
+                    continue
+                metadata.add(key)
+            elif row[0] == "fn":
+                key = natural(int(row[1]))
+                if key in functions:
+                    raise ValueError(f"duplicate function ID {key}")
+                functions.add(key)
+            result.append(row)
+    return result
+
+
+def generate_tree(records, rules, local=False, verdict=False):
     """Check direct or linked call bounds on Rattle execution trees."""
     if not rules:
         raise ValueError("no rules")
     crate = next(iter(rules.values()))["root"].split("::")[0]
     template = Path(__file__).with_name("Tree.antt.in").read_text()
     output = [template.replace("CRATENAME", crate)]
+    if verdict:
+        if any(rule["root"] != crate + "::main" for rule in rules.values()):
+            raise ValueError("verdict proofs require the application's main")
+        if local:
+            raise ValueError("cannot combine local and verdict proofs")
+        template = template.replace(" ⦃this_target : ThisTarget⦄", "")
+        imports, definitions = Path(__file__).with_name("Verdict.antt.in").read_text().split("\n\n", 1)
+        template = template.replace("use Rattle.CRATENAME.crate.src", imports)
+        output = [template, definitions]
     if local:
         output[0] = output[0].replace("use Rattle." + crate + ".crate.src",
             f"use Rattle.{crate}.crate.src\nuse Rattle.{crate}.mir")
@@ -295,13 +332,15 @@ def generate_tree(records, rules, local=False):
         if not root.startswith(crate + "::"):
             raise ValueError("expected a single crate")
         owner = lookup(root)
-        fn = body_name(root).removesuffix(".body")
+        fn = function_term(root, owner, verdict)
         cap = natural(rule["maximum"])
         op = rule["operation"]
+        if verdict and op == "*":
+            raise ValueError("verdict proofs require a named operation")
         if op != "*":
             if op not in plans:
                 roots = [lookup(r["root"]) for r in rules.values() if r["operation"] == op]
-                plans[op] = emit_linked(records, op, roots, title, output)
+                plans[op] = emit_linked(records, op, roots, title, output, verdict)
             prices, plan = plans[op]
             rate = f"({prices} external)"
             output.append(f"""
@@ -320,6 +359,28 @@ pub {title}_machine : (external : ℕ → ℕ) (p : Program)
     → MachineBound {rate} {plan} p {owner} {cap}
 {title}_machine external p = machine_checked {rate} {plan} p {owner} {fn} {cap}
     ({title}_tree external) ({plan}_checked external)
+""")
+            if verdict:
+                fixed = f"({prices} (λ _. 0))"
+                output.append(f"""
+pub {title}_prices : Prices {fixed} {plan} (all_code crates).impls
+{title}_prices = grind
+
+pub {title}_verdict : (config : CompilationConfig) (foreign : Foreign) (more : List Static)
+    → MachineBound {fixed} {plan} (with_statics more (linked_linux config foreign)) {owner} {cap}
+{title}_verdict config foreign more =
+    {title}_machine (λ _. 0) (with_statics more (linked_linux config foreign))
+      (priced_table {fixed} {plan} (all_code crates).impls {title}_prices) grind
+
+pub {title}_seen : (config : CompilationConfig) (foreign : Foreign)
+    → SeenBound {fixed} {plan} (linked_linux config foreign) {owner} {cap}
+{title}_seen config foreign =
+    on_linux {fixed} {plan} (linked_linux config foreign) {owner} {cap} ({title}_verdict config foreign)
+
+pub {title}_native : NativeBound {fixed} {plan} executable_program executable_entry {cap}
+{title}_native =
+    transfer {fixed} {plan} executable_program executable_entry {cap}
+      ({title}_seen executable_program.declarations.limits executable_program.foreign)
 """)
             if local:
                 output.append(f"""
@@ -353,9 +414,18 @@ if __name__ == "__main__":
     parser.add_argument("rules", type=Path)
     parser.add_argument("--tree", action="store_true", help="emit TreeBudget.antt for run_function")
     parser.add_argument("--local-link", action="store_true", help="also check a local MIR fragment")
+    parser.add_argument("--verdict", action="store_true", help="check against the native verdict's quoted MIR")
+    parser.add_argument("--dependency", type=Path, action="append", default=[], help="dependency MIR projection")
     args = parser.parse_args()
+    if args.dependency and not args.verdict:
+        parser.error("--dependency requires --verdict")
+    if args.verdict:
+        args.tree = True
     if args.local_link and not args.tree:
         parser.error("--local-link requires --tree")
     records = [row.split("\t") for row in args.ir.read_text().splitlines()]
+    if args.verdict:
+        records = join_crates([records] + [
+            [row.split("\t") for row in path.read_text().splitlines()] for path in args.dependency])
     rules = json.loads(args.rules.read_text())
-    print(generate_tree(records, rules, args.local_link) if args.tree else generate(records, rules), end="")
+    print(generate_tree(records, rules, args.local_link, args.verdict) if args.tree else generate(records, rules), end="")
