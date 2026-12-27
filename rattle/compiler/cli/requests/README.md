@@ -65,4 +65,13 @@ The regression suite checks a harmless helper under a zero bound, a conditional 
 
 Composition currently accepts a named operation and a constant upper bound. It rejects recursion, opaque control flow, unavailable helper bodies and unsupported combinations such as a minimum or branch filter. Trait methods and recognized concrete implementations are endpoints. Other direct calls need a binding and indirect calls exceed the budget. Regenerate after changes to dispatch metadata. Name resolution, the ID-to-body mapping and terminal classification still depend on compiler metadata.
 
-The checked claim combines individual body bounds in a model that charges a helper's entire allowance at entry. A semantic proof that expanding calls into actual executions preserves this bound remains open, along with the memory and machine-code correspondence described above.
+### Why can the caller use a helper's bound?
+
+Each composed rule produces two theorems. For the example above, `twice_budget` charges the full allowance at each call. `twice_expanded` follows the helper bodies in the plan and adds the counts observed inside them. It proves that the resulting count stays at most two for every initial state and finite unfolding depth. Changing just the expanded claim to one makes AnTT reject the proof.
+
+The proof in Budget.antt.in has two inductions.
+
+1. `simulate` follows control flow by depth. At every step the expanded count is at most the amount charged so far, which is at most the caller's cap. A call preserves this relation if every amount it can spend is covered by its price.
+2. `covers_plan` proves that premise by induction over the ordered helper bindings. A terminal spends its listed price. For a helper, `transfer` applies the first induction to its checked body using the evidence for earlier bindings. `expanded_bound` then applies the same argument to the root.
+
+The expanded model allows arbitrary initial helper states, replies and finite depths. Even a partial helper prefix can be followed by the caller's continuation. This conservatively includes extra paths for upper bounds. It would be inappropriate for proving minimum counts or completion. The proof relates two scalar interpretations of the same MIR bodies. It still assumes the plan associates the right bodies with function IDs and leaves the connection to Rattle's memory, call semantics and machine code open.

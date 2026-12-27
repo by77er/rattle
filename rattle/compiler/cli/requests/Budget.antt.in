@@ -7,7 +7,7 @@ from RattleLanguage.Syntax use
     Body, Operand, Rvalue, seq, block, loop, skip, call, assign, return, exit, cond, binary,
     operand, constant, copy, int, u64, add, strict, lt, with_storage, store, FunctionRef, method, function, Arms, arm, otherwise, vector, bulk, read_constant, with_witness, switch, label, abort, unreachable
 from native.Bool use eqb
-from std.Bool use cond as choose, ◌&&◌, not
+from std.Bool use Bool, true, false, cond as choose, ◌&&◌, not
 from std.Path use ◌≡◌, refl
 from RattleGenerated.Prelude use ⊤
 from std.Logic use ◌⊎◌
@@ -266,3 +266,141 @@ abbrev pub Valid : (ℕ → FunctionRef → ℕ) → Plan → Type 0
 Valid ends base_plan = ⊤
 Valid ends (bind_helper p key b bound) =
     Valid ends p × ((s : State) → safe_for (priced p (ends bound)) 0 b bound s)
+
+-- Expand calls without charging helper summaries. The continuation observes
+-- the actual count, including at a depth cut or a non-returning prefix.
+
+abbrev pub Observe : Type 1
+Observe = ℕ → Type 0
+
+abbrev pub Dispatch : Type 1
+Dispatch = FunctionRef → Observe → Type 0
+
+abbrev pub Covers : Dispatch → (FunctionRef → ℕ) → Type 1
+Covers run_call price = (ref : FunctionRef) (k : Observe)
+    → ((spent : ℕ) → spent ≤ price ref → k spent) → run_call ref k
+
+mod _ (dispatch : Dispatch) (done : Observe) where
+  abbrev pub execute : ℕ → Body → Post → (ℕ → Post) → Post
+  execute zero b k j s n = done n
+  execute (suc f) skip k j s n = k s n
+  execute (suc f) (seq (assign d r) rest) k j s n =
+      (x : ℕ) → result s r x → execute f rest k j (put s d x) n
+  execute (suc f) (seq (call d target _) rest) k j s n =
+      dispatch target (λ spent. (x : ℕ) → execute f rest k j (put s d x) (n + spent))
+  execute (suc f) (seq (cond test taken other) rest) k j s n =
+      ((0 < read s test) → execute f taken (execute f rest k j) j s n)
+      × ((read s test ≡ 0) → execute f other (execute f rest k j) j s n)
+  execute (suc f) (seq (block b) rest) k j s n =
+      execute f b (execute f rest k j) (push (execute f rest k j) j) s n
+  execute (suc f) (seq (loop b) rest) k j s n =
+      let again = execute f (seq (loop b) rest) k j in
+      execute f b again (push again j) s n
+  execute (suc f) (seq (exit d) _) k j s n = j d s n
+  execute (suc f) (seq (return _) _) k j s n = done n
+  execute (suc f) (seq (with_storage d _ b) rest) k j s n =
+      (x : ℕ) → execute f b (execute f rest k j) j (put s d x) n
+  execute (suc f) (seq (store _ _) rest) k j s n =
+      execute f rest k j s n
+  execute (suc f) (seq (switch _ arms) rest) k j s n =
+      branches (λ b. execute f b (execute f rest k j) j s n) arms
+  execute (suc f) (seq unreachable _) k j s n = done n
+  execute (suc f) _ k j s n = ⊥
+
+mod _ (c : ℕ) where
+  abbrev pub Sim : Post → Post → Type 0
+  Sim p q = (s : State) (n m : ℕ) → m ≤ n → n ≤ c → p s n → q s m
+
+  abbrev pub Frames : (ℕ → Post) → (ℕ → Post) → Type 0
+  Frames j l = (i : ℕ) → Sim (j i) (l i)
+
+  pub frame : {p q : Post} {j l : ℕ → Post} → Sim p q → Frames j l → Frames (push p j) (push q l)
+  frame h a zero = h
+  frame h a (suc d) = a d
+
+  mod _ (dispatch : Dispatch) (price : FunctionRef → ℕ) (cover : Covers dispatch price)
+        (done : Observe) (finish : (m : ℕ) → m ≤ c → done m) where
+    pub simulate : (steps : ℕ) (b : Body) (p q : Post) (j l : ℕ → Post)
+        → Sim p q → Frames j l
+        → Sim (safe price 0 steps c b p j) (execute dispatch done steps b q l)
+    simulate zero b p q j l h a s n m mn nc v = finish m grind
+    simulate (suc r) skip p q j l h a s n m mn nc v = h s n m mn nc v
+    simulate (suc r) (seq (assign d x) b) p q j l h a s n m mn nc v =
+        λ y e. simulate r b p q j l h a (put s d y) n m mn nc (v y e)
+    simulate (suc r) (seq (call d target _) b) p q j l h a s n m mn nc v =
+        cover target (λ spent. (x : ℕ) → execute dispatch done r b q l (put s d x) (m + spent))
+          (λ spent le x. simulate r b p q j l h a (put s d x) (n + price target) (m + spent) grind v.0 (v.1 x))
+    simulate (suc r) (seq (cond test t u) b) p q j l h a s n m mn nc v =
+        let later = simulate r b p q j l h a in
+        (λ e. simulate r t (safe price 0 r c b p j) (execute dispatch done r b q l) j l later a s n m mn nc (v.0 e),
+         λ e. simulate r u (safe price 0 r c b p j) (execute dispatch done r b q l) j l later a s n m mn nc (v.1 e))
+    simulate (suc r) (seq (block t) b) p q j l h a s n m mn nc v =
+        let later = simulate r b p q j l h a in
+        simulate r t (safe price 0 r c b p j) (execute dispatch done r b q l)
+          (push (safe price 0 r c b p j) j) (push (execute dispatch done r b q l) l) later (frame later a) s n m mn nc v
+    simulate (suc r) (seq (loop t) b) p q j l h a s n m mn nc v =
+        let again = simulate r (seq (loop t) b) p q j l h a in
+        let old = safe price 0 r c (seq (loop t) b) p j in
+        let new = execute dispatch done r (seq (loop t) b) q l in
+        simulate r t old new (push old j) (push new l) again (frame again a) s n m mn nc v
+    simulate (suc r) (seq (exit d) b) p q j l h a s n m mn nc v = a d s n m mn nc v
+    simulate (suc r) (seq (return _) b) p q j l h a s n m mn nc v = finish m grind
+    simulate (suc r) (seq (with_storage d t u) b) p q j l h a s n m mn nc v =
+        λ x. simulate r u (safe price 0 r c b p j) (execute dispatch done r b q l) j l
+          (simulate r b p q j l h a) a (put s d x) n m mn nc (v x)
+    simulate (suc r) (seq (store _ _) b) p q j l h a s n m mn nc v = simulate r b p q j l h a s n m mn nc v
+    simulate (suc r) (seq (switch _ arms) b) p q j l h a s n m mn nc v =
+        map_branches (λ t. safe price 0 r c t (safe price 0 r c b p j) j s n)
+          (λ t. execute dispatch done r t (execute dispatch done r b q l) l s m) arms
+          (λ t. simulate r t (safe price 0 r c b p j) (execute dispatch done r b q l) j l
+            (simulate r b p q j l h a) a s n m mn nc) v
+    simulate (suc r) (seq unreachable b) p q j l h a s n m mn nc v = finish m grind
+    simulate (suc r) (seq (vector _ _) b) p q j l h a s n m mn nc v = absurd v
+    simulate (suc r) (seq (bulk _ _ _) b) p q j l h a s n m mn nc v = absurd v
+    simulate (suc r) (seq (read_constant _ _ _ _) b) p q j l h a s n m mn nc v = absurd v
+    simulate (suc r) (seq (with_witness _ _ _ _ _) b) p q j l h a s n m mn nc v = absurd v
+    simulate (suc r) (seq (label _) b) p q j l h a s n m mn nc v = absurd v
+    simulate (suc r) (seq (abort _) b) p q j l h a s n m mn nc v = absurd v
+
+abbrev pub unfold_body : Dispatch → Body → Observe → Type 0
+unfold_body dispatch b done = (s : State) (depth : ℕ) →
+    execute dispatch done depth b (λ _ n. done n) (λ _ _ _. ⊥) s 0
+
+pub transfer : (c : ℕ) (dispatch : Dispatch) (price : FunctionRef → ℕ) → Covers dispatch price
+    → (b : Body) → ((s : State) → safe_for price 0 b c s)
+    → (done : Observe) → ((n : ℕ) → n ≤ c → done n) → unfold_body dispatch b done
+transfer c dispatch price cover b proof done finish s depth =
+    simulate c dispatch price cover done finish depth b
+      (λ _ n. (0 ≤ n) × (n ≤ c)) (λ _ n. done n) (λ _ _ _. ⊥) (λ _ _ _. ⊥)
+      (λ _ n m mn nc _. finish m grind) (λ _ _ _ _ _ _ v. absurd v)
+      s 0 0 grind grind (proof s depth)
+
+abbrev pub Fits : (Observe → Type 0) → ℕ → Type 1
+Fits action bound = (k : Observe) → ((n : ℕ) → n ≤ bound → k n) → action k
+
+pub select_action : (flagged : Bool) (f g : Observe → Type 0) (x y : ℕ)
+    → Fits f x → Fits g y → Fits (choose flagged f g) (choose flagged x y)
+select_action true f g x y a b = a
+select_action false f g x y a b = b
+
+mod _ (ends : ℕ → FunctionRef → ℕ) where
+  abbrev pub expand : Plan → ℕ → Dispatch
+  expand base_plan c ref = λ k. k (ends c ref)
+  expand (bind_helper p key b bound) c (function id g) =
+      choose (eqb id key) (unfold_body (expand p bound) b) (expand p c (function id g))
+  expand (bind_helper p key b bound) c other = expand p c other
+
+  pub covers_plan : (p : Plan) → Valid ends p → (c : ℕ) → Covers (expand p c) (priced p (ends c))
+  covers_plan base_plan v c ref = λ k h. h (ends c ref) grind
+  covers_plan (bind_helper p key b bound) v c (function id g) =
+      select_action (eqb id key) (unfold_body (expand p bound) b) (expand p c (function id g))
+        bound (priced p (ends c) (function id g))
+        (transfer bound (expand p bound) (priced p (ends bound)) (covers_plan p v.0 bound) b v.1)
+        (covers_plan p v.0 c (function id g))
+  covers_plan (bind_helper p key b bound) v c other = covers_plan p v.0 c other
+
+  pub expanded_bound : (p : Plan) (b : Body) (c : ℕ)
+      → Valid ends p × ((s : State) → safe_for (priced p (ends c)) 0 b c s)
+      → unfold_body (expand p c) b (λ n. n ≤ c)
+  expanded_bound p b c cert =
+      transfer c (expand p c) (priced p (ends c)) (covers_plan p cert.0 c) b cert.1 (λ n. n ≤ c) (λ _ h. h)

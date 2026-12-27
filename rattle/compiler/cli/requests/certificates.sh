@@ -15,7 +15,7 @@ for n in core os access global alloc heap std; do
     contracts+=(--contracts "$base.contracts")
 done
 check() {
-    local name=$1 expected=$2
+    local name=$1 expected=$2 diagnostic=${3:-goal fails}
     local root="$tmp/$name"
     local proofs=()
     for f in "$root"/proofs/*.antt; do proofs+=(--antt "${f##*/}=$f"); done
@@ -25,7 +25,7 @@ check() {
         build/effects typing "${common[@]}" "${mode[@]}" "${logic[@]}" "${contracts[@]}" \
             --output "$root/out.typing" "$root/out.theorem"
         echo "PASS $name theorem and typing"
-    elif [[ $expected ]] && grep -Eq " ${expected}( s)? =" "$root/log" && grep -q 'goal fails' "$root/log"; then
+    elif [[ $expected ]] && grep -Eq " ${expected}( s)? =" "$root/log" && grep -Fq "$diagnostic" "$root/log"; then
         echo "PASS $name rejected at ${expected}"
     else
         cat "$root/log"; exit 1
@@ -54,7 +54,7 @@ check control ''
 attach simple "$dir/tests/bounds.json"
 check simple ''
 # Reuse the original proof text with changed MIR.
-for case in duplicate absent smaller stale tighter; do
+for case in duplicate absent smaller stale tighter forged; do
     mkdir "$tmp/$case"
     cp -r "$tmp/simple"/{src,proofs} "$tmp/$case/"
 done
@@ -71,3 +71,7 @@ check stale "quiet_helper_[0-9]+_valid"
 sed 's/"maximum": 2/"maximum": 1/' "$dir/tests/bounds.json" >"$tmp/tighter.json"
 python3 "$dir/certify.py" "$tmp/simple/out.ir" "$tmp/tighter.json" >"$tmp/tighter/proofs/Budget.antt"
 check tighter twice_budget
+# Keep the checked summaries and the two-call certificate intact. The
+# expanded theorem cannot claim a tighter bound using the same evidence.
+sed -i '/^pub twice_expanded :/s/n ≤ 2/n ≤ 1/' "$tmp/forged/proofs/Budget.antt"
+check forged twice_expanded "expected type"

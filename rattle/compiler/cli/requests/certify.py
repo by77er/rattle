@@ -154,6 +154,9 @@ def generate(records, rules):
             output.append(f"""
 pub {theorem} : Valid {ends} {plan} × ((s : State) → safe_for {cost} 0 {body} {cap} s)
 {theorem} = ({proof}, λ s. certify {cost} 0 {body} {cap} (λ _ _. ⊥) s grind)
+
+pub {title}_expanded : unfold_body (expand {ends} {plan} {cap}) {body} (λ n. n ≤ {cap})
+{title}_expanded = expanded_bound {ends} {plan} {body} {cap} {theorem}
 """)
             continue
         if "when_set" in rule:
