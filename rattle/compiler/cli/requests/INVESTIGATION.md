@@ -67,7 +67,7 @@ spent so far + left(next state) ≤ original budget
 
 The proof checks finite prefixes, including requests that never receive a reply. It allows an infinite loop that spends no budget. Termination needs a separate argument.
 
-[`Counted.antt.in`](tests/Counted.antt.in) proves a retry tree with an arbitrary initial limit. A successful reply exits. Failure consumes one attempt and decrements the remaining limit. Keeping the same limit on failure breaks the proof. `counted_statement` applies the rule to a MIR loop with a user-supplied preservation proof on locals. The generator still infers only the zero-cost case for general execution trees. The scalar retry checker has its own inference rule.
+[`Counted.antt.in`](tests/Counted.antt.in) proves a retry tree with an arbitrary initial limit. A successful reply exits. Failure consumes one attempt and decrements the remaining limit. Keeping the same limit on failure breaks the proof. `counted_statement` applies the rule to a MIR loop with a user-supplied preservation proof on locals. The tree checker infers a constant reserve for loops with charged exits and free back edges. It computes the maximum required across branches and adds charges along a path. It checks that the body can start with the reserve it needs on the next iteration. Numeric invariants such as `spent + left ≤ limit` are inferred separately in the scalar model.
 
 ## Multiple threads
 
@@ -77,4 +77,4 @@ Each thread carries a proof that it can continue with its assigned budget. The s
 
 The [two-thread test](tests/Concurrent.antt.in) starts at a spawn with two credits. The parent and worker each make one call. AnTT checks both orders and proves the bound for every finite schedule from that state. Reducing the shared allowance to one fails because the split would require `1 + 1 ≤ 1`. This test uses a small machine state with a simulated callee.
 
-The generated `observe_concurrent` theorem transfers a global bound to the Linux trace witness once the caller proves the thread invariant and initial budget. The tool does not yet infer those proofs from a threaded application.
+The generated `observe_concurrent` theorem transfers a global bound to the Linux trace witness once the caller proves the thread invariant and initial budget. The [split test](tests/threads.sh) infers both obligations for a linked example with a handwritten spawn instruction. The compiler supplies the worker and parent bodies. Increasing the worker cost from two to three fails at a shared limit of three and succeeds at four. The [scheduler tests](tests/Concurrent.antt.in) cover nested spawns and a case where the failure path costs more than success. The estimator explores both outcomes at each spawn, so the work can grow exponentially with nesting depth.

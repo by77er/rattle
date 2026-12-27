@@ -127,6 +127,24 @@ rattle_logic(
     visibility = ["//visibility:public"],
 )
 
+# Production compiler crates modified by the effects experiment. Each test
+# checks one crate against the contracts of its dependencies.
+test_suite(
+    name = "effects_proofs",
+    tags = ["manual"],
+    tests = [
+        "//compiler/cli/rattle:rattle_crate_test",
+        "//compiler/proving/descriptions:descriptions_test",
+        "//compiler/proving/proof-terms:proof_terms_test",
+        "//compiler/proving/prover:prover_test",
+        "//compiler/proving/statements:statements_test",
+        "//compiler/resolve:resolve_test",
+        "//compiler/syntax:syntax_test",
+        "//compiler/syntax/expand:expansion_test",
+        "//compiler/types:types_test",
+    ],
+)
+
 test_suite(
     name = "proved",
     tags = ["manual"],

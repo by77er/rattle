@@ -57,3 +57,26 @@ mod _ (base : Program) (job : Callee) (ty : Concrete) where
     pub schedule_cost : (global_count every demo_program parent_first ≡ 2)
         × (global_count every demo_program child_first ≡ 2)
     schedule_cost = (refl, refl)
+
+  pub split_estimate : thread_estimate every demo_program 10 fork_point ≡ some 2
+  split_estimate = simp (root-node)
+
+  pub automatic : (w : World) {b : State}
+      → (steps : Steps demo_program (running (fork_point ∷ []) w) b)
+      → global_count every demo_program steps ≤ 2
+  automatic = inferred_bound every demo_program 10 fork_point 2 (rw (split_estimate) grind)
+
+  -- On failure the parent runs both jobs and one additional fallback.
+  abbrev pub fallback : Computation
+  fallback = node (op (inr worker) (λ _. node (op (inr worker) (λ _. trigger (inr worker)))))
+
+  pub failure_more_expensive : thread_estimate every demo_program 20
+      (at_node (op (inl (spawn worker 0)) (λ ok. cond ok (next_job ok) fallback)) []) ≡ some 3
+  failure_more_expensive = simp (root-node)
+
+  pub nested_spawns : thread_estimate every demo_program 10
+      (at_node (op (inl (spawn worker 0)) (λ _. node (op (inl (spawn worker 0)) next_job))) []) ≡ some 3
+  nested_spawns = simp (root-node)
+
+  pub truncated : thread_estimate every demo_program 2 fork_point ≡ none
+  truncated = simp (root-node)

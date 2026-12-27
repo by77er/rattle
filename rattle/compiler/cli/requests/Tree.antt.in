@@ -24,7 +24,7 @@ from std.List use append-nil, List, [], ◌∷◌, ◌++◌
 from std.Bool use Bool, true, false, cond
 from RattleLanguage.Value use Callee, Value, ptr, unit, has_nan
 from RattleLanguage.Operators use binary_value
-from RattleLanguage.Syntax use loop, exit, block, binary, eq, construct, static_pointer
+from RattleLanguage.Syntax use Rvalue, loop, exit, block, binary, eq, construct, static_pointer
 from RattleLanguage.Value use aggregate, to_values
 from RattleLanguage.Syntax use field_of, Impl, function, method, indirect, indirect_c, Operand, load, store, deref, address_of, FunctionRef, type_overflow, Function, Statement, Ty, Body, skip, call, assign, operand, return, local_types, ◌⨾◌
 from RattleLanguage.Layout use Layout, layout_of
@@ -46,8 +46,8 @@ from native.List use set
 from std.Path use subst, sym, ◌∙◌
 from std.Option use some-injective, none-ne-some
 from RattleDenotation.Context use Context, Action, performs, with_layout, as_pointer, gives, concrete, as_bool, have_types
-from RattleDenotation.Expressions use read_as, offset_by, method_of, read_generic, read_known, Locals, holds_of, read, read_callee, callee_too_deep
-from RattleDenotation.Denotation use after_block, after_iteration, context_of, check_result, goes_on, denotation, run_body, run_function, run_statement, Flow, or_fault, reserving, and_then, finish_with, normally, exiting, returning, aborting, run_action, write, returned_value, choose_nans
+from RattleDenotation.Expressions use evaluate, read_as, offset_by, method_of, read_generic, read_known, Locals, holds_of, read, read_callee, callee_too_deep
+from RattleDenotation.Denotation use run_rvalue, after_block, after_iteration, context_of, check_result, goes_on, denotation, run_body, run_function, run_statement, Flow, or_fault, reserving, and_then, finish_with, normally, exiting, returning, aborting, run_action, write, returned_value, choose_nans
 
 abbrev pub T : Type 0 → Type 0
 T A = Tree (Op ⊕ Call) A
@@ -224,22 +224,83 @@ mod _ (rates : Rates) where
       combine a b _ _ (tables (is_some (late_method st)) _ a (first ctx tys ls agree))
         (resume_body ctx tys rest b later agree)
 
-  -- A loop invariant is a budget on its current state. Every back edge
-  -- has to leave the budget for the next state, even after a partial run.
-  mod _ {A B : Type 0} (left : A → ℕ) where
-    abbrev pub turn_node : (ℕ → T (A ⊎ B) → Type 0) → ℕ → ℕ
-        → Node (Op ⊕ Call) (A ⊎ B) (T (A ⊎ B)) → Type 0
-    turn_node next n c (ret (inl x)) = n + left x ≤ c
-    turn_node next n c (ret (inr _)) = ⊤
-    turn_node next n c fault = ⊤
-    turn_node next n c (choose _ k) = (x : _) → next n (k x)
-    turn_node next n c (op (inl o) k) = (x : BuiltinAnswer o) → next n (k x)
-    turn_node next n c (op (inr i) k) =
+  -- A return must leave enough credit for its particular successor.
+  -- Normal fallthrough, jumps and returns can require different amounts.
+  mod _ {A : Type 0} (due : A → ℕ) where
+    abbrev pub stage : (ℕ → T A → Type 0) → ℕ → ℕ → Node (Op ⊕ Call) A (T A) → Type 0
+    stage next n c (ret x) = n + due x ≤ c
+    stage next n c fault = ⊤
+    stage next n c (choose _ k) = (x : _) → next n (k x)
+    stage next n c (op (inl o) k) = (x : BuiltinAnswer o) → next n (k x)
+    stage next n c (op (inr i) k) =
         (n + weight i ≤ c) × ((x : Value) → next (n + weight i) (k x))
 
+    abbrev pub budget : ℕ → ℕ → ℕ → T A → Type 0
+    budget zero c n t = ⊤
+    budget (suc d) c n t = stage (budget d c) n c (root t)
+
+    abbrev pub Paid : T A → ℕ → Type 0
+    Paid t a = (n c : ℕ) → n + a ≤ c → (d : ℕ) → budget d c n t
+
+    pub refund : (x : A) → Paid (pure x) (due x)
+    refund x n c h zero = record {}
+    refund x n c h (suc d) = rw (root-node (ret x)) h
+
+    pub overpay : {t : T A} {a b : ℕ} → a ≤ b → Paid t a → Paid t b
+    overpay le h n c room = h n c grind
+
+    pub put_aside : (flag : Bool) (t : T A) (a : ℕ) → Paid t a → Paid (reserving flag for_tables t) a
+    put_aside false t a h n c le d = h n c le d
+    put_aside true t a h n c le zero = record {}
+    put_aside true t a h n c le (suc d) = rw (root-node (op (inl (reserve for_tables)) (λ _. t)))
+        (λ _. h n c le d)
+
+  mod _ {A B : Type 0} (due : A → ℕ) (before : B → ℕ) (k : B → T A) (good : (x : B) → Paid due (k x) (before x)) where
+      pub pass : (d c n : ℕ) (t : T B) → budget before d c n t → budget due d c n (t >>= k)
+      pass zero c n t h = record {}
+      pass (suc d) c n t h = rw (root-bind t k) (go (root t) (pass d c) h)
+        where
+          go : (r : Node (Op ⊕ Call) B (T B))
+              → ((i : ℕ) (u : T B) → budget before d c i u → budget due d c i (u >>= k))
+              → stage before (budget before d c) n c r
+              → stage due (budget due d c) n c (graft (λ x. root (k x)) (λ u. u >>= k) r)
+          go (ret x) ih v = good x n c v (suc d)
+          go fault ih v = record {}
+          go (choose a next) ih v = λ x. ih n (next x) (v x)
+          go (op (inl o) next) ih v = λ x. ih n (next x) (v x)
+          go (op (inr o) next) ih v = (v.0, λ x. ih (n + weight o) (next x) (v.1 x))
+
+      pub spend : (t : T B) (a : ℕ) → Paid before t a → Paid due (t >>= k) a
+      spend t a h n c room d = pass d c n t (h n c room d)
+
+  -- Leave the same reserve at every return from a bounded computation.
+  mod _ {A : Type 0} (b : ℕ) where
+    pub keep : (d mid c n : ℕ) → n ≤ mid → mid + b ≤ c → (t : T A)
+        → prefix d mid n t → budget (λ _. b) d c n t
+    keep zero mid c n le room t h = record {}
+    keep (suc d) mid c n le room t h = go (root t) (λ i p. keep d mid c i p room) h
+      where
+        go : (r : Node (Op ⊕ Call) A (T A))
+            → ((i : ℕ) → i ≤ mid → (u : T A) → prefix d mid i u → budget (λ _. b) d c i u)
+            → view (prefix d mid) n mid r
+            → stage (λ _. b) (budget (λ _. b) d c) n c r
+        go (ret x) ih v = grind
+        go fault ih v = record {}
+        go (choose a next) ih v = λ x. ih n le (next x) (v x)
+        go (op (inl o) next) ih v = λ x. ih n le (next x) (v x)
+        go (op (inr o) next) ih v = (grind, λ x. ih (n + weight o) v.0 (next x) (v.1 x))
+
+    pub hold : (t : T A) (a : ℕ) → Bound t a → Paid (λ _. b) t (a + b)
+    hold t a h n c le d = keep d (n + a) c n grind grind t (h n (n + a) grind d)
+
+  -- Every back edge has to leave the budget for the next state.
+  mod _ {A B : Type 0} (left : A → ℕ) where
+    abbrev pub remaining : A ⊎ B → ℕ
+    remaining (inl x) = left x
+    remaining (inr _) = 0
+
     abbrev pub turn : ℕ → ℕ → ℕ → T (A ⊎ B) → Type 0
-    turn zero c n t = ⊤
-    turn (suc d) c n t = turn_node (turn d c) n c (root t)
+    turn = budget remaining
 
     abbrev pub Preserves : (A → T (A ⊎ B)) → Type 0
     Preserves body = (x : A) (n c : ℕ) → n + left x ≤ c → (d : ℕ) → turn d c n (body x)
@@ -253,7 +314,7 @@ mod _ (rates : Rates) where
         where
           go : (r : Node (Op ⊕ Call) (A ⊎ B) (T (A ⊎ B)))
               → ((i : ℕ) → i ≤ c → (u : T (A ⊎ B)) → turn d c i u → prefix d c i (u >>= again body))
-              → turn_node (turn d c) n c r
+              → stage remaining (turn d c) n c r
               → view (prefix d c) n c (graft (λ x. root (again body x)) (λ u. u >>= again body) r)
           go (ret (inr x)) ih v = free x n c grind (suc d)
           go (ret (inl x)) ih v =
@@ -284,8 +345,8 @@ mod _ (rates : Rates) where
         go : (r : Node (Op ⊕ Call) (A ⊎ B) (T (A ⊎ B)))
             → ((i : ℕ) → i ≤ c → (u : T (A ⊎ B)) → prefix d c i u → turn (λ _. 0) d c i u)
             → view (prefix d c) n c r
-            → turn_node (λ _. 0) (turn (λ _. 0) d c) n c r
-        go (ret (inr _)) ih v = record {}
+            → stage (remaining (λ _. 0)) (turn (λ _. 0) d c) n c r
+        go (ret (inr _)) ih v = grind
         go (ret (inl _)) ih v = grind
         go fault ih v = record {}
         go (choose a next) ih v = λ x. ih n le (next x) (v x)
@@ -419,6 +480,193 @@ mod _ (rates : Rates) where
                   builtin (on_memory (mem_store pointer layout.size layout.align bytes)) (λ _. some unit))
           (λ _. free (normally ls))
 
+  -- The next iteration needs the entire reserve again. A return or
+  -- outward exit never reaches that head, so it owes nothing there.
+  mod _ (bank : ℕ) where
+    abbrev pub need : ℕ → Flow → ℕ
+    need next (normally _) = next
+    need next (exiting zero _) = bank
+    need next _ = 0
+
+    abbrev pub Work : Statement → ℕ → ℕ → Type 0
+    Work st next cost = (ctx : Context) (tys : List Ty) (ls : Locals) → Matches ctx.declarations
+        → Paid (need next) (run_statement ctx tys st ls) cost
+
+    abbrev pub Path : Body → ℕ → ℕ → Type 0
+    Path b next cost = (ctx : Context) (tys : List Ty) (ls : Locals) → Matches ctx.declarations
+        → Paid (need next) (run_body ctx tys b ls) cost
+
+    pub record Estimate (b : Body) (next : ℕ) : Type 1 where
+      pub required : ℕ
+      pub valid : Type 0
+      pub proof : valid → Path b next required
+
+    pub resume_path : (ctx : Context) (tys : List Ty) (rest : Body) (next cost : ℕ)
+        → Path rest next cost → Matches ctx.declarations → (x : Flow)
+        → Paid (need next) (and_then (run_body ctx tys rest) x) (need cost x)
+    resume_path ctx tys rest next cost h agree (normally ls) = h ctx tys ls agree
+    resume_path ctx tys rest next cost h agree (returning v) = refund (need next) (returning v)
+    resume_path ctx tys rest next cost h agree (exiting zero ls) = refund (need next) (exiting zero ls)
+    resume_path ctx tys rest next cost h agree (exiting (suc d) ls) = refund (need next) (exiting (suc d) ls)
+
+    pub connect : (st : Statement) (b : Body) (next a r : ℕ)
+        → Work st r a → Path b next r → Path (st ⨾ b) next a
+    connect st b next a r h k ctx tys ls agree =
+        spend (need next) (need r) _ (resume_path ctx tys b next r k agree) _ a
+          (put_aside (need r) (is_some (late_method st)) _ a (h ctx tys ls agree))
+
+    pub normal_write : (next : ℕ) (ls : Option Locals)
+        → Paid (need next) (or_fault (bind ls λ s. some (normally s))) next
+    normal_write next (some ls) n c h d = refund (need next) (normally ls) n c h d
+    normal_write next none n c h zero = record {}
+    normal_write next none n c h (suc d) = rw (root-node fault) record {}
+
+    pub assign_path : (next d : ℕ) (r : Rvalue)
+        → ((ctx : Context) (ls : Locals)
+            → Bound (run_rvalue ctx.declarations.target r (evaluate ctx ls r)) 0)
+        → Work (assign d r) next next
+    assign_path next d r h ctx tys ls _ =
+        overpay (need next) {a = 0 + next} grind
+          (spend (need next) (λ _. next) _ (λ v. normal_write next (write ctx tys ls d v)) _
+            (0 + next) (hold next _ 0 (h ctx ls)))
+
+    pub resolve_path : (next : ℕ) (deep : Bool) (x : Option Callee) (a : ℕ) (k : Callee → T Flow)
+        → method_ok (λ c. rates.direct c.id ≡ a) x
+        → ((c : Callee) → rates.direct c.id ≡ a → Paid (need next) (k c) (a + next))
+        → Paid (need next) (cond deep (aborting type_overflow) (or_fault x) >>= k) (a + next)
+    resolve_path next true x a k ok h n c le zero = record {}
+    resolve_path next true x a k ok h n c le (suc d) =
+        rw (root-bind (aborting type_overflow) k, root-node (op (inl (abort type_overflow)) absurd)) (λ z. absurd z)
+    resolve_path next false none a k ok h n c le zero = record {}
+    resolve_path next false none a k ok h n c le (suc d) = rw (root-bind (node fault) k, root-node fault) record {}
+    resolve_path next false (some x) a k ok h n c le d = rw (pure-bind x k) (h x ok n c le d)
+
+    pub through_option : {A : Type 0} (next cost : ℕ) (x : Option A) (k : A → T Flow)
+        → ((v : A) → Paid (need next) (k v) cost)
+        → Paid (need next) (or_fault x >>= k) cost
+    through_option next cost x k h =
+        overpay (need next) {a = 0 + cost} grind
+          (spend (need next) (λ _. cost) k h _ (0 + cost) (hold cost _ 0 (optional x)))
+
+    pub call_path : (next d : ℕ) (ref : FunctionRef) (args : List Operand)
+        → Allowed ref → Work (call d ref args) next (price ref + next)
+    call_path next d ref args ok ctx tys ls agree =
+        resolve_path next (callee_too_deep ctx ls ref) (read_callee ctx ls ref) (price ref) _
+          (resolve ctx agree ls ref ok) λ callee e.
+          through_option next (price ref + next) (traverse (read ctx ls) args) _ λ values.
+          through_option next (price ref + next) (bind (get_elem? tys d) (concrete ctx)) _ λ result.
+          overpay (need next) {a = rates.direct callee.id + next} grind
+            (spend (need next) (λ _. next) _ (λ v. normal_write next (write ctx tys ls d v)) _
+              (rates.direct callee.id + next) (hold next _ _ (request (invoke callee values result))))
+
+    pub return_path : (next : ℕ) (x : Option Value)
+        → Paid (need next) (or_fault (bind x λ v. some (returning v))) 0
+    return_path next (some x) n c h d = refund (need next) (returning x) n c h d
+    return_path next none n c h zero = record {}
+    return_path next none n c h (suc d) = rw (root-node fault) record {}
+
+    pub fork_path : (next : ℕ) (test : Operand) (left right : Body) (a b : ℕ)
+        → Path left next a → Path right next b → Work (Statement.cond test left right) next (max a b)
+    fork_path next test left right a b h k ctx tys ls agree =
+        through_option next (max a b) (bind (read ctx ls test) as_bool) _ pick
+      where
+        pick : (bit : Bool) → Paid (need next)
+            (cond bit (run_body ctx tys left ls) (run_body ctx tys right ls)) (max a b)
+        pick true = overpay (need next) (le-max_left a b) (h ctx tys ls agree)
+        pick false = overpay (need next) (le-max_right a b) (k ctx tys ls agree)
+
+    abbrev pub extend_path : (st : Statement) (rest : Body) (next : ℕ)
+        → ((k : ℕ) → Work st k k) → Estimate rest next → Estimate (st ⨾ rest) next
+    extend_path st rest next h part = record {
+        required = part.required;
+        valid = part.valid;
+        proof = λ v. connect st rest next part.required part.required (h part.required) (part.proof v);
+    }
+
+    -- Solve the straight-line and branching obligations backwards from
+    -- each exit. The inspection fuel bounds syntax depth, never iterations.
+    abbrev pub estimate : ℕ → (b : Body) (next : ℕ) → Estimate b next
+    estimate zero b next = record { required = 0; valid = ⊥; proof = absurd }
+    estimate (suc f) skip next = record {
+        required = next; valid = ⊤;
+        proof = λ _ _ _ ls _. refund (need next) (normally ls);
+    }
+    estimate (suc f) (return x ⨾ b) next =
+        let rest = estimate f b next in
+        record {
+            required = 0; valid = rest.valid;
+            proof = λ h. connect (return x) b next 0 rest.required
+              (λ ctx _ ls _. return_path rest.required (read ctx ls x)) (rest.proof h);
+        }
+    estimate (suc f) (exit d ⨾ b) next =
+        let rest = estimate f b next in
+        record {
+            required = need rest.required (exiting d (λ _. none)); valid = rest.valid;
+            proof = λ h. connect (exit d) b next _ rest.required
+              (λ _ _ ls _. jump d rest.required ls) (rest.proof h);
+        }
+      where
+        jump : (i r : ℕ) (ls : Locals)
+            → Paid (need r) (pure (exiting i ls)) (need r (exiting i (λ _. none)))
+        jump zero r ls = refund (need r) (exiting zero ls)
+        jump (suc i) r ls = refund (need r) (exiting (suc i) ls)
+    estimate (suc f) (assign d (operand v) ⨾ b) next =
+        extend_path (assign d (operand v)) b next
+          (λ k. assign_path k d (operand v) (λ ctx ls. copied (read ctx ls v))) (estimate f b next)
+    estimate (suc f) (assign d (address_of (deref v ty)) ⨾ b) next =
+        extend_path (assign d (address_of (deref v ty))) b next
+          (λ k. assign_path k d (address_of (deref v ty)) λ ctx ls.
+            via (bind (read ctx ls v) as_pointer) _ λ pointer.
+              via (concrete ctx ty) (λ _. gives (ptr pointer)) λ _. free (ptr pointer)) (estimate f b next)
+    estimate (suc f) (assign d (construct ty tag xs) ⨾ b) next =
+        extend_path (assign d (construct ty tag xs)) b next
+          (λ k. assign_path k d (construct ty tag xs) λ ctx ls.
+            via (concrete ctx ty) _ λ own.
+              via (traverse (read ctx ls) xs) (λ vs. gives (aggregate own tag (to_values vs))) λ vs.
+                free (aggregate own tag (to_values vs))) (estimate f b next)
+    estimate (suc f) (call d ref args ⨾ b) next =
+        let rest = estimate f b next in
+        record {
+            required = price ref + rest.required; valid = Allowed ref × rest.valid;
+            proof = λ h. connect (call d ref args) b next (price ref + rest.required) rest.required
+              (call_path rest.required d ref args h.0) (rest.proof h.1);
+        }
+    estimate (suc f) (Statement.cond test l r ⨾ b) next =
+        let rest = estimate f b next in
+        let a = estimate f l rest.required in
+        let c = estimate f r rest.required in
+        record {
+            required = max a.required c.required; valid = a.valid × (c.valid × rest.valid);
+            proof = λ h. connect (Statement.cond test l r) b next (max a.required c.required) rest.required
+              (fork_path rest.required test l r a.required c.required (a.proof h.0) (c.proof h.1.0))
+              (rest.proof h.1.1);
+        }
+    estimate (suc f) b next = record { required = 0; valid = ⊥; proof = absurd }
+
+    pub exit_paid : (x : Flow)
+        → Paid (remaining (λ _. bank)) (pure (after_iteration x)) (need bank x)
+    exit_paid (normally ls) = refund (remaining (λ _. bank)) (after_iteration (normally ls))
+    exit_paid (exiting zero ls) = refund (remaining (λ _. bank)) (after_iteration (exiting zero ls))
+    exit_paid (exiting (suc i) ls) = refund (remaining (λ _. bank)) (after_iteration (exiting (suc i) ls))
+    exit_paid (returning v) = refund (remaining (λ _. bank)) (after_iteration (returning v))
+
+    pub finite_charge : (b : Body) (a : ℕ) → Path b bank a → a ≤ bank → StepLimit (loop b) bank
+    finite_charge b a h le ctx tys ls agree =
+        counted_statement ctx tys b (λ _. bank)
+          (λ current. overpay (remaining (λ _. bank)) le
+            (spend (remaining (λ _. bank)) (need bank) _ exit_paid _ a (h ctx tys current agree))) ls
+
+  abbrev pub LoopCheck : ℕ → Body → ℕ → Type 0
+  LoopCheck f b zero = ⊤
+  LoopCheck f b (suc a) =
+      let path = estimate (suc a) f b (suc a) in path.valid × (path.required ≤ suc a)
+
+  pub infer_loop : (f : ℕ) (b : Body) (a : ℕ) → BodyLimit b a → LoopCheck f b a → StepLimit (loop b) a
+  infer_loop f b zero h _ = quiet_loop b h
+  infer_loop f b (suc a) _ ok =
+      let path = estimate (suc a) f b (suc a) in
+      finite_charge (suc a) b path.required (path.proof ok.0) ok.1
+
   abbrev pub inspect : ℕ → (b : Body) → Report b
   inspect zero b = record { cost = 0; supported = ⊥; sound = absurd }
   inspect (suc f) skip = record {
@@ -464,10 +712,10 @@ mod _ (rates : Rates) where
       let part = inspect f inner in
       let rest = inspect f b in
       record {
-        cost = 0 + rest.cost;
-        supported = part.supported × ((part.cost ≤ 0) × rest.supported);
-        sound = λ h. sequence (loop inner) b 0 rest.cost
-          (quiet_loop inner (λ ctx tys ls agree. widen h.1.0 (part.sound h.0 ctx tys ls agree))) (rest.sound h.1.1);
+        cost = part.cost + rest.cost;
+        supported = part.supported × (LoopCheck f inner part.cost × rest.supported);
+        sound = λ h. sequence (loop inner) b part.cost rest.cost
+          (infer_loop f inner part.cost (part.sound h.0) h.1.0) (rest.sound h.1.1);
       }
   inspect (suc f) (return x ⨾ b) =
       prepend (return x) b 0 (λ ctx tys ls _. optional (bind (read ctx ls x) λ value. some (returning value))) (inspect f b)

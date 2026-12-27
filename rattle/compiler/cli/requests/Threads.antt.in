@@ -138,3 +138,91 @@ mod _ (rates : Rates) (program : Program) where
         fund (running [] _) h = absurd h
         fund (running (x ∷ y ∷ rest) _) h = absurd h
         fund (running (x ∷ []) _) h = (n, 0, grind, subst (λ t. ticket t n) (sym h) valid, record {})
+
+-- Evaluate one finite path per outcome of each spawn. A failed spawn
+-- leaves the entire allowance with the parent. A successful spawn
+-- reserves both continuations, independent of their scheduling order.
+mod _ (rates : Rates) (program : Program) where
+  abbrev pub split_bill : Option ℕ → Option ℕ → Option ℕ → Option ℕ
+  split_bill (some f) (some p) (some c) = some (max f (p + c))
+  split_bill _ _ _ = none
+
+  -- Depth bounds inspection, never execution. If an action is unsupported
+  -- or the traversal stops early, no bound can be obtained from that run.
+  abbrev pub thread_estimate : ℕ → Thread → Option ℕ
+  thread_estimate zero _ = none
+  thread_estimate (suc d) (at_node (ret v) []) = some 0
+  thread_estimate (suc d) (at_node (ret v) (k ∷ ks)) = thread_estimate d (at_node (root (k v)) ks)
+  thread_estimate (suc d) (at_node (op (inr i) k) ks) =
+      bind (thread_estimate d (at_node (root (enter program i)) (k ∷ ks))) (λ m. some (weight rates i + m))
+  thread_estimate (suc d) (at_node (op (inl (reserve room)) k) ks) = thread_estimate d (at_node (root (k tt)) ks)
+  thread_estimate (suc d) (at_node (op (inl (spawn i size)) k) ks) =
+      split_bill (thread_estimate d (at_node (root (k false)) ks))
+        (thread_estimate d (at_node (root (k true)) ks)) (thread_estimate d (new_thread i))
+  thread_estimate (suc d) _ = none
+
+  abbrev pub Fits : Option ℕ → ℕ → Type 0
+  Fits none n = ⊥
+  Fits (some m) n = m ≤ n
+
+  -- The machine may schedule more cleanup after a top-level return.
+  -- Cover that cycle explicitly, without inspecting it to a finite depth.
+  pub data Solved : Thread → ℕ → Type 0 where
+    computed : (d : ℕ) (t : Thread) (n : ℕ) → Fits (thread_estimate d t) n → Solved t n
+    cleaning : (v : Value) (o : MemoryOp) (n : ℕ) →
+        Solved (at_node (op (inl (on_memory o)) (λ _. pure v)) []) n
+
+  pub split_ok : (f p c : Option ℕ) (n : ℕ) → Fits (split_bill f p c) n
+      → Fits f n × ((a b : ℕ) × (a + b ≤ n) × Fits p a × Fits c b)
+  split_ok (some f) (some p) (some c) n h =
+      (grind (le-max_left f (p + c)), (p, c, grind (le-max_right f (p + c)), grind, grind))
+  split_ok (some f) (some p) none n h = absurd h
+  split_ok (some f) none c n h = absurd h
+  split_ok none p c n h = absurd h
+
+  pub charge_ok : (x : Option ℕ) (a n : ℕ) → Fits (bind x (λ m. some (a + m))) n
+      → (m : ℕ) × (a + m ≤ n) × Fits x m
+  charge_ok (some m) a n h = (m, h, grind)
+  charge_ok none a n h = absurd h
+
+  pub estimate_ready : (d : ℕ) (t : Thread) (n : ℕ) → Fits (thread_estimate d t) n → Ready rates program Solved t n
+  estimate_ready zero t n h = absurd h
+  estimate_ready (suc d) (at_node (ret v) []) n h = λ o. cleaning v o n
+  estimate_ready (suc d) (at_node (ret v) (k ∷ ks)) n h = computed d _ n h
+  estimate_ready (suc d) (at_node (op (inr i) k) ks) n h =
+      let (m, le, paid) = charge_ok (thread_estimate d (at_node (root (enter program i)) (k ∷ ks))) (weight rates i) n h in
+      (m, le, computed d _ m paid)
+  estimate_ready (suc d) (at_node (op (inl (reserve room)) k) ks) n h = λ _. computed d _ n h
+  estimate_ready (suc d) (at_node (op (inl (spawn i size)) k) ks) n h =
+      let (miss, (p, c, le, hit, child)) = split_ok (thread_estimate d (at_node (root (k false)) ks))
+        (thread_estimate d (at_node (root (k true)) ks)) (thread_estimate d (new_thread i)) n h in
+      (computed d _ n miss, (p, c, le, computed d _ p hit, computed d _ c child))
+  estimate_ready (suc d) (at_node fault ks) n h = absurd h
+  estimate_ready (suc d) (at_node (choose _ _) ks) n h = absurd h
+  estimate_ready (suc d) (at_node (op (inl (on_world _)) _) ks) n h = absurd h
+  estimate_ready (suc d) (at_node (op (inl (system_call _ _)) _) ks) n h = absurd h
+  estimate_ready (suc d) (at_node (op (inl (abort _)) _) ks) n h = absurd h
+
+  pub estimate_closed : Closed rates program Solved
+  estimate_closed _ _ (computed d t n h) = estimate_ready d t n h
+  estimate_closed _ _ (cleaning v o n) = rw (root-node (ret v)) (λ _. computed 1 _ n grind)
+
+  pub inferred_bound : (d : ℕ) (t : Thread) (n : ℕ) → Fits (thread_estimate d t) n
+      → (w : World) {b : State}
+      → (steps : Steps program (running (t ∷ []) w) b) → global_count rates program steps ≤ n
+  inferred_bound d t n h w steps =
+      all_threads rates program Solved estimate_closed steps n (n, 0, grind, computed d t n h, record {})
+
+  pub inferred_entry : (d : ℕ) (i : Invocation) (n : ℕ) → Fits (thread_estimate d (new_thread i)) n
+      → {a b : State} → Starts program i a → (steps : Steps program a b) → global_count rates program steps ≤ n
+  inferred_entry d i n h = from_entry rates program Solved estimate_closed i n (computed d _ n h)
+
+  -- Expose a Boolean goal for simp. It can discharge this even if the
+  -- requested cap is larger than the inferred bound.
+  abbrev pub thread_check : Option ℕ → ℕ → Bool
+  thread_check none n = false
+  thread_check (some m) n = eqb (max m n) n
+
+  pub thread_fits : (x : Option ℕ) (n : ℕ) → thread_check x n ≡ true → Fits x n
+  thread_fits none n h = absurd (grind_qf)
+  thread_fits (some m) n h = grind ((eqb-eq-true_iff (max m n) n).0 h, le-max_left m n)

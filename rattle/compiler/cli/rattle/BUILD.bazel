@@ -3,7 +3,7 @@
 
 load("//bazel:rules.bzl", "rattle_binary", "rattle_join")
 load("//compiler/cli:defs.bzl", "all_sources")
-load("//tests:defs.bzl", "verdict_test")
+load("//tests:defs.bzl", "theorem_test", "verdict_test")
 
 rattle_binary(
     name = "rattle",
@@ -58,6 +58,13 @@ rattle_binary(
         "//compiler/types",
         "//library/std",
     ],
+)
+
+# Isolate the command-line crate's obligations from the whole-program verdict.
+theorem_test(
+    name = "rattle_crate_test",
+    crate = ":rattle.crate",
+    tags = ["manual"],
 )
 
 verdict_test(

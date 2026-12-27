@@ -5,7 +5,7 @@ use Rattle.CRATENAME.crate.src
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
 from RattleLanguage.Syntax use
     Body, Operand, Rvalue, seq, block, loop, skip, call, assign, return, exit, cond, binary,
-    operand, constant, copy, int, u64, add, strict, lt, with_storage, store, FunctionRef, method, function, Arms, arm, otherwise, vector, bulk, read_constant, with_witness, switch, label, abort, unreachable
+    operand, constant, copy, int, u64, add, sub, strict, lt, gt, with_storage, store, FunctionRef, method, function, Arms, arm, otherwise, vector, bulk, read_constant, with_witness, switch, label, abort, unreachable
 from native.Bool use eqb
 from std.Bool use Bool, true, false, cond as choose, ◌&&◌, not
 from std.Path use ◌≡◌, refl
@@ -34,6 +34,9 @@ read s (constant _ n) = n
 abbrev pub result : State → Rvalue → ℕ → Type 0
 result s (operand a) x = x ≡ read s a
 result s (binary (add strict) (int u64) a b) x = x ≡ read s a + read s b
+result s (binary (sub strict) (int u64) a b) x = x + read s b ≡ read s a
+result s (binary gt (int u64) a b) x =
+    ((read s b < read s a) × (x ≡ 1)) ⊎ ((read s a ≤ read s b) × (x ≡ 0))
 result s (binary lt (int u64) a b) x =
     ((read s a < read s b) × (x ≡ 1)) ⊎ ((read s b ≤ read s a) × (x ≡ 0))
 result s _ x = ⊤
@@ -182,15 +185,35 @@ mod _ (cost : FunctionRef → ℕ) (least : ℕ) where
       (λ _ n. (least ≤ n) × (n ≤ cap)) (λ _ n. (least ≤ n) × (n ≤ cap)) (λ _ _ _. ⊥) (λ _ _ _. ⊥)
       (λ _ _ v. v) (λ _ _ _ v. v) s 0 proof
 
--- Guess the first initialized local as the counter. A bad guess must
--- still establish the base case and every back edge.
-abbrev pub counted : ℕ → ℕ → ℕ → Post
-counted input counter limit s n =
-    (s input ≡ limit) × (s counter ≡ n) × (n ≤ limit)
+-- Choose a counter from the guard, even after unrelated initializers.
+-- The choice is only a candidate. The checker above still proves entry,
+-- every charged prefix and each path back to the loop head.
+abbrev pub counted : Bool → ℕ → ℕ → ℕ → Post
+counted exact input counter limit s n =
+    (s input ≡ limit) × (n ≤ s counter) × (s counter ≤ limit)
+    × (choose exact (s counter ≡ n) ⊤)
 
-abbrev pub infer : Body → ℕ → ℕ → Post
-infer (seq (assign d (operand (constant _ _))) _) input cap = counted input d cap
-infer _ _ _ = λ _ _. ⊥
+abbrev pub countdown : Bool → ℕ → ℕ → Post
+countdown exact counter limit s n =
+    (n + s counter ≤ limit) × (choose exact (n + s counter ≡ limit) ⊤)
+
+abbrev pub search : ℕ → Body → Bool → ℕ → ℕ → Post → Post
+search zero _ _ _ _ fallback = fallback
+search (suc f) skip _ _ _ fallback = fallback
+search (suc f) (seq (block b) rest) exact i cap fallback =
+    search f b exact i cap (search f rest exact i cap fallback)
+search (suc f) (seq (loop b) rest) exact i cap fallback =
+    search f b exact i cap (search f rest exact i cap fallback)
+search (suc f) (seq (assign _ (binary lt (int u64) (copy d) (copy bound))) rest) exact i cap fallback =
+    choose (eqb bound i) (counted exact i d cap) (search f rest exact i cap fallback)
+search (suc f) (seq (assign _ (binary gt (int u64) (copy d) (constant _ zero))) rest) exact i cap fallback =
+    countdown exact d cap
+search (suc f) (seq (assign _ (binary lt (int u64) (constant _ zero) (copy d))) rest) exact i cap fallback =
+    countdown exact d cap
+search (suc f) (seq _ rest) exact i cap fallback = search f rest exact i cap fallback
+
+abbrev pub infer : Bool → Body → ℕ → ℕ → Post
+infer exact body input cap = search 40 body exact input cap (λ _ _. ⊥)
 
 -- Start after the first field load, constraining only the observed flag.
 -- Refuse a different first instruction or a different field.

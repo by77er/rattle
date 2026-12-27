@@ -1,0 +1,44 @@
+
+-- SPDX-License-Identifier: Apache-2.0
+-- Only a system crate may declare the spawn intrinsic. This MIR harness
+-- invokes it directly. The worker and parent come from the compiler.
+
+abbrev pub fork_mir : Function
+fork_mir = record {
+    generics = record { parameter_count = 0; terms = [] };
+    parameters = [ raw_pointer, raw_pointer ];
+    result = unit_ty;
+    variables = [ bool, unit_ty ];
+    body = assign 2 (intrinsic spawn_intrinsic [ copy 0, copy 1, constant (int u64) 0 ])
+        ⨾ call 3 (function PARENT []) [ copy 1 ] ⨾ return (copy 3) ⨾ skip;
+}
+
+abbrev pub spawn_call : Invocation
+spawn_call = invoke (record { id = 0; generic_args = [] })
+  [ ptr (record { address = 1; provenance = to_function 1 (record { id = WORKER; generic_args = [] }) }),
+    ptr (record { address = 0; provenance = no_provenance }) ] (scalar unit_ty)
+
+abbrev pub split_code : CrateCode
+split_code = record {
+  functions = (0, fork_mir) ∷ (OBSERVE, src.observe) ∷ (WORKER, src.worker) ∷ (PARENT, src.parent) ∷ [];
+  impls = [];
+  types = [];
+  statics = [];
+  thread_locals = [];
+}
+abbrev pub split_program : Program
+split_program = link x86_64 (record { max_type_depth = 8 }) (λ _. none) (split_code ∷ [])
+
+abbrev pub split_rates : Rates
+split_rates = record every { direct = λ id. cond (eqb id OBSERVE) 1 0 }
+
+abbrev pub entry_budget : Option ℕ
+entry_budget = thread_estimate split_rates split_program 32 (new_thread spawn_call)
+
+pub combined_check : thread_check split_rates split_program entry_budget CAP ≡ true
+combined_check = simp (pure-bind, root-bind, root-node)
+
+pub funded_entry : {a b : State} → Starts split_program spawn_call a → (steps : Steps split_program a b)
+    → global_count split_rates split_program steps ≤ CAP
+funded_entry = inferred_entry split_rates split_program 32 spawn_call CAP
+    (thread_fits split_rates split_program entry_budget CAP combined_check)

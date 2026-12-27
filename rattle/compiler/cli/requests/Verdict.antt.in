@@ -96,3 +96,12 @@ mod _ (rates : Rates) (cap : ℕ) where
       ∥∥₁_map evidence λ seen.
         (seen, from_entry rates (with_statics (linux_loader.statics input) executable_program)
           ticket (ok input) (main_call executable_entry) cap initial seen.is_possible.2 seen.is_possible.3)
+
+  pub infer_transfer : (depth : ℕ)
+      → ((input : Inputs) → let p = with_statics (linux_loader.statics input) executable_program in
+          Fits rates p (thread_estimate rates p depth (new_thread (main_call executable_entry))) cap)
+      → ConcurrentNative
+  infer_transfer depth proof input fds events evidence =
+      ∥∥₁_map evidence λ seen.
+        (seen, inferred_entry rates (with_statics (linux_loader.statics input) executable_program)
+          depth (main_call executable_entry) cap (proof input) seen.is_possible.2 seen.is_possible.3)

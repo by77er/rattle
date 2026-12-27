@@ -113,6 +113,8 @@ pub fn offline<C: Clock>(clock: &C) -> u64
 
 AnTT checks that the call to `twice` is unreachable under the premise. The caller must establish that premise. Inference currently recognizes direct Boolean equalities of this form. More complex facts may require an explicit limit.
 
+Returning a field can also have effects. For example, [`Interner::finish`](rattle/compiler/types/src/interner.rt) moves out its table and drops the remaining hash map. The compiler only infers an empty permission list when its inputs are scalars or references. A function with owned inputs can still declare a limit and prove it.
+
 ### Effect polymorphism
 
 A generic helper can inherit the permissions of its callbacks. This [example](rattle/tests/native_effects/callbacks/src/lib.rt) combines the permissions of `first(value)` and `next(value)`.
@@ -210,9 +212,14 @@ The optional [request checker](rattle/compiler/cli/requests/README.md) generates
 
 The [rules](rattle/compiler/cli/requests/tests/tree.json) are external to the library. AnTT checks the function bodies and the mapping from method slots to runtime callees. For named operations, it checks every finite execution prefix of the initial thread under Rattle's abstract machine semantics. The count follows local helpers and excludes requests inside handlers and other threads.
 
-The local check uses only the current crate’s MIR. The optional `--verdict` mode checks imported helpers and implementation tables against the linked program. Both modes require supported MIR. The tree checker handles zero-cost loops automatically. For counted loops, a proof can specify how much budget remains at each iteration. The [retry proof](rattle/compiler/cli/requests/tests/Counted.antt.in) checks that a failed attempt reduces the remaining budget by one.
+The local check uses only the current crate’s MIR. The optional `--verdict` mode checks imported helpers and implementation tables against the linked program. Both modes require supported MIR. The [loop tests](rattle/compiler/cli/requests/tests/loops.sh) illustrate two kinds of inference.
 
-The [all-thread theorem](rattle/compiler/cli/requests/Threads.antt.in) requires an explicit invariant for each thread. A successful spawn splits the parent’s remaining budget. The [scheduler example](rattle/compiler/cli/requests/tests/Concurrent.antt.in) proves a two-call limit across parent and child in either order. The compiler does not infer the split.
+* In the scalar model, a loop that polls and decrements `left` can use the inferred invariant `polls + left ≤ limit`. Adding a second poll breaks the proof.
+* On execution trees, a loop can wait indefinitely and poll once when it exits. The checker works backwards from the exit and reserves that call for every iteration. Removing the break allows repeated polls and the proof fails. A general state-dependent budget still needs a [preservation proof](rattle/compiler/cli/requests/tests/Counted.antt.in).
+
+The [thread checker](rattle/compiler/cli/requests/Threads.antt.in) can infer how to divide a budget at a spawn. The [test](rattle/compiler/cli/requests/tests/threads.sh) uses a handwritten MIR launch and compiler-generated parent and worker bodies. The parent makes one request and the worker makes two. The checker proves a limit of three for every schedule. It also checks the parent's fallback if spawning fails. Calls involving general memory operations or system calls still need a separate proof.
+
+Use `--verdict --all-threads` to request this check from the native entry point. The [native test](rattle/compiler/cli/requests/tests/global.sh) checks a single request in a program linked with `core`. The full standard library currently prevents the checker from simplifying that example.
 
 ## Native verification
 
@@ -220,10 +227,17 @@ The [example application](rattle/tests/native_effects/app/src/main.rt) calls bot
 
 The [three-crate test](rattle/compiler/cli/requests/tests/boundaries.sh) checks a limit of two `observe` requests. Adding a second call to `production` fails at two and passes at three. Both versions produced byte-for-byte identical executables. The [proof](rattle/compiler/cli/requests/INVESTIGATION.md) shows that an observed Linux trace has an explanation in the linked MIR within the request bound, given the backend’s trace guarantee.
 
-The compiler checks the ordinary program verdict first, then checks the optional request proof against the same program. The [prover crate](rattle/compiler/proving/prover/src/verdict.rt) passed its theorem test with the original verdict specification. To check that crate against its dependencies’ contracts, run this from `rattle/` after building `build/effects`.
+### Verifying the compiler
+
+The compiler checks the ordinary program verdict first, then checks the optional request proof against the same program. The [prover](rattle/compiler/proving/prover/src/verdict.rt) keeps the original verdict specification.
+
+All nine production compiler crates changed by this experiment passed their individual theorem and typing checks against their dependencies’ contracts. Eight ran through Bazel. The build ran out of space before the command-line crate, so we ran its remaining actions directly using Bazel’s arguments and fresh proof caches. Those checks found two issues. Inference missed a destructor when returning a field, and the verdict reader needed an explicit error return for invalid UTF-8.
+
+To reproduce the crate checks from `rattle/`, build `build/effects` and run the first command. The second requests the separate whole-program verdict. It requires all compiler dependencies and considerably more disk space.
 
 ```sh
-bazel test --jobs=4 --//bazel:rattle=//:native_effects //compiler/proving/prover:prover_test
+bazel test --jobs=4 --//bazel:rattle=//:native_effects //compiler:effects_proofs
+bazel test --jobs=4 --//bazel:rattle=//:native_effects //compiler/cli/rattle:rattle_verdict_test
 ```
 
 The backend relates executable behavior to the abstract machine under the [upstream assumptions](rattle/docs/THREAT_MODEL.md). Its system call traces omit internal trait dispatch. The request counts above therefore do not establish a count of native call instructions. The modified compiler itself has no end-to-end correctness verdict. Translation from source to MIR remains trusted.

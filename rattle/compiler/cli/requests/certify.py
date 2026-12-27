@@ -18,7 +18,7 @@ def natural(value):
     return value
 
 
-def discover(records, operation, roots):
+def discover(records, operation, roots, *, checked_roots=False):
     """Suggest a topological proof plan. AnTT checks each suggested bound."""
     from collections import defaultdict
     names, blocks, impls = {}, defaultdict(lambda: defaultdict(list)), defaultdict(set)
@@ -31,6 +31,7 @@ def discover(records, operation, roots):
             blocks[int(key)][fields[0]].append(fields[1].split())
     _, _, trait, slot = unique([r for r in records if r[:2] == ["op", operation]], operation)
     order, bounds, active, terminals = [], {}, set(), {}
+    opaque = set()
 
     def visit(key):
         if key in bounds:
@@ -62,7 +63,10 @@ def discover(records, operation, roots):
                 elif instr == "switch":
                     total += max(estimate(i.split(":")[1]) for i in args[1:])
                 elif instr == "opaque":
-                    raise ValueError(f"unsupported control flow in {names[key]}")
+                    # The lossy flow export treats a loop as opaque. A tree
+                    # root uses the policy cap and rechecks the quoted MIR.
+                    # Never use this estimate as a helper summary.
+                    opaque.add(key)
             return total
 
         bounds[key] = estimate("0")
@@ -76,6 +80,9 @@ def discover(records, operation, roots):
     called = {int(inst[2]) for k in order for block in blocks[k].values()
               for inst in block if inst[0] == "call"}
     helpers = [k for k in order if k in called]
+    for key in order:
+        if key in opaque and (not checked_roots or key in called):
+            raise ValueError(f"unsupported control flow in {names[key]}")
     return natural(int(trait)), natural(int(slot)), names, helpers, bounds, terminals
 
 
@@ -191,7 +198,8 @@ pub {title}_expanded : unfold_body (expand {ends} {plan} {cap}) {body} (λ n. n 
         if isinstance(cap, str):
             index = unique([int(r[2]) for r in args if r[3] == cap], cap)
             cap = f"(s {natural(index)})"
-            inv = f"(infer {body} {index} {cap})"
+            exact = "true" if lo else "false"
+            inv = f"(infer {exact} {body} {index} {cap})"
         else:
             natural(cap)
         cost = price(rule["operation"])
@@ -209,7 +217,7 @@ def function_term(name, key, verdict):
 
 def emit_linked(records, op, roots, title, output, verdict=False):
     """Share one runtime price map and one proof per helper per operation."""
-    trait, slot, names, helpers, bounds, terminals = discover(records, op, roots)
+    trait, slot, names, helpers, bounds, terminals = discover(records, op, roots, checked_roots=True)
     # Every referenced concrete implementation and every local implementation
     # gets a fixed price. Other linked functions are universally quantified.
     local_ids = {int(k) for r in records if r[0] == "local_impl" for k in r[3:]}
@@ -311,8 +319,10 @@ def join_crates(projections):
     return result
 
 
-def generate_tree(records, rules, local=False, verdict=False):
+def generate_tree(records, rules, local=False, verdict=False, all_threads=False):
     """Check direct or linked call bounds on Rattle execution trees."""
+    if all_threads and not verdict:
+        raise ValueError("all-thread inference requires a verdict")
     if not rules:
         raise ValueError("no rules")
     crate = next(iter(rules.values()))["root"].split("::")[0]
@@ -355,8 +365,23 @@ def generate_tree(records, rules, local=False, verdict=False):
         if op != "*":
             if op not in plans:
                 roots = [lookup(r["root"]) for r in rules.values() if r["operation"] == op]
-                plans[op] = emit_linked(records, op, roots, title, output, verdict)
+                # Global accounting follows actual dispatch from the entry
+                # point. No helper summaries or syntactic call graph needed.
+                plans[op] = emit_linked(records, op, [] if all_threads else roots, title, output, verdict)
             prices, plan = plans[op]
+            if all_threads:
+                output.append(f"""
+pub {title}_entry : executable_entry ≡ {owner}
+{title}_entry = refl
+
+pub {title}_all_threads : ConcurrentNative {prices}_global {cap}
+{title}_all_threads = infer_transfer {prices}_global {cap} 32 (λ input.
+    let p = with_statics (linux_loader.statics input) executable_program in
+    thread_fits {prices}_global p
+      (thread_estimate {prices}_global p 32 (new_thread (main_call executable_entry))) {cap}
+      (simp (pure-bind, root-bind, root-node)))
+""")
+                continue
             rate = f"({prices} external)"
             output.append(f"""
 -- {root}
@@ -435,8 +460,11 @@ if __name__ == "__main__":
     parser.add_argument("--tree", action="store_true", help="emit TreeBudget.antt for run_function")
     parser.add_argument("--local-link", action="store_true", help="also check a local MIR fragment")
     parser.add_argument("--verdict", action="store_true", help="check against the native verdict's quoted MIR")
+    parser.add_argument("--all-threads", action="store_true", help="infer a global bound from the verdict entry")
     parser.add_argument("--dependency", type=Path, action="append", default=[], help="dependency MIR projection")
     args = parser.parse_args()
+    if args.all_threads and not args.verdict:
+        parser.error("--all-threads requires --verdict")
     if args.dependency and not args.verdict:
         parser.error("--dependency requires --verdict")
     if args.verdict:
@@ -448,4 +476,4 @@ if __name__ == "__main__":
         records = join_crates([records] + [
             [row.split("\t") for row in path.read_text().splitlines()] for path in args.dependency])
     rules = json.loads(args.rules.read_text())
-    print(generate_tree(records, rules, args.local_link, args.verdict) if args.tree else generate(records, rules), end="")
+    print(generate_tree(records, rules, args.local_link, args.verdict, args.all_threads) if args.tree else generate(records, rules), end="")

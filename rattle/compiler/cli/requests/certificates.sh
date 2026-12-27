@@ -102,7 +102,7 @@ sed -i '/^\(pub \)\?twice_tree /s/src.twice 2/src.twice 1/' "$tmp/tight_tree/pro
 check tight_tree twice_tree
 sed -i '/\*enabled = false;/a\        let _unused = a.attempt();' "$tmp/extra_tree/src/main.rt"
 check extra_tree gated_tree
-# The scalar retry proof succeeds, but a loop has no tree rule yet.
+# The scalar retry proof succeeds, but this tree needs a numeric invariant.
 cat >>"$tmp/unsupported_tree/proofs/TreeBudget.antt" <<'EOF_PROOF'
 
 pub retry_tree : FunctionLimit src.retry 100
@@ -158,3 +158,39 @@ check no_decrement 'reply_ok false .*'
 cp -r "$tmp/invariants" "$tmp/double_spend"
 sed -i 's/starting : Credit fork_point 2/starting : Credit fork_point 1/;s/pending_job 1, /pending_job 0, /;s/steps 2 (2, 0, grind, starting/steps 1 (1, 0, grind, starting/' "$tmp/double_spend/proofs/TreeBudget.antt"
 check double_spend 'fork_closed _ _ starting' '1 + 1 ≤ 1'
+
+source "$dir/tests/loops.sh"
+source "$dir/tests/threads.sh"
+
+# Returning a field of an owned input drops the remaining hash map.
+# Mirrors compiler/types/src/interner.rt without rebuilding the compiler.
+mkdir -p "$tmp/projection"/{src,proofs}
+cp tests/native_effects/retry/proofs/Lib.antt "$tmp/projection/proofs/"
+cat >"$tmp/projection/src/main.rt" <<'RT'
+use std::collections::HashMap;
+
+#[derive(Drop)]
+pub struct Index {
+    pub count: u64,
+    pub others: HashMap<u32, u64>,
+}
+
+impl Index {
+    pub fn finish(self) -> u64
+        ensures { result ≡ self.count }
+    {
+        self.count
+    }
+}
+RT
+check projection ''
+cp -r "$tmp/projection" "$tmp/quiet_projection"
+sed -i '/pub fn finish/a\        effects {}' "$tmp/quiet_projection/src/main.rt"
+if build/effects theorem "${common[@]}" "${mode[@]}" --untracked "${logic[@]}" \
+    "${interfaces[@]}" "${contracts[@]}" --antt "Lib.antt=$tmp/quiet_projection/proofs/Lib.antt" \
+    --output "$tmp/quiet_projection/out.theorem" "$tmp/quiet_projection/src/main.rt" >"$tmp/quiet_projection/log" 2>&1; then
+    echo "Unexpected acceptance of an empty limit on a hash map drop"
+    exit 1
+fi
+grep -Fq 'drop-self-others-allowed' "$tmp/quiet_projection/log" || { cat "$tmp/quiet_projection/log"; exit 1; }
+echo "PASS explicit empty limit rejected for hash map drop"

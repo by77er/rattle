@@ -72,6 +72,7 @@ print("PASS all-thread method prices")
 for dependencies, reason in [
     ([], "missing helper body"),
     ([library, library], "duplicate function ID"),
+    ([library + [["flow", "9", "0", "opaque"]]], "unsupported control flow"),
     ([library, [["op", operation[1], "42", "1"]]], "expected one"),
 ]:
     try:

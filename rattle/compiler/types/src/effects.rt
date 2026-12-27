@@ -347,12 +347,12 @@ fn collect(
     }
     // A local can shadow an input. A seemingly quiet binding can also
     // transfer ownership to a local whose destructor runs at scope exit.
-    // Until we can project that drop, restrict local computations to
-    // scalar and reference inputs. Empty bodies can drop inputs too.
+    // Even a bare field projection can drop the other fields of an owned
+    // input. Only propose an empty row if no parameter needs a drop.
     if locals && !rows.is_empty() {
         return None;
     }
-    if locals || statements.len() == 0 {
+    if rows.is_empty() {
         for &name in names {
             if !matches!(parameter_type(item, names, name)?.head(), Head::Scalar(_) | Head::Reference(_)) {
                 return None;
