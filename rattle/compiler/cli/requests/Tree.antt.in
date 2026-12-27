@@ -1,0 +1,256 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Direct invocation bounds on Rattle's own denotation.
+from RattleGenerated.Prelude use ThisTarget, ⊤
+mod TreeBudget ⦃this_target : ThisTarget⦄ where
+use Rattle.CRATENAME.crate.src
+from Prim.Native.Nat use max, suc, zero, ℕ, ◌+◌, ◌≤◌
+from RattleDenotation.Operations use Op, Call, Invocation, Builtin, BuiltinAnswer, Room, reserve, call as invoke, abort
+from RattleTrees.Node use Node, ret, fault, choose, op, graft, ◌⊕◌
+from RattleTrees.Tree use Tree, root, node, pure, trigger, ◌>>=◌
+from RattleTrees.Proofs.Tree use root-node, root-bind
+from std.Logic use inl, inr
+from std.Option use Option, some, none
+from RattleLanguage.Options use bind, traverse, only_if, is_some
+from RattleDenotation.Tables use late_method
+from native.Nat use le-max_left, le-max_right
+from native.List use get_elem?
+from RattleDenotation.Operations use for_tables
+from std.List use List
+from std.Bool use Bool, true, false, cond
+from RattleLanguage.Value use Value, ptr, unit, has_nan
+from RattleLanguage.Syntax use Operand, load, store, deref, address_of, FunctionRef, type_overflow, Function, Statement, Ty, Body, skip, call, assign, operand, return, local_types, ◌⨾◌
+from RattleLanguage.Layout use Layout, layout_of
+from RattleLanguage.Types use Concrete
+from RattleLanguage.MemoryOp use load as mem_load, store as mem_store
+from RattleDenotation.Operations use on_memory
+from RattleTrees.Node use ω
+from RattleDenotation.Context use Context, Action, performs, with_layout, as_pointer, gives, concrete, as_bool, have_types
+from RattleDenotation.Expressions use Locals, holds_of, read, read_callee, callee_too_deep
+from RattleDenotation.Denotation use run_body, run_function, run_statement, Flow, or_fault, reserving, and_then, finish_with, normally, exiting, returning, aborting, run_action, write, returned_value, choose_nans
+
+abbrev pub T : Type 0 → Type 0
+T A = Tree (Op ⊕ Call) A
+
+-- Observe the call before inspecting its continuation. All answers to
+-- builtins and choices are possible. A fault ends this prefix.
+mod _ {A : Type 0} where
+  abbrev pub view : (ℕ → T A → Type 0) → ℕ → ℕ → Node (Op ⊕ Call) A (T A) → Type 0
+  view next n cap (ret _) = ⊤
+  view next n cap fault = ⊤
+  view next n cap (choose _ k) = (x : _) → next n (k x)
+  view next n cap (op (inl o) k) = (x : BuiltinAnswer o) → next n (k x)
+  view next n cap (op (inr _) k) = (suc n ≤ cap) × ((x : Value) → next (suc n) (k x))
+
+  abbrev pub prefix : ℕ → ℕ → ℕ → T A → Type 0
+  prefix zero cap n t = ⊤
+  prefix (suc d) cap n t = view (prefix d cap) n cap (root t)
+
+  abbrev pub Bound : T A → ℕ → Type 0
+  Bound t cost = (n cap : ℕ) → n + cost ≤ cap → (d : ℕ) → prefix d cap n t
+
+  pub free : (x : A) → Bound (pure x) 0
+  free x n c le zero = record {}
+  free x n c le (suc d) = rw (root-node (ret x)) record {}
+
+  pub optional : (x : Option A) → Bound (or_fault x) 0
+  optional (some x) = free x
+  optional none = λ n c le. elim [ zero ↦ record {} | suc d ↦ rw (root-node fault) record {} ]
+
+-- At any return from the first tree, at most mid calls have been spent.
+-- The continuation may use the remaining allowance from that point.
+mod _ {A B : Type 0} (k : A → T B) (extra : ℕ) (good : (x : A) → Bound (k x) extra) where
+  pub chain : (d mid cap n : ℕ) → n ≤ mid → mid + extra ≤ cap → (t : T A)
+      → prefix d mid n t → prefix d cap n (t >>= k)
+  chain zero mid cap n le room t p = record {}
+  chain (suc d) mid cap n le room t p = rw (root-bind t k) (go (root t) (λ i h. chain d mid cap i h room) p)
+    where
+      go : (r : Node (Op ⊕ Call) A (T A)) → ((i : ℕ) → i ≤ mid → (u : T A) → prefix d mid i u → prefix d cap i (u >>= k)) → view (prefix d mid) n mid r
+          → view (prefix d cap) n cap (graft (λ x. root (k x)) (λ u. u >>= k) r)
+      go (ret x) ih v = good x n cap grind (suc d)
+      go fault ih v = record {}
+      go (choose a next) ih v = λ x. ih n le (next x) (v x)
+      go (op (inl o) next) ih v = λ x. ih n le (next x) (v x)
+      go (op (inr o) next) ih v =
+          (grind, λ x. ih (suc n) v.0 (next x) (v.1 x))
+
+pub combine : {A B : Type 0} (a b : ℕ) (t : T A) (k : A → T B)
+    → Bound t a → ((x : A) → Bound (k x) b) → Bound (t >>= k) (a + b)
+combine a b t k p q n c le d = chain k b q d (n + a) c n grind grind t (p n (n + a) grind d)
+
+pub widen : {A : Type 0} {a b : ℕ} {t : T A} → a ≤ b → Bound t a → Bound t b
+widen le p n c room = p n c grind
+
+pub request : (i : Invocation) → Bound (trigger (inr i)) 1
+request i n c le zero = record {}
+request i n c le (suc d) = rw (root-node (op (inr i) pure))
+    (grind, λ x. free x (suc n) c grind d)
+
+pub tables : {A : Type 0} (flag : Bool) (t : T A) (a : ℕ) → Bound t a → Bound (reserving flag for_tables t) a
+tables false t a p n c le d = p n c le d
+tables true t a p n c le zero = record {}
+tables true t a p n c le (suc d) = rw (root-node (op (inl (reserve for_tables)) (λ _. t)))
+    (λ _. p n c le d)
+
+pub overflow : {A : Type 0} (flag : Bool) (x : Option A)
+    → Bound (cond flag (aborting type_overflow) (or_fault x)) 0
+overflow false x n c le d = optional x n c le d
+overflow true x n c le zero = record {}
+overflow true x n c le (suc d) = rw (root-node (op (inl (abort type_overflow)) absurd)) (λ z. absurd z)
+
+pub copied : (v : Option Value) → Bound (run_action (bind v gives)) 0
+copied none = optional none
+copied (some x) = free x
+
+mod _ (ctx : Context) (tys : List Ty) (ls : Locals) where
+  pub finish : (d : ℕ) (v : Value) → Bound (finish_with ctx tys ls d v) 0
+  finish d v = optional (bind (write ctx tys ls d v) λ changed. some (normally changed))
+
+  pub one_call : (d : ℕ) (ref : FunctionRef) (args : List Operand)
+      → Bound (run_statement ctx tys (call d ref args) ls) 1
+  one_call d ref args =
+      combine 0 1 _ _ (overflow (callee_too_deep ctx ls ref) (read_callee ctx ls ref)) λ callee.
+      combine 0 1 _ _ (optional (traverse (read ctx ls) args)) λ values.
+      combine 0 1 _ _ (optional (bind (get_elem? tys d) (concrete ctx))) λ result.
+      combine 1 0 _ _ (request (invoke callee values result)) (finish d)
+
+  pub copy_value : (d : ℕ) (v : Operand)
+      → Bound (run_statement ctx tys (assign d (operand v)) ls) 0
+  copy_value d v = combine 0 0 _ _ (copied (read ctx ls v)) (finish d)
+
+abbrev pub BodyLimit : Body → ℕ → Type 0
+BodyLimit b cost = (ctx : Context) (tys : List Ty) (ls : Locals) → Bound (run_body ctx tys b ls) cost
+
+abbrev pub StepLimit : Statement → ℕ → Type 0
+StepLimit st cost = (ctx : Context) (tys : List Ty) (ls : Locals) → Bound (run_statement ctx tys st ls) cost
+
+pub resume_body : (ctx : Context) (tys : List Ty) (rest : Body) (cost : ℕ) → BodyLimit rest cost
+    → (f : Flow) → Bound (and_then (run_body ctx tys rest) f) cost
+resume_body ctx tys rest cost ok (normally ls) = ok ctx tys ls
+resume_body ctx tys rest cost ok (returning x) = widen {a = 0} grind (free (returning x))
+resume_body ctx tys rest cost ok (exiting d ls) = widen {a = 0} grind (free (exiting d ls))
+
+pub sequence : (st : Statement) (rest : Body) (a b : ℕ)
+    → StepLimit st a → BodyLimit rest b → BodyLimit (st ⨾ rest) (a + b)
+sequence st rest a b first later ctx tys ls =
+    combine a b _ _ (tables (is_some (late_method st)) _ a (first ctx tys ls))
+      (resume_body ctx tys rest b later)
+
+pub branch : (test : Operand) (taken other : Body) (a b : ℕ)
+    → BodyLimit taken a → BodyLimit other b → StepLimit (Statement.cond test taken other) (max a b)
+branch test taken other a b left right ctx tys ls =
+    widen {a = 0 + max a b} grind
+      (combine 0 (max a b) _ _ (optional (bind (read ctx ls test) as_bool)) pick)
+  where
+    pick : (bit : Bool) → Bound (cond bit (run_body ctx tys taken ls) (run_body ctx tys other ls)) (max a b)
+    pick true = widen (le-max_left a b) (left ctx tys ls)
+    pick false = widen (le-max_right a b) (right ctx tys ls)
+
+-- Carry the cost together with its proof. Unsupported syntax and
+-- exhausted inspection fuel require a proof of bottom, even at zero cost.
+pub record Report (b : Body) : Type 1 where
+  pub cost : ℕ
+  pub supported : Type 0
+  pub sound : supported → BodyLimit b cost
+
+abbrev pub prepend : (st : Statement) (b : Body) (a : ℕ) → StepLimit st a → Report b → Report (st ⨾ b)
+prepend st b a first rest = record {
+    cost = a + rest.cost;
+    supported = rest.supported;
+    sound = λ h. sequence st b a rest.cost first (rest.sound h);
+}
+
+pub via : {A : Type 0} (x : Option A) (k : A → Option Action)
+    → ((a : A) → Bound (run_action (k a)) 0)
+    → Bound (run_action (bind x k)) 0
+via none k good = optional none
+via (some x) k good = good x
+
+pub address : (d : ℕ) (v : Operand) (ty : Ty)
+    → StepLimit (assign d (address_of (deref v ty))) 0
+address d v ty ctx tys ls =
+    combine 0 0 _ _
+      (via (bind (read ctx ls v) as_pointer) _ λ pointer.
+        via (concrete ctx ty) (λ _. gives (ptr pointer)) λ _. free (ptr pointer))
+      (finish ctx tys ls d)
+
+-- All memory replies are possible. Memory operations do not spend calls.
+pub builtin : (o : Builtin) (k : BuiltinAnswer o → Option Value)
+    → Bound (run_action (performs o k)) 0
+builtin o k n c le zero = record {}
+builtin o k n c le (suc d) = rw (root-node (op (inl o) (λ x. or_fault (k x))))
+    (λ x. optional (k x) n c le d)
+
+pub layout_step : (l : Option Layout) (k : Layout → Option Action)
+    → ((y : Layout) → Bound (run_action (k y)) 0)
+    → Bound (run_action (elim l [ some y ↦ k y | none ↦ performs (abort type_overflow) absurd ])) 0
+layout_step (some x) k h = h x
+layout_step none k h = builtin (abort type_overflow) absurd
+
+pub reading : (d : ℕ) (v : Operand) (ty : Ty) → StepLimit (assign d (load (deref v ty))) 0
+reading d v ty ctx tys ls =
+    combine 0 0 _ _
+      (via (bind (read ctx ls v) as_pointer) _ λ pointer.
+        via (concrete ctx ty) _ λ own.
+          layout_step (layout_of ctx.declarations own)
+            (λ layout. performs (on_memory (mem_load pointer layout.size layout.align)) layout.decode)
+            (λ layout. builtin (on_memory (mem_load pointer layout.size layout.align)) layout.decode))
+      (finish ctx tys ls d)
+
+pub bits : (flag : Bool) → Bound (cond flag (node (choose ω pure)) (pure 0)) 0
+bits false n c le d = free 0 n c le d
+bits true n c le zero = record {}
+bits true n c le (suc d) = rw (root-node (choose ω pure)) (λ x. free x n c le d)
+
+pub writing : (v : Operand) (ty : Ty) (x : Operand) → StepLimit (store (deref v ty) x) 0
+writing v ty x ctx tys ls =
+    combine 0 0 (choose_nans (read ctx ls x)) _ (bits (holds_of (read ctx ls x) has_nan)) λ nans.
+      combine 0 0 _ _
+        (via (bind (read ctx ls v) as_pointer) _ λ pointer.
+          via (concrete ctx ty) _ λ own.
+            layout_step (layout_of ctx.declarations own) _ λ layout.
+              via (bind (read ctx ls x) (layout.encode nans)) _ λ bytes.
+                builtin (on_memory (mem_store pointer layout.size layout.align bytes)) (λ _. some unit))
+        (λ _. free (normally ls))
+
+abbrev pub inspect : ℕ → (b : Body) → Report b
+inspect zero b = record { cost = 0; supported = ⊥; sound = absurd }
+inspect (suc f) skip = record {
+    cost = 0; supported = ⊤; sound = λ _ _ _ ls. free (normally ls);
+}
+inspect (suc f) (call d ref args ⨾ b) =
+    prepend (call d ref args) b 1 (λ ctx tys ls. one_call ctx tys ls d ref args) (inspect f b)
+inspect (suc f) (assign d (operand v) ⨾ b) =
+    prepend (assign d (operand v)) b 0 (λ ctx tys ls. copy_value ctx tys ls d v) (inspect f b)
+inspect (suc f) (assign d (address_of (deref v ty)) ⨾ b) =
+    prepend (assign d (address_of (deref v ty))) b 0 (address d v ty) (inspect f b)
+inspect (suc f) (assign d (load (deref v ty)) ⨾ b) =
+    prepend (assign d (load (deref v ty))) b 0 (reading d v ty) (inspect f b)
+inspect (suc f) (store (deref v ty) x ⨾ b) =
+    prepend (store (deref v ty) x) b 0 (writing v ty x) (inspect f b)
+inspect (suc f) (return x ⨾ b) =
+    prepend (return x) b 0 (λ ctx tys ls. optional (bind (read ctx ls x) λ value. some (returning value))) (inspect f b)
+inspect (suc f) (Statement.cond test taken other ⨾ b) =
+    let l = inspect f taken in
+    let r = inspect f other in
+    let rest = inspect f b in
+    record {
+      cost = max l.cost r.cost + rest.cost;
+      supported = l.supported × (r.supported × rest.supported);
+      sound = λ h. sequence (Statement.cond test taken other) b (max l.cost r.cost) rest.cost
+        (branch test taken other l.cost r.cost (l.sound h.0) (r.sound h.1.0)) (rest.sound h.1.1);
+    }
+inspect (suc f) b = record { cost = 0; supported = ⊥; sound = absurd }
+
+abbrev pub FunctionLimit : Function → ℕ → Type 0
+FunctionLimit fn cap = (ctx : Context) (args : List Value) → Bound (run_function ctx fn args) cap
+
+pub prove_function : (fn : Function) (cap : ℕ)
+    → (inspect 40 fn.body).supported × ((inspect 40 fn.body).cost ≤ cap)
+    → FunctionLimit fn cap
+prove_function fn cap h ctx args =
+    widen {a = 0 + ((inspect 40 fn.body).cost + 0)} grind
+      (combine 0 ((inspect 40 fn.body).cost + 0) _ _
+        (optional (only_if (have_types ctx args fn.parameters) (get_elem? args))) λ ls.
+        combine (inspect 40 fn.body).cost 0 _ _
+          ((inspect 40 fn.body).sound h.0 ctx (local_types fn) ls)
+          (λ flow. optional (returned_value ctx fn.result flow)))

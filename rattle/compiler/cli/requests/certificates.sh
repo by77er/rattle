@@ -52,9 +52,11 @@ cp -r "$tmp/simple" "$tmp/control"
 sed -i '/let success =/i\        let _extra = a.attempt();' "$tmp/control/src/main.rt"
 check control ''
 attach simple "$dir/tests/bounds.json"
+python3 "$dir/certify.py" --tree "$tmp/simple/out.ir" "$dir/tests/tree.json" >"$tmp/simple/proofs/TreeBudget.antt"
+echo 'pub mod TreeBudget' >>"$tmp/simple/proofs/Lib.antt"
 check simple ''
 # Reuse the original proof text with changed MIR.
-for case in duplicate absent smaller stale tighter forged; do
+for case in duplicate absent smaller stale tighter forged tight_tree extra_tree unsupported_tree; do
     mkdir "$tmp/$case"
     cp -r "$tmp/simple"/{src,proofs} "$tmp/$case/"
 done
@@ -75,3 +77,16 @@ check tighter twice_budget
 # expanded theorem cannot claim a tighter bound using the same evidence.
 sed -i '/^pub twice_expanded :/s/n ≤ 2/n ≤ 1/' "$tmp/forged/proofs/Budget.antt"
 check forged twice_expanded "expected type"
+# These bounds mention RattleDenotation.run_function itself. Try both a
+# tighter claim and a changed memory-guarded function with an extra call.
+sed -i '/^\(pub \)\?twice_tree /s/src.twice 2/src.twice 1/' "$tmp/tight_tree/proofs/TreeBudget.antt"
+check tight_tree twice_tree
+sed -i '/\*enabled = false;/a\        let _unused = a.attempt();' "$tmp/extra_tree/src/main.rt"
+check extra_tree gated_tree
+# The scalar retry proof succeeds, but a loop has no tree rule yet.
+cat >>"$tmp/unsupported_tree/proofs/TreeBudget.antt" <<'EOF_PROOF'
+
+pub retry_tree : FunctionLimit src.retry 100
+retry_tree = prove_function src.retry 100 grind
+EOF_PROOF
+check unsupported_tree retry_tree

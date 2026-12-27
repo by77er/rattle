@@ -246,7 +246,9 @@ pub fn twice<A: Attempt>(a: &mut A) -> bool {
 
 The tool checks a bound for each helper against its compiler-generated body. Callers spend the checked bound at each call. A second theorem proves that following the helper bodies and counting their individual requests stays within the same upper bound in the counting model. Adding a second attempt inside `helper` breaks its old proof, even though the caller hasn't changed. The [example rules](rattle/compiler/cli/requests/tests/bounds.json) live outside the source.
 
-This opt-in experiment covers acyclic local helpers for named upper bounds. It stops at trait dispatch. The counting model still needs a proof connecting it to Rattle’s execution semantics before these bounds can be claimed for executable bytes.
+This opt-in experiment covers acyclic local helpers for named upper bounds. It stops at trait dispatch.
+
+For a different question, “how many calls can this function make directly?”, [tree mode](rattle/compiler/cli/requests/README.md#prove-a-bound-on-rattles-execution-tree) proves an upper bound on Rattle's own MIR execution tree. A function that calls one of two handlers makes at most one direct call. A function that calls the same helper twice makes two on a successful path. Tree mode currently handles a small subset of MIR. Named transitive bounds still use the separate counting model. Neither mode establishes a call count for executable bytes.
 
 ## How the compiler checks it
 

@@ -75,3 +75,29 @@ The proof in Budget.antt.in has two inductions.
 2. `covers_plan` proves that premise by induction over the ordered helper bindings. A terminal spends its listed price. For a helper, `transfer` applies the first induction to its checked body using the evidence for earlier bindings. `expanded_bound` then applies the same argument to the root.
 
 The expanded model allows arbitrary initial helper states, replies and finite depths. Even a partial helper prefix can be followed by the caller's continuation. This conservatively includes extra paths for upper bounds. It would be inappropriate for proving minimum counts or completion. The proof relates two scalar interpretations of the same MIR bodies. It still assumes the plan associates the right bodies with function IDs and leaves the connection to Rattle's memory, call semantics and machine code open.
+
+## Prove a bound on Rattle's execution tree
+
+For a direct call count, use the same resolved metadata and a separate proof module. From rattle/ with the retry example's MIR in out.ir, run
+
+```bash
+dir=compiler/cli/requests
+python3 "$dir/certify.py" --tree out.ir "$dir/tests/tree.json" > TreeBudget.antt
+```
+
+Add `pub mod TreeBudget` to proofs/Lib.antt and supply `--antt TreeBudget.antt=TreeBudget.antt` at the theorem step. Run typing as usual. The script certificates.sh exercises both modes together. The tree module can also stand alone. Every rule must supply a root, `"operation":"*"` and a natural number maximum.
+
+For example, `gated` in tests/counter_free.rt reads a flag through a mutable reference, clears it and attempts a request on the enabled branch. Its rule generates
+
+```antt
+pub gated_tree : FunctionLimit src.gated 1
+gated_tree = prove_function src.gated 1 grind
+```
+
+`FunctionLimit` quantifies over every context and argument list. It checks every finite prefix of the tree produced by [run_function](../../../logic/semantics/denotation/src/Denotation.antt). Each invocation spends one before its answer. Every possible reply, choice and memory result is covered. Builtins such as memory operations and table reservations spend zero. A fault ends a path. This theorem does not establish fault freedom, termination, or the safety of the memory accesses.
+
+The proof uses Rattle's tree laws to add bounds across sequential computations. It takes the maximum across both arms of a conditional. AnTT computes the cost from the referenced MIR body and checks its proof together. The generator only selects the function and claimed limit. No scalar state projection or helper summary appears in this theorem.
+
+Supported forms include calls, operand copies, taking the address of a dereference, direct loads and stores through a dereference, conditionals, returns and empty bodies. Unsupported instructions, including loops and field projections, and exhaustion of the 40-level syntax inspection depth leave an impossible obligation. Execution prefixes have no such depth limit.
+
+A direct call to a helper costs one regardless of its contents. Runtime invocation nodes carry resolved callees. They do not in general preserve the original trait slot. Connecting the named, transitive scalar proofs to this tree requires a separate argument about dispatch and helper execution. Backend optimizations can also change the number of physical calls.

@@ -1,0 +1,6 @@
+{
+  "once": {"root":"retry::once","operation":"*","maximum":1},
+  "twice": {"root":"retry::twice","operation":"*","maximum":2},
+  "gated": {"root":"retry::gated","operation":"*","maximum":1},
+  "harmless": {"root":"retry::harmless","operation":"*","maximum":0}
+}

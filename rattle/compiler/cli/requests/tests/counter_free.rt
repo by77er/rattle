@@ -39,3 +39,12 @@ pub fn twice<A: Attempt>(a: &mut A) -> bool {
 }
 
 pub fn quiet<A: Attempt>(a: &mut A) -> bool { harmless(a) }
+
+pub fn gated<A: Attempt>(a: &mut A, enabled: &mut bool) -> bool {
+    if *enabled {
+        *enabled = false;
+        a.attempt()
+    } else {
+        false
+    }
+}

@@ -197,10 +197,38 @@ pub {title}_expanded : unfold_body (expand {ends} {plan} {cap}) {body} (λ n. n 
     return "".join(output)
 
 
+def generate_tree(records, rules):
+    """Prove direct call bounds against run_function without the scalar model."""
+    if not rules:
+        raise ValueError("no rules")
+    crate = next(iter(rules.values()))["root"].split("::")[0]
+    template = Path(__file__).with_name("Tree.antt.in").read_text()
+    output = [template.replace("CRATENAME", crate)]
+    for title, rule in rules.items():
+        if set(rule) != {"root", "operation", "maximum"} or rule["operation"] != "*":
+            raise ValueError("tree proofs require an all-call maximum")
+        root = rule["root"]
+        if not re.fullmatch(r"[a-zA-Z][a-zA-Z0-9_]*", title):
+            raise ValueError("invalid certificate name")
+        if not root.startswith(crate + "::"):
+            raise ValueError("expected a single crate")
+        unique([row for row in records if row[0] == "fn" and row[2] == root], root)
+        fn = body_name(root).removesuffix(".body")
+        cap = natural(rule["maximum"])
+        output.append(f"""
+-- {root}
+pub {title}_tree : FunctionLimit {fn} {cap}
+{title}_tree = prove_function {fn} {cap} grind
+""")
+    return "".join(output)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("ir", type=Path)
     parser.add_argument("rules", type=Path)
+    parser.add_argument("--tree", action="store_true", help="emit TreeBudget.antt for run_function")
     args = parser.parse_args()
-    print(generate([row.split("\t") for row in args.ir.read_text().splitlines()],
+    emit = generate_tree if args.tree else generate
+    print(emit([row.split("\t") for row in args.ir.read_text().splitlines()],
                    json.loads(args.rules.read_text())), end="")
