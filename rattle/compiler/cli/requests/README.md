@@ -119,6 +119,12 @@ The generator proposes helper costs and maps the requested path to a trait ID an
 * **Helper bounds.** The proof checks every helper against its own `run_function` body. `linked` carries the result through the function prologue, argument and return checks and `Program.enter`. The generated `send_linked` theorem bounds a traversal that opens those helper bodies. The traversal permits arbitrary replies and finite prefixes.
 * **Machine steps.** The generated `send_machine` theorem quantifies over [Starts and Steps](../../../logic/semantics/machine/src/Machine.antt). For every finite run starting at this root, `measured` counts the selected requests on thread zero. The synthetic call that starts the thread is excluded. The stack invariant reserves the helper budget on entry and restores the caller's continuation with that allowance already spent. Entering a method charges its price once. Nested calls inside the handler do not count, including callbacks. Other threads may run and change memory. Their requests are outside this count.
 
+### Loop and scheduler proofs
+
+`counted_loop` takes a remaining budget for each loop state and a proof of `Preserves`. It proves the bound for all finite prefixes of `iterate`. For MIR use `counted_statement` with a budget on locals. The [retry proof](tests/Counted.antt.in) shows how a failed attempt spends a credit. The [automatic rule](Tree.antt.in) uses the constant zero budget when every iteration is free.
+
+For all threads, supply a predicate `ticket t n` expressing that thread `t` can continue with budget `n`. Prove `Closed` for every possible next step, including every reply and both outcomes of a spawn. [The scheduler proof](Threads.antt.in) derives `all_threads` for funded machine states and `from_entry` for runs from a funded entry. [The example](tests/Concurrent.antt.in) includes an explicit split and two schedules. Global counting includes thread entry and nested calls. The generated global rates charge only matching method IDs. The default initial-thread theorem uses a separate meter.
+
 ### Link conditions and scope
 
 For an arbitrary program, `Table` checks the implementation slots against runtime function prices. `Entries` requires that the root and helpers at the specified IDs have the checked bodies. Imported implementations can be assigned prices by the caller through `external`, subject to the same table condition.
@@ -156,7 +162,7 @@ bash "$dir/verdict.sh" ./checked-app Lib.antt --threads 2 --crate-name app \
     "${logic[@]}" "${theorems[@]}" "$adapters" "$original"
 ```
 
-The wrapper passes `--antt Lib.antt=Lib.antt` to the experimental verdict step and uses a fresh cache. It requires both the quoted input and the companion module in the cache before publishing the binary. This catches older compilers that ignore the extra argument. Use the generated file unchanged. As with any hand-authored proof, replacing the statement could change the guarantee. If the compiler reports a type failure in `core`, read the nested AnTT diagnostic. The verdict currently attributes some companion failures to the wrong crate.
+The wrapper passes `--antt Lib.antt=Lib.antt` to the experimental verdict step and uses a fresh cache. It requires both the quoted input and the companion module in the cache before publishing the binary. This catches older compilers that ignore the extra argument. Use the generated file unchanged. As with any hand-authored proof, replacing the statement could change the guarantee. The compiler first checks the ordinary project through `Program`. It then reuses the cached modules to check the companion proof and reports any errors from that check directly.
 
 The generator accepts one or more named upper bounds rooted at the app's `main`. It merges repeated imports and rejects duplicate function IDs. Each call site still contributes separately. The [verdict](../../proving/prover/src/verdict.rt) supplies the ordered list of quoted crate bodies to the [companion proof](Verdict.antt.in). The check runs before the compiler writes the executable. Ordinary builds without a companion proof retain the existing verdict.
 

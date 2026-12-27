@@ -146,6 +146,7 @@ allowances = [
   ("verdict::assuming::impl-Import", no_more),
   ("verdict::assuming::impl-Prover::check_assuming", unrestricted),
   ("verdict::impl-Prover::check_program", unrestricted),
+  ("verdict::impl-Prover::check_requests", unrestricted),
   ("verdict::impl-Verdict", no_more),
   ("verdict::impl-Verdict::into_crates", fallible_allocations),
   ("verdict::layer::Assembled::impl-Drop::drop", fallible_allocations),

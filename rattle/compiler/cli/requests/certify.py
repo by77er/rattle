@@ -244,6 +244,20 @@ abbrev pub {plan} : Helpers
 pub {plan}_checked : (external : ℕ → ℕ) → Verified ({prices} external) {plan}
 {plan}_checked external = {proofs}
 """)
+    if verdict:
+        # A global meter sees every call, even inside helpers. Charge only
+        # the operation endpoints, never their containing helper summaries.
+        endpoints = "0"
+        for key, cost in sorted(terminals.items()):
+            if cost:
+                endpoints = f"(cond (eqb id {key}) 1 {endpoints})"
+        output.append(f"""
+abbrev pub {prices}_global : Rates
+{prices}_global = record ({prices} (λ _. 0)) {{ direct = λ id. {endpoints} }}
+
+pub {prices}_global_prices : Prices {prices}_global [] (all_code crates).impls
+{prices}_global_prices = grind
+""")
     return prices, plan
 
 
@@ -303,6 +317,7 @@ def generate_tree(records, rules, local=False, verdict=False):
         raise ValueError("no rules")
     crate = next(iter(rules.values()))["root"].split("::")[0]
     template = Path(__file__).with_name("Tree.antt.in").read_text()
+    template += "\n" + Path(__file__).with_name("Threads.antt.in").read_text()
     output = [template.replace("CRATENAME", crate)]
     if verdict:
         if any(rule["root"] != crate + "::main" for rule in rules.values()):
@@ -381,6 +396,11 @@ pub {title}_native : NativeBound {fixed} {plan} executable_program executable_en
 {title}_native =
     transfer {fixed} {plan} executable_program executable_entry {cap}
       ({title}_seen executable_program.declarations.limits executable_program.foreign)
+
+pub {title}_concurrent : (ticket : Thread → ℕ → Type 0)
+    → ((input : Inputs) → Closed {prices}_global (with_statics (linux_loader.statics input) executable_program) ticket)
+    → ticket (new_thread (main_call executable_entry)) {cap} → ConcurrentNative {prices}_global {cap}
+{title}_concurrent = concurrent_transfer {prices}_global {cap}
 """)
             if local:
                 output.append(f"""

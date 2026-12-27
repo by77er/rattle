@@ -210,13 +210,21 @@ The optional [request checker](rattle/compiler/cli/requests/README.md) generates
 
 The [rules](rattle/compiler/cli/requests/tests/tree.json) are external to the library. AnTT checks the function bodies and the mapping from method slots to runtime callees. For named operations, it checks every finite execution prefix of the initial thread under Rattle's abstract machine semantics. The count follows local helpers and excludes requests inside handlers and other threads.
 
-The local check uses only the current crate’s MIR. The optional `--verdict` mode checks imported helpers and implementation tables against the linked program. Both modes require supported MIR. The tree checker handles loops whose bodies cost zero. The scalar retry checker covers a separate counter pattern.
+The local check uses only the current crate’s MIR. The optional `--verdict` mode checks imported helpers and implementation tables against the linked program. Both modes require supported MIR. The tree checker handles zero-cost loops automatically. For counted loops, a proof can specify how much budget remains at each iteration. The [retry proof](rattle/compiler/cli/requests/tests/Counted.antt.in) checks that a failed attempt reduces the remaining budget by one.
+
+The [all-thread theorem](rattle/compiler/cli/requests/Threads.antt.in) requires an explicit invariant for each thread. A successful spawn splits the parent’s remaining budget. The [scheduler example](rattle/compiler/cli/requests/tests/Concurrent.antt.in) proves a two-call limit across parent and child in either order. The compiler does not infer the split.
 
 ## Native verification
 
 The [example application](rattle/tests/native_effects/app/src/main.rt) calls both byte handlers. Its [entry-point proof](rattle/tests/native_effects/app/proofs/Guarantee.antt) permits writes only to descriptor 2. The x86-64 Linux executable passed its verdict and emitted one `R` on standard error in testing. The permission does not guarantee that a write succeeds.
 
 The [three-crate test](rattle/compiler/cli/requests/tests/boundaries.sh) checks a limit of two `observe` requests. Adding a second call to `production` fails at two and passes at three. Both versions produced byte-for-byte identical executables. The [proof](rattle/compiler/cli/requests/INVESTIGATION.md) shows that an observed Linux trace has an explanation in the linked MIR within the request bound, given the backend’s trace guarantee.
+
+The compiler checks the ordinary program verdict first, then checks the optional request proof against the same program. The [prover crate](rattle/compiler/proving/prover/src/verdict.rt) passed its theorem test with the original verdict specification. To check that crate against its dependencies’ contracts, run this from `rattle/` after building `build/effects`.
+
+```sh
+bazel test --jobs=4 --//bazel:rattle=//:native_effects //compiler/proving/prover:prover_test
+```
 
 The backend relates executable behavior to the abstract machine under the [upstream assumptions](rattle/docs/THREAT_MODEL.md). Its system call traces omit internal trait dispatch. The request counts above therefore do not establish a count of native call instructions. The modified compiler itself has no end-to-end correctness verdict. Translation from source to MIR remains trusted.
 

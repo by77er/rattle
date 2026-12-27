@@ -3,7 +3,7 @@
 from RequestInput use crates
 from std.Logic use ∥∥₁_map
 from package.Program use theorem as compiled_program
-from RattleGuarantees.Guarantee use Claim
+from RattleGuarantees.Guarantee use Claim, main_call
 from RattleGuarantees.Verified use IsCorrectForAllInputs
 from RattleGuarantees.Crates use all_code
 from RattleGuarantees.Verified use with_statics
@@ -78,3 +78,21 @@ executable_program = checked_program (compiled_program {0}).correct
 
 abbrev pub executable_entry : ℕ
 executable_entry = checked_entry (compiled_program {0}).correct
+
+-- A global certificate requires a local invariant covering every reachable
+-- thread, including native platform replies and successful child creation.
+mod _ (rates : Rates) (cap : ℕ) where
+  abbrev pub ConcurrentNative : Type 0
+  ConcurrentNative = (input : Inputs) (fds : Descriptors) (events : List Event)
+      → ∥ IsSeenOf linux_loader executable_program executable_entry input fds events ∥₁
+      → ∥ ((seen : IsSeenOf linux_loader executable_program executable_entry input fds events)
+          × (global_count rates (with_statics (linux_loader.statics input) executable_program)
+              seen.is_possible.3 ≤ cap)) ∥₁
+
+  pub concurrent_transfer : (ticket : Thread → ℕ → Type 0)
+      → ((input : Inputs) → Closed rates (with_statics (linux_loader.statics input) executable_program) ticket)
+      → ticket (new_thread (main_call executable_entry)) cap → ConcurrentNative
+  concurrent_transfer ticket ok initial input fds events evidence =
+      ∥∥₁_map evidence λ seen.
+        (seen, from_entry rates (with_statics (linux_loader.statics input) executable_program)
+          ticket (ok input) (main_call executable_entry) cap initial seen.is_possible.2 seen.is_possible.3)

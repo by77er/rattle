@@ -1,0 +1,140 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- All-thread accounting uses actual call transitions, including thread
+-- entry and nested calls. No thread can use another thread's reservation.
+mod _ (rates : Rates) (program : Program) where
+  abbrev pub call_charge : {t u : Thread} → ThreadStep program t u → ℕ
+  call_charge (calls i _ _) = weight rates i
+  call_charge _ = 0
+
+  abbrev pub scheduled_charge : {ts : List Thread} {w : World} {id : ℕ} {a : Thread} {b : State}
+      → StepBy program ts w id a b → ℕ
+  scheduled_charge (moves s) = call_charge s
+  scheduled_charge _ = 0
+
+  abbrev pub global_charge : {a b : State} → Step program a b → ℕ
+  global_charge (schedules _ _ _ _ _ _ s) = scheduled_charge s
+  global_charge _ = 0
+
+  abbrev pub global_count : {a b : State} → Steps program a b → ℕ
+  global_count (no_steps _) = 0
+  global_count (first_step s rest) = global_charge s + global_count rest
+
+  mod _ (ticket : Thread → ℕ → Type 0) where
+    -- A ticket proves the next action is affordable for every reply.
+    abbrev pub Ready : Thread → ℕ → Type 0
+    Ready (at_node fault _) n = ⊤
+    Ready (at_node (ret v) []) n =
+        (o : MemoryOp) → ticket (at_node (op (inl (on_memory o)) (λ _. pure v)) []) n
+    Ready (at_node (ret v) (k ∷ ks)) n = ticket (at_node (root (k v)) ks) n
+    Ready (at_node (choose _ k) ks) n = (x : _) → ticket (at_node (root (k x)) ks) n
+    Ready (at_node (op (inr i) k) ks) n =
+        (m : ℕ) × (weight rates i + m ≤ n) × ticket (at_node (root (enter program i)) (k ∷ ks)) m
+    Ready (at_node (op (inl (spawn i size)) k) ks) n =
+        ticket (at_node (root (k false)) ks) n ×
+        ((p c : ℕ) × (p + c ≤ n) × ticket (at_node (root (k true)) ks) p × ticket (new_thread i) c)
+    Ready (at_node (op (inl (system_call _ _)) k) ks) n =
+        (it : OpenCall) → ticket (at_node (op (inl (on_world (await_reply it))) k) ks) n
+    Ready (at_node (op (inl o) k) ks) n =
+        (x : BuiltinAnswer o) → ticket (at_node (root (k x)) ks) n
+
+    abbrev pub Closed : Type 0
+    Closed = (t : Thread) (n : ℕ) → ticket t n → Ready t n
+
+    abbrev pub Pool : List Thread → ℕ → Type 0
+    Pool [] n = ⊤
+    Pool (t ∷ ts) n = (p q : ℕ) × (p + q ≤ n) × ticket t p × Pool ts q
+
+    abbrev pub Funded : State → ℕ → Type 0
+    Funded (halted _ _) n = ⊤
+    Funded (running ts _) n = Pool ts n
+
+    pub append_pool : (ts us : List Thread) (n m : ℕ) → Pool ts n → Pool us m
+        → Pool (ts ++ us) (n + m)
+    append_pool [] [] n m h j = record {}
+    append_pool [] (u ∷ us) n m h (p, q, le, a, b) = (p, q, grind, a, b)
+    append_pool (t ∷ ts) us n m (p, q, le, a, b) j =
+        (p, q + m, grind, a, append_pool ts us q m b j)
+
+    -- Replace the scheduled thread and optionally append its child.
+    -- The other threads keep exactly their previous tickets.
+    abbrev pub Frame : List Thread → ℕ → ℕ → ℕ → Type 0
+    Frame ts id total own =
+        (u : Thread) (extra : List Thread) (cost p q : ℕ)
+        → cost + (p + q) ≤ own → ticket u p → Pool extra q
+        → (remaining : ℕ) × (cost + remaining ≤ total) × Pool (set ts id u ++ extra) remaining
+
+    pub focus : (ts : List Thread) (id : ℕ) (t : Thread) (n : ℕ)
+        → get_elem? ts id ≡ some t → Pool ts n
+        → (own : ℕ) × ticket t own × Frame ts id n own
+    focus [] id t n found h = absurd (none-ne-some t found)
+    focus (x ∷ xs) zero t n found (a, b, le, h, tail) =
+        (a, subst (λ r. ticket r a) (some-injective x t found) h,
+          λ u extra cost p q fits valid others.
+            (p + (b + q), grind, (p, b + q, grind, valid, append_pool xs extra b q tail others)))
+    focus (x ∷ xs) (suc id) t n found (a, b, le, h, tail) =
+        let (own, here, replace) = focus xs id t b found tail in
+        (own, here, λ u extra cost p q fits valid others.
+          let (m, room, rest) = replace u extra cost p q fits valid others in
+          (a + m, grind, (a, m, grind, h, rest)))
+
+    abbrev pub Pays : State → ℕ → ℕ → Type 0
+    Pays b cost n = (m : ℕ) × (cost + m ≤ n) × Funded b m
+
+    mod _ {ts : List Thread} {id : ℕ} {n own : ℕ} (frame : Frame ts id n own) where
+      pub replace_one : (u : Thread) (cost m : ℕ) → cost + m ≤ own → ticket u m
+          → (q : ℕ) × (cost + q ≤ n) × Pool (set ts id u) q
+      replace_one u cost m room good =
+          let (q, le, h) = frame u [] cost m 0 grind good (record {}) in
+          (q, le, subst (λ l. Pool l q) (append-nil (set ts id u)) h)
+
+      pub change : {a b : Thread} (s : ThreadStep program a b)
+          → Ready a own → (q : ℕ) × (call_charge s + q ≤ n) × Pool (set ts id b) q
+      change (calls i k ks) (m, le, h) = replace_one _ (weight rates i) m le h
+      change (returns v k ks) h = replace_one _ 0 own grind h
+      change (reserves room k ks) h = replace_one _ 0 own grind (h tt)
+      change (chooses ar k ks x) h = replace_one _ 0 own grind (h x)
+
+      pub scheduled : {w : World} {a : Thread} {b : State}
+          → (s : StepBy program ts w id a b) → Ready a own → Pays b (scheduled_charge s) n
+      scheduled (moves s) h = change s h
+      scheduled (halts _ _ _) h = (0, grind, record {})
+      scheduled (violates _ _ _ _ _) h = (0, grind, record {})
+      scheduled (exhausts _ _) h = (0, grind, record {})
+      scheduled (misuses_platform _ _ _ _ _ _) h = (0, grind, record {})
+      scheduled (acts request k ks _ x _ _) h = replace_one _ 0 own grind (h x)
+      scheduled (cleans_up v id o _) h = replace_one _ 0 own grind (h o)
+      scheduled (spawn_fails i k ks) h = replace_one _ 0 own grind h.0
+      scheduled (spawns i k ks) h =
+          let (p, c, le, parent, child) = h.1 in
+          frame _ (new_thread i ∷ []) 0 p c grind parent (c, 0, grind, child, record {})
+      scheduled (calls_platform name args k ks _ it later _) h =
+          let waiting = at_node (op (inl (on_world (await_reply it))) k) ks in
+          elim it.row.exits as (λ stops.
+            Pays (cond stops (halted stopped later.trace) (running (set ts id waiting) later)) 0 n) [
+              true ↦ (0, grind, record {}) | false ↦ replace_one waiting 0 own grind (h it) ]
+
+    pub pay_step : Closed → {a b : State} (s : Step program a b) (n : ℕ)
+        → Funded a n → Pays b (global_charge s) n
+    pay_step ok (pauses _) n h = (n, grind, h)
+    pay_step ok (wakes_up _ _ _ _) n h = (n, grind, h)
+    pay_step ok (schedules ts w id a found _ s) n h =
+        let (own, here, frame) = focus ts id a n found h in
+        scheduled frame s (ok a own here)
+
+    pub all_threads : Closed → {a b : State} (steps : Steps program a b)
+        → (n : ℕ) → Funded a n → global_count steps ≤ n
+    all_threads ok (no_steps _) n h = grind
+    all_threads ok (first_step s rest) n h =
+        let (q, room, later) = pay_step ok s n h in
+        grind (all_threads ok rest q later)
+
+    pub from_entry : Closed → (i : Invocation) (n : ℕ) → ticket (new_thread i) n
+        → {a b : State} → Starts program i a → (steps : Steps program a b) → global_count steps ≤ n
+    from_entry ok i n valid {a} starts steps =
+        all_threads ok steps n (fund a (initially rates [] program i a starts))
+      where
+        fund : (s : State) → Initial rates [] program i s → Funded s n
+        fund (halted _ _) h = record {}
+        fund (running [] _) h = absurd h
+        fund (running (x ∷ y ∷ rest) _) h = absurd h
+        fund (running (x ∷ []) _) h = (n, 0, grind, subst (λ t. ticket t n) (sym h) valid, record {})

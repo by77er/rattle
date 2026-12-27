@@ -1,0 +1,59 @@
+
+-- A parent starts a worker, then makes the same call itself. A failed
+-- spawn leaves the parent with both credits. The worker returns unit.
+mod _ (base : Program) (job : Callee) (ty : Concrete) where
+  abbrev pub worker : Invocation
+  worker = invoke job [] ty
+
+  abbrev pub demo_program : Program
+  demo_program = record base { functions = λ _. none; foreign = λ _ _ _. pure unit }
+
+  abbrev pub next_job : Bool → Computation
+  next_job _ = trigger (inr worker)
+
+  abbrev pub fork_point : Thread
+  fork_point = at_node (op (inl (spawn worker 0)) next_job) []
+
+  abbrev pub entered_job : Thread
+  entered_job = at_node (root (enter demo_program worker)) (pure ∷ [])
+
+  pub data Credit : Thread → ℕ → Type 0 where
+    starting : Credit fork_point 2
+    pending_job : (n : ℕ) → Credit (new_thread worker) (suc n)
+    entered : Credit entered_job 0
+    leaving : Credit (at_node (ret unit) (pure ∷ [])) 0
+    finished : Credit (at_node (ret unit) []) 0
+    freeing : (o : MemoryOp) → Credit (at_node (op (inl (on_memory o)) (λ _. pure unit)) []) 0
+
+  pub fork_closed : Closed every demo_program Credit
+  fork_closed _ _ starting = rw (root-node (op (inr worker) pure)) (pending_job 1, (1, 1, grind, pending_job 0, pending_job 0))
+  fork_closed _ _ (pending_job n) = (0, grind, entered)
+  fork_closed _ _ entered =
+      rw (root-node (op (inl (reserve for_frame)) (λ _. pure unit)), root-node (ret unit)) (λ _. leaving)
+  fork_closed _ _ leaving = rw (root-node (ret unit)) finished
+  fork_closed _ _ finished = freeing
+  fork_closed _ _ (freeing o) = rw (root-node (ret unit)) (λ _. finished)
+
+  pub both_threads : (w : World) {b : State}
+      → (steps : Steps demo_program (running (fork_point ∷ []) w) b)
+      → global_count every demo_program steps ≤ 2
+  both_threads w steps =
+      all_threads every demo_program Credit fork_closed steps 2 (2, 0, grind, starting, record {})
+
+  -- Both interleavings reach the same pair of entered calls.
+  mod _ (w : World) (awake0 : is_asleep w 0 ≡ false) (awake1 : is_asleep w 1 ≡ false) where
+    abbrev pub PairRun : Type 0
+    PairRun = Steps demo_program (running (new_thread worker ∷ new_thread worker ∷ []) w)
+        (running (entered_job ∷ entered_job ∷ []) w)
+
+    abbrev pub parent_first : PairRun
+    parent_first = first_step (schedules _ _ 0 _ refl awake0 (moves (calls worker pure [])))
+        (first_step (schedules _ _ 1 _ refl awake1 (moves (calls worker pure []))) (no_steps _))
+
+    abbrev pub child_first : PairRun
+    child_first = first_step (schedules _ _ 1 _ refl awake1 (moves (calls worker pure [])))
+        (first_step (schedules _ _ 0 _ refl awake0 (moves (calls worker pure []))) (no_steps _))
+
+    pub schedule_cost : (global_count every demo_program parent_first ≡ 2)
+        × (global_count every demo_program child_first ≡ 2)
+    schedule_cost = (refl, refl)

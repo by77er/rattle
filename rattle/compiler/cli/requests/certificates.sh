@@ -146,3 +146,15 @@ check quiet ''
 cp -r "$tmp/quiet" "$tmp/polling"
 sed -i 's/let _value = wait;/p.poll();/' "$tmp/polling/src/main.rt"
 check polling spin_tree
+
+# The general loop and scheduler lemmas are checked with explicit witnesses.
+cp -r "$tmp/quiet" "$tmp/invariants"
+proof="$tmp/invariants/proofs/TreeBudget.antt"
+cat "$dir/tests/Counted.antt.in" "$dir/tests/Concurrent.antt.in" >>"$proof"
+check invariants ''
+cp -r "$tmp/invariants" "$tmp/no_decrement"
+sed -i '/^-- One request per iteration/,$s/(inl k)/(inl (suc k))/g' "$tmp/no_decrement/proofs/TreeBudget.antt"
+check no_decrement 'reply_ok false .*'
+cp -r "$tmp/invariants" "$tmp/double_spend"
+sed -i 's/starting : Credit fork_point 2/starting : Credit fork_point 1/;s/pending_job 1, /pending_job 0, /;s/steps 2 (2, 0, grind, starting/steps 1 (1, 0, grind, starting/' "$tmp/double_spend/proofs/TreeBudget.antt"
+check double_spend 'fork_closed _ _ starting' '1 + 1 ≤ 1'

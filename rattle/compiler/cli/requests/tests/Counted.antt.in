@@ -1,0 +1,25 @@
+
+-- One request per iteration. The handler can stop after any answer.
+mod _ (attempt : Invocation) (success : Value → Bool) where
+  abbrev pub reply_to_attempt : ℕ → Value → T (ℕ ⊎ Bool)
+  reply_to_attempt k v = cond (success v) (pure (inr true)) (pure (inl k))
+
+  abbrev pub retry_turn : ℕ → T (ℕ ⊎ Bool)
+  retry_turn zero = pure (inr false)
+  retry_turn (suc k) = node (op (inr attempt) (reply_to_attempt k))
+
+  pub retry_preserves : Preserves every (λ k. k) retry_turn
+  retry_preserves zero n c room zero = record {}
+  retry_preserves zero n c room (suc d) = rw (root-node (ret (inr false))) record {}
+  retry_preserves (suc k) n c room zero = record {}
+  retry_preserves (suc k) n c room (suc d) =
+      rw (root-node (op (inr attempt) (reply_to_attempt k))) (grind, λ v. reply_ok (success v) d)
+    where
+      reply_ok : (stop : Bool) (depth : ℕ) → turn every {B = Bool} (λ j. j) depth c (n + weight every attempt)
+          (cond stop (pure (inr true)) (pure (inl k)))
+      reply_ok stop zero = record {}
+      reply_ok true (suc depth) = rw (root-node (ret (inr true))) record {}
+      reply_ok false (suc depth) = rw (root-node (ret (inl k))) grind
+
+  pub retry_counted : (limit : ℕ) → Bound every (iterate retry_turn limit) limit
+  retry_counted = counted_loop every (λ k. k) retry_turn retry_preserves

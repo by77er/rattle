@@ -106,19 +106,6 @@ impl Prover {
             uses_avx512,
         );
         project.add_module(program_path(), program);
-        // Keep the standard program proof intact. Check an optional companion
-        // library against exactly the ordered MIR supplied to the backend.
-        if !request_proofs.is_empty() {
-            let mut input = Module::new();
-            input.define(
-                "crates",
-                staged::list_type(cite("RattleGuarantees", "Crates", "CrateCode")),
-                quoting::code(&layers),
-                None,
-            );
-            project.add_module(ItemPath::root("RequestInput"), input);
-            project.add_files(ItemPath::root("TreeBudget"), request_proofs);
-        }
         let axioms = match self.check_generated(project) {
             Ok(it) => it,
             Err(errors) => {
@@ -127,6 +114,14 @@ impl Prover {
             }
         };
 
+        // The original receipt covers a project ending in Program. Only
+        // after obtaining it may we check an additional library.
+        if !request_proofs.is_empty() {
+            self.check_requests(
+                &theorems, proved, main_crate, limits, uses_avx512,
+                &routines, &layers, &assembled, request_proofs,
+            )?;
+        }
         Ok(Verdict {
             crates: mir_of(layers),
             main: main_of(main_crate),
@@ -137,6 +132,47 @@ impl Prover {
             kept: routines.kept(),
             axioms,
         })
+    }
+
+    /// Reuse the checked modules in the verdict cache. This project has
+    /// two more libraries, so its receipt cannot replace the ordinary one.
+    fn check_requests(
+        &self,
+        theorems: &[Theorem],
+        proved: &[StoredInterface],
+        main_crate: &str,
+        limits: CompilationConfig,
+        uses_avx512: bool,
+        routines: &Routines,
+        layers: &[Layer],
+        assembled: &[Assembled],
+        proofs: Vec<antt::File>,
+    ) -> Result<(), Vec<Error>>
+        panics_only_if { AnttMayPanic }
+    {
+        let stacked = stack(theorems)?;
+        let added = find_added(&stacked).map_err(|error| vec![error])?;
+        let mut project = self.project();
+        add_interfaces(&mut project, proved);
+        add_slices(&mut project, theorems, &added, &stacked);
+        add_typing_with(&mut project, theorems, routines, limits);
+        quoting::add_all(&mut project, layers);
+        let order: Vec<&Theorem> = stacked.iter().map(|it| it.1).collect();
+        let program = program_theorem(
+            theorems, added, &order, layers, assembled, main_crate, limits, uses_avx512,
+        );
+        project.add_module(program_path(), program);
+        let mut input = Module::new();
+        input.define(
+            "crates",
+            staged::list_type(cite("RattleGuarantees", "Crates", "CrateCode")),
+            quoting::code(layers),
+            None,
+        );
+        project.add_module(ItemPath::root("RequestInput"), input);
+        project.add_files(ItemPath::root("TreeBudget"), proofs);
+        self.check_generated(project)?;
+        Ok(())
     }
 }
 

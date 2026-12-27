@@ -61,6 +61,14 @@ verdict = generate_tree(joined, policy, verdict=True)
 if "src.read" in verdict or "bodies 9" not in verdict or "reads_native" not in verdict:
     raise RuntimeError("missing linked proof")
 print("PASS cross-crate plan")
+methods = [["impl", "17", operation[1]], ["local_impl", "21", "lib::impl-Clock", "17"]]
+parallel = generate_tree(joined + methods, policy, verdict=True)
+meter, = (line for line in parallel.splitlines() if line.startswith("reads_rates_global ="))
+if "pub reads_concurrent" not in parallel or "pub reads_rates_global_prices" not in parallel:
+    raise RuntimeError("missing all-thread proof")
+if "(eqb id 17) 1" not in meter or "eqb id 9" in meter:
+    raise RuntimeError("global count must charge the method once and skip its wrapper")
+print("PASS all-thread method prices")
 for dependencies, reason in [
     ([], "missing helper body"),
     ([library, library], "duplicate function ID"),

@@ -57,8 +57,24 @@ The generated `observe_native` theorem takes that evidence and proves the existe
 
 The ordinary compiler and backend assumptions still apply. AnTT checks the statement in the supplied module. The mapping from the policy's spelling to the numeric trait and slot, the choice of policy and the translation of source into MIR still need review. The certificate does not verify the modified compiler.
 
-## Loops and threads
+## Counted loops
 
-The [machine proof](Tree.antt.in) handles a loop when the body can be checked at cost zero for every initial local state. Each return to the loop head consumes one step of the finite prefix. The proof requires no termination assumption. The [tests](certificates.sh) check a loop with no calls and reject a version that polls once per iteration. A positive per-iteration cost still needs a bound on the number of iterations. The separate scalar retry proof handles a restricted counter pattern.
+The [loop rule](Tree.antt.in) takes a function `left` that maps the current state to a remaining request budget. A request costs its weight before the handler returns. Each return to the loop head must satisfy
 
-The [machine proof](Tree.antt.in) advances the count only when thread zero takes a step. Other threads preserve the invariant for thread zero. A whole-program bound would need to account for every live thread. One design is to split a parent's remaining budget when it spawns a child and prove that the sum of spent and reserved requests never exceeds the initial bound. A test with one request per thread should reject a global limit of one under either scheduling order.
+```text
+spent so far + left(next state) ≤ original budget
+```
+
+The proof checks finite prefixes, including requests that never receive a reply. It allows an infinite loop that spends no budget. Termination needs a separate argument.
+
+[`Counted.antt.in`](tests/Counted.antt.in) proves a retry tree with an arbitrary initial limit. A successful reply exits. Failure consumes one attempt and decrements the remaining limit. Keeping the same limit on failure breaks the proof. `counted_statement` applies the rule to a MIR loop with a user-supplied preservation proof on locals. The generator still infers only the zero-cost case for general execution trees. The scalar retry checker has its own inference rule.
+
+## Multiple threads
+
+The default theorem counts the initial thread through helpers and stops at handler dispatch. The [all-thread proof](Threads.antt.in) counts actual call transitions at every depth on every thread. Its price table assigns one to implementations of the selected operation and zero to other functions. Charging helper summaries as well as the calls inside them would double count requests.
+
+Each thread carries a proof that it can continue with its assigned budget. The sum of those budgets cannot exceed the remaining allowance. A successful spawn divides the parent's budget. A failed spawn leaves the allowance with the parent. The scheduler may run any awake thread. The step proof preserves the other threads' reservations.
+
+The [two-thread test](tests/Concurrent.antt.in) starts at a spawn with two credits. The parent and worker each make one call. AnTT checks both orders and proves the bound for every finite schedule from that state. Reducing the shared allowance to one fails because the split would require `1 + 1 ≤ 1`. This test uses a small machine state with a simulated callee.
+
+The generated `observe_concurrent` theorem transfers a global bound to the Linux trace witness once the caller proves the thread invariant and initial budget. The tool does not yet infer those proofs from a threaded application.

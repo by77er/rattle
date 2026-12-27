@@ -20,7 +20,7 @@ from RattleDenotation.Tables use builds_tables, late_method
 from native.Nat use le-max_left, le-max_right
 from native.List use get_elem?
 from RattleDenotation.Operations use for_tables, for_frame
-from std.List use List, [], ◌∷◌, ◌++◌
+from std.List use append-nil, List, [], ◌∷◌, ◌++◌
 from std.Bool use Bool, true, false, cond
 from RattleLanguage.Value use Callee, Value, ptr, unit, has_nan
 from RattleLanguage.Operators use binary_value
@@ -30,7 +30,7 @@ from RattleLanguage.Syntax use field_of, Impl, function, method, indirect, indir
 from RattleLanguage.Layout use Layout, layout_of
 from RattleLanguage.Layout use shape_of
 from RattleLanguage.Types use variants_of, Environment, Concrete, Declarations, no_args, witness_of, from_args, lookup, instantiate
-from RattleLanguage.MemoryOp use find_static, load as mem_load, store as mem_store
+from RattleLanguage.MemoryOp use MemoryOp, find_static, load as mem_load, store as mem_store
 from RattleDenotation.Operations use on_memory
 from RattleTrees.Node use fin, ω
 from RattleDenotation.Program use Program, enter
@@ -39,7 +39,8 @@ from RattleMachine.Statics use initial_memory
 from RattleMemory.Result use Result, done, impossible, undefined
 from RattleMemory.Memory use Memory
 from RattleMachine.World use World
-from RattleMachine.Machine use Starts, start, State, StepBy, Step, Steps, no_steps, first_step, schedules, pauses, wakes_up, running, halted, stopped, moves, halts, performs as acts, violates, calls_platform, misuses_platform, exhausts, cleans_up, spawns, spawn_fails
+from RattleDenotation.Platform use OpenCall
+from RattleMachine.Machine use is_asleep, Starts, start, State, StepBy, Step, Steps, no_steps, first_step, schedules, pauses, wakes_up, running, halted, stopped, moves, halts, performs as acts, violates, calls_platform, misuses_platform, exhausts, cleans_up, spawns, spawn_fails
 from RattleDenotation.Operations use system_call, await_reply, on_world, spawn
 from native.List use set
 from std.Path use subst, sym, ◌∙◌
@@ -223,36 +224,79 @@ mod _ (rates : Rates) where
       combine a b _ _ (tables (is_some (late_method st)) _ a (first ctx tys ls agree))
         (resume_body ctx tys rest b later agree)
 
-  -- When every iteration spends zero, the same budget is available at
-  -- every back edge. Re-entry through 'again' consumes one prefix step.
-  mod _ {A B : Type 0} (body : A → T (A ⊎ B)) (ok : (x : A) → Bound (body x) 0) where
-    pub iteration : (d n c : ℕ) → n ≤ c → (t : T (A ⊎ B)) → prefix d c n t
-        → prefix d c n (t >>= again body)
-    iteration zero n c le t p = record {}
-    iteration (suc d) n c le t p =
-        rw (root-bind t (again body)) (go (root t) (λ i h. iteration d i c h) p)
+  -- A loop invariant is a budget on its current state. Every back edge
+  -- has to leave the budget for the next state, even after a partial run.
+  mod _ {A B : Type 0} (left : A → ℕ) where
+    abbrev pub turn_node : (ℕ → T (A ⊎ B) → Type 0) → ℕ → ℕ
+        → Node (Op ⊕ Call) (A ⊎ B) (T (A ⊎ B)) → Type 0
+    turn_node next n c (ret (inl x)) = n + left x ≤ c
+    turn_node next n c (ret (inr _)) = ⊤
+    turn_node next n c fault = ⊤
+    turn_node next n c (choose _ k) = (x : _) → next n (k x)
+    turn_node next n c (op (inl o) k) = (x : BuiltinAnswer o) → next n (k x)
+    turn_node next n c (op (inr i) k) =
+        (n + weight i ≤ c) × ((x : Value) → next (n + weight i) (k x))
+
+    abbrev pub turn : ℕ → ℕ → ℕ → T (A ⊎ B) → Type 0
+    turn zero c n t = ⊤
+    turn (suc d) c n t = turn_node (turn d c) n c (root t)
+
+    abbrev pub Preserves : (A → T (A ⊎ B)) → Type 0
+    Preserves body = (x : A) (n c : ℕ) → n + left x ≤ c → (d : ℕ) → turn d c n (body x)
+
+    mod _ (body : A → T (A ⊎ B)) (ok : Preserves body) where
+      pub back_edge : (d n c : ℕ) → n ≤ c → (t : T (A ⊎ B)) → turn d c n t
+          → prefix d c n (t >>= again body)
+      back_edge zero n c le t p = record {}
+      back_edge (suc d) n c le t p =
+          rw (root-bind t (again body)) (go (root t) (λ i h. back_edge d i c h) p)
+        where
+          go : (r : Node (Op ⊕ Call) (A ⊎ B) (T (A ⊎ B)))
+              → ((i : ℕ) → i ≤ c → (u : T (A ⊎ B)) → turn d c i u → prefix d c i (u >>= again body))
+              → turn_node (turn d c) n c r
+              → view (prefix d c) n c (graft (λ x. root (again body x)) (λ u. u >>= again body) r)
+          go (ret (inr x)) ih v = free x n c grind (suc d)
+          go (ret (inl x)) ih v =
+              rw (root-node (choose (fin 0) (λ _. iterate body x)), iterate_unfold body x)
+                (λ _. ih n le (body x) (ok x n c v d))
+          go fault ih v = record {}
+          go (choose a next) ih v = λ x. ih n le (next x) (v x)
+          go (op (inl o) next) ih v = λ x. ih n le (next x) (v x)
+          go (op (inr o) next) ih v = (v.0, λ x. ih (n + weight o) v.0 (next x) (v.1 x))
+
+      pub counted_loop : (x : A) → Bound (iterate body x) (left x)
+      counted_loop x n c le d =
+          rw (iterate_unfold body x) (back_edge d n c grind (body x) (ok x n c le d))
+
+  pub counted_statement : (ctx : Context) (tys : List Ty) (b : Body) (left : Locals → ℕ)
+      → Preserves left (λ current. run_body ctx tys b current >>= λ flow. pure (after_iteration flow))
+      → (ls : Locals) → Bound (run_statement ctx tys (loop b) ls) (left ls)
+  counted_statement ctx tys b left ok =
+      counted_loop left (λ current. run_body ctx tys b current >>= λ flow. pure (after_iteration flow)) ok
+
+  -- A zero-cost body gets the constant invariant automatically.
+  mod _ {A B : Type 0} where
+    pub unspent : (d n c : ℕ) → n ≤ c → (t : T (A ⊎ B)) → prefix d c n t
+        → turn (λ _. 0) d c n t
+    unspent zero n c le t p = record {}
+    unspent (suc d) n c le t p = go (root t) (λ i h. unspent d i c h) p
       where
         go : (r : Node (Op ⊕ Call) (A ⊎ B) (T (A ⊎ B)))
-            → ((i : ℕ) → i ≤ c → (u : T (A ⊎ B)) → prefix d c i u → prefix d c i (u >>= again body))
+            → ((i : ℕ) → i ≤ c → (u : T (A ⊎ B)) → prefix d c i u → turn (λ _. 0) d c i u)
             → view (prefix d c) n c r
-            → view (prefix d c) n c (graft (λ x. root (again body x)) (λ u. u >>= again body) r)
-        go (ret (inr x)) ih v = free x n c grind (suc d)
-        go (ret (inl x)) ih v =
-            rw (root-node (choose (fin 0) (λ _. iterate body x)), iterate_unfold body x)
-              (λ _. ih n le (body x) (ok x n c grind d))
+            → turn_node (λ _. 0) (turn (λ _. 0) d c) n c r
+        go (ret (inr _)) ih v = record {}
+        go (ret (inl _)) ih v = grind
         go fault ih v = record {}
         go (choose a next) ih v = λ x. ih n le (next x) (v x)
         go (op (inl o) next) ih v = λ x. ih n le (next x) (v x)
         go (op (inr o) next) ih v = (v.0, λ x. ih (n + weight o) v.0 (next x) (v.1 x))
 
-    pub repeating : (x : A) → Bound (iterate body x) 0
-    repeating x n c le d =
-        rw (iterate_unfold body x) (iteration d n c grind (body x) (ok x n c le d))
-
   pub quiet_loop : (b : Body) → BodyLimit b 0 → StepLimit (loop b) 0
   quiet_loop b proof ctx tys ls agree =
-      repeating (λ current. run_body ctx tys b current >>= λ flow. pure (after_iteration flow))
-        (λ current. combine 0 0 _ _ (proof ctx tys current agree) (λ flow. free (after_iteration flow))) ls
+      counted_statement ctx tys b (λ _. 0)
+        (λ current n c room d. unspent d n c grind _
+          (combine 0 0 _ _ (proof ctx tys current agree) (λ flow. free (after_iteration flow)) n c room d)) ls
 
   pub nested_block : (b : Body) (a : ℕ) → BodyLimit b a → StepLimit (block b) a
   nested_block b a proof ctx tys ls agree =
