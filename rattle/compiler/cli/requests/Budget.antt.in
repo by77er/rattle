@@ -1,0 +1,245 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use ThisTarget
+mod Budget ⦃this_target : ThisTarget⦄ where
+use Rattle.CRATENAME.crate.src
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
+from RattleLanguage.Syntax use
+    Body, Operand, Rvalue, seq, block, loop, skip, call, assign, return, exit, cond, binary,
+    operand, constant, copy, int, u64, add, strict, lt, with_storage, store, FunctionRef, method, function, Arms, arm, otherwise, vector, bulk, read_constant, with_witness, switch, label, abort, unreachable
+from native.Bool use eqb
+from std.Bool use cond as choose, ◌&&◌, not
+from std.Path use ◌≡◌, refl
+from RattleGenerated.Prelude use ⊤
+from std.Logic use ◌⊎◌
+
+from RattleLanguage.Syntax use load, deref, field_of, variant_at, variant_of
+from std.List use [], ◌∷◌
+
+-- Scalar projection only. Unknown values and callee replies are universal.
+-- An instruction that could overflow under strict addition has no wrapping
+-- successor. Its normal successor uses natural addition.
+abbrev pub State : Type 0
+State = ℕ → ℕ
+
+abbrev pub Post : Type 1
+Post = State → ℕ → Type 0
+
+abbrev pub put : State → ℕ → ℕ → State
+put s d x = λ i. choose (eqb i d) x (s i)
+
+abbrev pub read : State → Operand → ℕ
+read s (copy i) = s i
+read s (constant _ n) = n
+
+abbrev pub result : State → Rvalue → ℕ → Type 0
+result s (operand a) x = x ≡ read s a
+result s (binary (add strict) (int u64) a b) x = x ≡ read s a + read s b
+result s (binary lt (int u64) a b) x =
+    ((read s a < read s b) × (x ≡ 1)) ⊎ ((read s b ≤ read s a) × (x ≡ 0))
+result s _ x = ⊤
+
+abbrev pub push : Post → (ℕ → Post) → ℕ → Post
+push k jumps zero = k
+push k jumps (suc i) = jumps i
+
+abbrev pub branches : (Body → Type 0) → Arms → Type 0
+branches p (otherwise b) = p b
+branches p (arm _ b tail) = p b × branches p tail
+
+pub map_branches : (p q : Body → Type 0) (arms : Arms)
+    → ((b : Body) → p b → q b) → branches p arms → branches q arms
+map_branches p q (otherwise b) h v = h b v
+map_branches p q (arm _ b tail) h v = (h b v.0, map_branches p q tail h v.1)
+
+abbrev pub charge : ℕ → ℕ → FunctionRef → ℕ
+charge trait index (method _ id slot _) =
+    choose (eqb id trait) (choose (eqb index slot) 1 0) 0
+charge _ _ _ = 0
+
+abbrev pub include_direct : ℕ → (FunctionRef → ℕ) → FunctionRef → ℕ
+include_direct key prior (function id args) =
+    choose (eqb key id) 1 (prior (function id args))
+include_direct key prior other = prior other
+
+mod _ (cost : FunctionRef → ℕ) (least : ℕ) where
+  -- Fuel limits certificate construction, not execution. Each loop proves
+  -- invariant entry and preservation once. Exits pop the appropriate frame.
+  abbrev pub check : ℕ → ℕ → Post → Body → Post → (ℕ → Post) → Post
+  check zero cap inv b k j s n = ⊥
+  check (suc f) cap inv skip k j s n = k s n
+  check (suc f) cap inv (seq (assign d r) rest) k j s n =
+      (x : ℕ) → result s r x → check f cap inv rest k j (put s d x) n
+  check (suc f) cap inv (seq (call d target _) rest) k j s n =
+      (n + cost target ≤ cap) × ((x : ℕ) → check f cap inv rest k j (put s d x) (n + cost target))
+  check (suc f) cap inv (seq (cond test taken other) rest) k j s n =
+      ((0 < read s test) → check f cap inv taken (check f cap inv rest k j) j s n)
+      × ((read s test ≡ 0) → check f cap inv other (check f cap inv rest k j) j s n)
+  check (suc f) cap inv (seq (block b) rest) k j s n =
+      check f cap inv b (check f cap inv rest k j) (push (check f cap inv rest k j) j) s n
+  check (suc f) cap inv (seq (loop b) _) k j s n =
+      inv s n × ((t : State) (m : ℕ) → inv t m → check f cap inv b inv (push inv j) t m)
+  check (suc f) cap inv (seq (exit d) _) k j s n = j d s n
+  check (suc f) cap inv (seq (return _) _) k j s n = (least ≤ n) × (n ≤ cap)
+  check (suc f) cap inv (seq (with_storage d _ b) rest) k j s n =
+      (x : ℕ) → check f cap inv b (check f cap inv rest k j) j (put s d x) n
+  check (suc f) cap inv (seq (store _ _) rest) k j s n =
+      check f cap inv rest k j s n
+  check (suc f) cap inv (seq (switch _ arms) rest) k j s n =
+      branches (λ b. check f cap inv b (check f cap inv rest k j) j s n) arms
+  check (suc f) cap inv (seq unreachable _) k j s n = n ≤ cap
+  check (suc f) cap inv _ k j s n = ⊥
+
+  -- A separate prefix semantics, with no invariant. The loop runs again
+  -- on fallthrough and exit zero. Each call spends before any reply.
+  abbrev pub safe : ℕ → ℕ → Body → Post → (ℕ → Post) → Post
+  safe zero cap b k j s n = ⊤
+  safe (suc f) cap skip k j s n = k s n
+  safe (suc f) cap (seq (assign d r) rest) k j s n =
+      (x : ℕ) → result s r x → safe f cap rest k j (put s d x) n
+  safe (suc f) cap (seq (call d target _) rest) k j s n =
+      (n + cost target ≤ cap) × ((x : ℕ) → safe f cap rest k j (put s d x) (n + cost target))
+  safe (suc f) cap (seq (cond test taken other) rest) k j s n =
+      ((0 < read s test) → safe f cap taken (safe f cap rest k j) j s n)
+      × ((read s test ≡ 0) → safe f cap other (safe f cap rest k j) j s n)
+  safe (suc f) cap (seq (block b) rest) k j s n =
+      safe f cap b (safe f cap rest k j) (push (safe f cap rest k j) j) s n
+  safe (suc f) cap (seq (loop b) rest) k j s n =
+      let again = safe f cap (seq (loop b) rest) k j in
+      safe f cap b again (push again j) s n
+  safe (suc f) cap (seq (exit d) _) k j s n = j d s n
+  safe (suc f) cap (seq (return _) _) k j s n = (least ≤ n) × (n ≤ cap)
+  safe (suc f) cap (seq (with_storage d _ b) rest) k j s n =
+      (x : ℕ) → safe f cap b (safe f cap rest k j) j (put s d x) n
+  safe (suc f) cap (seq (store _ _) rest) k j s n =
+      safe f cap rest k j s n
+  safe (suc f) cap (seq (switch _ arms) rest) k j s n =
+      branches (λ b. safe f cap b (safe f cap rest k j) j s n) arms
+  safe (suc f) cap (seq unreachable _) k j s n = n ≤ cap
+  safe (suc f) cap _ k j s n = ⊥
+
+  abbrev pub Implies : Post → Post → Type 0
+  Implies p q = (s : State) (n : ℕ) → p s n → q s n
+
+  abbrev pub Jumps : (ℕ → Post) → (ℕ → Post) → Type 0
+  Jumps j l = (i : ℕ) → Implies (j i) (l i)
+
+  pub extend : {p q : Post} {j l : ℕ → Post} → Implies p q → Jumps j l → Jumps (push p j) (push q l)
+  extend h a zero = h
+  extend h a (suc d) = a d
+
+  -- Transfer a certificate to every finite unfolding by depth induction.
+  pub sound : (steps fuel cap : ℕ) (inv : Post) (b : Body) (p q : Post) (j l : ℕ → Post)
+      → Implies p q → Jumps j l → Implies (check fuel cap inv b p j) (safe steps cap b q l)
+  sound zero f c i b p q j l h a s n v = record {}
+  sound (suc r) zero c i b p q j l h a s n v = absurd v
+  sound (suc r) (suc f) c i skip p q j l h a s n v = h s n v
+  sound (suc r) (suc f) c i (seq (assign d x) b) p q j l h a s n v =
+      λ y e. sound r f c i b p q j l h a (put s d y) n (v y e)
+  sound (suc r) (suc f) c i (seq (call d target _) b) p q j l h a s n v =
+      (v.0, λ y. sound r f c i b p q j l h a (put s d y) (n + cost target) (v.1 y))
+  sound (suc r) (suc f) c i (seq (cond test t u) b) p q j l h a s n v =
+      let later = sound r f c i b p q j l h a in
+      (λ e. sound r f c i t (check f c i b p j) (safe r c b q l) j l later a s n (v.0 e),
+       λ e. sound r f c i u (check f c i b p j) (safe r c b q l) j l later a s n (v.1 e))
+  sound (suc r) (suc f) c i (seq (block t) b) p q j l h a s n v =
+      let later = sound r f c i b p q j l h a in
+      sound r f c i t (check f c i b p j) (safe r c b q l)
+        (push (check f c i b p j) j) (push (safe r c b q l) l) later (extend later a) s n v
+  sound (suc r) (suc f) c i (seq (loop t) b) p q j l h a s n v =
+      let again : Implies i (safe r c (seq (loop t) b) q l) =
+            λ x m w. sound r (suc f) c i (seq (loop t) b) p q j l h a x m (w, v.1) in
+      sound r f c i t i (safe r c (seq (loop t) b) q l)
+        (push i j) (push (safe r c (seq (loop t) b) q l) l) again (extend again a) s n (v.1 s n v.0)
+  sound (suc r) (suc f) c i (seq (exit d) b) p q j l h a s n v = a d s n v
+  sound (suc r) (suc f) c i (seq (return _) b) p q j l h a s n v = v
+  sound (suc r) (suc f) c i (seq (with_storage d _ t) b) p q j l h a s n v =
+      λ x. sound r f c i t (check f c i b p j) (safe r c b q l) j l
+        (sound r f c i b p q j l h a) a (put s d x) n (v x)
+  sound (suc r) (suc f) c i (seq (store _ _) b) p q j l h a s n v =
+      sound r f c i b p q j l h a s n v
+  sound (suc r) (suc f) c i (seq (vector _ _) b) p q j l h a s n v = absurd v
+  sound (suc r) (suc f) c i (seq (bulk _ _ _) b) p q j l h a s n v = absurd v
+  sound (suc r) (suc f) c i (seq (read_constant _ _ _ _) b) p q j l h a s n v = absurd v
+  sound (suc r) (suc f) c i (seq (with_witness _ _ _ _ _) b) p q j l h a s n v = absurd v
+  sound (suc r) (suc f) c i (seq (switch _ arms) b) p q j l h a s n v =
+      map_branches (λ t. check f c i t (check f c i b p j) j s n)
+        (λ t. safe r c t (safe r c b q l) l s n) arms
+        (λ t. sound r f c i t (check f c i b p j) (safe r c b q l) j l
+          (sound r f c i b p q j l h a) a s n) v
+  sound (suc r) (suc f) c i (seq (label _) b) p q j l h a s n v = absurd v
+  sound (suc r) (suc f) c i (seq (abort _) b) p q j l h a s n v = absurd v
+  sound (suc r) (suc f) c i (seq unreachable b) p q j l h a s n v = v
+
+  abbrev pub bounded : Body → ℕ → Post → State → Type 0
+  bounded b cap inv s =
+      check 40 cap inv b (λ _ n. (least ≤ n) × (n ≤ cap)) (λ _ _ _. ⊥) s 0
+
+  abbrev pub safe_for : Body → ℕ → State → Type 0
+  safe_for b cap s = (depth : ℕ) → safe depth cap b (λ _ n. (least ≤ n) × (n ≤ cap)) (λ _ _ _. ⊥) s 0
+
+  pub certify : (b : Body) (cap : ℕ) (inv : Post) (s : State) → bounded b cap inv s → safe_for b cap s
+  certify b cap inv s proof depth = sound depth 40 cap inv b
+      (λ _ n. (least ≤ n) × (n ≤ cap)) (λ _ n. (least ≤ n) × (n ≤ cap)) (λ _ _ _. ⊥) (λ _ _ _. ⊥)
+      (λ _ _ v. v) (λ _ _ _ v. v) s 0 proof
+
+-- Guess the first initialized local as the counter. A bad guess must
+-- still establish the base case and every back edge.
+abbrev pub counted : ℕ → ℕ → ℕ → Post
+counted input counter limit s n =
+    (s input ≡ limit) × (s counter ≡ n) × (n ≤ limit)
+
+abbrev pub infer : Body → ℕ → ℕ → Post
+infer (seq (assign d (operand (constant _ _))) _) input cap = counted input d cap
+infer _ _ _ = λ _ _. ⊥
+
+-- Start after the first field load, constraining only the observed flag.
+-- Refuse a different first instruction or a different field.
+
+abbrev pub flag : ℕ → ℕ → Body → (Body → ℕ → Type 0) → Type 0
+flag base field (seq (assign dest (load (field_of (deref (copy p) _) zero ix))) rest) k =
+    (base ≡ p) × (field ≡ ix) × k rest dest
+flag _ _ _ _ = ⊥
+
+-- Preserve all instructions except the authorized arm of a recognized switch.
+-- A match requires a direct call, save to stack, compiler drop flag, tag
+-- read from the same pointer, and a switch on that discriminant.
+
+abbrev pub allow_some : ℕ → ℕ → Body → Body
+allow_some acquire fuel skip = skip
+allow_some acquire zero b = b
+allow_some acquire (suc fuel)
+  (seq (call d (function callee g) args)
+    (seq (store (deref (copy ptr) ty) (copy src_reg))
+      (seq (assign bit (operand (constant bt value)))
+        (seq (assign tag (variant_at (deref (copy addr) t)))
+          (seq (switch (copy tested) (arm (key ∷ []) accepted more)) rest))))) =
+    seq (call d (function callee g) args)
+      (seq (store (deref (copy ptr) ty) (copy src_reg))
+        (seq (assign bit (operand (constant bt value)))
+          (seq (assign tag (variant_at (deref (copy addr) t)))
+            (seq (switch (copy tested)
+              (arm (key ∷ [])
+                (choose (eqb callee acquire && eqb src_reg d && eqb ptr addr &&
+                  eqb tag tested && eqb key 1 && not (eqb ptr bit) &&
+                  not (eqb ptr d)) skip accepted) more)) rest))))
+allow_some acquire (suc fuel) (seq (with_storage d t b) rest) =
+    seq (with_storage d t (allow_some acquire fuel b)) (allow_some acquire fuel rest)
+allow_some acquire (suc fuel) (seq st rest) = seq st (allow_some acquire fuel rest)
+
+-- For a tag read straight from a method result, discharge only the
+-- singleton zero arm. Every other arm and the join remain chargeable.
+abbrev pub allow_none : ℕ → ℕ → ℕ → Body → Body
+allow_none trait slot fuel skip = skip
+allow_none trait slot zero b = b
+allow_none trait slot (suc fuel)
+  (seq (call d (method witness id index g) args)
+    (seq (assign tag (variant_of (copy r)))
+      (seq (switch (copy tested) (arm ks first (arm (key ∷ []) second more))) rest))) =
+    seq (call d (method witness id index g) args)
+      (seq (assign tag (variant_of (copy r)))
+        (seq (switch (copy tested) (arm ks first
+          (arm (key ∷ []) (choose (eqb trait id && eqb slot index && eqb d r &&
+            eqb tag tested && eqb key 0) skip second) more))) rest))
+allow_none trait slot (suc fuel) (seq (with_storage d t b) rest) =
+    seq (with_storage d t (allow_none trait slot fuel b)) (allow_none trait slot fuel rest)
+allow_none trait slot (suc fuel) (seq st rest) = seq st (allow_none trait slot fuel rest)

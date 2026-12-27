@@ -1,0 +1,24 @@
+// SPDX-License-Identifier: Apache-2.0
+// No ghost counter, operation postcondition or implementation.
+#![total]
+
+pub trait Attempt {
+    fn attempt(&mut self) -> bool;
+}
+
+pub fn retry<A: Attempt>(a: &mut A, limit: u64) -> (u64, bool)
+    effects { λ this-call a limit. only_if (Lift (0 < limit)) (at_some _ (A-Attempt.attempt-allows this-call)) }
+    ensures { result.0 ≤ limit }
+{
+    let mut n = 0u64;
+    while n < limit {
+        let success = a.attempt();
+        n += 1;
+        if success { return (n, true); }
+    }
+    (n, false)
+}
+
+pub fn once<A: Attempt>(left: &mut A, right: &mut A, use_left: bool) -> bool {
+    if use_left { left.attempt() } else { right.attempt() }
+}

@@ -1,0 +1,66 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
+# Run in rattle/ with matching native interfaces and contracts.
+set -euo pipefail
+dir=compiler/cli/requests
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+mapfile -t logic <"${RATTLE_LOGIC_ARGS:-$dir/tests/logic.args}"
+common=(--crate-name retry --threads 2 --library-crates core,os,access,global,alloc,heap,std)
+interfaces=()
+contracts=()
+for n in core os access global alloc heap std; do
+    base=bazel-bin/library/$n/$n
+    interfaces+=(--interface "$base.rti" --codegen-interface "$base.rtc")
+    contracts+=(--contracts "$base.contracts")
+done
+check() {
+    local name=$1 expected=$2
+    local root="$tmp/$name"
+    local proofs=()
+    for f in "$root"/proofs/*.antt; do proofs+=(--antt "${f##*/}=$f"); done
+    if build/effects theorem "${common[@]}" "${mode[@]}" --untracked "${logic[@]}" \
+        "${interfaces[@]}" "${contracts[@]}" "${proofs[@]}" --output "$root/out.theorem" "$root/src/main.rt" >"$root/log" 2>&1; then
+        if [[ $expected ]]; then echo "Unexpected acceptance of $name"; exit 1; fi
+        build/effects typing "${common[@]}" "${mode[@]}" "${logic[@]}" "${contracts[@]}" \
+            --output "$root/out.typing" "$root/out.theorem"
+        echo "PASS $name theorem and typing"
+    elif [[ $expected ]] && grep -q " $expected"'_budget s = certify' "$root/log" && grep -q 'goal fails' "$root/log"; then
+        echo "PASS $name rejected at ${expected}_budget"
+    else
+        cat "$root/log"; exit 1
+    fi
+}
+attach() {
+    local name=$1 rules=$2
+    local root="$tmp/$name"
+    bazel-bin/compiler/cli/requests/requests mir "${common[@]}" "${interfaces[@]}" \
+        --output "$root/out.ir" "$root/src/main.rt"
+    python3 "$dir/certify.py" "$root/out.ir" "$rules" >"$root/proofs/Budget.antt"
+    echo 'pub mod Budget' >>"$root/proofs/Lib.antt"
+}
+mode=()
+cp -r tests/native_effects/retry "$tmp/original"
+attach original "$dir/tests/retry.json"
+check original ''
+mode=(--sliced)
+mkdir -p "$tmp/simple"/{src,proofs}
+cp "$dir/tests/counter_free.rt" "$tmp/simple/src/main.rt"
+cp "$dir/tests/Invariants.antt" "$tmp/simple/proofs/"
+cp tests/native_effects/retry/proofs/Lib.antt "$tmp/simple/proofs/"
+cp -r "$tmp/simple" "$tmp/control"
+sed -i '/let success =/i\        let _extra = a.attempt();' "$tmp/control/src/main.rt"
+check control ''
+attach simple "$dir/tests/bounds.json"
+check simple ''
+# Reuse the original proof text with changed MIR.
+for case in duplicate absent smaller; do
+    mkdir "$tmp/$case"
+    cp -r "$tmp/simple"/{src,proofs} "$tmp/$case/"
+done
+cp "$tmp/control/src/main.rt" "$tmp/duplicate/src/main.rt"
+sed -i 's/else { right.attempt() }/else { false }/' "$tmp/absent/src/main.rt"
+sed -i '/^from Prim.Native.Nat use/s/$/, ◌-◌/; /^\(pub \)\?retry_budget /s/\.body (s 1)/.body (s 1 - 1)/g' "$tmp/smaller/proofs/Budget.antt"
+check duplicate retry
+check absent once
+check smaller retry

@@ -40,7 +40,7 @@ fn run(words: &[String]) -> Result<(), String> {
         if let ItemKind::Trait(t) = item.kind() {
             for index in 0..t.methods().len() {
                 if let Some(path) = method(items, item.id(), index) {
-                    out.push_str(&format!("op\t{path}\n"));
+                    out.push_str(&format!("op\t{path}\t{}\t{index}\n", item.id().to_bits()));
                 }
             }
         }

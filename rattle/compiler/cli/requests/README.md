@@ -20,3 +20,33 @@ The tool accepts the mir step's arguments. The output is a diagnostic file, unsu
 * A requires entry asks for an earlier branch observation at every counted call. For example, a field tested as false has value 0. A function name followed by #1 identifies the first call result tested along that path. A switch records a numeric MIR variant index. Check the type before interpreting 0 or 1. An observed value is historical. It does not establish that a mutable field retained its value or an acquired resource is still live.
 * Receiver names describe where an argument came from. They cannot prove that two references do not alias. This prototype follows simple operand copies, single field projections, parameter passing and some discriminant reads. It is not a borrow or alias analysis. Unknown origins with a receiver filter, missing roots, recursion, opaque control flow such as loops and analysis limits can produce INCOMPLETE. Unknown branch inputs can cause extra paths. A missing required branch fact raises a flag.
 * A PASS reports a path bound in the extracted model. A FLAG identifies a path to review, which may be infeasible. INCOMPLETE means the tool could not answer. Exit codes are 0, 1 and 2 respectively. An at-most-one bound allows zero. It does not establish completion, consumption or pairing.
+
+## Generate checked request bounds
+
+Run `bash compiler/cli/requests/certificates.sh` from rattle/ after the two builds above. The test uses tests/logic.args for this checkout's Bazel paths. Set RATTLE_LOGIC_ARGS to a file with one argument per line for other layouts.
+
+The diagnostic and certificate generator share operation metadata. They answer different questions. For example, the diagnostic stops at a loop. The following proof rule bounds every direct call made by retry, even if the caller supplies an arbitrary limit.
+
+```json
+{"retry":{"root":"retry::retry","operation":"*","maximum":"limit"}}
+```
+
+Run the requests binary with the same mir arguments as your crate, then generate the proof module.
+
+```bash
+dir=compiler/cli/requests
+python3 "$dir/certify.py" out.ir "$dir/tests/retry.json" > Budget.antt
+```
+
+Include the file with the other proof modules using `--antt Budget.antt=Budget.antt` and add `pub mod Budget` to proofs/Lib.antt. Run the crate's theorem and typing steps. The regression script shows the complete commands using temporary source copies. Generation alone proves nothing.
+
+The emitted theorem references the compiler's own body, for example `src.retry.body`. A call spends its cost before any reply. Every possible reply must keep the remaining program within budget. The generator guesses that the first initialized local counts requests. AnTT checks that the count starts at zero, matches the local at each loop head and stays within the original limit. The shared sound theorem proves by induction that these checks imply safety for every finite unfolding in the counting model. The checker has a syntax depth limit of 40. Exhausting it or reaching an unsupported instruction leaves an impossible obligation.
+
+The counter_free.rt test drops the handler's ghost counter and postcondition. The ordinary source proof still needs a loop invariant and a decreasing measure. Adding a second attempt passes that source proof and fails the generated one. The suite also checks a smaller budget and an omitted call on one branch.
+
+### What the theorem says
+
+* A named operation counts the resolved trait and method slot plus listed concrete implementations. A star counts all direct calls. The default maximum is one. A minimum defaults to zero and applies only at normal return. Neither implies termination.
+* Each proof covers one invocation of one body. Helpers and handlers have opaque interiors. A named zero bound can miss a request inside a helper. An all-call zero bound also rules out harmless helper calls.
+* The optional branch rules are narrow structural experiments. `when_set: [p, i]` requires an initial field load from local p, field i and checks the suffix with that result set to one. It forbids every direct call. `only_some` and `only_none` check zero cost on a projected body with a recognized tag-one or tag-zero arm replaced by skip. The former recognizes a stored direct-call result and the latter a method result. Check the tag convention, identity and control flow before interpreting these as domain rules. They do not prove ownership or resource lifetime.
+* The proof uses a scalar semantics over MIR syntax. It models copies, constants, strict unsigned 64-bit addition on normal paths and unsigned comparison. Other values are unconstrained, stores have no scalar effect and switches consider all arms. The correspondence to Rattle's memory and execution semantics remains unproved. The mapping from names to numeric identities and the meaning of branch projections also require review. These certificates do not yet imply a machine-code guarantee.
