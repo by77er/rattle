@@ -226,3 +226,87 @@ mod _ (rates : Rates) (program : Program) where
   pub thread_fits : (x : Option ℕ) (n : ℕ) → thread_check x n ≡ true → Fits x n
   thread_fits none n h = absurd (grind_qf)
   thread_fits (some m) n h = grind ((eqb-eq-true_iff (max m n) n).0 h, le-max_left m n)
+
+-- Split symbolic conditionals during proof search, including branches
+-- controlled by an arbitrary response. The caller opts in via grind.
+pub conditional_path : {A : Type 0} (b : Bool) (t f : A) → (cond b t f ≡ t) ⊎ (cond b t f ≡ f)
+conditional_path true t f = inl refl
+conditional_path false t f = inr refl
+
+-- A symbolic pass for continuations that depend on an unknown reply.
+mod _ (rates : Rates) (program : Program) (seed : Thread) (budget : ℕ) where
+  -- At the depth limit, the only allowed continuation returns to exactly
+  -- the same thread with its full original credit. No progress is assumed.
+  abbrev pub Survey : ℕ → Thread → ℕ → Type 0
+  Survey zero t n = (t ≡ seed) × (n ≡ budget)
+  -- This is an upper bound on calls. A fault has no successor that
+  -- makes another call. Safety is a separate obligation of the verdict.
+  Survey (suc d) (at_node fault ks) n = ⊤
+  Survey (suc d) (at_node (ret v) []) n = ⊤
+  Survey (suc d) (at_node (ret v) (k ∷ ks)) n = Survey d (at_node (root (k v)) ks) n
+  Survey (suc d) (at_node (choose a k) ks) n = (x : _) → Survey d (at_node (root (k x)) ks) n
+  Survey (suc d) (at_node (op (inr i) k) ks) n =
+      (weight rates i ≤ n) × Survey d (at_node (root (enter program i)) (k ∷ ks)) (n - weight rates i)
+  -- Search for p before checking either continuation. A valid witness
+  -- reserves both sides for every later reply, including those that
+  -- depend on another thread. Failed spawn retains the full amount.
+  Survey (suc d) (at_node (op (inl (spawn i size)) k) ks) n =
+      let parent = at_node (root (k true)) ks in
+      Survey d (at_node (root (k false)) ks) n × (p : ℕ) × (p ≤ n)
+        × Survey d parent p × Survey d (new_thread i) (n - p)
+  -- Reserve has one reply and abort has none.
+  Survey (suc d) (at_node (op (inl (reserve _)) k) ks) n = Survey d (at_node (root (k tt)) ks) n
+  Survey (suc d) (at_node (op (inl (abort _)) k) ks) n = ⊤
+  Survey (suc d) (at_node (op (inl o) k) ks) n =
+      (x : BuiltinAnswer o) → Survey d (at_node (root (k x)) ks) n
+
+  pub data Surveyed : Thread → ℕ → Type 0 where
+    observed : (d : ℕ) (t : Thread) (n : ℕ) → Survey (suc d) t n → Surveyed t n
+    freeing_thread : (v : Value) (o : MemoryOp) (n : ℕ) →
+        Surveyed (at_node (op (inl (on_memory o)) (λ _. pure v)) []) n
+
+  mod _ (depth : ℕ) (start_ok : Survey (suc depth) seed budget) where
+    pub issue : (d : ℕ) (t : Thread) (n : ℕ) → Survey d t n → Surveyed t n
+    issue zero t n h = rw (h.0, h.1) (observed depth seed budget start_ok)
+    issue (suc d) t n h = observed d t n h
+
+    pub survey_ready : (d : ℕ) (t : Thread) (n : ℕ)
+        → Survey (suc d) t n → Ready rates program Surveyed t n
+    survey_ready d (at_node fault ks) n h = record {}
+    survey_ready d (at_node (ret v) []) n h = λ o. freeing_thread v o n
+    survey_ready d (at_node (ret v) (k ∷ ks)) n h = issue d _ n h
+    survey_ready d (at_node (choose a k) ks) n h = λ x. issue d _ n (h x)
+    survey_ready d (at_node (op (inr i) k) ks) n h =
+        (n - weight rates i, grind h.0, issue d _ _ h.1)
+    survey_ready d (at_node (op (inl (spawn i size)) k) ks) n (miss, p, room, hit, kid) =
+        (issue d _ n miss, (p, n - p, grind, issue d _ p hit, issue d _ (n - p) kid))
+    survey_ready d (at_node (op (inl (system_call _ _)) k) ks) n h =
+        λ it. observed d (at_node (op (inl (on_world (await_reply it))) k) ks) n h
+    survey_ready d (at_node (op (inl (on_world _)) k) ks) n h = λ x. issue d _ n (h x)
+    survey_ready d (at_node (op (inl (reserve _)) k) ks) n h = λ _. issue d _ n h
+    survey_ready d (at_node (op (inl (abort _)) k) ks) n h = λ x. absurd x
+
+    pub survey_closed : Closed rates program Surveyed
+    survey_closed _ _ (observed d t n h) = survey_ready d t n h
+    survey_closed _ _ (freeing_thread v o n) =
+        rw (root-node (ret v)) (λ _. observed 0 _ n (record {}))
+
+    pub surveyed_bound : (w : World) {b : State}
+        → (steps : Steps program (running (seed ∷ []) w) b) → global_count rates program steps ≤ budget
+    surveyed_bound w steps =
+        all_threads rates program Surveyed survey_closed steps budget
+          (budget, 0, grind, observed depth seed budget start_ok, record {})
+
+    pub surveyed_entry : (i : Invocation) → seed ≡ new_thread i
+        → {a b : State} → Starts program i a → (steps : Steps program a b) → global_count rates program steps ≤ budget
+    surveyed_entry i same = from_entry rates program Surveyed survey_closed i budget
+        (subst (λ t. Surveyed t budget) same (observed depth seed budget start_ok))
+
+    -- The recurring thread can be reached only after a finite prefix,
+    -- for example when a successful spawn leaves the parent idle.
+    pub surveyed_prefix : (fuel : ℕ) (initial : Thread) (n : ℕ) → Survey fuel initial n
+        → (w : World) {b : State}
+        → (steps : Steps program (running (initial ∷ []) w) b) → global_count rates program steps ≤ n
+    surveyed_prefix fuel initial n h w steps =
+        all_threads rates program Surveyed survey_closed steps n
+          (n, 0, grind, issue fuel initial n h, record {})

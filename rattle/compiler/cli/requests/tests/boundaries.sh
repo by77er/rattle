@@ -16,8 +16,10 @@ sed -i "s|//$root/adapters|//$tmp/changed/adapters|" "$tmp/changed/app/BUILD.baz
 sed -i 's/inspect(\&Silent, byte)/inspect(\&Silent, inspect(\&Silent, byte))/' "$tmp/changed/adapters/src/lib.rt"
 "${BAZEL:-bazel}" build --jobs=4 --//bazel:rattle=//:native_effects \
     "//$root/app:app" "//$tmp/app:app" "//$tmp/changed/app:app"
+contracts=()
 args=(--library-crates core,os,access,global,alloc,heap,std)
 add_interface() {
+    contracts+=(--contracts "$1.contracts")
     args+=(--interface "$1.rti" --codegen-interface "$1.rtc")
 }
 for n in core os access global alloc heap std; do
@@ -34,6 +36,12 @@ extract app original "$root/app/src/main.rt"
 extract app extra "$tmp/app/src/main.rt"
 dir=compiler/cli/requests
 mapfile -t logic <"$dir/tests/logic.args"
+# The same two-call budget on the global meter. Both calls pass through
+# an imported generic helper and use the same zero-sized receiver.
+extract app global "$dir/tests/shared.rt"
+build/effects theorem --crate-name app --threads 2 --untracked "${logic[@]}" "${args[@]}" \
+    "${contracts[@]}" --output "$tmp/global.theorem" "$dir/tests/shared.rt"
+
 # Use the verdict's Linux logic in place of the library-only cache.
 logic[1]=bazel-bin/bazel/linux_logic.hashes
 logic=("${logic[@]:0:${#logic[@]}-2}" --logic RattleLinuxHost=logic/linux/host/src
@@ -46,7 +54,7 @@ theorems+=("bazel-bin/$root/requests/requests.theorem")
 adapters="bazel-bin/$root/adapters/adapters.theorem"
 
 generate() {
-    python3 "$dir/certify.py" --verdict "$tmp/$1.ir" "$2" \
+    python3 "$dir/certify.py" --verdict "${@:4}" "$tmp/$1.ir" "$2" \
         --dependency "$tmp/adapters.ir" --dependency "$tmp/requests.ir" >"$tmp/$3.antt"
 }
 verdict() {
@@ -68,6 +76,13 @@ extra=bazel-bin/$tmp/app/app.theorem
 generate original "$dir/tests/app.json" two
 sed 's/"maximum": 2/"maximum": 3/' "$dir/tests/app.json" >"$tmp/three.json"
 generate extra "$tmp/three.json" three
+generate global "$dir/tests/app.json" shared --all-threads
+verdict global_app shared "$tmp/global.theorem"
+"$tmp/global_app"
+sed 's/"maximum": 2/"maximum": 1/' "$dir/tests/app.json" >"$tmp/one.json"
+generate global "$tmp/one.json" one --all-threads
+verdict global_too_many one "$tmp/global.theorem" '1 ≤ 0'
+
 verdict original_app two "$original"
 verdict too_many two "$extra" '.cost ≤ 2'
 verdict extra_app three "$extra"

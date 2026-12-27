@@ -214,12 +214,14 @@ The [rules](rattle/compiler/cli/requests/tests/tree.json) are external to the li
 
 The local check uses only the current crate’s MIR. The optional `--verdict` mode checks imported helpers and implementation tables against the linked program. Both modes require supported MIR. The [loop tests](rattle/compiler/cli/requests/tests/loops.sh) illustrate two kinds of inference.
 
-* In the scalar model, a loop that polls and decrements `left` can use the inferred invariant `polls + left ≤ limit`. Adding a second poll breaks the proof.
-* On execution trees, a loop can wait indefinitely and poll once when it exits. The checker works backwards from the exit and reserves that call for every iteration. Removing the break allows repeated polls and the proof fails. A general state-dependent budget still needs a [preservation proof](rattle/compiler/cli/requests/tests/Counted.antt.in).
+* In the scalar model, the checker finds a counter and the cost of one iteration for each loop. A loop that polls twice per iteration and runs four times can prove exactly eight calls. Removing a poll violates the lower bound.
+* On execution trees, the checker can track a Boolean across iterations. Suppose a loop polls once and clears a flag. On the next iteration it polls once more and exits. The checker infers that the loop needs two calls when the flag is set and one when it is clear. Resetting the flag to true fails the proof. More general state-dependent budgets still need a [preservation proof](rattle/compiler/cli/requests/tests/Counted.antt.in).
 
-The [thread checker](rattle/compiler/cli/requests/Threads.antt.in) can infer how to divide a budget at a spawn. The [test](rattle/compiler/cli/requests/tests/threads.sh) uses a handwritten MIR launch and compiler-generated parent and worker bodies. The parent makes one request and the worker makes two. The checker proves a limit of three for every schedule. It also checks the parent's fallback if spawning fails. Calls involving general memory operations or system calls still need a separate proof.
+The [thread checker](rattle/compiler/cli/requests/Threads.antt.in) infers how to divide a budget at a spawn. In the [source example](rattle/compiler/cli/requests/tests/launch.rt), the parent makes one request and the worker makes two. The bound is three for any schedule. Spawning a second worker raises it to five. The compiler generates all four MIR bodies. The test checks their types and request budget. The unsafe launcher still needs its own source-level safety proof.
 
-Use `--verdict --all-threads` to request this check from the native entry point. The [native test](rattle/compiler/cli/requests/tests/global.sh) checks a single request in a program linked with `core`. The full standard library currently prevents the checker from simplifying that example.
+AnTT can reason about arbitrary memory and system call replies and nondeterministic choices. It can also prove a bound on a thread that waits forever if the proof identifies a recurring state and shows that the same budget is available every time it returns. See the [scheduler examples](rattle/compiler/cli/requests/tests/Concurrent.antt.in).
+
+Use `--verdict --all-threads` to check from the native entry point. The [three-crate test](rattle/compiler/cli/requests/tests/boundaries.sh) links the full standard library and verifies two calls through an imported generic helper. AnTT checks the application's lookup tables against the executable before using them in the proof. The generated proof still has a limited search depth.
 
 ## Native verification
 

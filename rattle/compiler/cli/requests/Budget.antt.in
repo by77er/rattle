@@ -2,7 +2,7 @@
 from RattleGenerated.Prelude use ThisTarget
 mod Budget ⦃this_target : ThisTarget⦄ where
 use Rattle.CRATENAME.crate.src
-from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Prim.Native.Nat use max, suc, zero, ℕ, ◌*◌, ◌+◌, ◌<◌, ◌≤◌
 from RattleLanguage.Syntax use
     Body, Operand, Rvalue, seq, block, loop, skip, call, assign, return, exit, cond, binary,
     operand, constant, copy, int, u64, add, sub, strict, lt, gt, with_storage, store, FunctionRef, method, function, Arms, arm, otherwise, vector, bulk, read_constant, with_witness, switch, label, abort, unreachable
@@ -67,7 +67,7 @@ include_direct key prior other = prior other
 mod _ (cost : FunctionRef → ℕ) (least : ℕ) where
   -- Fuel limits certificate construction, not execution. Each loop proves
   -- invariant entry and preservation once. Exits pop the appropriate frame.
-  abbrev pub check : ℕ → ℕ → Post → Body → Post → (ℕ → Post) → Post
+  abbrev pub check : ℕ → ℕ → (Body → Post) → Body → Post → (ℕ → Post) → Post
   check zero cap inv b k j s n = ⊥
   check (suc f) cap inv skip k j s n = k s n
   check (suc f) cap inv (seq (assign d r) rest) k j s n =
@@ -80,7 +80,8 @@ mod _ (cost : FunctionRef → ℕ) (least : ℕ) where
   check (suc f) cap inv (seq (block b) rest) k j s n =
       check f cap inv b (check f cap inv rest k j) (push (check f cap inv rest k j) j) s n
   check (suc f) cap inv (seq (loop b) _) k j s n =
-      inv s n × ((t : State) (m : ℕ) → inv t m → check f cap inv b inv (push inv j) t m)
+      let head = inv b in
+      head s n × ((t : State) (m : ℕ) → head t m → check f cap inv b head (push head j) t m)
   check (suc f) cap inv (seq (exit d) _) k j s n = j d s n
   check (suc f) cap inv (seq (return _) _) k j s n = (least ≤ n) × (n ≤ cap)
   check (suc f) cap inv (seq (with_storage d _ b) rest) k j s n =
@@ -131,7 +132,7 @@ mod _ (cost : FunctionRef → ℕ) (least : ℕ) where
   extend h a (suc d) = a d
 
   -- Transfer a certificate to every finite unfolding by depth induction.
-  pub sound : (steps fuel cap : ℕ) (inv : Post) (b : Body) (p q : Post) (j l : ℕ → Post)
+  pub sound : (steps fuel cap : ℕ) (inv : Body → Post) (b : Body) (p q : Post) (j l : ℕ → Post)
       → Implies p q → Jumps j l → Implies (check fuel cap inv b p j) (safe steps cap b q l)
   sound zero f c i b p q j l h a s n v = record {}
   sound (suc r) zero c i b p q j l h a s n v = absurd v
@@ -149,10 +150,10 @@ mod _ (cost : FunctionRef → ℕ) (least : ℕ) where
       sound r f c i t (check f c i b p j) (safe r c b q l)
         (push (check f c i b p j) j) (push (safe r c b q l) l) later (extend later a) s n v
   sound (suc r) (suc f) c i (seq (loop t) b) p q j l h a s n v =
-      let again : Implies i (safe r c (seq (loop t) b) q l) =
+      let again : Implies (i t) (safe r c (seq (loop t) b) q l) =
             λ x m w. sound r (suc f) c i (seq (loop t) b) p q j l h a x m (w, v.1) in
-      sound r f c i t i (safe r c (seq (loop t) b) q l)
-        (push i j) (push (safe r c (seq (loop t) b) q l) l) again (extend again a) s n (v.1 s n v.0)
+      sound r f c i t (i t) (safe r c (seq (loop t) b) q l)
+        (push (i t) j) (push (safe r c (seq (loop t) b) q l) l) again (extend again a) s n (v.1 s n v.0)
   sound (suc r) (suc f) c i (seq (exit d) b) p q j l h a s n v = a d s n v
   sound (suc r) (suc f) c i (seq (return _) b) p q j l h a s n v = v
   sound (suc r) (suc f) c i (seq (with_storage d _ t) b) p q j l h a s n v =
@@ -173,47 +174,58 @@ mod _ (cost : FunctionRef → ℕ) (least : ℕ) where
   sound (suc r) (suc f) c i (seq (abort _) b) p q j l h a s n v = absurd v
   sound (suc r) (suc f) c i (seq unreachable b) p q j l h a s n v = v
 
-  abbrev pub bounded : Body → ℕ → Post → State → Type 0
+  abbrev pub bounded : Body → ℕ → (Body → Post) → State → Type 0
   bounded b cap inv s =
       check 40 cap inv b (λ _ n. (least ≤ n) × (n ≤ cap)) (λ _ _ _. ⊥) s 0
 
   abbrev pub safe_for : Body → ℕ → State → Type 0
   safe_for b cap s = (depth : ℕ) → safe depth cap b (λ _ n. (least ≤ n) × (n ≤ cap)) (λ _ _ _. ⊥) s 0
 
-  pub certify : (b : Body) (cap : ℕ) (inv : Post) (s : State) → bounded b cap inv s → safe_for b cap s
+  pub certify : (b : Body) (cap : ℕ) (inv : Body → Post) (s : State) → bounded b cap inv s → safe_for b cap s
   certify b cap inv s proof depth = sound depth 40 cap inv b
       (λ _ n. (least ≤ n) × (n ≤ cap)) (λ _ n. (least ≤ n) × (n ≤ cap)) (λ _ _ _. ⊥) (λ _ _ _. ⊥)
       (λ _ _ v. v) (λ _ _ _ v. v) s 0 proof
 
--- Choose a counter from the guard, even after unrelated initializers.
--- The choice is only a candidate. The checker above still proves entry,
--- every charged prefix and each path back to the loop head.
-abbrev pub counted : Bool → ℕ → ℕ → ℕ → Post
-counted exact input counter limit s n =
-    (s input ≡ limit) × (n ≤ s counter) × (s counter ≤ limit)
-    × (choose exact (s counter ≡ n) ⊤)
+-- Suggest the per-iteration coefficient from the priced body. This
+-- estimate is untrusted. Only the entry and preservation proofs matter.
+abbrev pub per_turn : (FunctionRef → ℕ) → ℕ → Body → ℕ
+per_turn _ zero _ = 0
+per_turn _ (suc f) skip = 0
+per_turn cost (suc f) (seq (call _ target _) rest) =
+    cost target + per_turn cost f rest
+per_turn cost (suc f) (seq (cond _ l r) rest) =
+    max (per_turn cost f l) (per_turn cost f r) + per_turn cost f rest
+per_turn cost (suc f) (seq (block b) rest) =
+    per_turn cost f b + per_turn cost f rest
+per_turn cost (suc f) (seq _ rest) = per_turn cost f rest
 
-abbrev pub countdown : Bool → ℕ → ℕ → Post
-countdown exact counter limit s n =
-    (n + s counter ≤ limit) × (choose exact (n + s counter ≡ limit) ⊤)
+-- Choose each loop's own invariant from its guard. The checker still
+-- proves entry, every charged prefix and each path back to the head.
+mod _ (rate : ℕ) (exact : Bool) (cap : ℕ) where
+  abbrev pub counted : Operand → ℕ → Post
+  counted bound counter s n =
+      (rate * read s bound ≤ cap) × (n ≤ rate * s counter) × (n ≤ cap)
+      × (choose exact (rate * s counter ≡ n) ⊤)
 
-abbrev pub search : ℕ → Body → Bool → ℕ → ℕ → Post → Post
-search zero _ _ _ _ fallback = fallback
-search (suc f) skip _ _ _ fallback = fallback
-search (suc f) (seq (block b) rest) exact i cap fallback =
-    search f b exact i cap (search f rest exact i cap fallback)
-search (suc f) (seq (loop b) rest) exact i cap fallback =
-    search f b exact i cap (search f rest exact i cap fallback)
-search (suc f) (seq (assign _ (binary lt (int u64) (copy d) (copy bound))) rest) exact i cap fallback =
-    choose (eqb bound i) (counted exact i d cap) (search f rest exact i cap fallback)
-search (suc f) (seq (assign _ (binary gt (int u64) (copy d) (constant _ zero))) rest) exact i cap fallback =
-    countdown exact d cap
-search (suc f) (seq (assign _ (binary lt (int u64) (constant _ zero) (copy d))) rest) exact i cap fallback =
-    countdown exact d cap
-search (suc f) (seq _ rest) exact i cap fallback = search f rest exact i cap fallback
+  abbrev pub countdown : ℕ → Post
+  countdown counter s n =
+      (n + rate * s counter ≤ cap) × (choose exact (n + rate * s counter ≡ cap) ⊤)
 
-abbrev pub infer : Bool → Body → ℕ → ℕ → Post
-infer exact body input cap = search 40 body exact input cap (λ _ _. ⊥)
+  abbrev pub search : ℕ → Body → Post
+  search zero _ = λ _ _. ⊥
+  search (suc f) skip = λ _ _. ⊥
+  search (suc f) (seq (assign _ (binary lt (int u64) (copy d) bound)) _) =
+      counted bound d
+  search (suc f) (seq (assign _ (binary gt (int u64) (copy d) (constant _ zero))) _) =
+      countdown d
+  search (suc f) (seq (assign _ (binary lt (int u64) (constant _ zero) (copy d))) _) =
+      countdown d
+  search (suc f) (seq (assign _ (binary gt (int u64) bound (copy d))) _) =
+      counted bound d
+  search (suc f) (seq _ rest) = search f rest
+
+abbrev pub infer : (FunctionRef → ℕ) → Bool → ℕ → Body → Post
+infer cost exact cap body = search (per_turn cost 40 body) exact cap 40 body
 
 -- Start after the first field load, constraining only the observed flag.
 -- Refuse a different first instruction or a different field.

@@ -1,31 +1,40 @@
 
 -- SPDX-License-Identifier: Apache-2.0
--- Only a system crate may declare the spawn intrinsic. This MIR harness
--- invokes it directly. The worker and parent come from the compiler.
-
-abbrev pub fork_mir : Function
-fork_mir = record {
-    generics = record { parameter_count = 0; terms = [] };
-    parameters = [ raw_pointer, raw_pointer ];
-    result = unit_ty;
-    variables = [ bool, unit_ty ];
-    body = assign 2 (intrinsic spawn_intrinsic [ copy 0, copy 1, constant (int u64) 0 ])
-        ⨾ call 3 (function PARENT []) [ copy 1 ] ⨾ return (copy 3) ⨾ skip;
-}
+-- All four bodies come from launch.rt. Supply the worker function pointer
+-- and a null argument. Neither thread dereferences the argument.
 
 abbrev pub spawn_call : Invocation
-spawn_call = invoke (record { id = 0; generic_args = [] })
+spawn_call = invoke (record { id = LAUNCH; generic_args = [] })
   [ ptr (record { address = 1; provenance = to_function 1 (record { id = WORKER; generic_args = [] }) }),
     ptr (record { address = 0; provenance = no_provenance }) ] (scalar unit_ty)
 
 abbrev pub split_code : CrateCode
 split_code = record {
-  functions = (0, fork_mir) ∷ (OBSERVE, src.observe) ∷ (WORKER, src.worker) ∷ (PARENT, src.parent) ∷ [];
+  functions = (LAUNCH, src.launch) ∷ (OBSERVE, src.observe) ∷ (WORKER, src.worker) ∷ (PARENT, src.parent) ∷ [];
   impls = [];
   types = [];
   statics = [];
   thread_locals = [];
 }
+
+-- The launcher is checked with the same MIR type checker as the workers,
+-- even though the ordinary contracts are requested for the workers alone.
+abbrev pub split_headers : CrateHeaders
+split_headers = record {
+  type_kinds = [];
+  impl_kinds = [];
+  signatures = map (λ (one : ℕ × Function). record {
+    scope = record { generics = one.1.generics; kinds = [] };
+    parameters = one.1.parameters;
+    result = one.1.result;
+  }) split_code.functions;
+  traits = [];
+  imported = [];
+}
+
+pub split_typed : CrateIsTyped x86_64 (record { max_type_depth = 8 }) split_code split_headers
+split_typed = refl
+
 abbrev pub split_program : Program
 split_program = link x86_64 (record { max_type_depth = 8 }) (λ _. none) (split_code ∷ [])
 

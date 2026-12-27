@@ -80,3 +80,91 @@ mod _ (base : Program) (job : Callee) (ty : Concrete) where
 
   pub truncated : thread_estimate every demo_program 2 fork_point ≡ none
   truncated = simp (root-node)
+
+  -- An idle loop has a one-step period. Unfold exactly one iteration
+  -- and prove that the full credit is present on return.
+  abbrev pub idle_body : ℕ → T (ℕ ⊎ Value)
+  idle_body x = pure (inl x)
+
+  abbrev pub idle_thread : Thread
+  idle_thread = at_node (root (iterate idle_body 0)) []
+
+  pub idle_unfold : idle_thread ≡ at_node (choose (fin 0) (λ _. iterate idle_body 0)) []
+  idle_unfold =
+      (λ i. at_node (root (iterate_unfold idle_body 0 i)) [])
+      ∙ (λ i. at_node (root (pure-bind (inl 0) (again idle_body) i)) [])
+      ∙ (λ i. at_node (root-node (choose (fin 0) (λ _. iterate idle_body 0)) i) [])
+
+  pub idle_survey : Survey every demo_program idle_thread 0 1 idle_thread 0
+  idle_survey = rw (idle_unfold) (λ _. (idle_unfold, refl))
+
+  pub no_refuel : Survey every demo_program idle_thread 1 0 idle_thread 0 → ⊥
+  no_refuel h = absurd (grind h.1)
+
+  abbrev pub idle_parent : Thread
+  idle_parent = at_node (op (inl (spawn worker 0)) (λ ok. cond ok (iterate idle_body 0) (pure unit))) []
+
+  pub idle_after_fork : Survey every demo_program idle_thread 0 5 idle_parent 1
+  idle_after_fork = grind (root-node, idle_unfold)
+
+  pub fork_and_wait : (w : World) {b : State}
+      → (steps : Steps demo_program (running (idle_parent ∷ []) w) b)
+      → global_count every demo_program steps ≤ 1
+  fork_and_wait = surveyed_prefix every demo_program idle_thread 0 0 idle_survey 5 idle_parent 1 idle_after_fork
+
+  abbrev pub variable_call : Thread
+  variable_call = at_node (choose ω (λ x. cond (eqb x 0) (pure unit) (trigger (inr worker)))) []
+
+  pub paid_choice : Survey every demo_program variable_call 1 6 variable_call 1
+  paid_choice = grind (root-node, conditional_path)
+
+  pub no_free_choice : Survey every demo_program variable_call 0 6 variable_call 0 → ⊥
+  no_free_choice h = absurd (grind (root-node, h 1))
+
+  -- A parent may receive arbitrary choices, pointers and system-call
+  -- results. The worker also receives a pointer. All replies are covered.
+  abbrev pub arbitrary : Thread
+  arbitrary = at_node (op (inl (spawn worker 0)) (λ _. node (choose ω (λ _.
+      node (op (inl (on_memory (find_static 7))) (λ _.
+      node (op (inl (system_call "test" [])) (λ _. trigger (inr worker))))))))) []
+
+  abbrev pub reply_worker : Program
+  reply_worker = record demo_program {
+      foreign = λ _ _ _. node (op (inl (on_memory (find_static 0))) (λ _. pure unit));
+  }
+
+  pub both_symbolic : Survey every reply_worker arbitrary 2 11 arbitrary 2
+  both_symbolic = grind (root-node)
+
+  pub split_checked : (w : World) {b : State}
+      → (steps : Steps reply_worker (running (arbitrary ∷ []) w) b)
+      → global_count every reply_worker steps ≤ 2
+  split_checked = surveyed_bound every reply_worker arbitrary 2 10 both_symbolic
+
+  -- After the fork the parent requests three calls and the worker one.
+  -- No split is supplied to the arithmetic solver.
+  abbrev pub asymmetric : Thread
+  asymmetric = at_node (op (inl (spawn worker 0)) (λ _. node (choose ω (λ _. fallback)))) []
+
+  pub choose_asymmetric : Survey every reply_worker asymmetric 4 20 asymmetric 4
+  choose_asymmetric = grind (root-node)
+
+  -- The polling loop yields a request with an arbitrary pointer result
+  -- and another silent transition before returning to the same state.
+  abbrev pub poll_body : ℕ → T (ℕ ⊎ Value)
+  poll_body x = node (op (inl (on_memory (find_static 7))) (λ _. pure (inl x)))
+
+  abbrev pub polling : Thread
+  polling = at_node (root (iterate poll_body 0)) []
+
+  pub poll_unfold : polling ≡ at_node (op (inl (on_memory (find_static 7)))
+      (λ _. node (choose (fin 0) (λ _. iterate poll_body 0)))) []
+  poll_unfold = (λ i. at_node (root (iterate_unfold poll_body 0 i)) []) ∙ simp (root-bind, root-node, pure-bind)
+
+  pub poll_survey : Survey every demo_program polling 0 2 polling 0
+  poll_survey = grind (root-node, poll_unfold)
+
+  pub polling_bound : (w : World) {b : State}
+      → (steps : Steps demo_program (running (polling ∷ []) w) b)
+      → global_count every demo_program steps ≤ 0
+  polling_bound = surveyed_bound every demo_program polling 0 1 poll_survey

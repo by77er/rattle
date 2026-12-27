@@ -158,6 +158,9 @@ check no_decrement 'reply_ok false .*'
 cp -r "$tmp/invariants" "$tmp/double_spend"
 sed -i 's/starting : Credit fork_point 2/starting : Credit fork_point 1/;s/pending_job 1, /pending_job 0, /;s/steps 2 (2, 0, grind, starting/steps 1 (1, 0, grind, starting/' "$tmp/double_spend/proofs/TreeBudget.antt"
 check double_spend 'fork_closed _ _ starting' '1 + 1 ≤ 1'
+cp -r "$tmp/invariants" "$tmp/small_fork"
+sed -i 's/asymmetric 4 20 asymmetric 4/asymmetric 3 20 asymmetric 3/' "$tmp/small_fork/proofs/TreeBudget.antt"
+check small_fork choose_asymmetric "found no value"
 
 source "$dir/tests/loops.sh"
 source "$dir/tests/threads.sh"

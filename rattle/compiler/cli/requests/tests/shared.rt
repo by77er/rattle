@@ -1,0 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// Keep a single receiver across both calls through the imported helper.
+fn main() -> u8 {
+    let tap = &adapters::Silent;
+    requests::inspect(tap, requests::inspect(tap, 0))
+}

@@ -107,7 +107,7 @@ abbrev pub {ends} : ℕ → FunctionRef → ℕ
 abbrev pub {name} : Plan
 {name} = bind_helper {plan} {k} {body} {bound}
 pub {name}_valid : Valid {ends} {name}
-{name}_valid = ({proof}, λ s. certify (priced {plan} ({ends} {bound})) 0 {body} {bound} (λ _ _. ⊥) s grind)
+{name}_valid = ({proof}, λ s. certify (priced {plan} ({ends} {bound})) 0 {body} {bound} (λ _ _ _. ⊥) s grind)
 """)
         plan, proof = name, name + "_valid"
     return ends, plan, proof
@@ -164,7 +164,7 @@ def generate(records, rules):
             cost = f"(priced {plan} ({ends} {cap}))"
             output.append(f"""
 pub {theorem} : Valid {ends} {plan} × ((s : State) → safe_for {cost} 0 {body} {cap} s)
-{theorem} = ({proof}, λ s. certify {cost} 0 {body} {cap} (λ _ _. ⊥) s grind)
+{theorem} = ({proof}, λ s. certify {cost} 0 {body} {cap} (λ _ _ _. ⊥) s grind)
 
 pub {title}_expanded : unfold_body (expand {ends} {plan} {cap}) {body} (λ n. n ≤ {cap})
 {title}_expanded = expanded_bound {ends} {plan} {body} {cap} {theorem}
@@ -176,7 +176,7 @@ pub {title}_expanded : unfold_body (expand {ends} {plan} {cap}) {body} (λ n. n 
             base, field = map(natural, rule["when_set"])
             output.append(f"""pub {theorem} : (s : State) → flag {base} {field} {body}
     (λ b d. safe_for (λ _. 1) 0 b 0 (put s d 1))
-{theorem} s = (refl, refl, certify (λ _. 1) 0 _ 0 (λ _ _. ⊥) (put s _ 1) grind)
+{theorem} s = (refl, refl, certify (λ _. 1) 0 _ 0 (λ _ _ _. ⊥) (put s _ 1) grind)
 """)
             continue
         if set(rule) - {"root", "operation", "minimum", "maximum", "only_some", "only_none"}:
@@ -194,15 +194,14 @@ pub {title}_expanded : unfold_body (expand {ends} {plan} {cap}) {body} (λ n. n 
             body = f"(allow_some {key} 40 {body})"
         lo = natural(rule.get("minimum", 0))
         cap = rule.get("maximum", 0 if "only_some" in rule or "only_none" in rule else 1)
-        inv = "(λ _ _. ⊥)"
         if isinstance(cap, str):
             index = unique([int(r[2]) for r in args if r[3] == cap], cap)
             cap = f"(s {natural(index)})"
-            exact = "true" if lo else "false"
-            inv = f"(infer {exact} {body} {index} {cap})"
         else:
             natural(cap)
+        exact = "true" if lo else "false"
         cost = price(rule["operation"])
+        inv = f"(infer {cost} {exact} {cap})"
         output.append(f"""pub {theorem} : (s : State) → safe_for {cost} {lo} {body} {cap} s
 {theorem} s = certify {cost} {lo} {body} {cap} {inv} s grind
 """)
@@ -336,6 +335,22 @@ def generate_tree(records, rules, local=False, verdict=False, all_threads=False)
             raise ValueError("cannot combine local and verdict proofs")
         template = template.replace(" ⦃this_target : ThisTarget⦄", "")
         imports, definitions = Path(__file__).with_name("Verdict.antt.in").read_text().split("\n\n", 1)
+        if all_threads:
+            # Imported implementation metadata can name unrelated crates.
+            # Index only bodies in the supplied projections. Runtime allocator
+            # shims named global::extern-* are emitted in the app itself.
+            scopes = [crate] + sorted({
+                row[2].split("::")[0] for row in records
+                if row[0] == "fn" and not row[2].startswith("global::extern-")
+            } - {crate})
+            entries = []
+            for index, scope in enumerate(scopes):
+                if not re.fullmatch(r"[a-zA-Z_][a-zA-Z_0-9]*", scope):
+                    raise ValueError("invalid quoted crate name")
+                imports += f"\nfrom Quoted.{scope} use code as indexed_{index}"
+                entries.append(f"indexed_{index}")
+            definitions += "\nabbrev pub app_code : CrateCode\napp_code = all_code (" + " ∷ ".join(entries) + " ∷ [])\n"
+            definitions += Path(__file__).with_name("Index.antt.in").read_text()
         template = template.replace("use Rattle.CRATENAME.crate.src", imports)
         output = [template, definitions]
     if local:
@@ -374,12 +389,11 @@ def generate_tree(records, rules, local=False, verdict=False, all_threads=False)
 pub {title}_entry : executable_entry ≡ {owner}
 {title}_entry = refl
 
+pub {title}_check : (p : Program) → EntrySurvey {prices}_global {cap} (specialized p)
+{title}_check p = grind (pure-bind, root-bind, root-node, conditional_path)
+
 pub {title}_all_threads : ConcurrentNative {prices}_global {cap}
-{title}_all_threads = infer_transfer {prices}_global {cap} 32 (λ input.
-    let p = with_statics (linux_loader.statics input) executable_program in
-    thread_fits {prices}_global p
-      (thread_estimate {prices}_global p 32 (new_thread (main_call executable_entry))) {cap}
-      (simp (pure-bind, root-bind, root-node)))
+{title}_all_threads = indexed_transfer {prices}_global {cap} {title}_check
 """)
                 continue
             rate = f"({prices} external)"

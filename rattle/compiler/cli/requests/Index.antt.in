@@ -1,0 +1,67 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Put the selected quoted definitions first. The fallback is the original
+-- lookup. AnTT verifies all entries and a path back to the exact program.
+mod _ {A : Type 0} where
+  abbrev pub IndexMatches : List (ℕ × A) → (ℕ → Option A) → Type 0
+  IndexMatches [] f = ⊤
+  IndexMatches (h ∷ hs) f = (f h.0 ≡ some h.1) × IndexMatches hs f
+
+  abbrev pub fast : List (ℕ × A) → (ℕ → Option A) → ℕ → Option A
+  fast [] f id = f id
+  fast (h ∷ hs) f id = cond (eqb id h.0) (some h.1) (fast hs f id)
+
+  pub fast_correct : (hs : List (ℕ × A)) (f : ℕ → Option A) → IndexMatches hs f
+      → (id : ℕ) → fast hs f id ≡ f id
+  fast_correct [] f ok id = refl
+  fast_correct (h ∷ hs) f ok id = decide (eqb id h.0) refl (fast_correct hs f ok.1 id)
+    where
+      decide : (b : Bool) → eqb id h.0 ≡ b → fast hs f id ≡ f id → cond b (some h.1) (fast hs f id) ≡ f id
+      decide true e _ = rw ((eqb-eq-true_iff id h.0).0 e) (sym ok.0)
+      decide false e ih = ih
+
+mod _ (c : CrateCode) where
+  abbrev pub cached : Program → Program
+  cached p = record p {
+      functions = fast c.functions p.functions;
+      declarations = record p.declarations {
+        types = fast c.types p.declarations.types;
+        impls = fast c.impls p.declarations.impls;
+      };
+  }
+
+  abbrev pub IndexAgrees : Program → Type 0
+  IndexAgrees p = IndexMatches c.functions p.functions × (IndexMatches c.types p.declarations.types × IndexMatches c.impls p.declarations.impls)
+
+  pub cached_correct : (p : Program) → IndexAgrees p → cached p ≡ p
+  cached_correct p ok = λ i. record p {
+      functions = λ id. fast_correct c.functions p.functions ok.0 id i;
+      declarations = record p.declarations {
+        types = λ id. fast_correct c.types p.declarations.types ok.1.0 id i;
+        impls = λ id. fast_correct c.impls p.declarations.impls ok.1.1 id i;
+      };
+  }
+
+-- The budget proof quantifies over p so the simplifier cannot expand the
+-- entire standard library. At the call site p is the actual loaded program.
+abbrev pub specialized : Program → Program
+specialized p = cached app_code (record p {
+  declarations = record p.declarations { target = x86_64; limits = executable_program.declarations.limits };
+})
+
+pub local_ok : IndexAgrees app_code executable_program
+local_ok = grind
+
+abbrev pub entry_thread : Thread
+entry_thread = new_thread (main_call executable_entry)
+
+mod _ (rates : Rates) (cap : ℕ) where
+  abbrev pub EntrySurvey : Program → Type 0
+  EntrySurvey p = Survey rates p entry_thread cap 48 entry_thread cap
+
+  pub indexed_transfer : ((p : Program) → EntrySurvey (specialized p)) → ConcurrentNative rates cap
+  indexed_transfer check_entry input fds events evidence =
+      let p = with_statics (linux_loader.statics input) executable_program in
+      let ok = subst EntrySurvey (cached_correct app_code p local_ok) (check_entry p) in
+      ∥∥₁_map evidence λ seen.
+        (seen, surveyed_entry rates p entry_thread cap 47 ok
+          (main_call executable_entry) refl seen.is_possible.2 seen.is_possible.3)

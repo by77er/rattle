@@ -1,0 +1,22 @@
+// SPDX-License-Identifier: Apache-2.0
+// Isolated system test crate. The declaration matches library/std/src/intrinsics.rt.
+
+pub fn observe() {}
+
+pub fn worker(_ptr: *mut u8) {
+    observe();
+    observe();
+}
+
+pub fn parent(_ptr: *mut u8) {
+    observe();
+}
+
+#[intrinsic = "spawn"]
+pub unsafe fn spawn<T>(entry: unsafe fn(*mut T), argument: *mut T, stack_size: u64) -> bool;
+
+#[unconfined]
+pub unsafe fn launch(entry: unsafe fn(*mut u8), arg: *mut u8) {
+    let _spawned = unsafe { spawn(entry, arg, 0) };
+    parent(arg);
+}

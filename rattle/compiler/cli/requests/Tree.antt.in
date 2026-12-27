@@ -6,7 +6,7 @@ use Rattle.CRATENAME.crate.src
 from RattleGuarantees.Crates use CrateCode, with_id, link
 from RattleLanguage.Target use Target
 from RattleLanguage.Limits use CompilationConfig
-from Prim.Native.Nat use max, suc, zero, ℕ, ◌+◌, ◌≤◌
+from Prim.Native.Nat use max, suc, zero, ℕ, ◌+◌, ◌≤◌, ◌-◌
 from RattleDenotation.Operations use Op, Call, Invocation, Builtin, BuiltinAnswer, Room, reserve, call as invoke, abort
 from RattleTrees.Node use Node, ret, fault, choose, op, graft, ◌⊕◌
 from RattleTrees.Tree use iterate, Tree, root, node, pure, trigger, ◌>>=◌
@@ -21,10 +21,10 @@ from native.Nat use le-max_left, le-max_right
 from native.List use get_elem?
 from RattleDenotation.Operations use for_tables, for_frame
 from std.List use append-nil, List, [], ◌∷◌, ◌++◌
-from std.Bool use Bool, true, false, cond
-from RattleLanguage.Value use Callee, Value, ptr, unit, has_nan
+from std.Bool use false≢true, Bool, true, false, cond
+from RattleLanguage.Value use Callee, Value, bool as bool_val, ptr, unit, has_nan
 from RattleLanguage.Operators use binary_value
-from RattleLanguage.Syntax use Rvalue, loop, exit, block, binary, eq, construct, static_pointer
+from RattleLanguage.Syntax use copy, constant, bool as bool_ty, Rvalue, loop, exit, block, binary, eq, construct, static_pointer
 from RattleLanguage.Value use aggregate, to_values
 from RattleLanguage.Syntax use field_of, Impl, function, method, indirect, indirect_c, Operand, load, store, deref, address_of, FunctionRef, type_overflow, Function, Statement, Ty, Body, skip, call, assign, operand, return, local_types, ◌⨾◌
 from RattleLanguage.Layout use Layout, layout_of
@@ -45,8 +45,8 @@ from RattleDenotation.Operations use system_call, await_reply, on_world, spawn
 from native.List use set
 from std.Path use subst, sym, ◌∙◌
 from std.Option use some-injective, none-ne-some
-from RattleDenotation.Context use Context, Action, performs, with_layout, as_pointer, gives, concrete, as_bool, have_types
-from RattleDenotation.Expressions use evaluate, read_as, offset_by, method_of, read_generic, read_known, Locals, holds_of, read, read_callee, callee_too_deep
+from RattleDenotation.Context use Context, has_type, Action, performs, with_layout, as_pointer, gives, concrete, as_bool, have_types
+from RattleDenotation.Expressions use update, evaluate, read_as, offset_by, method_of, read_generic, read_known, Locals, holds_of, read, read_callee, callee_too_deep
 from RattleDenotation.Denotation use run_rvalue, after_block, after_iteration, context_of, check_result, goes_on, denotation, run_body, run_function, run_statement, Flow, or_fault, reserving, and_then, finish_with, normally, exiting, returning, aborting, run_action, write, returned_value, choose_nans
 
 abbrev pub T : Type 0 → Type 0
@@ -480,28 +480,38 @@ mod _ (rates : Rates) where
                   builtin (on_memory (mem_store pointer layout.size layout.align bytes)) (λ _. some unit))
           (λ _. free (normally ls))
 
-  -- The next iteration needs the entire reserve again. A return or
-  -- outward exit never reaches that head, so it owes nothing there.
-  mod _ (bank : ℕ) where
-    abbrev pub need : ℕ → Flow → ℕ
-    need next (normally _) = next
-    need next (exiting zero _) = bank
+  -- Track the two possible values of one Boolean local. A constant
+  -- potential is the special case that reserves the same amount for both.
+  abbrev pub CreditByFlag : Type 0
+  CreditByFlag = Bool → ℕ
+
+  abbrev pub flag_bit : Option Bool → Bool
+  flag_bit (some x) = x
+  flag_bit none = false
+
+  mod _ (flag : ℕ) (bank : CreditByFlag) where
+    abbrev pub bit_at : Locals → Bool
+    bit_at ls = flag_bit (bind (ls flag) as_bool)
+
+    abbrev pub need : CreditByFlag → Flow → ℕ
+    need next (normally ls) = next (bit_at ls)
+    need next (exiting zero ls) = bank (bit_at ls)
     need next _ = 0
 
-    abbrev pub Work : Statement → ℕ → ℕ → Type 0
+    abbrev pub Work : Statement → CreditByFlag → CreditByFlag → Type 0
     Work st next cost = (ctx : Context) (tys : List Ty) (ls : Locals) → Matches ctx.declarations
-        → Paid (need next) (run_statement ctx tys st ls) cost
+        → Paid (need next) (run_statement ctx tys st ls) (cost (bit_at ls))
 
-    abbrev pub Path : Body → ℕ → ℕ → Type 0
+    abbrev pub Path : Body → CreditByFlag → CreditByFlag → Type 0
     Path b next cost = (ctx : Context) (tys : List Ty) (ls : Locals) → Matches ctx.declarations
-        → Paid (need next) (run_body ctx tys b ls) cost
+        → Paid (need next) (run_body ctx tys b ls) (cost (bit_at ls))
 
-    pub record Estimate (b : Body) (next : ℕ) : Type 1 where
-      pub required : ℕ
+    pub record Estimate (b : Body) (next : CreditByFlag) : Type 1 where
+      pub required : CreditByFlag
       pub valid : Type 0
       pub proof : valid → Path b next required
 
-    pub resume_path : (ctx : Context) (tys : List Ty) (rest : Body) (next cost : ℕ)
+    pub resume_path : (ctx : Context) (tys : List Ty) (rest : Body) (next cost : CreditByFlag)
         → Path rest next cost → Matches ctx.declarations → (x : Flow)
         → Paid (need next) (and_then (run_body ctx tys rest) x) (need cost x)
     resume_path ctx tys rest next cost h agree (normally ls) = h ctx tys ls agree
@@ -509,84 +519,178 @@ mod _ (rates : Rates) where
     resume_path ctx tys rest next cost h agree (exiting zero ls) = refund (need next) (exiting zero ls)
     resume_path ctx tys rest next cost h agree (exiting (suc d) ls) = refund (need next) (exiting (suc d) ls)
 
-    pub connect : (st : Statement) (b : Body) (next a r : ℕ)
+    pub connect : (st : Statement) (b : Body) (next a r : CreditByFlag)
         → Work st r a → Path b next r → Path (st ⨾ b) next a
     connect st b next a r h k ctx tys ls agree =
-        spend (need next) (need r) _ (resume_path ctx tys b next r k agree) _ a
-          (put_aside (need r) (is_some (late_method st)) _ a (h ctx tys ls agree))
+        spend (need next) (need r) _ (resume_path ctx tys b next r k agree) _ (a (bit_at ls))
+          (put_aside (need r) (is_some (late_method st)) _ (a (bit_at ls)) (h ctx tys ls agree))
 
-    pub normal_write : (next : ℕ) (ls : Option Locals)
-        → Paid (need next) (or_fault (bind ls λ s. some (normally s))) next
-    normal_write next (some ls) n c h d = refund (need next) (normally ls) n c h d
-    normal_write next none n c h zero = record {}
-    normal_write next none n c h (suc d) = rw (root-node fault) record {}
+    -- A successful write affects the tracked bit only when the local
+    -- indices coincide. Unknown results (including calls) may set it to
+    -- either value. Failed writes end the prefix.
+    abbrev pub changed : CreditByFlag → ℕ → CreditByFlag
+    changed next d bit = cond (eqb flag d) (max (next true) (next false)) (next bit)
 
-    pub assign_path : (next d : ℕ) (r : Rvalue)
+    pub normal_write : (next : CreditByFlag) (ctx : Context) (tys : List Ty) (ls : Locals) (d : ℕ) (v : Value)
+        → Paid (need next) (finish_with ctx tys ls d v) (next (bit_at (update ls d v)))
+    normal_write next ctx tys ls d v = by_type (get_elem? tys d)
+      where
+        by_check : (ok : Bool) → Paid (need next)
+            (or_fault (bind (only_if ok (update ls d v)) λ s. some (normally s)))
+            (next (bit_at (update ls d v)))
+        by_check true n c h k = refund (need next) (normally (update ls d v)) n c h k
+        by_check false n c h zero = record {}
+        by_check false n c h (suc k) = rw (root-node fault) record {}
+
+        by_type : (ty : Option Ty) → Paid (need next)
+            (or_fault (bind (bind ty λ t. only_if (has_type ctx v t) (update ls d v)) λ s. some (normally s)))
+            (next (bit_at (update ls d v)))
+        by_type none = by_check false
+        by_type (some t) = by_check (has_type ctx v t)
+
+    pub unknown_write : (next : CreditByFlag) (ctx : Context) (tys : List Ty) (ls : Locals) (d : ℕ) (v : Value)
+        → Paid (need next) (finish_with ctx tys ls d v) (changed next d (bit_at ls))
+    unknown_write next ctx tys ls d v =
+        overpay (need next) (room (eqb flag d)) (normal_write next ctx tys ls d v)
+      where
+        both : (b : Bool) → next b ≤ max (next true) (next false)
+        both true = le-max_left _ _
+        both false = le-max_right _ _
+        room : (same : Bool) → next (flag_bit (bind (cond same (some v) (ls flag)) as_bool))
+            ≤ cond same (max (next true) (next false)) (next (bit_at ls))
+        room true = both _
+        room false = grind
+
+    pub assign_path : (next : CreditByFlag) (d : ℕ) (r : Rvalue)
         → ((ctx : Context) (ls : Locals)
             → Bound (run_rvalue ctx.declarations.target r (evaluate ctx ls r)) 0)
-        → Work (assign d r) next next
+        → Work (assign d r) next (changed next d)
     assign_path next d r h ctx tys ls _ =
-        overpay (need next) {a = 0 + next} grind
-          (spend (need next) (λ _. next) _ (λ v. normal_write next (write ctx tys ls d v)) _
-            (0 + next) (hold next _ 0 (h ctx ls)))
+        let cost = changed next d (bit_at ls) in
+        overpay (need next) {a = 0 + cost} grind
+          (spend (need next) (λ _. cost) _ (unknown_write next ctx tys ls d) _
+            (0 + cost) (hold cost _ 0 (h ctx ls)))
 
-    pub resolve_path : (next : ℕ) (deep : Bool) (x : Option Callee) (a : ℕ) (k : Callee → T Flow)
+    abbrev pub literal_cost : Bool → CreditByFlag → ℕ → CreditByFlag
+    literal_cost value next d bit = next (cond (eqb flag d) value bit)
+
+    pub literal : (value : Bool) (next : CreditByFlag) (d : ℕ) (ctx : Context) (tys : List Ty) (ls : Locals)
+        → Paid (need next)
+           (run_action (bind (only_if (has_type ctx (bool_val value) bool_ty) (bool_val value)) gives)
+             >>= finish_with ctx tys ls d)
+           (literal_cost value next d (bit_at ls))
+    literal value next d ctx tys ls = by_check (has_type ctx (bool_val value) bool_ty)
+      where
+        unchanged : (same : Bool) → next (flag_bit (bind (cond same (some (bool_val value)) (ls flag)) as_bool))
+            ≤ next (cond same value (bit_at ls))
+        unchanged true = grind
+        unchanged false = grind
+        by_check : (ok : Bool) → Paid (need next)
+            (run_action (bind (only_if ok (bool_val value)) gives) >>= finish_with ctx tys ls d)
+            (literal_cost value next d (bit_at ls))
+        by_check true n c h k = rw (pure-bind (bool_val value) (finish_with ctx tys ls d))
+            (overpay (need next) (unchanged (eqb flag d)) (normal_write next ctx tys ls d (bool_val value)) n c h k)
+        by_check false n c h zero = record {}
+        by_check false n c h (suc k) =
+            rw (root-bind (node fault) (finish_with ctx tys ls d), root-node fault) record {}
+
+    pub resolve_path : (next : CreditByFlag) (deep : Bool) (x : Option Callee) (a cost : ℕ) (k : Callee → T Flow)
         → method_ok (λ c. rates.direct c.id ≡ a) x
-        → ((c : Callee) → rates.direct c.id ≡ a → Paid (need next) (k c) (a + next))
-        → Paid (need next) (cond deep (aborting type_overflow) (or_fault x) >>= k) (a + next)
-    resolve_path next true x a k ok h n c le zero = record {}
-    resolve_path next true x a k ok h n c le (suc d) =
+        → ((c : Callee) → rates.direct c.id ≡ a → Paid (need next) (k c) cost)
+        → Paid (need next) (cond deep (aborting type_overflow) (or_fault x) >>= k) cost
+    resolve_path next true x a cost k ok h n c le zero = record {}
+    resolve_path next true x a cost k ok h n c le (suc d) =
         rw (root-bind (aborting type_overflow) k, root-node (op (inl (abort type_overflow)) absurd)) (λ z. absurd z)
-    resolve_path next false none a k ok h n c le zero = record {}
-    resolve_path next false none a k ok h n c le (suc d) = rw (root-bind (node fault) k, root-node fault) record {}
-    resolve_path next false (some x) a k ok h n c le d = rw (pure-bind x k) (h x ok n c le d)
+    resolve_path next false none a cost k ok h n c le zero = record {}
+    resolve_path next false none a cost k ok h n c le (suc d) = rw (root-bind (node fault) k, root-node fault) record {}
+    resolve_path next false (some x) a cost k ok h n c le d = rw (pure-bind x k) (h x ok n c le d)
 
-    pub through_option : {A : Type 0} (next cost : ℕ) (x : Option A) (k : A → T Flow)
+    pub through_option : {A : Type 0} (next : CreditByFlag) (cost : ℕ) (x : Option A) (k : A → T Flow)
         → ((v : A) → Paid (need next) (k v) cost)
         → Paid (need next) (or_fault x >>= k) cost
     through_option next cost x k h =
         overpay (need next) {a = 0 + cost} grind
           (spend (need next) (λ _. cost) k h _ (0 + cost) (hold cost _ 0 (optional x)))
 
-    pub call_path : (next d : ℕ) (ref : FunctionRef) (args : List Operand)
-        → Allowed ref → Work (call d ref args) next (price ref + next)
+    pub call_path : (next : CreditByFlag) (d : ℕ) (ref : FunctionRef) (args : List Operand)
+        → Allowed ref → Work (call d ref args) next (λ bit. price ref + changed next d bit)
     call_path next d ref args ok ctx tys ls agree =
-        resolve_path next (callee_too_deep ctx ls ref) (read_callee ctx ls ref) (price ref) _
+        let cost = changed next d (bit_at ls) in
+        resolve_path next (callee_too_deep ctx ls ref) (read_callee ctx ls ref) (price ref) (price ref + cost) _
           (resolve ctx agree ls ref ok) λ callee e.
-          through_option next (price ref + next) (traverse (read ctx ls) args) _ λ values.
-          through_option next (price ref + next) (bind (get_elem? tys d) (concrete ctx)) _ λ result.
-          overpay (need next) {a = rates.direct callee.id + next} grind
-            (spend (need next) (λ _. next) _ (λ v. normal_write next (write ctx tys ls d v)) _
-              (rates.direct callee.id + next) (hold next _ _ (request (invoke callee values result))))
+          through_option next (price ref + cost) (traverse (read ctx ls) args) _ λ values.
+          through_option next (price ref + cost) (bind (get_elem? tys d) (concrete ctx)) _ λ result.
+          overpay (need next) {a = rates.direct callee.id + cost} grind
+            (spend (need next) (λ _. cost) _ (unknown_write next ctx tys ls d) _
+              (rates.direct callee.id + cost) (hold cost _ _ (request (invoke callee values result))))
 
-    pub return_path : (next : ℕ) (x : Option Value)
+    pub return_path : (next : CreditByFlag) (x : Option Value)
         → Paid (need next) (or_fault (bind x λ v. some (returning v))) 0
     return_path next (some x) n c h d = refund (need next) (returning x) n c h d
     return_path next none n c h zero = record {}
     return_path next none n c h (suc d) = rw (root-node fault) record {}
 
-    pub fork_path : (next : ℕ) (test : Operand) (left right : Body) (a b : ℕ)
-        → Path left next a → Path right next b → Work (Statement.cond test left right) next (max a b)
-    fork_path next test left right a b h k ctx tys ls agree =
-        through_option next (max a b) (bind (read ctx ls test) as_bool) _ pick
-      where
-        pick : (bit : Bool) → Paid (need next)
-            (cond bit (run_body ctx tys left ls) (run_body ctx tys right ls)) (max a b)
-        pick true = overpay (need next) (le-max_left a b) (h ctx tys ls agree)
-        pick false = overpay (need next) (le-max_right a b) (k ctx tys ls agree)
+    -- Branch on the tracked local precisely. At any other condition
+    -- allow either branch for the same incoming state.
+    abbrev pub tracks : Operand → Bool
+    tracks (copy d) = eqb flag d
+    tracks _ = false
 
-    abbrev pub extend_path : (st : Statement) (rest : Body) (next : ℕ)
-        → ((k : ℕ) → Work st k k) → Estimate rest next → Estimate (st ⨾ rest) next
-    extend_path st rest next h part = record {
-        required = part.required;
+    abbrev pub choose_cost : Bool → CreditByFlag → CreditByFlag → CreditByFlag
+    choose_cost true a b bit = cond bit (a bit) (b bit)
+    choose_cost false a b bit = max (a bit) (b bit)
+
+    pub fork_path : (next : CreditByFlag) (test : Operand) (left right : Body) (a b : CreditByFlag)
+        → Path left next a → Path right next b
+        → Work (Statement.cond test left right) next (choose_cost (tracks test) a b)
+    fork_path next test left right a b h k ctx tys ls agree = fork (tracks test) refl
+      where
+        known : (v : Operand) → tracks v ≡ true → bind (read ctx ls v) as_bool ≡ bind (ls flag) as_bool
+        known (copy i) same = rw (← (eqb-eq-true_iff flag i).0 same) refl
+        known (constant ty x) same = absurd (false≢true same)
+
+        pick : (bit : Bool) → Paid (need next) (cond bit (run_body ctx tys left ls) (run_body ctx tys right ls))
+            (max (a (bit_at ls)) (b (bit_at ls)))
+        pick true = overpay (need next) (le-max_left _ _) (h ctx tys ls agree)
+        pick false = overpay (need next) (le-max_right _ _) (k ctx tys ls agree)
+
+        left_room : (v : Option Bool) → some true ≡ v → a (flag_bit v) ≤ choose_cost true a b (flag_bit v)
+        left_room v e = rw (← e) grind
+        right_room : (v : Option Bool) → some false ≡ v → b (flag_bit v) ≤ choose_cost true a b (flag_bit v)
+        right_room v e = rw (← e) grind
+        split : (v : Option Bool) → v ≡ bind (ls flag) as_bool
+            → Paid (need next) (or_fault v >>= λ x. cond x (run_body ctx tys left ls) (run_body ctx tys right ls))
+              (choose_cost true a b (bit_at ls))
+        split (some true) e = rw (pure-bind true (λ x. cond x (run_body ctx tys left ls) (run_body ctx tys right ls)))
+            (overpay (need next) (left_room _ e) (h ctx tys ls agree))
+        split (some false) e = rw (pure-bind false (λ x. cond x (run_body ctx tys left ls) (run_body ctx tys right ls)))
+            (overpay (need next) (right_room _ e) (k ctx tys ls agree))
+        split none e = λ n c le. elim [
+          zero ↦ record {} | suc d ↦ rw (root-bind (node fault) (λ x. cond x (run_body ctx tys left ls) (run_body ctx tys right ls)), root-node fault) record {} ]
+
+        fork : (track : Bool) → tracks test ≡ track
+            → Paid (need next) (run_statement ctx tys (Statement.cond test left right) ls)
+              (choose_cost track a b (bit_at ls))
+        fork true same = split (bind (read ctx ls test) as_bool) (known test same)
+        fork false _ = through_option next _ (bind (read ctx ls test) as_bool) _ pick
+
+    abbrev pub extend_path : (st : Statement) (rest : Body) (next : CreditByFlag)
+        → (transform : CreditByFlag → CreditByFlag)
+        → ((k : CreditByFlag) → Work st k (transform k)) → Estimate rest next → Estimate (st ⨾ rest) next
+    extend_path st rest next transform h part = record {
+        required = transform part.required;
         valid = part.valid;
-        proof = λ v. connect st rest next part.required part.required (h part.required) (part.proof v);
+        proof = λ v. connect st rest next (transform part.required) part.required (h part.required) (part.proof v);
     }
+
+    abbrev pub jump_cost : ℕ → CreditByFlag
+    jump_cost zero = bank
+    jump_cost (suc _) = λ _. 0
 
     -- Solve the straight-line and branching obligations backwards from
     -- each exit. The inspection fuel bounds syntax depth, never iterations.
-    abbrev pub estimate : ℕ → (b : Body) (next : ℕ) → Estimate b next
-    estimate zero b next = record { required = 0; valid = ⊥; proof = absurd }
+    abbrev pub estimate : ℕ → (b : Body) (next : CreditByFlag) → Estimate b next
+    estimate zero b next = record { required = λ _. 0; valid = ⊥; proof = absurd }
     estimate (suc f) skip next = record {
         required = next; valid = ⊤;
         proof = λ _ _ _ ls _. refund (need next) (normally ls);
@@ -594,32 +698,38 @@ mod _ (rates : Rates) where
     estimate (suc f) (return x ⨾ b) next =
         let rest = estimate f b next in
         record {
-            required = 0; valid = rest.valid;
-            proof = λ h. connect (return x) b next 0 rest.required
+            required = λ _. 0; valid = rest.valid;
+            proof = λ h. connect (return x) b next (λ _. 0) rest.required
               (λ ctx _ ls _. return_path rest.required (read ctx ls x)) (rest.proof h);
         }
     estimate (suc f) (exit d ⨾ b) next =
         let rest = estimate f b next in
         record {
-            required = need rest.required (exiting d (λ _. none)); valid = rest.valid;
-            proof = λ h. connect (exit d) b next _ rest.required
+            required = jump_cost d; valid = rest.valid;
+            proof = λ h. connect (exit d) b next (jump_cost d) rest.required
               (λ _ _ ls _. jump d rest.required ls) (rest.proof h);
         }
       where
-        jump : (i r : ℕ) (ls : Locals)
-            → Paid (need r) (pure (exiting i ls)) (need r (exiting i (λ _. none)))
+        jump : (i : ℕ) (r : CreditByFlag) (ls : Locals)
+            → Paid (need r) (pure (exiting i ls)) (jump_cost i (bit_at ls))
         jump zero r ls = refund (need r) (exiting zero ls)
         jump (suc i) r ls = refund (need r) (exiting (suc i) ls)
+    estimate (suc f) (assign d (operand (constant bool_ty zero)) ⨾ b) next =
+        extend_path (assign d (operand (constant bool_ty zero))) b next (λ k. literal_cost false k d)
+          (λ k ctx tys ls _. literal false k d ctx tys ls) (estimate f b next)
+    estimate (suc f) (assign d (operand (constant bool_ty (suc zero))) ⨾ b) next =
+        extend_path (assign d (operand (constant bool_ty 1))) b next (λ k. literal_cost true k d)
+          (λ k ctx tys ls _. literal true k d ctx tys ls) (estimate f b next)
     estimate (suc f) (assign d (operand v) ⨾ b) next =
-        extend_path (assign d (operand v)) b next
+        extend_path (assign d (operand v)) b next (λ k. changed k d)
           (λ k. assign_path k d (operand v) (λ ctx ls. copied (read ctx ls v))) (estimate f b next)
     estimate (suc f) (assign d (address_of (deref v ty)) ⨾ b) next =
-        extend_path (assign d (address_of (deref v ty))) b next
+        extend_path (assign d (address_of (deref v ty))) b next (λ k. changed k d)
           (λ k. assign_path k d (address_of (deref v ty)) λ ctx ls.
             via (bind (read ctx ls v) as_pointer) _ λ pointer.
               via (concrete ctx ty) (λ _. gives (ptr pointer)) λ _. free (ptr pointer)) (estimate f b next)
     estimate (suc f) (assign d (construct ty tag xs) ⨾ b) next =
-        extend_path (assign d (construct ty tag xs)) b next
+        extend_path (assign d (construct ty tag xs)) b next (λ k. changed k d)
           (λ k. assign_path k d (construct ty tag xs) λ ctx ls.
             via (concrete ctx ty) _ λ own.
               via (traverse (read ctx ls) xs) (λ vs. gives (aggregate own tag (to_values vs))) λ vs.
@@ -627,8 +737,8 @@ mod _ (rates : Rates) where
     estimate (suc f) (call d ref args ⨾ b) next =
         let rest = estimate f b next in
         record {
-            required = price ref + rest.required; valid = Allowed ref × rest.valid;
-            proof = λ h. connect (call d ref args) b next (price ref + rest.required) rest.required
+            required = λ bit. price ref + changed rest.required d bit; valid = Allowed ref × rest.valid;
+            proof = λ h. connect (call d ref args) b next (λ bit. price ref + changed rest.required d bit) rest.required
               (call_path rest.required d ref args h.0) (rest.proof h.1);
         }
     estimate (suc f) (Statement.cond test l r ⨾ b) next =
@@ -636,36 +746,79 @@ mod _ (rates : Rates) where
         let a = estimate f l rest.required in
         let c = estimate f r rest.required in
         record {
-            required = max a.required c.required; valid = a.valid × (c.valid × rest.valid);
-            proof = λ h. connect (Statement.cond test l r) b next (max a.required c.required) rest.required
+            required = choose_cost (tracks test) a.required c.required; valid = a.valid × (c.valid × rest.valid);
+            proof = λ h. connect (Statement.cond test l r) b next (choose_cost (tracks test) a.required c.required) rest.required
               (fork_path rest.required test l r a.required c.required (a.proof h.0) (c.proof h.1.0))
               (rest.proof h.1.1);
         }
-    estimate (suc f) b next = record { required = 0; valid = ⊥; proof = absurd }
+    estimate (suc f) b next = record { required = λ _. 0; valid = ⊥; proof = absurd }
 
     pub exit_paid : (x : Flow)
-        → Paid (remaining (λ _. bank)) (pure (after_iteration x)) (need bank x)
-    exit_paid (normally ls) = refund (remaining (λ _. bank)) (after_iteration (normally ls))
-    exit_paid (exiting zero ls) = refund (remaining (λ _. bank)) (after_iteration (exiting zero ls))
-    exit_paid (exiting (suc i) ls) = refund (remaining (λ _. bank)) (after_iteration (exiting (suc i) ls))
-    exit_paid (returning v) = refund (remaining (λ _. bank)) (after_iteration (returning v))
+        → Paid (remaining (λ ls. bank (bit_at ls))) (pure (after_iteration x)) (need bank x)
+    exit_paid (normally ls) = refund (remaining (λ ls. bank (bit_at ls))) (after_iteration (normally ls))
+    exit_paid (exiting zero ls) = refund (remaining (λ ls. bank (bit_at ls))) (after_iteration (exiting zero ls))
+    exit_paid (exiting (suc i) ls) = refund (remaining (λ ls. bank (bit_at ls))) (after_iteration (exiting (suc i) ls))
+    exit_paid (returning v) = refund (remaining (λ ls. bank (bit_at ls))) (after_iteration (returning v))
 
-    pub finite_charge : (b : Body) (a : ℕ) → Path b bank a → a ≤ bank → StepLimit (loop b) bank
-    finite_charge b a h le ctx tys ls agree =
-        counted_statement ctx tys b (λ _. bank)
-          (λ current. overpay (remaining (λ _. bank)) le
-            (spend (remaining (λ _. bank)) (need bank) _ exit_paid _ a (h ctx tys current agree))) ls
+    abbrev pub Sufficient : ℕ → CreditByFlag → Bool → Type 0
+    Sufficient cap cost x = (cost x ≤ bank x) × (bank x ≤ cap)
+
+    pub finite_charge : (b : Body) (a : CreditByFlag) (cap : ℕ) → Path b bank a
+        → ((x : Bool) → Sufficient cap a x) → StepLimit (loop b) cap
+    finite_charge b a cap h le ctx tys ls agree =
+        widen (le (bit_at ls)).1
+          (counted_statement ctx tys b (λ s. bank (bit_at s))
+            (λ current. overpay (remaining (λ s. bank (bit_at s))) (le (bit_at current)).0
+              (spend (remaining (λ s. bank (bit_at s))) (need bank) _ exit_paid _
+                (a (bit_at current)) (h ctx tys current agree))) ls)
+
+    abbrev pub LoopFits : ℕ → Body → ℕ → Type 0
+    LoopFits f b cap = let path = estimate f b bank in
+        path.valid × (Sufficient cap path.required true × Sufficient cap path.required false)
+
+    pub fitting : (f : ℕ) (b : Body) (cap : ℕ) → LoopFits f b cap → StepLimit (loop b) cap
+    fitting f b cap h =
+        let path = estimate f b bank in
+        finite_charge b path.required cap (path.proof h.0) (elim [ true ↦ h.1.0 | false ↦ h.1.1 ])
+
+  -- Find a local assigned a Boolean literal. An unlucky choice can only fail the
+  -- preservation check. Always check both possible incoming values.
+  abbrev pub pick_flag : ℕ → Body → ℕ → ℕ
+  pick_flag zero _ fallback = fallback
+  pick_flag (suc f) skip fallback = fallback
+  pick_flag (suc f) (assign d (operand (constant bool_ty _)) ⨾ _) _ = d
+  pick_flag (suc f) (Statement.cond _ l r ⨾ b) fallback =
+      pick_flag f l (pick_flag f r (pick_flag f b fallback))
+  pick_flag (suc f) (_ ⨾ b) fallback = pick_flag f b fallback
+
+  -- Start with no future cost and propagate backwards twice, once
+  -- for each abstract state. This suggests a budget. LoopFits then
+  -- proves it is preserved for arbitrarily many iterations, including
+  -- failed returns and arbitrary call replies.
+  abbrev pub candidate : ℕ → Body → ℕ → CreditByFlag
+  candidate f b flag =
+      let empty : CreditByFlag = λ _. 0 in
+      let one = (estimate flag empty f b empty).required in
+      (estimate flag one f b one).required
+
+  abbrev pub loop_cost : ℕ → Body → ℕ → ℕ
+  loop_cost f b zero = 0
+  loop_cost f b (suc a) =
+      let bank = candidate f b (pick_flag f b 0) in
+      max (bank true) (bank false)
 
   abbrev pub LoopCheck : ℕ → Body → ℕ → Type 0
   LoopCheck f b zero = ⊤
   LoopCheck f b (suc a) =
-      let path = estimate (suc a) f b (suc a) in path.valid × (path.required ≤ suc a)
+      let flag = pick_flag f b 0 in
+      LoopFits flag (candidate f b flag) f b (loop_cost f b (suc a))
 
-  pub infer_loop : (f : ℕ) (b : Body) (a : ℕ) → BodyLimit b a → LoopCheck f b a → StepLimit (loop b) a
+  pub infer_loop : (f : ℕ) (b : Body) (a : ℕ) → BodyLimit b a → LoopCheck f b a
+      → StepLimit (loop b) (loop_cost f b a)
   infer_loop f b zero h _ = quiet_loop b h
   infer_loop f b (suc a) _ ok =
-      let path = estimate (suc a) f b (suc a) in
-      finite_charge (suc a) b path.required (path.proof ok.0) ok.1
+      let flag = pick_flag f b 0 in
+      fitting flag (candidate f b flag) f b (loop_cost f b (suc a)) ok
 
   abbrev pub inspect : ℕ → (b : Body) → Report b
   inspect zero b = record { cost = 0; supported = ⊥; sound = absurd }
@@ -712,9 +865,9 @@ mod _ (rates : Rates) where
       let part = inspect f inner in
       let rest = inspect f b in
       record {
-        cost = part.cost + rest.cost;
+        cost = loop_cost f inner part.cost + rest.cost;
         supported = part.supported × (LoopCheck f inner part.cost × rest.supported);
-        sound = λ h. sequence (loop inner) b part.cost rest.cost
+        sound = λ h. sequence (loop inner) b (loop_cost f inner part.cost) rest.cost
           (infer_loop f inner part.cost (part.sound h.0) h.1.0) (rest.sound h.1.1);
       }
   inspect (suc f) (return x ⨾ b) =
