@@ -25,8 +25,8 @@ check() {
         build/effects typing "${common[@]}" "${mode[@]}" "${logic[@]}" "${contracts[@]}" \
             --output "$root/out.typing" "$root/out.theorem"
         echo "PASS $name theorem and typing"
-    elif [[ $expected ]] && grep -q " $expected"'_budget s = certify' "$root/log" && grep -q 'goal fails' "$root/log"; then
-        echo "PASS $name rejected at ${expected}_budget"
+    elif [[ $expected ]] && grep -Eq " ${expected}( s)? =" "$root/log" && grep -q 'goal fails' "$root/log"; then
+        echo "PASS $name rejected at ${expected}"
     else
         cat "$root/log"; exit 1
     fi
@@ -54,13 +54,20 @@ check control ''
 attach simple "$dir/tests/bounds.json"
 check simple ''
 # Reuse the original proof text with changed MIR.
-for case in duplicate absent smaller; do
+for case in duplicate absent smaller stale tighter; do
     mkdir "$tmp/$case"
     cp -r "$tmp/simple"/{src,proofs} "$tmp/$case/"
 done
 cp "$tmp/control/src/main.rt" "$tmp/duplicate/src/main.rt"
 sed -i 's/else { right.attempt() }/else { false }/' "$tmp/absent/src/main.rt"
 sed -i '/^from Prim.Native.Nat use/s/$/, ◌-◌/; /^\(pub \)\?retry_budget /s/\.body (s 1)/.body (s 1 - 1)/g' "$tmp/smaller/proofs/Budget.antt"
-check duplicate retry
-check absent once
-check smaller retry
+check duplicate retry_budget
+check absent once_budget
+check smaller retry_budget
+# A stale summary must be checked against the changed helper body.
+sed -i '/^fn helper/s/{ a.attempt() }/{ let _extra = a.attempt(); a.attempt() }/' "$tmp/stale/src/main.rt"
+check stale "quiet_helper_[0-9]+_valid"
+# Regenerate the same program with an insufficient budget for two calls.
+sed 's/"maximum": 2/"maximum": 1/' "$dir/tests/bounds.json" >"$tmp/tighter.json"
+python3 "$dir/certify.py" "$tmp/simple/out.ir" "$tmp/tighter.json" >"$tmp/tighter/proofs/Budget.antt"
+check tighter twice_budget

@@ -1,4 +1,31 @@
 {
-  "retry": {"root": "retry::retry", "operation": "*", "maximum": "limit"},
-  "once": {"root": "retry::once", "operation": "retry::Attempt::attempt", "minimum": 1, "maximum": 1}
+  "retry": {
+    "root": "retry::retry",
+    "operation": "*",
+    "maximum": "limit"
+  },
+  "once": {
+    "root": "retry::once",
+    "operation": "retry::Attempt::attempt",
+    "minimum": 1,
+    "maximum": 1
+  },
+  "quiet": {
+    "root": "retry::quiet",
+    "operation": "retry::Attempt::attempt",
+    "compose": true,
+    "maximum": 0
+  },
+  "routed": {
+    "root": "retry::routed",
+    "operation": "retry::Attempt::attempt",
+    "compose": true,
+    "maximum": 1
+  },
+  "twice": {
+    "root": "retry::twice",
+    "operation": "retry::Attempt::attempt",
+    "compose": true,
+    "maximum": 2
+  }
 }

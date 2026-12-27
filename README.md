@@ -231,6 +231,23 @@ The same rule works for a callback. In `at_some _ (F-Fn.call-allows this-call f)
 
 Use `at_some` only when the contract really allows the final argument to vary per operation. If only one particular receiver may be used, pin it in the contract. The compiler checks the original goal and never broadens a written limit to make a proof pass.
 
+## How many times can a helper make a request?
+
+A retry loop might use a handler that returns a fixed answer and never touches the operating system. You can still care how many times the loop asks. The experimental [request checker](rattle/compiler/cli/requests/README.md) generates AnTT proofs for that separate question.
+
+For example, suppose `helper` calls `a.attempt()` once and `relay` calls `helper` once. This caller needs a budget of two.
+
+```rattle
+pub fn twice<A: Attempt>(a: &mut A) -> bool {
+    let _first = relay(a);
+    relay(a)
+}
+```
+
+The tool checks a bound for each helper against its compiler-generated body. Callers spend the checked bound at each call. Adding a second attempt inside `helper` breaks its old proof, even though the caller hasn't changed. The [example rules](rattle/compiler/cli/requests/tests/bounds.json) live outside the source.
+
+This opt-in experiment covers acyclic local helpers for named upper bounds. It stops at trait dispatch. The counting model still needs a proof connecting it to Rattle’s execution semantics before these bounds can be claimed for executable bytes.
+
 ## How the compiler checks it
 
 1. **Resolve the call.** Use `trait`, `impl` and ordinary method calls. The older spellings `effect`, `handler` and `perform receiver.method(...)` remain available for compatibility. Inside `handle!`, the leading `perform` marks where to capture the rest of the block.

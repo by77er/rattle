@@ -243,3 +243,26 @@ allow_none trait slot (suc fuel)
 allow_none trait slot (suc fuel) (seq (with_storage d t b) rest) =
     seq (with_storage d t (allow_none trait slot fuel b)) (allow_none trait slot fuel rest)
 allow_none trait slot (suc fuel) (seq st rest) = seq st (allow_none trait slot fuel rest)
+
+-- A linked summary environment. A helper can only use earlier entries.
+-- Terminals are trait dispatches and recognized concrete implementations.
+-- Unknown direct and indirect calls exceed the current budget immediately.
+pub data Plan : Type 0 where
+  base_plan : Plan
+  bind_helper : Plan → ℕ → Body → ℕ → Plan
+
+abbrev pub endpoint : ℕ → ℕ → (ℕ → ℕ) → ℕ → FunctionRef → ℕ
+endpoint trait slot known cap (function id _) = known id
+endpoint trait slot known cap (method w id ix g) = charge trait slot (method w id ix g)
+endpoint _ _ _ cap _ = suc cap
+
+abbrev pub priced : Plan → (FunctionRef → ℕ) → FunctionRef → ℕ
+priced base_plan fallback ref = fallback ref
+priced (bind_helper p key b bound) fallback (function id g) =
+    choose (eqb id key) bound (priced p fallback (function id g))
+priced (bind_helper p key b bound) fallback other = priced p fallback other
+
+abbrev pub Valid : (ℕ → FunctionRef → ℕ) → Plan → Type 0
+Valid ends base_plan = ⊤
+Valid ends (bind_helper p key b bound) =
+    Valid ends p × ((s : State) → safe_for (priced p (ends bound)) 0 b bound s)

@@ -22,3 +22,20 @@ pub fn retry<A: Attempt>(a: &mut A, limit: u64) -> (u64, bool)
 pub fn once<A: Attempt>(left: &mut A, right: &mut A, use_left: bool) -> bool {
     if use_left { left.attempt() } else { right.attempt() }
 }
+
+fn harmless<A: Attempt>(_a: &mut A) -> bool { false }
+
+fn helper<A: Attempt>(a: &mut A) -> bool { a.attempt() }
+
+fn relay<A: Attempt>(a: &mut A) -> bool { helper(a) }
+
+pub fn routed<A: Attempt>(a: &mut A, enabled: bool) -> bool {
+    if enabled { relay(a) } else { harmless(a) }
+}
+
+pub fn twice<A: Attempt>(a: &mut A) -> bool {
+    let _first = relay(a);
+    relay(a)
+}
+
+pub fn quiet<A: Attempt>(a: &mut A) -> bool { harmless(a) }

@@ -1,4 +1,4 @@
-# Experimental request diagnostics
+# Experimental request diagnostics and proofs
 
 The requests binary reuses the compiler front end through Session.check. It reads ordinary Rattle and writes a projection of resolved MIR, before optimization. It does not change contracts, generated code or AnTT. The policy checker is a Python 3 script. Neither component has a correctness proof.
 
@@ -47,6 +47,22 @@ The counter_free.rt test drops the handler's ghost counter and postcondition. Th
 ### What the theorem says
 
 * A named operation counts the resolved trait and method slot plus listed concrete implementations. A star counts all direct calls. The default maximum is one. A minimum defaults to zero and applies only at normal return. Neither implies termination.
-* Each proof covers one invocation of one body. Helpers and handlers have opaque interiors. A named zero bound can miss a request inside a helper. An all-call zero bound also rules out harmless helper calls.
+* By default each proof covers one invocation of one body. Helpers and handlers have opaque interiors. A named zero bound can miss a request inside a helper. An all-call zero bound also rules out harmless helper calls.
 * The optional branch rules are narrow structural experiments. `when_set: [p, i]` requires an initial field load from local p, field i and checks the suffix with that result set to one. It forbids every direct call. `only_some` and `only_none` check zero cost on a projected body with a recognized tag-one or tag-zero arm replaced by skip. The former recognizes a stored direct-call result and the latter a method result. Check the tag convention, identity and control flow before interpreting these as domain rules. They do not prove ownership or resource lifetime.
 * The proof uses a scalar semantics over MIR syntax. It models copies, constants, strict unsigned 64-bit addition on normal paths and unsigned comparison. Other values are unconstrained, stores have no scalar effect and switches consider all arms. The correspondence to Rattle's memory and execution semantics remains unproved. The mapping from names to numeric identities and the meaning of branch projections also require review. These certificates do not yet imply a machine-code guarantee.
+
+## Reuse checked helper bounds
+
+In tests/bounds.json the following rule permits two attempts through a chain of local helpers.
+
+```json
+{"twice":{"root":"retry::twice","operation":"retry::Attempt::attempt","maximum":2,"compose":true}}
+```
+
+The generator groups roots by operation. It visits callees first, adds costs along sequences and takes the maximum across alternatives. These are guesses. Each helper adds a binding to a plan with its numeric function ID, its actual body and a proposed upper bound. AnTT checks the body for every input state using only earlier bindings. The resulting proof of `Valid` is reused by all roots in the group. A root theorem contains both that evidence and the proof for the caller charged at the proposed rates. A helper can cost zero. Calling one twice spends its bound twice, even if a particular input would have made it cheaper.
+
+The regression suite checks a harmless helper under a zero bound, a conditional call chain and two sequential uses of the same chain. It tries a stale certificate against a changed helper and a fresh certificate with a budget of one for two calls.
+
+Composition currently accepts a named operation and a constant upper bound. It rejects recursion, opaque control flow, unavailable helper bodies and unsupported combinations such as a minimum or branch filter. Trait methods and recognized concrete implementations are endpoints. Other direct calls need a binding and indirect calls exceed the budget. Regenerate after changes to dispatch metadata. Name resolution, the ID-to-body mapping and terminal classification still depend on compiler metadata.
+
+The checked claim combines individual body bounds in a model that charges a helper's entire allowance at entry. A semantic proof that expanding calls into actual executions preserves this bound remains open, along with the memory and machine-code correspondence described above.

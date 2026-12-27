@@ -18,6 +18,96 @@ def natural(value):
     return value
 
 
+def compose(records, operation, roots, prefix, output):
+    """Suggest a topological proof plan. AnTT checks each suggested bound."""
+    from collections import defaultdict
+    names, blocks, impls = {}, defaultdict(lambda: defaultdict(list)), defaultdict(set)
+    for kind, key, *fields in records:
+        if kind == "fn":
+            names[natural(int(key))] = fields[0]
+        elif kind == "impl":
+            impls[natural(int(key))].add(fields[0])
+        elif kind == "flow":
+            blocks[int(key)][fields[0]].append(fields[1].split())
+    _, _, trait, slot = unique([r for r in records if r[:2] == ["op", operation]], operation)
+    order, bounds, active, terminals = [], {}, set(), {}
+
+    def visit(key):
+        if key in bounds:
+            return bounds[key]
+        if key in active:
+            raise ValueError(f"recursive helper {names[key]}")
+        active.add(key)
+
+        def estimate(index):
+            total = 0
+            for instr, *args in blocks[key][index]:
+                if instr == "request":
+                    total += int(args[1] == operation)
+                elif instr == "call":
+                    target = natural(int(args[1]))
+                    if target in impls:
+                        if "?" in impls[target]:
+                            raise ValueError(f"unresolved implementation {target}")
+                        terminals[target] = int(operation in impls[target])
+                        total += terminals[target]
+                    elif target in names:
+                        total += visit(target)
+                    else:
+                        raise ValueError(f"missing helper body {target} in {names[key]}")
+                elif instr in ("block", "storage"):
+                    total += estimate(args[-1])
+                elif instr == "if":
+                    total += max(estimate(i) for i in args[1:])
+                elif instr == "switch":
+                    total += max(estimate(i.split(":")[1]) for i in args[1:])
+                elif instr == "opaque":
+                    raise ValueError(f"unsupported control flow in {names[key]}")
+            return total
+
+        bounds[key] = estimate("0")
+        active.remove(key)
+        order.append(key)
+        return bounds[key]
+
+    for key in roots:
+        visit(key)
+    # Include a root as a summary only when another body actually calls it.
+    called = {int(inst[2]) for k in order for block in blocks[k].values()
+              for inst in block if inst[0] == "call"}
+    known = "(suc cap)"
+    for key, weight in sorted(terminals.items()):
+        known = f"(choose (eqb id {key}) {weight} {known})"
+    ends = prefix + "_ends"
+    output.append(f"""
+-- {operation}
+abbrev pub {ends} : ℕ → FunctionRef → ℕ
+{ends} cap = endpoint {natural(int(trait))} {natural(int(slot))} (λ id. {known}) cap
+""")
+    plan, proof = "base_plan", "record {}"
+    for k in order:
+        if k not in called:
+            continue
+        body = body_name(names[k])
+        name = f"{prefix}_helper_{k}"
+        bound = bounds[k]
+        output.append(f"""
+-- {names[k]}
+abbrev pub {name} : Plan
+{name} = bind_helper {plan} {k} {body} {bound}
+pub {name}_valid : Valid {ends} {name}
+{name}_valid = ({proof}, λ s. certify (priced {plan} ({ends} {bound})) 0 {body} {bound} (λ _ _. ⊥) s grind)
+""")
+        plan, proof = name, name + "_valid"
+    return ends, plan, proof
+
+
+def body_name(root):
+    if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*(::[A-Za-z0-9_-]+)+", root):
+        raise ValueError(f"unsupported function path {root}")
+    return "src." + root.split("::", 1)[1].replace("::", "-") + ".body"
+
+
 def generate(records, rules):
     def select(kind, column, value):
         return [row for row in records if row[0] == kind and row[column] == value]
@@ -39,6 +129,7 @@ def generate(records, rules):
     crate = next(iter(rules.values()))["root"].split("::")[0]
     template = Path(__file__).with_name("Budget.antt.in").read_text()
     output = [template.replace("CRATENAME", crate)]
+    plans = {}
     for title, rule in rules.items():
         root = rule["root"]
         if not re.fullmatch(r"[a-zA-Z][a-zA-Z0-9_]*", title):
@@ -47,9 +138,24 @@ def generate(records, rules):
             raise ValueError("expected one crate with simple names")
         owner = func(root)
         args = select("arg", 1, str(owner))
-        body = "src." + root.split("::", 1)[1].replace("::", "-") + ".body"
+        body = body_name(root)
         theorem = title + "_budget"
-        output.append(f"\n-- {root}\n")
+        if "compose" in rule:
+            if rule["compose"] is not True or set(rule) - {"root", "operation", "maximum", "compose"}:
+                raise ValueError("composition supports named upper bounds only")
+            cap = natural(rule.get("maximum", 1))
+            op = rule["operation"]
+            if op not in plans:
+                roots = [func(r["root"]) for r in rules.values()
+                         if r.get("compose") and r["operation"] == op]
+                plans[op] = compose(records, op, roots, title, output)
+            ends, plan, proof = plans[op]
+            cost = f"(priced {plan} ({ends} {cap}))"
+            output.append(f"""
+pub {theorem} : Valid {ends} {plan} × ((s : State) → safe_for {cost} 0 {body} {cap} s)
+{theorem} = ({proof}, λ s. certify {cost} 0 {body} {cap} (λ _ _. ⊥) s grind)
+""")
+            continue
         if "when_set" in rule:
             if set(rule) != {"root", "when_set"}:
                 raise ValueError("when_set forbids all direct calls")

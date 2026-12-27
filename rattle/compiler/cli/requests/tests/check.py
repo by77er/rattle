@@ -26,3 +26,21 @@ for name in ("repeat", "again"):
         print("PASS", name, "incomplete", error)
     else:
         raise RuntimeError("unsupported control flow accepted")
+
+from certify import generate
+
+records = [line.split("\t") for line in (folder / "limits_demo.ir").read_text().splitlines()]
+for name, reason in [("repeat", "unsupported control flow"), ("again", "recursive helper"),
+                     ("unknown", "missing helper body")]:
+    data = records
+    if name == "unknown":
+        data = records + [["fn", "0", "limits_demo::unknown"], ["flow", "0", "0", "call v1 1"]]
+    try:
+        generate(data, {"test": {"root": "limits_demo::" + name,
+                                 "operation": "limits_demo::Clock::millis", "compose": True}})
+    except ValueError as error:
+        if reason not in str(error):
+            raise
+        print("PASS composition refused", name, reason)
+    else:
+        raise RuntimeError("unsupported composition accepted")
