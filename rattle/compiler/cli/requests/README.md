@@ -134,3 +134,5 @@ This adds a local program built with Rattle's `link` from the extracted function
 All these claims are upper bounds. They allow early termination, failed lookup and faults. They establish neither fault freedom nor that the maximum is attainable. Keep the ordinary verification steps. The scalar retry and branch projections still have separate semantics.
 
 The abstract machine theorem measures internal steps. The native backend's observable system call traces do not preserve internal function identities. Carrying this property to an executable would require an additional observation or refinement argument. A count of CPU call instructions is a different property.
+
+The [verification investigation](INVESTIGATION.md) compares two versions of a three-crate application and explains what would be needed to check the linked program.
