@@ -44,6 +44,8 @@ class Program:
             kind, owner, *parts = line.split("\t")
             if kind == "op":
                 self.operations.add(owner)
+            elif kind in ("local_impl", "local_type"):
+                continue
             elif kind == "fn":
                 self.names[owner] = parts[0]
             elif kind == "impl":

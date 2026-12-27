@@ -25,7 +25,7 @@ check() {
         build/effects typing "${common[@]}" "${mode[@]}" "${logic[@]}" "${contracts[@]}" \
             --output "$root/out.typing" "$root/out.theorem"
         echo "PASS $name theorem and typing"
-    elif [[ $expected ]] && grep -Eq " ${expected}( s)? =" "$root/log" && grep -Fq "$diagnostic" "$root/log"; then
+    elif [[ $expected ]] && grep -Eq " ${expected}( s| external)? =" "$root/log" && grep -Fq "$diagnostic" "$root/log"; then
         echo "PASS $name rejected at ${expected}"
     else
         cat "$root/log"; exit 1
@@ -52,11 +52,30 @@ cp -r "$tmp/simple" "$tmp/control"
 sed -i '/let success =/i\        let _extra = a.attempt();' "$tmp/control/src/main.rt"
 check control ''
 attach simple "$dir/tests/bounds.json"
-python3 "$dir/certify.py" --tree "$tmp/simple/out.ir" "$dir/tests/tree.json" >"$tmp/simple/proofs/TreeBudget.antt"
+python3 "$dir/certify.py" --tree --local-link "$tmp/simple/out.ir" "$dir/tests/tree.json" >"$tmp/simple/proofs/TreeBudget.antt"
 echo 'pub mod TreeBudget' >>"$tmp/simple/proofs/Lib.antt"
+# Confirm the test witness actually resolves both methods in the local
+# program. An upper bound alone could also hold for a failed lookup.
+peek=$(awk -F '\t' '$1 == "impl" && $3 == "retry::Channel::peek" {print $2}' "$tmp/simple/out.ir")
+send=$(awk -F '\t' '$1 == "impl" && $3 == "retry::Channel::send" {print $2}' "$tmp/simple/out.ir")
+[[ $peek =~ ^[0-9]+$ && $send =~ ^[0-9]+$ && $peek != "$send" ]]
+witness=$(awk -F '\t' '$1 == "local_impl" && $3 == "retry::impl-Channel-for-Fixed" {print $2}' "$tmp/simple/out.ir")
+trait=$(awk -F '\t' '$1 == "op" && $2 == "retry::Channel::send" {print $3}' "$tmp/simple/out.ir")
+cat >>"$tmp/simple/proofs/TreeBudget.antt" <<EOF_PROOF
+
+pub resolves_peek : (t : Target) (cfg : CompilationConfig) →
+    method_of (local_program t cfg).declarations (witness_of $witness no_args) $trait 0 []
+        ≡ some (record { id = $peek; generic_args = [] })
+resolves_peek t cfg = refl
+
+pub resolves_send : (t : Target) (cfg : CompilationConfig) →
+    method_of (local_program t cfg).declarations (witness_of $witness no_args) $trait 1 []
+        ≡ some (record { id = $send; generic_args = [] })
+resolves_send t cfg = refl
+EOF_PROOF
 check simple ''
 # Reuse the original proof text with changed MIR.
-for case in duplicate absent smaller stale tighter forged tight_tree extra_tree unsupported_tree; do
+for case in duplicate absent smaller stale tighter forged tight_tree extra_tree unsupported_tree tight_send tight_read changed_helper swapped bad_meter; do
     mkdir "$tmp/$case"
     cp -r "$tmp/simple"/{src,proofs} "$tmp/$case/"
 done
@@ -90,3 +109,18 @@ pub retry_tree : FunctionLimit src.retry 100
 retry_tree = prove_function src.retry 100 grind
 EOF_PROOF
 check unsupported_tree retry_tree
+# Same root, same callee signatures, different operation budgets.
+sed -i '/^\(pub \)\?send_tree /s/src.repeat_delivery 2/src.repeat_delivery 1/' "$tmp/tight_send/proofs/TreeBudget.antt"
+sed -i '/^\(pub \)\?read_tree /s/src.repeat_delivery 4/src.repeat_delivery 3/' "$tmp/tight_read/proofs/TreeBudget.antt"
+check tight_send send_tree
+check tight_read read_tree
+# Changing only a leaf invalidates the shared helper proof.
+sed -i 's/let _a = c.peek()/let _a = c.send()/' "$tmp/changed_helper/src/main.rt"
+check changed_helper send_bodies_checked
+# Exchange the two concrete method IDs only in the read price map.
+# The generic proof still checks. The finite implementation table must fail.
+sed -i "/^read_rates external =/,/^}/ {s/$peek/SWAP/g;s/$send/$peek/g;s/SWAP/$send/g;}" "$tmp/swapped/proofs/TreeBudget.antt"
+check swapped read_prices
+# The machine preservation proof must depend on the actual cost update.
+sed -i '/^  cost_step d (calls /s/= charge_call d i/= suc (charge_call d i)/' "$tmp/bad_meter/proofs/TreeBudget.antt"
+check bad_meter 'advance n d .* live' 'expected type `Account'

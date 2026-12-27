@@ -85,7 +85,7 @@ dir=compiler/cli/requests
 python3 "$dir/certify.py" --tree out.ir "$dir/tests/tree.json" > TreeBudget.antt
 ```
 
-Add `pub mod TreeBudget` to proofs/Lib.antt and supply `--antt TreeBudget.antt=TreeBudget.antt` at the theorem step. Run typing as usual. The script certificates.sh exercises both modes together. The tree module can also stand alone. Every rule must supply a root, `"operation":"*"` and a natural number maximum.
+Add `pub mod TreeBudget` to proofs/Lib.antt and supply `--antt TreeBudget.antt=TreeBudget.antt` at the theorem step. Run typing as usual. The script certificates.sh exercises both modes together. The tree module can also stand alone. Every rule supplies a root, an operation and a natural number maximum. Use `"operation":"*"` for all direct calls, or a fully qualified method name to count that request across local helpers.
 
 For example, `gated` in tests/counter_free.rt reads a flag through a mutable reference, clears it and attempts a request on the enabled branch. Its rule generates
 
@@ -98,6 +98,39 @@ gated_tree = prove_function src.gated 1 grind
 
 The proof uses Rattle's tree laws to add bounds across sequential computations. It takes the maximum across both arms of a conditional. AnTT computes the cost from the referenced MIR body and checks its proof together. The generator only selects the function and claimed limit. No scalar state projection or helper summary appears in this theorem.
 
-Supported forms include calls, operand copies, taking the address of a dereference, direct loads and stores through a dereference, conditionals, returns and empty bodies. Unsupported instructions, including loops and field projections, and exhaustion of the 40-level syntax inspection depth leave an impossible obligation. Execution prefixes have no such depth limit.
+Supported forms include calls, operand copies, taking the address of a dereference or one of its fields, direct loads and stores through a dereference, conditionals, returns and empty bodies. Unsupported instructions, including loops and arbitrary projections, and exhaustion of the 40-level syntax inspection depth leave an impossible obligation. Execution prefixes have no such depth limit.
 
-A direct call to a helper costs one regardless of its contents. Runtime invocation nodes carry resolved callees. They do not in general preserve the original trait slot. Connecting the named, transitive scalar proofs to this tree requires a separate argument about dispatch and helper execution. Backend optimizations can also change the number of physical calls.
+### Follow a named operation through helpers
+
+The two methods on `Channel` in tests/counter_free.rt have identical implementations. The following rules count them separately in the same execution.
+
+```json
+{
+  "send": {"root":"retry::repeat_delivery","operation":"retry::Channel::send","maximum":2},
+  "read": {"root":"retry::repeat_delivery","operation":"retry::Channel::peek","maximum":4}
+}
+```
+
+Each delivery calls `inspect_channel`, which peeks twice, and then sends once. The outer function makes two deliveries. In tree mode, named rules automatically follow acyclic local helpers. An unavailable helper body, recursion, ambiguous method identities or unsupported MIR can prevent certification. No source annotation is needed.
+
+The generator proposes helper costs and maps the requested path to a trait ID and slot. AnTT checks the following claims.
+
+* **Resolution.** `lookup_prices` follows Rattle's `method_of` through the witness, generic instantiation, method table and trait check. `resolve` handles both method references and direct calls. Every successful lookup must charge the same amount as the selected slot. A method entry cannot also be a helper to open.
+* **Helper bounds.** The proof checks every helper against its own `run_function` body. `linked` carries the result through the function prologue, argument and return checks and `Program.enter`. The generated `send_linked` theorem bounds a traversal that opens those helper bodies. The traversal permits arbitrary replies and finite prefixes.
+* **Machine steps.** The generated `send_machine` theorem quantifies over [Starts and Steps](../../../logic/semantics/machine/src/Machine.antt). For every finite run starting at this root, `measured` counts the selected requests on thread zero. The synthetic call that starts the thread is excluded. The stack invariant reserves the helper budget on entry and restores the caller's continuation with that allowance already spent. Entering a method charges its price once. Nested calls inside the handler do not count, including callbacks. Other threads may run and change memory. Their requests are outside this count.
+
+### Link conditions and scope
+
+For an arbitrary program, `Table` checks the implementation slots against runtime function prices. `Entries` requires that the root and helpers at the specified IDs have the checked bodies. Imported implementations can be assigned prices by the caller through `external`, subject to the same table condition.
+
+For a concrete check, regenerate the IR with the current requests binary, then run
+
+```bash
+python3 "$dir/certify.py" --tree --local-link out.ir "$dir/tests/tree.json" > TreeBudget.antt
+```
+
+This adds a local program built with Rattle's `link` from the extracted function, type and impl lists and their compiler-generated definitions. `send_local_machine` checks the table and entry conditions for this fragment. The fragment omits imported bodies, statics, thread locals and system call implementations. It requires local implementation metadata. The name-to-ID extraction and completeness of the fragment relative to a final build still need independent validation. A missing witness can fault, so the regression test separately proves that the example witness resolves both methods to their intended IDs.
+
+All these claims are upper bounds. They allow early termination, failed lookup and faults. They establish neither fault freedom nor that the maximum is attainable. Keep the ordinary verification steps. The scalar retry and branch projections still have separate semantics.
+
+The abstract machine theorem measures internal steps. The native backend's observable system call traces do not preserve internal function identities. Carrying this property to an executable would require an additional observation or refinement argument. A count of CPU call instructions is a different property.

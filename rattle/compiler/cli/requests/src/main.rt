@@ -57,6 +57,19 @@ fn run(words: &[String]) -> Result<(), String> {
         }
     }
     for batch in &batches {
+        for decl in batch.declarations() {
+            if let Declaration::Type(_) = decl.item().get() {
+                out.push_str(&format!("local_type\t{}\t{}\n", decl.id().to_bits(), decl.name().as_str()));
+            }
+            if let Declaration::Impl(t) = decl.item().get() {
+                out.push_str(&format!("local_impl\t{}\t{}", decl.id().to_bits(), decl.name().as_str()));
+                // A default method may be defined outside this crate.
+                for m in t.methods {
+                    out.push_str(&format!("\t{}", m.function.to_bits()));
+                }
+                out.push_str("\n");
+            }
+        }
         for f in batch.functions() {
             let caller = f.id().to_bits();
             out.push_str(&format!("fn\t{caller}\t{}\n", f.name().as_str()));

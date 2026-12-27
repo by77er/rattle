@@ -1,6 +1,42 @@
 {
-  "once": {"root":"retry::once","operation":"*","maximum":1},
-  "twice": {"root":"retry::twice","operation":"*","maximum":2},
-  "gated": {"root":"retry::gated","operation":"*","maximum":1},
-  "harmless": {"root":"retry::harmless","operation":"*","maximum":0}
+  "once": {
+    "root": "retry::once",
+    "operation": "*",
+    "maximum": 1
+  },
+  "twice": {
+    "root": "retry::twice",
+    "operation": "*",
+    "maximum": 2
+  },
+  "gated": {
+    "root": "retry::gated",
+    "operation": "*",
+    "maximum": 1
+  },
+  "harmless": {
+    "root": "retry::harmless",
+    "operation": "*",
+    "maximum": 0
+  },
+  "send": {
+    "root": "retry::repeat_delivery",
+    "operation": "retry::Channel::send",
+    "maximum": 2
+  },
+  "read": {
+    "root": "retry::repeat_delivery",
+    "operation": "retry::Channel::peek",
+    "maximum": 4
+  },
+  "direct": {
+    "root": "retry::concrete",
+    "operation": "retry::Channel::send",
+    "maximum": 1
+  },
+  "silent": {
+    "root": "retry::inspect_channel",
+    "operation": "retry::Channel::send",
+    "maximum": 0
+  }
 }

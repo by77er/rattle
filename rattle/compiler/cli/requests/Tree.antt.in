@@ -1,256 +1,888 @@
 -- SPDX-License-Identifier: Apache-2.0
--- Direct invocation bounds on Rattle's own denotation.
+-- Direct and linked invocation bounds on Rattle's own denotation.
 from RattleGenerated.Prelude use ThisTarget, ⊤
 mod TreeBudget ⦃this_target : ThisTarget⦄ where
 use Rattle.CRATENAME.crate.src
+from RattleGuarantees.Crates use CrateCode, with_id, link
+from RattleLanguage.Target use Target
+from RattleLanguage.Limits use CompilationConfig
 from Prim.Native.Nat use max, suc, zero, ℕ, ◌+◌, ◌≤◌
 from RattleDenotation.Operations use Op, Call, Invocation, Builtin, BuiltinAnswer, Room, reserve, call as invoke, abort
 from RattleTrees.Node use Node, ret, fault, choose, op, graft, ◌⊕◌
 from RattleTrees.Tree use Tree, root, node, pure, trigger, ◌>>=◌
-from RattleTrees.Proofs.Tree use root-node, root-bind
+from RattleTrees.Proofs.Tree use pure-bind, root-node, root-bind
+from native.Bool use eqb, eqb-eq-true_iff
+from std.Path use ◌≡◌, refl
 from std.Logic use inl, inr
 from std.Option use Option, some, none
 from RattleLanguage.Options use bind, traverse, only_if, is_some
-from RattleDenotation.Tables use late_method
+from RattleDenotation.Tables use builds_tables, late_method
 from native.Nat use le-max_left, le-max_right
 from native.List use get_elem?
-from RattleDenotation.Operations use for_tables
-from std.List use List
+from RattleDenotation.Operations use for_tables, for_frame
+from std.List use List, [], ◌∷◌, ◌++◌
 from std.Bool use Bool, true, false, cond
-from RattleLanguage.Value use Value, ptr, unit, has_nan
-from RattleLanguage.Syntax use Operand, load, store, deref, address_of, FunctionRef, type_overflow, Function, Statement, Ty, Body, skip, call, assign, operand, return, local_types, ◌⨾◌
+from RattleLanguage.Value use Callee, Value, ptr, unit, has_nan
+from RattleLanguage.Syntax use field_of, Impl, function, method, indirect, indirect_c, Operand, load, store, deref, address_of, FunctionRef, type_overflow, Function, Statement, Ty, Body, skip, call, assign, operand, return, local_types, ◌⨾◌
 from RattleLanguage.Layout use Layout, layout_of
-from RattleLanguage.Types use Concrete
+from RattleLanguage.Layout use shape_of
+from RattleLanguage.Types use variants_of, Environment, Concrete, Declarations, no_args, witness_of, from_args, lookup, instantiate
 from RattleLanguage.MemoryOp use load as mem_load, store as mem_store
 from RattleDenotation.Operations use on_memory
 from RattleTrees.Node use ω
+from RattleDenotation.Program use Program, enter
+from RattleMachine.Thread use new_thread, Thread, ThreadStep, Caller, Computation, at_node, calls, returns, reserves, chooses
+from RattleMachine.Statics use initial_memory
+from RattleMemory.Result use Result, done, impossible, undefined
+from RattleMemory.Memory use Memory
+from RattleMachine.World use World
+from RattleMachine.Machine use Starts, start, State, StepBy, Step, Steps, no_steps, first_step, schedules, pauses, wakes_up, running, halted, stopped, moves, halts, performs as acts, violates, calls_platform, misuses_platform, exhausts, cleans_up, spawns, spawn_fails
+from RattleDenotation.Operations use system_call, await_reply, on_world, spawn
+from native.List use set
+from std.Path use subst, sym, ◌∙◌
+from std.Option use some-injective, none-ne-some
 from RattleDenotation.Context use Context, Action, performs, with_layout, as_pointer, gives, concrete, as_bool, have_types
-from RattleDenotation.Expressions use Locals, holds_of, read, read_callee, callee_too_deep
-from RattleDenotation.Denotation use run_body, run_function, run_statement, Flow, or_fault, reserving, and_then, finish_with, normally, exiting, returning, aborting, run_action, write, returned_value, choose_nans
+from RattleDenotation.Expressions use offset_by, method_of, read_generic, read_known, Locals, holds_of, read, read_callee, callee_too_deep
+from RattleDenotation.Denotation use context_of, check_result, goes_on, denotation, run_body, run_function, run_statement, Flow, or_fault, reserving, and_then, finish_with, normally, exiting, returning, aborting, run_action, write, returned_value, choose_nans
 
 abbrev pub T : Type 0 → Type 0
 T A = Tree (Op ⊕ Call) A
 
--- Observe the call before inspecting its continuation. All answers to
--- builtins and choices are possible. A fault ends this prefix.
-mod _ {A : Type 0} where
-  abbrev pub view : (ℕ → T A → Type 0) → ℕ → ℕ → Node (Op ⊕ Call) A (T A) → Type 0
-  view next n cap (ret _) = ⊤
-  view next n cap fault = ⊤
-  view next n cap (choose _ k) = (x : _) → next n (k x)
-  view next n cap (op (inl o) k) = (x : BuiltinAnswer o) → next n (k x)
-  view next n cap (op (inr _) k) = (suc n ≤ cap) × ((x : Value) → next (suc n) (k x))
+-- Runtime nodes carry the resolved function ID. The front end sees
+-- either that ID or a trait and slot. Keep their prices distinct.
+pub record Rates : Type 0 where
+  pub direct : ℕ → ℕ
+  pub slot : ℕ → ℕ → ℕ
+  pub indirect_cost : ℕ
 
-  abbrev pub prefix : ℕ → ℕ → ℕ → T A → Type 0
-  prefix zero cap n t = ⊤
-  prefix (suc d) cap n t = view (prefix d cap) n cap (root t)
+abbrev pub every : Rates
+every = record { direct = λ _. 1; slot = λ _ _. 1; indirect_cost = 1 }
 
-  abbrev pub Bound : T A → ℕ → Type 0
-  Bound t cost = (n cap : ℕ) → n + cost ≤ cap → (d : ℕ) → prefix d cap n t
+abbrev pub slot_price : ℕ → ℕ → ℕ → ℕ → ℕ
+slot_price trait slot t i = cond (eqb trait t) (cond (eqb slot i) 1 0) 0
 
-  pub free : (x : A) → Bound (pure x) 0
-  free x n c le zero = record {}
-  free x n c le (suc d) = rw (root-node (ret x)) record {}
+abbrev pub method_ok : (Callee → Type 0) → Option Callee → Type 0
+method_ok p none = ⊤
+method_ok p (some c) = p c
 
-  pub optional : (x : Option A) → Bound (or_fault x) 0
-  optional (some x) = free x
-  optional none = λ n c le. elim [ zero ↦ record {} | suc d ↦ rw (root-node fault) record {} ]
+pub through : {A : Type 0} (x : Option A) (f : A → Option Callee) (p : Callee → Type 0)
+    → ((a : A) → method_ok p (f a)) → method_ok p (bind x f)
+through none f p h = record {}
+through (some a) f p h = h a
 
--- At any return from the first tree, at most mid calls have been spent.
--- The continuation may use the remaining allowance from that point.
-mod _ {A B : Type 0} (k : A → T B) (extra : ℕ) (good : (x : A) → Bound (k x) extra) where
-  pub chain : (d mid cap n : ℕ) → n ≤ mid → mid + extra ≤ cap → (t : T A)
-      → prefix d mid n t → prefix d cap n (t >>= k)
-  chain zero mid cap n le room t p = record {}
-  chain (suc d) mid cap n le room t p = rw (root-bind t k) (go (root t) (λ i h. chain d mid cap i h room) p)
+mod _ (rates : Rates) where
+  abbrev pub price : FunctionRef → ℕ
+  price (function id _) = rates.direct id
+  price (method _ trait index _) = rates.slot trait index
+  price _ = rates.indirect_cost
+
+  abbrev pub weight : Invocation → ℕ
+  weight (invoke callee _ _) = rates.direct callee.id
+
+  abbrev pub Matches : Declarations → Type 0
+  Matches decl = (w : Concrete) (t i : ℕ) (more : List Concrete) →
+      method_ok (λ c. rates.direct c.id ≡ rates.slot t i) (method_of decl w t i more)
+
+  abbrev pub Allowed : FunctionRef → Type 0
+  Allowed (function _ _) = ⊤
+  Allowed (method _ _ _ _) = ⊤
+  Allowed _ = (id : ℕ) → rates.direct id ≡ rates.indirect_cost
+
+  pub pointer_ok : (x : Option Callee) → ((id : ℕ) → rates.direct id ≡ rates.indirect_cost)
+      → method_ok (λ c. rates.direct c.id ≡ rates.indirect_cost) x
+  pointer_ok none h = record {}
+  pointer_ok (some c) h = h c.id
+
+  pub resolve : (ctx : Context) → Matches ctx.declarations → (ls : Locals) (ref : FunctionRef) → Allowed ref
+      → method_ok (λ c. rates.direct c.id ≡ price ref) (read_callee ctx ls ref)
+  resolve ctx agree ls (function id args) ok =
+      through (traverse (read_known ctx ls) args) (λ xs. some (record { id = id; generic_args = xs }))
+        (λ c. rates.direct c.id ≡ rates.direct id) (λ _. refl)
+  resolve ctx agree ls (method src trait index args) ok =
+      through (read_generic ctx ls src) _ (λ c. rates.direct c.id ≡ rates.slot trait index) λ w.
+        through (traverse (read_known ctx ls) args) _ (λ c. rates.direct c.id ≡ rates.slot trait index)
+          (agree w trait index)
+  resolve ctx agree ls (indirect v) ok = pointer_ok _ ok
+  resolve ctx agree ls (indirect_c v) ok = pointer_ok _ ok
+
+  -- Observe the call before inspecting its continuation. All answers to
+  -- builtins and choices are possible. A fault ends this prefix.
+  mod _ {A : Type 0} where
+    abbrev pub view : (ℕ → T A → Type 0) → ℕ → ℕ → Node (Op ⊕ Call) A (T A) → Type 0
+    view next n cap (ret _) = ⊤
+    view next n cap fault = ⊤
+    view next n cap (choose _ k) = (x : _) → next n (k x)
+    view next n cap (op (inl o) k) = (x : BuiltinAnswer o) → next n (k x)
+    view next n cap (op (inr i) k) = (n + weight i ≤ cap) × ((x : Value) → next (n + weight i) (k x))
+
+    abbrev pub prefix : ℕ → ℕ → ℕ → T A → Type 0
+    prefix zero cap n t = ⊤
+    prefix (suc d) cap n t = view (prefix d cap) n cap (root t)
+
+    abbrev pub Bound : T A → ℕ → Type 0
+    Bound t cost = (n cap : ℕ) → n + cost ≤ cap → (d : ℕ) → prefix d cap n t
+
+    pub free : (x : A) → Bound (pure x) 0
+    free x n c le zero = record {}
+    free x n c le (suc d) = rw (root-node (ret x)) record {}
+
+    pub optional : (x : Option A) → Bound (or_fault x) 0
+    optional (some x) = free x
+    optional none = λ n c le. elim [ zero ↦ record {} | suc d ↦ rw (root-node fault) record {} ]
+
+  -- At any return from the first tree, at most mid calls have been spent.
+  -- The continuation may use the remaining allowance from that point.
+  mod _ {A B : Type 0} (k : A → T B) (extra : ℕ) (good : (x : A) → Bound (k x) extra) where
+    pub chain : (d mid cap n : ℕ) → n ≤ mid → mid + extra ≤ cap → (t : T A)
+        → prefix d mid n t → prefix d cap n (t >>= k)
+    chain zero mid cap n le room t p = record {}
+    chain (suc d) mid cap n le room t p = rw (root-bind t k) (go (root t) (λ i h. chain d mid cap i h room) p)
+      where
+        go : (r : Node (Op ⊕ Call) A (T A)) → ((i : ℕ) → i ≤ mid → (u : T A) → prefix d mid i u → prefix d cap i (u >>= k)) → view (prefix d mid) n mid r
+            → view (prefix d cap) n cap (graft (λ x. root (k x)) (λ u. u >>= k) r)
+        go (ret x) ih v = good x n cap grind (suc d)
+        go fault ih v = record {}
+        go (choose a next) ih v = λ x. ih n le (next x) (v x)
+        go (op (inl o) next) ih v = λ x. ih n le (next x) (v x)
+        go (op (inr o) next) ih v =
+            (grind, λ x. ih (n + weight o) v.0 (next x) (v.1 x))
+
+  pub combine : {A B : Type 0} (a b : ℕ) (t : T A) (k : A → T B)
+      → Bound t a → ((x : A) → Bound (k x) b) → Bound (t >>= k) (a + b)
+  combine a b t k p q n c le d = chain k b q d (n + a) c n grind grind t (p n (n + a) grind d)
+
+  pub widen : {A : Type 0} {a b : ℕ} {t : T A} → a ≤ b → Bound t a → Bound t b
+  widen le p n c room = p n c grind
+
+  pub request : (i : Invocation) → Bound (trigger (inr i)) (weight i)
+  request i n c le zero = record {}
+  request i n c le (suc d) = rw (root-node (op (inr i) pure))
+      (grind, λ x. free x (n + weight i) c grind d)
+
+  pub tables : {A : Type 0} (flag : Bool) (t : T A) (a : ℕ) → Bound t a → Bound (reserving flag for_tables t) a
+  tables false t a p n c le d = p n c le d
+  tables true t a p n c le zero = record {}
+  tables true t a p n c le (suc d) = rw (root-node (op (inl (reserve for_tables)) (λ _. t)))
+      (λ _. p n c le d)
+
+  -- The continuation runs only on a successful lookup. Its proof can use
+  -- the equality for that particular callee, including a dynamic witness.
+  pub resolved_bind : {B : Type 0} (deep : Bool) (x : Option Callee) (a : ℕ) (k : Callee → T B)
+      → method_ok (λ c. rates.direct c.id ≡ a) x
+      → ((c : Callee) → rates.direct c.id ≡ a → Bound (k c) a)
+      → Bound (cond deep (aborting type_overflow) (or_fault x) >>= k) a
+  resolved_bind true x a k ok h n c le zero = record {}
+  resolved_bind true x a k ok h n c le (suc d) =
+      rw (root-bind (aborting type_overflow) k, root-node (op (inl (abort type_overflow)) absurd)) (λ z. absurd z)
+  resolved_bind false none a k ok h n c le zero = record {}
+  resolved_bind false none a k ok h n c le (suc d) = rw (root-bind (node fault) k, root-node fault) record {}
+  resolved_bind false (some x) a k ok h n c le d = rw (pure-bind x k) (h x ok n c le d)
+
+  pub copied : (v : Option Value) → Bound (run_action (bind v gives)) 0
+  copied none = optional none
+  copied (some x) = free x
+
+  mod _ (ctx : Context) (tys : List Ty) (ls : Locals) where
+    pub finish : (d : ℕ) (v : Value) → Bound (finish_with ctx tys ls d v) 0
+    finish d v = optional (bind (write ctx tys ls d v) λ changed. some (normally changed))
+
+    pub one_call : (d : ℕ) (ref : FunctionRef) (args : List Operand)
+        → Matches ctx.declarations → Allowed ref
+        → Bound (run_statement ctx tys (call d ref args) ls) (price ref)
+    one_call d ref args agree allowed =
+        resolved_bind (callee_too_deep ctx ls ref) (read_callee ctx ls ref) (price ref) _
+          (resolve ctx agree ls ref allowed) λ callee e.
+        widen {a = 0 + (0 + (rates.direct callee.id + 0))} grind
+          (combine 0 (0 + (rates.direct callee.id + 0)) _ _ (optional (traverse (read ctx ls) args)) λ values.
+            combine 0 (rates.direct callee.id + 0) _ _ (optional (bind (get_elem? tys d) (concrete ctx))) λ result.
+            combine (rates.direct callee.id) 0 _ _ (request (invoke callee values result)) (finish d))
+
+    pub copy_value : (d : ℕ) (v : Operand)
+        → Bound (run_statement ctx tys (assign d (operand v)) ls) 0
+    copy_value d v = combine 0 0 _ _ (copied (read ctx ls v)) (finish d)
+
+  abbrev pub BodyLimit : Body → ℕ → Type 0
+  BodyLimit b cost = (ctx : Context) (tys : List Ty) (ls : Locals) → Matches ctx.declarations → Bound (run_body ctx tys b ls) cost
+
+  abbrev pub StepLimit : Statement → ℕ → Type 0
+  StepLimit st cost = (ctx : Context) (tys : List Ty) (ls : Locals) → Matches ctx.declarations → Bound (run_statement ctx tys st ls) cost
+
+  pub resume_body : (ctx : Context) (tys : List Ty) (rest : Body) (cost : ℕ) → BodyLimit rest cost
+      → Matches ctx.declarations → (f : Flow) → Bound (and_then (run_body ctx tys rest) f) cost
+  resume_body ctx tys rest cost ok agree (normally ls) = ok ctx tys ls agree
+  resume_body ctx tys rest cost ok agree (returning x) = widen {a = 0} grind (free (returning x))
+  resume_body ctx tys rest cost ok agree (exiting d ls) = widen {a = 0} grind (free (exiting d ls))
+
+  pub sequence : (st : Statement) (rest : Body) (a b : ℕ)
+      → StepLimit st a → BodyLimit rest b → BodyLimit (st ⨾ rest) (a + b)
+  sequence st rest a b first later ctx tys ls agree =
+      combine a b _ _ (tables (is_some (late_method st)) _ a (first ctx tys ls agree))
+        (resume_body ctx tys rest b later agree)
+
+  pub branch : (test : Operand) (taken other : Body) (a b : ℕ)
+      → BodyLimit taken a → BodyLimit other b → StepLimit (Statement.cond test taken other) (max a b)
+  branch test taken other a b left right ctx tys ls agree =
+      widen {a = 0 + max a b} grind
+        (combine 0 (max a b) _ _ (optional (bind (read ctx ls test) as_bool)) pick)
     where
-      go : (r : Node (Op ⊕ Call) A (T A)) → ((i : ℕ) → i ≤ mid → (u : T A) → prefix d mid i u → prefix d cap i (u >>= k)) → view (prefix d mid) n mid r
-          → view (prefix d cap) n cap (graft (λ x. root (k x)) (λ u. u >>= k) r)
-      go (ret x) ih v = good x n cap grind (suc d)
-      go fault ih v = record {}
-      go (choose a next) ih v = λ x. ih n le (next x) (v x)
-      go (op (inl o) next) ih v = λ x. ih n le (next x) (v x)
-      go (op (inr o) next) ih v =
-          (grind, λ x. ih (suc n) v.0 (next x) (v.1 x))
+      pick : (bit : Bool) → Bound (cond bit (run_body ctx tys taken ls) (run_body ctx tys other ls)) (max a b)
+      pick true = widen (le-max_left a b) (left ctx tys ls agree)
+      pick false = widen (le-max_right a b) (right ctx tys ls agree)
 
-pub combine : {A B : Type 0} (a b : ℕ) (t : T A) (k : A → T B)
-    → Bound t a → ((x : A) → Bound (k x) b) → Bound (t >>= k) (a + b)
-combine a b t k p q n c le d = chain k b q d (n + a) c n grind grind t (p n (n + a) grind d)
+  -- Carry the cost together with its proof. Unsupported syntax and
+  -- exhausted inspection fuel require a proof of bottom, even at zero cost.
+  pub record Report (b : Body) : Type 1 where
+    pub cost : ℕ
+    pub supported : Type 0
+    pub sound : supported → BodyLimit b cost
 
-pub widen : {A : Type 0} {a b : ℕ} {t : T A} → a ≤ b → Bound t a → Bound t b
-widen le p n c room = p n c grind
+  abbrev pub prepend : (st : Statement) (b : Body) (a : ℕ) → StepLimit st a → Report b → Report (st ⨾ b)
+  prepend st b a first rest = record {
+      cost = a + rest.cost;
+      supported = rest.supported;
+      sound = λ h. sequence st b a rest.cost first (rest.sound h);
+  }
 
-pub request : (i : Invocation) → Bound (trigger (inr i)) 1
-request i n c le zero = record {}
-request i n c le (suc d) = rw (root-node (op (inr i) pure))
-    (grind, λ x. free x (suc n) c grind d)
+  pub via : {A : Type 0} (x : Option A) (k : A → Option Action)
+      → ((a : A) → Bound (run_action (k a)) 0)
+      → Bound (run_action (bind x k)) 0
+  via none k good = optional none
+  via (some x) k good = good x
 
-pub tables : {A : Type 0} (flag : Bool) (t : T A) (a : ℕ) → Bound t a → Bound (reserving flag for_tables t) a
-tables false t a p n c le d = p n c le d
-tables true t a p n c le zero = record {}
-tables true t a p n c le (suc d) = rw (root-node (op (inl (reserve for_tables)) (λ _. t)))
-    (λ _. p n c le d)
+  pub address : (d : ℕ) (v : Operand) (ty : Ty)
+      → StepLimit (assign d (address_of (deref v ty))) 0
+  address d v ty ctx tys ls _ =
+      combine 0 0 _ _
+        (via (bind (read ctx ls v) as_pointer) _ λ pointer.
+          via (concrete ctx ty) (λ _. gives (ptr pointer)) λ _. free (ptr pointer))
+        (finish ctx tys ls d)
 
-pub overflow : {A : Type 0} (flag : Bool) (x : Option A)
-    → Bound (cond flag (aborting type_overflow) (or_fault x)) 0
-overflow false x n c le d = optional x n c le d
-overflow true x n c le zero = record {}
-overflow true x n c le (suc d) = rw (root-node (op (inl (abort type_overflow)) absurd)) (λ z. absurd z)
+  -- All memory replies are possible. Memory operations do not spend calls.
+  pub builtin : (o : Builtin) (k : BuiltinAnswer o → Option Value)
+      → Bound (run_action (performs o k)) 0
+  builtin o k n c le zero = record {}
+  builtin o k n c le (suc d) = rw (root-node (op (inl o) (λ x. or_fault (k x))))
+      (λ x. optional (k x) n c le d)
 
-pub copied : (v : Option Value) → Bound (run_action (bind v gives)) 0
-copied none = optional none
-copied (some x) = free x
+  pub layout_step : (l : Option Layout) (k : Layout → Option Action)
+      → ((y : Layout) → Bound (run_action (k y)) 0)
+      → Bound (run_action (elim l [ some y ↦ k y | none ↦ performs (abort type_overflow) absurd ])) 0
+  layout_step (some x) k h = h x
+  layout_step none k h = builtin (abort type_overflow) absurd
 
-mod _ (ctx : Context) (tys : List Ty) (ls : Locals) where
-  pub finish : (d : ℕ) (v : Value) → Bound (finish_with ctx tys ls d v) 0
-  finish d v = optional (bind (write ctx tys ls d v) λ changed. some (normally changed))
-
-  pub one_call : (d : ℕ) (ref : FunctionRef) (args : List Operand)
-      → Bound (run_statement ctx tys (call d ref args) ls) 1
-  one_call d ref args =
-      combine 0 1 _ _ (overflow (callee_too_deep ctx ls ref) (read_callee ctx ls ref)) λ callee.
-      combine 0 1 _ _ (optional (traverse (read ctx ls) args)) λ values.
-      combine 0 1 _ _ (optional (bind (get_elem? tys d) (concrete ctx))) λ result.
-      combine 1 0 _ _ (request (invoke callee values result)) (finish d)
-
-  pub copy_value : (d : ℕ) (v : Operand)
-      → Bound (run_statement ctx tys (assign d (operand v)) ls) 0
-  copy_value d v = combine 0 0 _ _ (copied (read ctx ls v)) (finish d)
-
-abbrev pub BodyLimit : Body → ℕ → Type 0
-BodyLimit b cost = (ctx : Context) (tys : List Ty) (ls : Locals) → Bound (run_body ctx tys b ls) cost
-
-abbrev pub StepLimit : Statement → ℕ → Type 0
-StepLimit st cost = (ctx : Context) (tys : List Ty) (ls : Locals) → Bound (run_statement ctx tys st ls) cost
-
-pub resume_body : (ctx : Context) (tys : List Ty) (rest : Body) (cost : ℕ) → BodyLimit rest cost
-    → (f : Flow) → Bound (and_then (run_body ctx tys rest) f) cost
-resume_body ctx tys rest cost ok (normally ls) = ok ctx tys ls
-resume_body ctx tys rest cost ok (returning x) = widen {a = 0} grind (free (returning x))
-resume_body ctx tys rest cost ok (exiting d ls) = widen {a = 0} grind (free (exiting d ls))
-
-pub sequence : (st : Statement) (rest : Body) (a b : ℕ)
-    → StepLimit st a → BodyLimit rest b → BodyLimit (st ⨾ rest) (a + b)
-sequence st rest a b first later ctx tys ls =
-    combine a b _ _ (tables (is_some (late_method st)) _ a (first ctx tys ls))
-      (resume_body ctx tys rest b later)
-
-pub branch : (test : Operand) (taken other : Body) (a b : ℕ)
-    → BodyLimit taken a → BodyLimit other b → StepLimit (Statement.cond test taken other) (max a b)
-branch test taken other a b left right ctx tys ls =
-    widen {a = 0 + max a b} grind
-      (combine 0 (max a b) _ _ (optional (bind (read ctx ls test) as_bool)) pick)
-  where
-    pick : (bit : Bool) → Bound (cond bit (run_body ctx tys taken ls) (run_body ctx tys other ls)) (max a b)
-    pick true = widen (le-max_left a b) (left ctx tys ls)
-    pick false = widen (le-max_right a b) (right ctx tys ls)
-
--- Carry the cost together with its proof. Unsupported syntax and
--- exhausted inspection fuel require a proof of bottom, even at zero cost.
-pub record Report (b : Body) : Type 1 where
-  pub cost : ℕ
-  pub supported : Type 0
-  pub sound : supported → BodyLimit b cost
-
-abbrev pub prepend : (st : Statement) (b : Body) (a : ℕ) → StepLimit st a → Report b → Report (st ⨾ b)
-prepend st b a first rest = record {
-    cost = a + rest.cost;
-    supported = rest.supported;
-    sound = λ h. sequence st b a rest.cost first (rest.sound h);
-}
-
-pub via : {A : Type 0} (x : Option A) (k : A → Option Action)
-    → ((a : A) → Bound (run_action (k a)) 0)
-    → Bound (run_action (bind x k)) 0
-via none k good = optional none
-via (some x) k good = good x
-
-pub address : (d : ℕ) (v : Operand) (ty : Ty)
-    → StepLimit (assign d (address_of (deref v ty))) 0
-address d v ty ctx tys ls =
-    combine 0 0 _ _
-      (via (bind (read ctx ls v) as_pointer) _ λ pointer.
-        via (concrete ctx ty) (λ _. gives (ptr pointer)) λ _. free (ptr pointer))
-      (finish ctx tys ls d)
-
--- All memory replies are possible. Memory operations do not spend calls.
-pub builtin : (o : Builtin) (k : BuiltinAnswer o → Option Value)
-    → Bound (run_action (performs o k)) 0
-builtin o k n c le zero = record {}
-builtin o k n c le (suc d) = rw (root-node (op (inl o) (λ x. or_fault (k x))))
-    (λ x. optional (k x) n c le d)
-
-pub layout_step : (l : Option Layout) (k : Layout → Option Action)
-    → ((y : Layout) → Bound (run_action (k y)) 0)
-    → Bound (run_action (elim l [ some y ↦ k y | none ↦ performs (abort type_overflow) absurd ])) 0
-layout_step (some x) k h = h x
-layout_step none k h = builtin (abort type_overflow) absurd
-
-pub reading : (d : ℕ) (v : Operand) (ty : Ty) → StepLimit (assign d (load (deref v ty))) 0
-reading d v ty ctx tys ls =
-    combine 0 0 _ _
-      (via (bind (read ctx ls v) as_pointer) _ λ pointer.
-        via (concrete ctx ty) _ λ own.
-          layout_step (layout_of ctx.declarations own)
-            (λ layout. performs (on_memory (mem_load pointer layout.size layout.align)) layout.decode)
-            (λ layout. builtin (on_memory (mem_load pointer layout.size layout.align)) layout.decode))
-      (finish ctx tys ls d)
-
-pub bits : (flag : Bool) → Bound (cond flag (node (choose ω pure)) (pure 0)) 0
-bits false n c le d = free 0 n c le d
-bits true n c le zero = record {}
-bits true n c le (suc d) = rw (root-node (choose ω pure)) (λ x. free x n c le d)
-
-pub writing : (v : Operand) (ty : Ty) (x : Operand) → StepLimit (store (deref v ty) x) 0
-writing v ty x ctx tys ls =
-    combine 0 0 (choose_nans (read ctx ls x)) _ (bits (holds_of (read ctx ls x) has_nan)) λ nans.
+  -- Borrowing a field checks layout and computes an offset, without
+  -- dispatching to a user function. Failed checks may fault or abort.
+  pub field_address : (d : ℕ) (v : Operand) (ty : Ty) (variant index : ℕ)
+      → StepLimit (assign d (address_of (field_of (deref v ty) variant index))) 0
+  field_address d v ty variant index ctx tys ls _ =
       combine 0 0 _ _
         (via (bind (read ctx ls v) as_pointer) _ λ pointer.
           via (concrete ctx ty) _ λ own.
-            layout_step (layout_of ctx.declarations own) _ λ layout.
-              via (bind (read ctx ls x) (layout.encode nans)) _ λ bytes.
-                builtin (on_memory (mem_store pointer layout.size layout.align bytes)) (λ _. some unit))
-        (λ _. free (normally ls))
+            layout_step (layout_of ctx.declarations own) _ λ _.
+              via (shape_of ctx.declarations own) _ λ shape.
+                via (bind (get_elem? shape.variants variant) λ fields. get_elem? fields index) _ λ field.
+                  via (variants_of ctx.declarations own) _ λ variants.
+                    via (bind (get_elem? variants variant) λ types. get_elem? types index)
+                      (λ _. gives (ptr (offset_by pointer field.offset)))
+                      (λ _. free (ptr (offset_by pointer field.offset))))
+        (finish ctx tys ls d)
 
-abbrev pub inspect : ℕ → (b : Body) → Report b
-inspect zero b = record { cost = 0; supported = ⊥; sound = absurd }
-inspect (suc f) skip = record {
-    cost = 0; supported = ⊤; sound = λ _ _ _ ls. free (normally ls);
-}
-inspect (suc f) (call d ref args ⨾ b) =
-    prepend (call d ref args) b 1 (λ ctx tys ls. one_call ctx tys ls d ref args) (inspect f b)
-inspect (suc f) (assign d (operand v) ⨾ b) =
-    prepend (assign d (operand v)) b 0 (λ ctx tys ls. copy_value ctx tys ls d v) (inspect f b)
-inspect (suc f) (assign d (address_of (deref v ty)) ⨾ b) =
-    prepend (assign d (address_of (deref v ty))) b 0 (address d v ty) (inspect f b)
-inspect (suc f) (assign d (load (deref v ty)) ⨾ b) =
-    prepend (assign d (load (deref v ty))) b 0 (reading d v ty) (inspect f b)
-inspect (suc f) (store (deref v ty) x ⨾ b) =
-    prepend (store (deref v ty) x) b 0 (writing v ty x) (inspect f b)
-inspect (suc f) (return x ⨾ b) =
-    prepend (return x) b 0 (λ ctx tys ls. optional (bind (read ctx ls x) λ value. some (returning value))) (inspect f b)
-inspect (suc f) (Statement.cond test taken other ⨾ b) =
-    let l = inspect f taken in
-    let r = inspect f other in
-    let rest = inspect f b in
-    record {
-      cost = max l.cost r.cost + rest.cost;
-      supported = l.supported × (r.supported × rest.supported);
-      sound = λ h. sequence (Statement.cond test taken other) b (max l.cost r.cost) rest.cost
-        (branch test taken other l.cost r.cost (l.sound h.0) (r.sound h.1.0)) (rest.sound h.1.1);
-    }
-inspect (suc f) b = record { cost = 0; supported = ⊥; sound = absurd }
+  pub reading : (d : ℕ) (v : Operand) (ty : Ty) → StepLimit (assign d (load (deref v ty))) 0
+  reading d v ty ctx tys ls _ =
+      combine 0 0 _ _
+        (via (bind (read ctx ls v) as_pointer) _ λ pointer.
+          via (concrete ctx ty) _ λ own.
+            layout_step (layout_of ctx.declarations own)
+              (λ layout. performs (on_memory (mem_load pointer layout.size layout.align)) layout.decode)
+              (λ layout. builtin (on_memory (mem_load pointer layout.size layout.align)) layout.decode))
+        (finish ctx tys ls d)
+
+  pub bits : (flag : Bool) → Bound (cond flag (node (choose ω pure)) (pure 0)) 0
+  bits false n c le d = free 0 n c le d
+  bits true n c le zero = record {}
+  bits true n c le (suc d) = rw (root-node (choose ω pure)) (λ x. free x n c le d)
+
+  pub writing : (v : Operand) (ty : Ty) (x : Operand) → StepLimit (store (deref v ty) x) 0
+  writing v ty x ctx tys ls _ =
+      combine 0 0 (choose_nans (read ctx ls x)) _ (bits (holds_of (read ctx ls x) has_nan)) λ nans.
+        combine 0 0 _ _
+          (via (bind (read ctx ls v) as_pointer) _ λ pointer.
+            via (concrete ctx ty) _ λ own.
+              layout_step (layout_of ctx.declarations own) _ λ layout.
+                via (bind (read ctx ls x) (layout.encode nans)) _ λ bytes.
+                  builtin (on_memory (mem_store pointer layout.size layout.align bytes)) (λ _. some unit))
+          (λ _. free (normally ls))
+
+  abbrev pub inspect : ℕ → (b : Body) → Report b
+  inspect zero b = record { cost = 0; supported = ⊥; sound = absurd }
+  inspect (suc f) skip = record {
+      cost = 0; supported = ⊤; sound = λ _ _ _ ls _. free (normally ls);
+  }
+  inspect (suc f) (call d ref args ⨾ b) =
+      let rest = inspect f b in
+      record {
+        cost = price ref + rest.cost;
+        supported = Allowed ref × rest.supported;
+        sound = λ h. sequence (call d ref args) b (price ref) rest.cost
+          (λ ctx tys ls agree. one_call ctx tys ls d ref args agree h.0) (rest.sound h.1);
+      }
+  inspect (suc f) (assign d (operand v) ⨾ b) =
+      prepend (assign d (operand v)) b 0 (λ ctx tys ls _. copy_value ctx tys ls d v) (inspect f b)
+  inspect (suc f) (assign d (address_of (deref v ty)) ⨾ b) =
+      prepend (assign d (address_of (deref v ty))) b 0 (address d v ty) (inspect f b)
+  inspect (suc f) (assign d (address_of (field_of (deref v ty) variant index)) ⨾ b) =
+      prepend (assign d (address_of (field_of (deref v ty) variant index))) b 0
+        (field_address d v ty variant index) (inspect f b)
+  inspect (suc f) (assign d (load (deref v ty)) ⨾ b) =
+      prepend (assign d (load (deref v ty))) b 0 (reading d v ty) (inspect f b)
+  inspect (suc f) (store (deref v ty) x ⨾ b) =
+      prepend (store (deref v ty) x) b 0 (writing v ty x) (inspect f b)
+  inspect (suc f) (return x ⨾ b) =
+      prepend (return x) b 0 (λ ctx tys ls _. optional (bind (read ctx ls x) λ value. some (returning value))) (inspect f b)
+  inspect (suc f) (Statement.cond test taken other ⨾ b) =
+      let l = inspect f taken in
+      let r = inspect f other in
+      let rest = inspect f b in
+      record {
+        cost = max l.cost r.cost + rest.cost;
+        supported = l.supported × (r.supported × rest.supported);
+        sound = λ h. sequence (Statement.cond test taken other) b (max l.cost r.cost) rest.cost
+          (branch test taken other l.cost r.cost (l.sound h.0) (r.sound h.1.0)) (rest.sound h.1.1);
+      }
+  inspect (suc f) b = record { cost = 0; supported = ⊥; sound = absurd }
+
+  abbrev pub Checked : Function → ℕ → Type 0
+  Checked fn cap = (ctx : Context) (args : List Value) → Matches ctx.declarations → Bound (run_function ctx fn args) cap
+
+  pub certify_tree : (fn : Function) (cap : ℕ)
+      → (inspect 40 fn.body).supported × ((inspect 40 fn.body).cost ≤ cap)
+      → Checked fn cap
+  certify_tree fn cap h ctx args agree =
+      widen {a = 0 + ((inspect 40 fn.body).cost + 0)} grind
+        (combine 0 ((inspect 40 fn.body).cost + 0) _ _
+          (optional (only_if (have_types ctx args fn.parameters) (get_elem? args))) λ ls.
+          combine (inspect 40 fn.body).cost 0 _ _
+            ((inspect 40 fn.body).sound h.0 ctx (local_types fn) ls agree)
+            (λ flow. optional (returned_value ctx fn.result flow)))
+
+-- A sufficient link condition stated on raw implementation entries.
+abbrev pub all_some : {A : Type 0} → (A → Type 0) → Option A → Type 0
+all_some p none = ⊤
+all_some p (some a) = p a
+
+pub follow : {A : Type 0} (x : Option A) (f : A → Option Callee) (p : Callee → Type 0) (q : A → Type 0)
+    → all_some q x → ((a : A) → q a → method_ok p (f a)) → method_ok p (bind x f)
+follow none f p q h k = record {}
+follow (some a) f p q h k = k a h
+
+-- A linked plan opens only the listed helpers. Calls at all other IDs
+-- are terminal events, including dispatch to the handler implementation.
+abbrev pub Helpers : Type 0
+Helpers = List (ℕ × Function)
+
+abbrev pub Entries : Helpers → Program → Type 0
+Entries [] program = ⊤
+Entries (h ∷ rest) program = (program.functions h.0 ≡ some h.1) × Entries rest program
+
+abbrev pub Verified : Rates → Helpers → Type 0
+Verified rates [] = ⊤
+Verified rates (h ∷ rest) = Checked rates h.1 (rates.direct h.0) × Verified rates rest
+
+abbrev pub opens : Helpers → ℕ → Bool
+opens [] id = false
+opens (h ∷ rest) id = cond (eqb id h.0) true (opens rest id)
+
+-- A function ID cannot simultaneously be a helper to open and a
+-- method endpoint, even if their numeric costs happen to coincide.
+abbrev pub Endpoint : Rates → Helpers → ℕ → ℕ → ℕ → Type 0
+Endpoint rates hs t i id = (rates.direct id ≡ rates.slot t i) × (opens hs id ≡ false)
+
+mod _ (rates : Rates) (hs : Helpers) where
+  abbrev pub Rows : Impl → Type 0
+  Rows impl = (i : ℕ) → all_some (λ entry. Endpoint rates hs impl.trait i entry.0)
+      (get_elem? impl.methods i)
+
+  abbrev pub Table : Declarations → Type 0
+  Table decl = (id : ℕ) → all_some Rows (decl.impls id)
+
+  pub guarded : (ok : Bool) (callee : Callee) (a : ℕ)
+      → (ok ≡ true → rates.direct callee.id ≡ a)
+      → method_ok (λ c. rates.direct c.id ≡ a) (only_if ok callee)
+  guarded true callee a proof = proof refl
+  guarded false callee a proof = record {}
+
+  pub lookup_prices : (decl : Declarations) → Table decl → Matches rates decl
+  lookup_prices decl table (witness_of id args) t i more =
+      let p = λ (c : Callee). rates.direct c.id ≡ rates.slot t i in
+      follow (decl.impls id) _ p Rows (table id) λ impl rows.
+        through (instantiate decl impl.generics (from_args args)) _ p λ env.
+          follow (get_elem? impl.methods i) _ p
+            (λ entry. Endpoint rates hs impl.trait i entry.0) (rows i) λ entry rate.
+            through (traverse (lookup env) entry.1) _ p λ own.
+              guarded (eqb impl.trait t) (record { id = entry.0; generic_args = own ++ more })
+                (rates.slot t i) (λ test. rw (← (eqb-eq-true_iff impl.trait t).0 test) rate.0)
+  lookup_prices decl table other t i more = record {}
+
+mod _ (rates : Rates) where
+  pub run_checked : (fn : Function) (cap : ℕ) → Checked rates fn cap
+      → (decl : Declarations) → Matches rates decl → (gs : List Concrete) (args : List Value) (result : Concrete)
+      → Bound rates (denotation decl fn gs args result) cap
+  run_checked fn cap proof decl agree gs args result =
+      frame (tables rates (builds_tables fn) _ cap
+        (start (instantiate decl fn.generics gs)))
+    where
+      frame : {t : T Value} → Bound rates t cap → Bound rates (reserving true for_frame t) cap
+      frame {t} ok n c le zero = record {}
+      frame {t} ok n c le (suc d) =
+          rw (root-node (op (inl (reserve for_frame)) (λ _. t))) (λ _. ok n c le d)
+
+      run : (ctx : Context) → Matches rates ctx.declarations → (flag : Bool) →
+          Bound rates (cond flag (or_fault (check_result ctx fn result) >>= λ _. run_function ctx fn args)
+            (aborting type_overflow)) cap
+      run ctx h true n c le d = combine rates 0 cap _ _ (optional rates (check_result ctx fn result))
+          (λ _. proof ctx args h) n c grind d
+      run ctx h false n c le zero = record {}
+      run ctx h false n c le (suc d) =
+          rw (root-node (op (inl (abort type_overflow)) absurd)) (λ z. absurd z)
+
+      start : (env : Option Environment) → Bound rates
+          (or_fault (bind env λ e. some (record { declarations = decl; environment = e })) >>= λ ctx.
+            cond (goes_on ctx fn args result)
+              (or_fault (check_result ctx fn result) >>= λ _. run_function ctx fn args)
+              (aborting type_overflow)) cap
+      start none n c le zero = record {}
+      start none n c le (suc d) = rw (root-bind (node fault) _, root-node fault) record {}
+      start (some e) n c le d =
+          let ctx : Context = record { declarations = decl; environment = e } in
+          rw (pure-bind ctx _) (run ctx agree (goes_on ctx fn args result) n c le d)
+
+  pub linked : (program : Program) → Matches rates program.declarations
+      → (fn : Function) (cap : ℕ) → Checked rates fn cap
+      → (callee : Callee) → program.functions callee.id ≡ some fn
+      → (args : List Value) (result : Concrete)
+      → Bound rates (enter program (invoke callee args result)) cap
+  linked program agree fn cap proof callee binding args result =
+      rw binding (run_checked fn cap proof program.declarations agree callee.generic_args args result)
+
+abbrev pub Observe : Type 1
+Observe = ℕ → Type 0
+
+abbrev pub Visit : Type 1
+Visit = T Value → ℕ → Observe → Type 0
+
+mod _ (rates : Rates) (program : Program) where
+  pub helper_bound : (hs : Helpers) → Matches rates program.declarations
+      → Entries hs program → Verified rates hs → (c : Callee) → opens hs c.id ≡ true
+      → (args : List Value) (result : Concrete)
+      → Bound rates (enter program (invoke c args result)) (rates.direct c.id)
+  helper_bound [] agree entries proofs c test args result = absurd (grind_qf)
+  helper_bound (h ∷ rest) agree entries proofs c test args result =
+      decide (eqb c.id h.0) refl test (λ later. helper_bound rest agree entries.1 proofs.1 c later args result)
+    where
+      decide : (b : Bool) → eqb c.id h.0 ≡ b → cond b true (opens rest c.id) ≡ true
+          → (opens rest c.id ≡ true → Bound rates (enter program (invoke c args result)) (rates.direct c.id))
+          → Bound rates (enter program (invoke c args result)) (rates.direct c.id)
+      decide true e _ ih =
+          let same = (eqb-eq-true_iff c.id h.0).0 e in
+          widen rates {a = rates.direct h.0} (rw same grind)
+            (linked rates program agree h.1 (rates.direct h.0) proofs.0 c (rw same entries.0) args result)
+      decide false e later ih = ih later
+
+  mod _ (hs : Helpers) where
+    abbrev pub visit_call : Visit → Invocation → ℕ → Observe → Type 0
+    visit_call visit (invoke c args result) n k =
+        cond (opens hs c.id) (visit (enter program (invoke c args result)) n k)
+          (k (n + rates.direct c.id))
+
+    abbrev pub visit_node : Visit → Node (Op ⊕ Call) Value (T Value) → ℕ → Observe → Type 0
+    visit_node visit (ret _) n k = k n
+    visit_node visit fault n k = k n
+    visit_node visit (choose _ children) n k = (x : _) → visit (children x) n k
+    visit_node visit (op (inl o) children) n k = (x : BuiltinAnswer o) → visit (children x) n k
+    visit_node visit (op (inr i) children) n k =
+        visit_call visit i n (λ m. (x : Value) → visit (children x) m k)
+
+    abbrev pub walk : ℕ → Visit
+    walk zero t n k = k n
+    walk (suc d) t n k = visit_node (walk d) (root t) n k
+
+    abbrev pub Included : ℕ → Type 1
+    Included d = (t : T Value) (n m cap : ℕ) → m ≤ n → n ≤ cap
+        → prefix rates d cap n t → (k : Observe) → ((x : ℕ) → x ≤ cap → k x) → walk d t m k
+
+    mod _ (agree : Matches rates program.declarations) (entries : Entries hs program)
+          (proofs : Verified rates hs) where
+      pub descend : (d : ℕ) → Included d → (i : Invocation) (m : ℕ) (k : Observe)
+          → ((x : ℕ) → x ≤ m + weight rates i → k x) → visit_call (walk d) i m k
+      descend d ih (invoke c args result) m k next =
+          decide (opens hs c.id) refl
+        where
+          decide : (b : Bool) → opens hs c.id ≡ b →
+              cond b (walk d (enter program (invoke c args result)) m k) (k (m + rates.direct c.id))
+          decide false e = next _ grind
+          decide true e =
+              ih (enter program (invoke c args result)) m m (m + rates.direct c.id) grind grind
+                (helper_bound hs agree entries proofs c e args result m (m + rates.direct c.id) grind d)
+                k next
+
+      pub traverse_node : (d : ℕ) → Included d → (r : Node (Op ⊕ Call) Value (T Value))
+          → (n m cap : ℕ) → m ≤ n → n ≤ cap → view rates (prefix rates d cap) n cap r
+          → (k : Observe) → ((x : ℕ) → x ≤ cap → k x) → visit_node (walk d) r m k
+      traverse_node d ih (ret _) n m cap mn nc p k finish = finish m grind
+      traverse_node d ih fault n m cap mn nc p k finish = finish m grind
+      traverse_node d ih (choose _ children) n m cap mn nc p k finish =
+          λ x. ih (children x) n m cap mn nc (p x) k finish
+      traverse_node d ih (op (inl o) children) n m cap mn nc p k finish =
+          λ x. ih (children x) n m cap mn nc (p x) k finish
+      traverse_node d ih (op (inr i) children) n m cap mn nc p k finish =
+          descend d ih i m (λ a. (x : Value) → walk d (children x) a k)
+            (λ a le x. ih (children x) (n + weight rates i) a cap grind p.0 (p.1 x) k finish)
+
+      pub include_calls : (d : ℕ) → Included d
+      include_calls zero t n m cap mn nc p k finish = finish m grind
+      include_calls (suc d) t n m cap mn nc p k finish =
+          traverse_node d (include_calls d) (root t) n m cap mn nc p k finish
+
+-- Recover the original unconditional theorem for counting every call.
+pub unit_price : (x : Option Callee) → method_ok (λ _. suc zero ≡ suc zero) x
+unit_price none = record {}
+unit_price (some _) = refl
 
 abbrev pub FunctionLimit : Function → ℕ → Type 0
-FunctionLimit fn cap = (ctx : Context) (args : List Value) → Bound (run_function ctx fn args) cap
+FunctionLimit fn cap = (ctx : Context) (args : List Value) → Bound every (run_function ctx fn args) cap
 
 pub prove_function : (fn : Function) (cap : ℕ)
-    → (inspect 40 fn.body).supported × ((inspect 40 fn.body).cost ≤ cap)
+    → (inspect every 40 fn.body).supported × ((inspect every 40 fn.body).cost ≤ cap)
     → FunctionLimit fn cap
-prove_function fn cap h ctx args =
-    widen {a = 0 + ((inspect 40 fn.body).cost + 0)} grind
-      (combine 0 ((inspect 40 fn.body).cost + 0) _ _
-        (optional (only_if (have_types ctx args fn.parameters) (get_elem? args))) λ ls.
-        combine (inspect 40 fn.body).cost 0 _ _
-          ((inspect 40 fn.body).sound h.0 ctx (local_types fn) ls)
-          (λ flow. optional (returned_value ctx fn.result flow)))
+prove_function fn cap h ctx args = certify_tree every fn cap h ctx args
+    (λ w t i more. unit_price (method_of ctx.declarations w t i more))
+
+abbrev pub Expanded : Rates → Program → Helpers → ℕ → ℕ → Type 0
+Expanded rates program hs id cap =
+    (c : Callee) → c.id ≡ id → (args : List Value) (result : Concrete) (depth : ℕ) →
+       walk rates program hs depth (enter program (invoke c args result)) 0 (λ m. m ≤ cap)
+
+pub expand_checked : (rates : Rates) (program : Program) (hs : Helpers) (id : ℕ) (fn : Function) (cap : ℕ)
+    → Checked rates fn cap → Verified rates hs → Table rates hs program.declarations
+    → Entries ((id , fn) ∷ hs) program → Expanded rates program hs id cap
+expand_checked rates program hs id fn cap checked helpers table entries c same args result depth =
+    let ok = lookup_prices rates hs program.declarations table in
+    let tree = enter program (invoke c args result) in
+    let limit = linked rates program ok fn cap checked c (rw same entries.0) args result in
+    include_calls rates program hs ok entries.1 helpers depth tree 0 0 cap grind grind
+      (limit 0 cap grind depth) (λ n. n ≤ cap) (λ _ le. le)
+
+-- Discharge the universal table condition by checking a finite list
+-- of implementation rows, including all slots in each row.
+abbrev pub RowsFrom : Rates → Helpers → ℕ → ℕ → List (ℕ × List ℕ) → Type 0
+RowsFrom rates hs t i [] = ⊤
+RowsFrom rates hs t i (entry ∷ rest) =
+    Endpoint rates hs t i entry.0 × RowsFrom rates hs t (suc i) rest
+
+pub row_at : (rates : Rates) (hs : Helpers) (t i : ℕ) (xs : List (ℕ × List ℕ)) → RowsFrom rates hs t i xs
+    → (j : ℕ) → all_some (λ entry. Endpoint rates hs t (i + j) entry.0) (get_elem? xs j)
+row_at rates hs t i [] h zero = record {}
+row_at rates hs t i [] h (suc j) = record {}
+row_at rates hs t i (x ∷ xs) h zero = let e : i + 0 ≡ i = grind in rw e h.0
+row_at rates hs t i (x ∷ xs) h (suc j) = let e : i + suc j ≡ suc i + j = grind in rw e
+    (row_at rates hs t (suc i) xs h.1 j)
+
+abbrev pub ImplList : Type 0
+ImplList = List (ℕ × Impl)
+
+abbrev pub Prices : Rates → Helpers → ImplList → Type 0
+Prices rates hs [] = ⊤
+Prices rates hs (p ∷ rest) =
+    RowsFrom rates hs p.1.trait 0 p.1.methods × Prices rates hs rest
+
+pub priced_table : (rates : Rates) (hs : Helpers) (xs : ImplList) → Prices rates hs xs →
+    (id : ℕ) → all_some (Rows rates hs) (with_id xs id)
+priced_table rates hs [] prices id = record {}
+priced_table rates hs (p ∷ rest) prices id =
+    select (eqb p.0 id) (priced_table rates hs rest prices.1 id)
+  where
+    select : (bit : Bool) → all_some (Rows rates hs) (with_id rest id) →
+        all_some (Rows rates hs) (elim bit [ true ↦ some p.1 | false ↦ with_id rest id ])
+    select true later = λ j. let e : 0 + j ≡ j = grind in rw e at (row_at rates hs p.1.trait 0 p.1.methods prices.0 j)
+    select false later = later
+
+-- Account for a real call stack. While in a terminal handler we ignore
+-- nested requests and retain the checked caller until the matching return.
+abbrev pub Head : Type 0
+Head = Node (Op ⊕ Call) Value Computation
+
+mod _ (rates : Rates) (cap : ℕ) where
+  pub record Live (spent : ℕ) (head : Head) (rest : ℕ → Type 0) : Type 0 where
+    pub low : ℕ
+    pub high : ℕ
+    pub paid : spent ≤ low
+    pub room : low ≤ high
+    pub fits : high ≤ cap
+    pub safe : (d : ℕ) → view rates (prefix rates d high) low high head
+    pub later : rest high
+
+  abbrev pub Stack : List Caller → ℕ → Type 0
+  Stack [] n = ⊤
+  Stack (k ∷ rest) n = (v : Value) → Live n (root (k v)) (Stack rest)
+
+  abbrev pub Paused : ℕ → List Caller → ℕ → Type 0
+  Paused _ [] n = ⊥
+  Paused zero (k ∷ rest) n = Stack (k ∷ rest) n
+  Paused (suc d) (k ∷ rest) n = Paused d rest n
+
+  abbrev pub Account : ℕ → ℕ → Thread → Type 0
+  Account n zero (at_node head stack) = Live n head (Stack stack)
+  Account n (suc d) (at_node head stack) = (n ≤ cap) × Paused d stack n
+
+  pub within : (n d : ℕ) (thread : Thread) → Account n d thread → n ≤ cap
+  within n zero (at_node head stack) live = grind
+  within n (suc d) (at_node head stack) live = live.0
+
+  pub resume_at : (n m : ℕ) → n ≤ m → (r : Head) (ks : List Caller)
+      → Live m r (Stack ks) → Live n r (Stack ks)
+  resume_at n m le r ks live = record {
+    low = live.low; high = live.high; paid = grind; room = live.room;
+    fits = live.fits; safe = live.safe; later = live.later;
+  }
+
+  pub reply : (n d : ℕ) (o : Builtin) (k : BuiltinAnswer o → Computation)
+      (stack : List Caller) (v : BuiltinAnswer o)
+      → Account n d (at_node (op (inl o) k) stack) → Account n d (at_node (root (k v)) stack)
+  reply n zero o k stack v live = record {
+    low = live.low; high = live.high; paid = live.paid; room = live.room;
+    fits = live.fits; safe = λ i. live.safe (suc i) v; later = live.later;
+  }
+  reply n (suc d) o k stack v live = live
+
+  pub unwind : (n d : ℕ) (v : Value) (k : Caller) (stack : List Caller)
+      → Account n d (at_node (ret v) (k ∷ stack))
+      → Account n (elim d [ zero ↦ 0 | suc i ↦ i ]) (at_node (root (k v)) stack)
+  unwind n zero v k stack live =
+      resume_at n live.high grind (root (k v)) stack (live.later v)
+  unwind n (suc zero) v k stack live = live.1 v
+  unwind n (suc (suc d)) v k stack live = live
+
+mod _ (rates : Rates) (hs : Helpers) (program : Program) where
+  abbrev pub charge_call : ℕ → Invocation → ℕ
+  charge_call zero (invoke c args result) = cond (opens hs c.id) 0 (rates.direct c.id)
+  charge_call (suc _) _ = 0
+
+  abbrev pub nest : ℕ → Invocation → ℕ
+  nest zero (invoke c args result) = cond (opens hs c.id) 0 1
+  nest (suc d) _ = suc (suc d)
+
+  abbrev pub cost_step : {a b : Thread} → ℕ → ThreadStep program a b → ℕ
+  cost_step d (calls i _ _) = charge_call d i
+  cost_step d _ = 0
+
+  abbrev pub next_depth : {a b : Thread} → ℕ → ThreadStep program a b → ℕ
+  next_depth d (calls i _ _) = nest d i
+  next_depth d (returns _ _ _) = elim d [ zero ↦ 0 | suc i ↦ i ]
+  next_depth d _ = d
+
+  mod _ (cap : ℕ) (agree : Matches rates program.declarations)
+        (entries : Entries hs program) (proofs : Verified rates hs) where
+    pub push_call : (n d : ℕ) (i : Invocation) (k : Caller) (ks : List Caller)
+        → Account rates cap n d (at_node (op (inr i) k) ks)
+        → Account rates cap (n + charge_call d i) (nest d i)
+            (at_node (root (enter program i)) (k ∷ ks))
+    push_call n (suc d) i k ks live = rw (zero_right n) live
+      where
+        zero_right : (x : ℕ) → x + 0 ≡ x
+        zero_right x = grind
+    push_call n zero (invoke c args result) k ks live = decide (opens hs c.id) refl
+      where
+        step : live.low + rates.direct c.id ≤ live.high
+        step = (live.safe 0).0
+
+        cont : (x : ℕ) → x ≤ live.low + rates.direct c.id → Stack rates cap (k ∷ ks) x
+        cont x le v = record {
+          low = live.low + rates.direct c.id; high = live.high;
+          paid = le; room = step; fits = live.fits;
+          safe = λ j. (live.safe (suc j)).1 v; later = live.later;
+        }
+
+        decide : (flag : Bool) → opens hs c.id ≡ flag
+            → Account rates cap (n + cond flag 0 (rates.direct c.id)) (cond flag 0 1)
+                (at_node (root (enter program (invoke c args result))) (k ∷ ks))
+        decide false e = (grind step, cont (n + rates.direct c.id) grind)
+        decide true e = record {
+          low = live.low; high = live.low + rates.direct c.id;
+          paid = grind; room = grind; fits = grind step;
+          safe = λ j. helper_bound rates program hs agree entries proofs c e args result
+            live.low (live.low + rates.direct c.id) grind (suc j);
+          later = cont (live.low + rates.direct c.id) grind;
+        }
+
+    pub advance : {a b : Thread} (n d : ℕ) (s : ThreadStep program a b)
+        → Account rates cap n d a → Account rates cap (n + cost_step d s) (next_depth d s) b
+    advance n d (calls i k ks) live = push_call n d i k ks live
+    advance n d (returns v k ks) live = let e : n + 0 ≡ n = grind in rw e (unwind rates cap n d v k ks live)
+    advance n d (reserves room k ks) live = let e : n + 0 ≡ n = grind in rw e (reply rates cap n d (reserve room) k ks tt live)
+    advance n zero (chooses ar k ks x) live = record {
+      low = live.low; high = live.high; paid = grind; room = live.room;
+      fits = live.fits; safe = λ j. live.safe (suc j) x; later = live.later;
+    }
+    advance n (suc d) (chooses ar k ks x) live = let e : n + 0 ≡ n = grind in rw e live
+
+  -- Only steps of thread zero can alter this meter. The first number
+  -- counts selected operations. The second is the nesting depth inside
+  -- handlers that have already been counted.
+  abbrev pub Meter : Type 0
+  Meter = ℕ × ℕ
+
+  abbrev pub moved : {ts : List Thread} {w : World} {a : Thread} {b : State}
+      → StepBy program ts w 0 a b → Meter → Meter
+  moved (moves s) m = (m.0 + cost_step m.1 s, next_depth m.1 s)
+  moved _ m = m
+
+  abbrev pub tick : {a b : State} → Step program a b → Meter → Meter
+  tick (schedules _ _ zero _ _ _ s) m = moved s m
+  tick _ m = m
+
+  abbrev pub count_steps : {a b : State} → Steps program a b → Meter → Meter
+  count_steps (no_steps _) m = m
+  count_steps (first_step s rest) m = count_steps rest (tick s m)
+
+  mod _ (cap : ℕ) where
+    abbrev pub Keeps : State → Meter → Type 0
+    Keeps (halted _ _) m = m.0 ≤ cap
+    Keeps (running [] _) m = ⊥
+    Keeps (running (a ∷ _) _) m = Account rates cap m.0 m.1 a
+
+    pub result_bound : (a : State) (m : Meter) → Keeps a m → m.0 ≤ cap
+    result_bound (halted _ _) m h = h
+    result_bound (running [] _) m h = absurd h
+    result_bound (running (a ∷ _) _) m h = within rates cap m.0 m.1 a h
+
+    pub other : {ts : List Thread} {w : World} {id : ℕ} {first a : Thread} {b : State}
+        → StepBy program (first ∷ ts) w (suc id) a b → (m : Meter)
+        → Account rates cap m.0 m.1 first → Keeps b m
+    other {first = first} (halts _ _ _) m h = within rates cap m.0 m.1 first h
+    other {first = first} (exhausts _ _) m h = within rates cap m.0 m.1 first h
+    other {first = first} (violates _ _ _ _ _) m h = within rates cap m.0 m.1 first h
+    other {first = first} (misuses_platform _ _ _ _ _ _) m h = within rates cap m.0 m.1 first h
+    other {ts} {id = id} {first} (calls_platform _ _ k ks _ ticket later _) m h =
+        let waiting = at_node (op (inl (on_world (await_reply ticket))) k) ks in
+        elim ticket.row.exits as (λ stops.
+          Keeps (cond stops (halted stopped later.trace) (running (first ∷ set ts id waiting) later)) m) [
+            true ↦ within rates cap m.0 m.1 first h | false ↦ h ]
+    other _ m h = h
+
+    mod _ (agree : Matches rates program.declarations) (entries : Entries hs program)
+          (proofs : Verified rates hs) where
+      pub own : {ts : List Thread} {w : World} {first a : Thread} {b : State}
+          → (s : StepBy program (first ∷ ts) w 0 a b) → (m : Meter)
+          → Account rates cap m.0 m.1 a → Keeps b (moved s m)
+      own (moves step) m h = advance cap agree entries proofs m.0 m.1 step h
+      own (halts a _ _) m h = within rates cap m.0 m.1 a h
+      own (acts request k ks _ answer _ _) m h = reply rates cap m.0 m.1 (on_world request) k ks answer h
+      own {a = a} (violates _ _ _ _ _) m h = within rates cap m.0 m.1 a h
+      own {a = a} (exhausts _ _) m h = within rates cap m.0 m.1 a h
+      own {a = a} (misuses_platform _ _ _ _ _ _) m h = within rates cap m.0 m.1 a h
+      own {ts} (calls_platform name args k ks _ ticket later _) m h =
+          let asking = at_node (op (inl (system_call name args)) k) ks in
+          let waiting = at_node (op (inl (on_world (await_reply ticket))) k) ks in
+          elim ticket.row.exits as (λ stops.
+            Keeps (cond stops (halted stopped later.trace) (running (waiting ∷ ts) later)) m) [
+              true ↦ within rates cap m.0 m.1 asking h | false ↦ pending m.0 m.1 h ]
+        where
+          pending : (n d : ℕ) → Account rates cap n d (at_node (op (inl (system_call name args)) k) ks)
+              → Account rates cap n d (at_node (op (inl (on_world (await_reply ticket))) k) ks)
+          pending n zero live = record {
+            low = live.low; high = live.high; paid = live.paid; room = live.room;
+            fits = live.fits; safe = live.safe; later = live.later;
+          }
+          pending n (suc d) live = live
+      own (cleans_up v id o _) (n, zero) h = record {
+        low = h.low; high = h.high; paid = h.paid; room = h.room; fits = h.fits;
+        safe = λ i _. free rates v h.low h.high grind i; later = record {};
+      }
+      own (cleans_up v id o _) (n, suc d) h = absurd h.1
+      own (spawns {stack_size = size} i k ks) m h = reply rates cap m.0 m.1 (spawn i size) k ks true h
+      own (spawn_fails {stack_size = size} i k ks) m h = reply rates cap m.0 m.1 (spawn i size) k ks false h
+
+      pub preserve : {a b : State} (s : Step program a b) (m : Meter)
+          → Keeps a m → Keeps b (tick s m)
+      preserve (pauses _) m h = h
+      preserve (wakes_up [] _ _ _) m h = absurd h
+      preserve (wakes_up (_ ∷ _) _ _ _) m h = h
+      preserve (schedules [] _ _ _ _ _ _) m h = absurd h
+      preserve (schedules (first ∷ rest) w (suc id) a _ _ s) m h = other s m h
+      preserve (schedules (first ∷ rest) w zero a found _ s) m h =
+          own s m (subst (Account rates cap m.0 m.1) (some-injective first a found) h)
+
+      pub all_steps : {a b : State} (steps : Steps program a b) (m : Meter)
+          → Keeps a m → (count_steps steps m).0 ≤ cap
+      all_steps (no_steps a) m h = result_bound a m h
+      all_steps (first_step s rest) m h = all_steps rest (tick s m) (preserve s m h)
+
+  -- The machine begins with a synthetic call to the root. Count from
+  -- entry to that function, excluding the synthetic call itself.
+  abbrev pub measured : {a b : State} → Steps program a b → ℕ
+  measured (no_steps _) = 0
+  measured (first_step (schedules _ _ _ _ _ _ _) rest) = (count_steps rest (0, 0)).0
+  measured (first_step (pauses _) rest) = measured rest
+  measured (first_step (wakes_up _ _ _ _) rest) = measured rest
+
+  abbrev pub Initial : Invocation → State → Type 0
+  Initial i (halted _ _) = ⊤
+  Initial i (running (a ∷ []) _) = a ≡ new_thread i
+  Initial i _ = ⊥
+
+  pub initially : (i : Invocation) (s : State) → Starts program i s → Initial i s
+  initially i s (placement, eq) = begin (initial_memory program placement) eq
+    where
+      begin : (mem : Result Memory) → start i mem ≡ some s → Initial i s
+      begin (done mem) e = subst (Initial i) (some-injective _ s e) refl
+      begin undefined e = subst (Initial i) (some-injective _ s e) (record {})
+      begin impossible e = absurd (none-ne-some s e)
+
+  mod _ (i : Invocation) (cap : ℕ) (limit : Bound rates (enter program i) cap) where
+    pub boot : {first : Thread} {w : World} {after : State}
+        → StepBy program (first ∷ []) w 0 (new_thread i) after → Keeps cap after (0, 0)
+    boot (moves (calls _ _ _)) = record {
+      low = 0; high = cap; paid = grind; room = grind; fits = grind;
+      safe = λ d. limit 0 cap grind (suc d);
+      later = λ v. record {
+        low = cap; high = cap; paid = grind; room = grind; fits = grind;
+        safe = λ d. free rates v cap cap grind (suc d); later = record {};
+      };
+    }
+    boot (halts _ _ _) = grind
+    boot (exhausts _ _) = grind
+
+    pub launch : {ts : List Thread} {w : World} (id : ℕ) (a : Thread) {after : State}
+        → get_elem? ts id ≡ some a → StepBy program ts w id a after
+        → Initial i (running ts w) → Keeps cap after (0, 0)
+    launch {ts = []} id a found step h = absurd h
+    launch {ts = first ∷ second ∷ rest} id a found step h = absurd h
+    launch {ts = first ∷ []} (suc id) a found step h = absurd (none-ne-some a found)
+    launch {ts = first ∷ []} {w} zero a {after} found step h =
+        boot (subst (λ t. StepBy program (first ∷ []) w 0 t after)
+          (sym (some-injective first a found) ∙ h) step)
+
+    pub execution : (ok : Matches rates program.declarations)
+        → Entries hs program → Verified rates hs
+        → {a b : State} (steps : Steps program a b) → Initial i a → measured steps ≤ cap
+    execution ok entries proofs (no_steps _) h = grind
+    execution ok entries proofs (first_step (pauses _) rest) h = execution ok entries proofs rest h
+    execution ok entries proofs (first_step (wakes_up [] _ _ _) rest) h = absurd h
+    execution ok entries proofs (first_step (wakes_up (_ ∷ []) _ _ _) rest) h =
+        execution ok entries proofs rest h
+    execution ok entries proofs (first_step (wakes_up (_ ∷ _ ∷ _) _ _ _) rest) h = absurd h
+    execution ok entries proofs (first_step (schedules ts w id a found _ s) rest) h =
+        all_steps cap ok entries proofs rest (0, 0) (launch id a found s h)
+
+  abbrev pub MachineBound : ℕ → ℕ → Type 0
+  MachineBound id cap = (c : Callee) → c.id ≡ id → (args : List Value) (result : Concrete)
+      → (a b : State) → Starts program (invoke c args result) a
+      → (steps : Steps program a b) → measured steps ≤ cap
+
+  pub machine_checked : (id : ℕ) (fn : Function) (cap : ℕ) → Checked rates fn cap → Verified rates hs
+      → Table rates hs program.declarations → Entries ((id , fn) ∷ hs) program → MachineBound id cap
+  machine_checked id fn cap proof helpers table entries c same args result a b initial steps =
+      let ok = lookup_prices rates hs program.declarations table in
+      let limit = linked rates program ok fn cap proof c (rw same entries.0) args result in
+      execution (invoke c args result) cap limit ok entries.1 helpers steps
+        (initially (invoke c args result) a initial)

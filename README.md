@@ -246,9 +246,19 @@ pub fn twice<A: Attempt>(a: &mut A) -> bool {
 
 The tool checks a bound for each helper against its compiler-generated body. Callers spend the checked bound at each call. A second theorem proves that following the helper bodies and counting their individual requests stays within the same upper bound in the counting model. Adding a second attempt inside `helper` breaks its old proof, even though the caller hasn't changed. The [example rules](rattle/compiler/cli/requests/tests/bounds.json) live outside the source.
 
-This opt-in experiment covers acyclic local helpers for named upper bounds. It stops at trait dispatch.
+[Tree mode](rattle/compiler/cli/requests/README.md#prove-a-bound-on-rattles-execution-tree) goes further for a subset of MIR. Suppose `deliver` calls a helper that peeks twice, then sends once. Calling `deliver` twice gives these upper bounds.
 
-For a different question, “how many calls can this function make directly?”, [tree mode](rattle/compiler/cli/requests/README.md#prove-a-bound-on-rattles-execution-tree) proves an upper bound on Rattle's own MIR execution tree. A function that calls one of two handlers makes at most one direct call. A function that calls the same helper twice makes two on a successful path. Tree mode currently handles a small subset of MIR. Named transitive bounds still use the separate counting model. Neither mode establishes a call count for executable bytes.
+| What we count | Bound |
+| --- | ---: |
+| Calls made directly by the outer function | 2 |
+| Requests for `Channel::peek` through helpers | 4 |
+| Requests for `Channel::send` through helpers | 2 |
+
+The two methods in the [working example](rattle/compiler/cli/requests/tests/counter_free.rt) have the same signature and identical implementations. The checker follows the implementation table to distinguish them. Swapping their prices breaks the proof.
+
+For the [named rules](rattle/compiler/cli/requests/tests/tree.json), AnTT checks the bound across finite executions of Rattle's abstract machine, starting the selected function on the initial thread. The count follows local helpers and stops at the handler boundary. The theorem for a general program requires matching function bodies and method tables. The local example checks those conditions on a fragment assembled from the crate's MIR.
+
+This optional analysis does not yet cover arbitrary loops or count requests from other threads. The machine proof measures logical requests. An optimizer can inline or remove physical calls, and the backend's system call trace does not record these internal events.
 
 ## How the compiler checks it
 

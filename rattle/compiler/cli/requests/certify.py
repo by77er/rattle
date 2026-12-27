@@ -18,7 +18,7 @@ def natural(value):
     return value
 
 
-def compose(records, operation, roots, prefix, output):
+def discover(records, operation, roots):
     """Suggest a topological proof plan. AnTT checks each suggested bound."""
     from collections import defaultdict
     names, blocks, impls = {}, defaultdict(lambda: defaultdict(list)), defaultdict(set)
@@ -75,6 +75,12 @@ def compose(records, operation, roots, prefix, output):
     # Include a root as a summary only when another body actually calls it.
     called = {int(inst[2]) for k in order for block in blocks[k].values()
               for inst in block if inst[0] == "call"}
+    helpers = [k for k in order if k in called]
+    return natural(int(trait)), natural(int(slot)), names, helpers, bounds, terminals
+
+
+def compose(records, operation, roots, prefix, output):
+    trait, slot, names, helpers, bounds, terminals = discover(records, operation, roots)
     known = "(suc cap)"
     for key, weight in sorted(terminals.items()):
         known = f"(choose (eqb id {key}) {weight} {known})"
@@ -85,9 +91,7 @@ abbrev pub {ends} : ℕ → FunctionRef → ℕ
 {ends} cap = endpoint {natural(int(trait))} {natural(int(slot))} (λ id. {known}) cap
 """)
     plan, proof = "base_plan", "record {}"
-    for k in order:
-        if k not in called:
-            continue
+    for k in helpers:
         body = body_name(names[k])
         name = f"{prefix}_helper_{k}"
         bound = bounds[k]
@@ -197,24 +201,144 @@ pub {title}_expanded : unfold_body (expand {ends} {plan} {cap}) {body} (λ n. n 
     return "".join(output)
 
 
-def generate_tree(records, rules):
-    """Prove direct call bounds against run_function without the scalar model."""
+def emit_linked(records, op, roots, title, output):
+    """Share one runtime price map and one proof per helper per operation."""
+    trait, slot, names, helpers, bounds, terminals = discover(records, op, roots)
+    # Every referenced concrete implementation and every local implementation
+    # gets a fixed price. Other linked functions are universally quantified.
+    local_ids = {int(k) for r in records if r[0] == "local_impl" for k in r[3:]}
+    for row in records:
+        if row[0] == "impl" and (int(row[1]) in names or int(row[1]) in local_ids):
+            key = natural(int(row[1]))
+            if row[2] == "?" or terminals.setdefault(key, int(row[2] == op)) != int(row[2] == op):
+                raise ValueError(f"ambiguous local method {key}")
+    direct = "(external id)"
+    for key, cost in sorted(list(terminals.items()) + [(k, bounds[k]) for k in helpers]):
+        direct = f"(cond (eqb id {key}) {cost} {direct})"
+    prices, plan = title + "_rates", title + "_bodies"
+    bindings, proofs = "[]", "record {}"
+    for key in reversed(helpers):
+        fn = body_name(names[key]).removesuffix(".body")
+        bindings = f"({key}, {fn}) ∷ {bindings}"
+        proofs = f"(certify_tree ({prices} external) {fn} {bounds[key]} grind, {proofs})"
+    output.append(f"""
+-- {op}
+abbrev pub {prices} : (ℕ → ℕ) → Rates
+{prices} external = record {{
+    direct = λ id. {direct};
+    slot = slot_price {trait} {slot};
+    indirect_cost = 0;
+}}
+abbrev pub {plan} : Helpers
+{plan} = {bindings}
+
+pub {plan}_checked : (external : ℕ → ℕ) → Verified ({prices} external) {plan}
+{plan}_checked external = {proofs}
+""")
+    return prices, plan
+
+
+def local_fragment(records):
+    """One local MIR fragment, with explicit lists for Rattle's linker."""
+    def items(kind):
+        result = []
+        for row in records:
+            if row[0] != kind:
+                continue
+            path = body_name(row[2]).removesuffix(".body")
+            if kind != "fn" and "::closure-" not in row[2]:
+                path = "mir." + path.removeprefix("src.")
+            result.append(f"({natural(int(row[1]))}, {path})")
+        return " ∷ ".join(result + ["[]"])
+
+    if not any(row[0] == "local_impl" for row in records):
+        raise ValueError("local link needs implementation records from the requests binary")
+    return f"""
+-- Explicit local fragment only. No imported code, statics or TLS.
+abbrev pub local_code : CrateCode
+local_code = record {{
+    functions = {items("fn")};
+    impls = {items("local_impl")};
+    types = {items("local_type")};
+    statics = [];
+    thread_locals = [];
+}}
+
+abbrev pub local_program : Target → CompilationConfig → Program
+local_program target config = link target config (λ _. none) (local_code ∷ [])
+"""
+
+
+def generate_tree(records, rules, local=False):
+    """Check direct or linked call bounds on Rattle execution trees."""
     if not rules:
         raise ValueError("no rules")
     crate = next(iter(rules.values()))["root"].split("::")[0]
     template = Path(__file__).with_name("Tree.antt.in").read_text()
     output = [template.replace("CRATENAME", crate)]
+    if local:
+        output[0] = output[0].replace("use Rattle." + crate + ".crate.src",
+            f"use Rattle.{crate}.crate.src\nuse Rattle.{crate}.mir")
+        output.append(local_fragment(records))
+    plans = {}
+
+    def lookup(name):
+        row = unique([r for r in records if r[0] == "fn" and r[2] == name], name)
+        return natural(int(row[1]))
+
     for title, rule in rules.items():
-        if set(rule) != {"root", "operation", "maximum"} or rule["operation"] != "*":
-            raise ValueError("tree proofs require an all-call maximum")
+        if set(rule) != {"root", "operation", "maximum"}:
+            raise ValueError("tree proofs require a root, operation and maximum")
         root = rule["root"]
         if not re.fullmatch(r"[a-zA-Z][a-zA-Z0-9_]*", title):
             raise ValueError("invalid certificate name")
         if not root.startswith(crate + "::"):
             raise ValueError("expected a single crate")
-        unique([row for row in records if row[0] == "fn" and row[2] == root], root)
+        owner = lookup(root)
         fn = body_name(root).removesuffix(".body")
         cap = natural(rule["maximum"])
+        op = rule["operation"]
+        if op != "*":
+            if op not in plans:
+                roots = [lookup(r["root"]) for r in rules.values() if r["operation"] == op]
+                plans[op] = emit_linked(records, op, roots, title, output)
+            prices, plan = plans[op]
+            rate = f"({prices} external)"
+            output.append(f"""
+-- {root}
+pub {title}_tree : (external : ℕ → ℕ) → Checked {rate} {fn} {cap}
+{title}_tree external = certify_tree {rate} {fn} {cap} grind
+
+pub {title}_linked : (external : ℕ → ℕ) (p : Program)
+    → Table {rate} {plan} p.declarations → Entries (({owner}, {fn}) ∷ {plan}) p
+    → Expanded {rate} p {plan} {owner} {cap}
+{title}_linked external p = expand_checked {rate} p {plan} {owner} {fn} {cap}
+    ({title}_tree external) ({plan}_checked external)
+
+pub {title}_machine : (external : ℕ → ℕ) (p : Program)
+    → Table {rate} {plan} p.declarations → Entries (({owner}, {fn}) ∷ {plan}) p
+    → MachineBound {rate} {plan} p {owner} {cap}
+{title}_machine external p = machine_checked {rate} {plan} p {owner} {fn} {cap}
+    ({title}_tree external) ({plan}_checked external)
+""")
+            if local:
+                output.append(f"""
+pub {title}_prices : (external : ℕ → ℕ) → Prices {rate} {plan} local_code.impls
+{title}_prices external = grind
+
+pub {title}_local : (external : ℕ → ℕ) (target : Target) (config : CompilationConfig) →
+    Expanded {rate} (local_program target config) {plan} {owner} {cap}
+{title}_local external target config =
+    {title}_linked external (local_program target config)
+      (priced_table {rate} {plan} local_code.impls ({title}_prices external)) grind
+
+pub {title}_local_machine : (external : ℕ → ℕ) (target : Target) (config : CompilationConfig) →
+    MachineBound {rate} {plan} (local_program target config) {owner} {cap}
+{title}_local_machine external target config =
+    {title}_machine external (local_program target config)
+      (priced_table {rate} {plan} local_code.impls ({title}_prices external)) grind
+""")
+            continue
         output.append(f"""
 -- {root}
 pub {title}_tree : FunctionLimit {fn} {cap}
@@ -228,7 +352,10 @@ if __name__ == "__main__":
     parser.add_argument("ir", type=Path)
     parser.add_argument("rules", type=Path)
     parser.add_argument("--tree", action="store_true", help="emit TreeBudget.antt for run_function")
+    parser.add_argument("--local-link", action="store_true", help="also check a local MIR fragment")
     args = parser.parse_args()
-    emit = generate_tree if args.tree else generate
-    print(emit([row.split("\t") for row in args.ir.read_text().splitlines()],
-                   json.loads(args.rules.read_text())), end="")
+    if args.local_link and not args.tree:
+        parser.error("--local-link requires --tree")
+    records = [row.split("\t") for row in args.ir.read_text().splitlines()]
+    rules = json.loads(args.rules.read_text())
+    print(generate_tree(records, rules, args.local_link) if args.tree else generate(records, rules), end="")

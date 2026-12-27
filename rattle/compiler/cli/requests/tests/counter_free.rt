@@ -48,3 +48,35 @@ pub fn gated<A: Attempt>(a: &mut A, enabled: &mut bool) -> bool {
         false
     }
 }
+
+pub trait Channel {
+    fn peek(&self) -> bool;
+    fn send(&self) -> bool;
+}
+
+fn inspect_channel<C: Channel>(c: &C) -> bool {
+    let _a = c.peek();
+    c.peek()
+}
+
+fn deliver<C: Channel>(c: &C) -> bool {
+    let _seen = inspect_channel(c);
+    c.send()
+}
+
+pub fn repeat_delivery<C: Channel>(c: &C) -> bool {
+    let _first = deliver(c);
+    deliver(c)
+}
+
+pub struct Fixed { pub flag: bool }
+
+impl Channel for Fixed {
+    fn peek(&self) -> bool { self.flag }
+    fn send(&self) -> bool { self.flag }
+}
+
+pub fn concrete(c: &Fixed) -> bool {
+    let _seen = c.peek();
+    c.send()
+}
