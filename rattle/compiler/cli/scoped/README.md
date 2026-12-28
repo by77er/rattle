@@ -39,9 +39,9 @@ or running `lower.py` alone never constitutes a proof.
 
 ## Scope
 
-This optional stage operates on top-level direct calls in single-file crates.
+This optional stage operates on free functions in single-file crates, including inline modules.
 Use qualified dependency paths. It does not have the native resolver's view of
-macros, modules, destructuring patterns or closure parameters. Simple let bindings and function arguments mask free function names. The prototype
+macros, external module files, destructuring patterns or closure parameters. Simple let bindings and function arguments mask free function names. The prototype
 does not infer arbitrary higher-order rows. Explicit Rattle permission clauses
 on functions that acquire extra parameters must account for those parameters.
 The development compiler itself has no release verification verdict.
@@ -243,3 +243,23 @@ Forwarding requires the same effect and instance type arguments. It
 preserves exclusive access. Forwarding both counters to one variable
 would require two overlapping mutable borrows during `pair`. Rattle
 rejects the call. A shared read can use the same receiver twice.
+
+## Same name, different operation
+
+In [modules.rt](../../../tests/native_effects/scoped/modules.rt), both
+`a` and `b` declare a generic `Source` effect with an operation called
+`read`. Each uses a local instance called `Here`. A third module imports
+the two helpers under different names. Its inferred requirements keep
+both `crate::a::Here` and `crate::b::Here`.
+
+[The client](../../../tests/native_effects/scoped/modules_client.rt) imports
+the instances as `Left` and `Right`. Both handlers use the same concrete
+type. One read returns 41 and the other returns 42. The names in the client
+can change without changing the identities of the traits or method slots.
+
+Use one qualified import per declaration. Inline modules can refer to
+siblings through `crate::`. The exported instance labels identify required
+bindings. They do not grant access to a handler or bypass trait visibility.
+An instance import disappears during translation. A trait or function
+import remains subject to Rattle's ordinary checks. Public re-exports of
+erased instance labels and multi-file scoped modules are unsupported.

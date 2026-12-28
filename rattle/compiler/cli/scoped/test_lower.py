@@ -13,6 +13,24 @@ READ = 'fn read() -> u8 { perform Clock.now() }'
 
 
 class ScopeTests(unittest.TestCase):
+    def test_modules(self):
+        provider = Program((CASES/'modules.rt').read_text(), 'provider')
+        summary = provider.summary()
+        self.assertEqual(summary['rows']['crate::compare::both'],
+                         {'crate::a::Here':False,'crate::b::Here':False})
+        src = (CASES/'modules_client.rt').read_text()
+        client = Program(src, 'app', [summary])
+        self.assertNotIn('::Here as', client.emit())
+        self.assertEqual(client.instances['provider::b::Here'], 'provider::b::Source')
+        self.assertEqual(client.arguments['provider::a::Here'], ['u8'])
+        self.assertFalse(client.functions['main'].row)
+        with self.assertRaisesRegex(Diagnostic, 'ambiguous scoped name'):
+            Program(src.replace('as Left;', 'as main;'), 'app', [summary])
+        with self.assertRaisesRegex(Diagnostic, 'duplicate scoped import'):
+            Program(src.replace('as Right;', 'as Left;'), 'app', [summary])
+        with self.assertRaisesRegex(Diagnostic, 'module conflicts'):
+            Program('mod provider {}', 'app', [summary])
+
     def test_specialized_instance(self):
         p = Program((CASES/'generic.rt').read_text(), 'data')
         self.assertEqual(p.summary()['arguments'], {'Octet':['u8']})

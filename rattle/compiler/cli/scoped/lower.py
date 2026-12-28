@@ -167,6 +167,8 @@ class Program:
         self.callables = {}
         self.tails = {}
         self.aliases = {}
+        self.modules = set()
+        self.import_spans = {}
         self.dependencies = set()
         if not NAME.fullmatch(crate):
             raise Diagnostic('invalid crate name')
@@ -180,41 +182,46 @@ class Program:
             def imported(name):
                 if not all(NAME.fullmatch(piece) for piece in name.split('::')):
                     raise Diagnostic('invalid imported name')
+                if name.startswith('crate::'):
+                    return prefix + name[7:]
                 return name if '::' in name else prefix + name
+            def local(name):
+                return '::' not in name or (name.startswith('crate::') and name.count('::') > 1)
             for name, ops in summary['effects'].items():
-                if not NAME.fullmatch(name) or any(not NAME.fullmatch(op) or type(m) is not bool
+                if not local(name) or any(not NAME.fullmatch(op) or type(m) is not bool
                                                     for op,m in ops.items()):
                     raise Diagnostic('invalid effect declaration')
-                self.effects[prefix + name] = ops
+                self.effects[imported(name)] = ops
             for instance,typ in summary['instances'].items():
-                if not NAME.fullmatch(instance):
+                if not local(instance):
                     raise Diagnostic('invalid imported instance')
-                self.instances[prefix + instance] = imported(typ)
+                self.instances[imported(instance)] = imported(typ)
             for key, args in summary.get('arguments', {}).items():
                 if (key not in summary['instances'] or type(args) is not list or not args
                         or any(a not in PRIMITIVES for a in args)):
                     raise Diagnostic('invalid imported effect arguments')
-                self.arguments[prefix+key] = args
+                self.arguments[imported(key)] = args
             for name, tail in summary.get('callbacks',{}).items():
-                self.tails[prefix+name] = tail
+                self.tails[imported(name)] = tail
             for name, arglist in summary.get('callables',{}).items():
-                self.callables[prefix+name] = arglist
+                self.callables[imported(name)] = arglist
             for name, row in summary['rows'].items():
-                if not NAME.fullmatch(name) or any(type(m) is not bool for m in row.values()):
+                if not local(name) or any(type(m) is not bool for m in row.values()):
                     raise Diagnostic('invalid function row')
                 # Sort BEFORE qualifying names. The generated ABI uses the
                 # supplying crate's order, which can differ from ours.
-                self.external[prefix + name] = {imported(k):row[k] for k in sorted(row)}
+                self.external[imported(name)] = {imported(k):row[k] for k in sorted(row)}
                 for key, reason in summary.get('reasons', {}).get(name, {}).items():
                     if key not in row or not isinstance(reason, list):
                         raise Diagnostic('invalid requirement origin')
-                    self.reasons[prefix + name, imported(key)] = reason
+                    self.reasons[imported(name), imported(key)] = reason
         for i,n in enumerate(self.nodes):
             if n.text == 'suspend' and word(self.nodes,i+1) == 'effect':
                 if not self.mixed:
                     self.fail(n,'suspending declaration needs the suspension backend')
                 self.suspending.add(word(self.nodes,i+2))
-        self.headers()
+        self.headers(self.nodes, "")
+        self.resolve_headers()
         if set(self.effects) & self.suspending:
             raise Diagnostic('conflicting suspension and direct effect declarations')
         for f in self.functions.values():
@@ -291,20 +298,50 @@ class Program:
             target,end = path(args,k)
             if target in bound:
                 continue
-            target = self.aliases.get(target,target)
+            target = self.resolve(f.name, target)
             if end == j and target in self.callables:
                 f.sites.append(Site(args[k],args[k],target,env,callback_end=args[end-1].end))
 
-    def headers(self):
-        nodes = self.nodes
+    def resolve(self, owner, path):
+        # Keep top-level keys backward compatible. Nested declarations have
+        # an explicit crate root so a dependency import cannot capture them.
+        namespace = owner.rpartition('::')[0]
+        if path.startswith('crate::'):
+            return path if path.count('::') > 1 else path[7:]
+        if path.split('::')[0] in self.dependencies and '::' in path:
+            return path
+        if namespace:
+            path = namespace + '::' + path
+        elif '::' in path:
+            path = 'crate::' + path
+        return self.aliases.get(path, path)
+
+    def trait_path(self, owner, key):
+        name = self.instances.get(key, key)
+        if '::' in owner and '::' not in name:
+            return 'crate::' + name
+        return name
+
+    def headers(self, nodes, namespace):
+        for index, token in enumerate(nodes):
+            if token.text == 'mod' and word(nodes,index+2) == '{':
+                mod = word(nodes,index+1)
+                if mod in self.dependencies:
+                    self.fail(token, f'module conflicts with dependency {mod}')
+                self.modules.add(namespace + mod)
         i = 0
         while i < len(nodes):
             tok = nodes[i].text
             name = word(nodes, i+1)
+            if tok == 'mod' and word(nodes,i+2) == '{':
+                self.headers(nodes[i+2].kids, (namespace or 'crate::') + name + '::')
+                i += 3
+                continue
             if tok == 'effect' and word(nodes,i-1) == 'suspend':
                 i += 3
                 continue
-            if tok == 'use' and name in self.dependencies:
+            if tok == 'use' and (name in self.dependencies or name == 'crate'
+                                 or namespace+name in self.modules):
                 imported, end = path(nodes,i+1)
                 if word(nodes,end) == 'as':
                     alias = word(nodes,end+1)
@@ -313,11 +350,14 @@ class Program:
                     alias = imported.split('::')[-1]
                 if word(nodes,end) != ';' or not NAME.fullmatch(alias):
                     self.fail(nodes[i], 'use one qualified import per scoped declaration')
-                if alias in self.aliases:
+                alias = namespace + alias
+                if alias in self.aliases or alias in self.modules:
                     self.fail(nodes[i],f'duplicate scoped import {alias}')
-                self.aliases[alias] = imported
+                self.aliases[alias] = self.resolve(alias, imported)
+                self.import_spans[alias] = nodes[i].start, nodes[end].end, word(nodes,i-1) == 'pub'
                 i = end
             elif tok == 'fn' and NAME.fullmatch(name):
+                name = namespace + name
                 p,b = signature(nodes,i)
                 if name in self.functions:
                     self.fail(nodes[i], f'duplicate function {name}')
@@ -348,11 +388,13 @@ class Program:
                         ops[op] = word(args.kids,1) == 'mut'
                     j = end+1
                 if tok == 'effect':
+                    name = namespace + name
                     if name in self.effects:
                         self.fail(nodes[i], f'duplicate effect {name}')
                     self.effects[name] = ops
                 i = b
             elif tok == 'instance' and NAME.fullmatch(name) and word(nodes,i+2) == ':':
+                name = namespace + name
                 typ, end = path(nodes,i+3)
                 if typ in self.suspending:
                     i = end+1
@@ -371,17 +413,25 @@ class Program:
                         self.fail(nodes[i], 'expected > after instance arguments')
                     self.arguments[name] = args
                     end += 1
-                if word(nodes,end) != ';' or name in self.instances:
+                if word(nodes,end) != ';' or name in self.instances or word(nodes,i-1) == 'pub':
                     self.fail(nodes[i], 'invalid effect instance')
                 self.instances[name] = typ
                 self.edit(nodes[i].start,nodes[end].end,'')
                 i = end
             i += 1
+
+    def resolve_headers(self):
         for key in self.aliases:
+            if self.aliases[key] in self.instances:
+                start, end, public = self.import_spans[key]
+                if public:
+                    raise Diagnostic('public re-export of an erased instance is unsupported')
+                self.edit(start, end, '')
             if key in self.effects or key in self.functions or key in self.instances:
                 raise Diagnostic(f'ambiguous scoped name {key}')
         for name,typ in self.instances.items():
-            typ = self.aliases.get(typ,typ)
+            if '::' not in name or name.startswith('crate::'):
+                typ = self.resolve(name, typ)
             self.instances[name] = typ
             if typ not in self.effects or name in self.effects:
                 raise Diagnostic(f'invalid instance {name} of {typ}')
@@ -394,7 +444,7 @@ class Program:
         i = 0
         while i < len(nodes):
             name, j = path(nodes,i)
-            name = self.aliases.get(name,name)
+            name = self.resolve(f.name, name)
             if self.instances.get(name,name) not in self.effects:
                 self.fail(nodes[i],f'unknown effect {name}')
             if name in installed:
@@ -410,7 +460,7 @@ class Program:
                 self.fail(nodes[i], 'missing handler expression')
             if word(nodes,j) == 'forward' and NAME.fullmatch(word(nodes,j+1)):
                 target, after = path(nodes,j+1)
-                target = self.aliases.get(target,target)
+                target = self.resolve(f.name, target)
                 if after != end or self.instances.get(target,target) not in self.effects:
                     self.fail(nodes[j], f'invalid forwarding target {target}')
                 if (self.instances.get(name,name) != self.instances.get(target,target)
@@ -477,7 +527,7 @@ class Program:
                 continue
             if n.text == 'perform' and NAME.fullmatch(word(nodes,i+1)):
                 name,j = path(nodes,i+1)
-                name = self.aliases.get(name,name)
+                name = self.resolve(f.name, name)
                 typ = self.instances.get(name,name)
                 if typ in self.effects:
                     op = word(nodes,j+1)
@@ -490,7 +540,7 @@ class Program:
                     self.fail(n, f'unknown effect {name}')
             if NAME.fullmatch(n.text) and word(nodes,i-1) not in ('.','::'):
                 name,j = path(nodes,i)
-                name = self.aliases.get(name,name)
+                name = self.resolve(f.name, name)
                 if word(nodes,j) == '(' and n.text in bound and j == i+1:
                     # A local callable masks both free functions and imports.
                     i += 1
@@ -551,9 +601,9 @@ class Program:
     def summary(self):
         return dict(format='rattle-scoped-1', crate=self.crate,
                     source_sha256=hashlib.sha256(self.source.encode()).hexdigest(),
-                    instances={n:v for n,v in self.instances.items() if '::' not in n},
-                    arguments={n:v for n,v in self.arguments.items() if '::' not in n},
-                    effects={n:v for n,v in self.effects.items() if '::' not in n},
+                    instances={n:v for n,v in self.instances.items() if '::' not in n or n.startswith('crate::')},
+                    arguments={n:v for n,v in self.arguments.items() if '::' not in n or n.startswith('crate::')},
+                    effects={n:v for n,v in self.effects.items() if '::' not in n or n.startswith('crate::')},
                     callbacks={n:v for n,v in self.tails.items() if n in self.functions},
                     callables={n:v for n,v in self.callables.items() if n in self.functions},
                     reasons={n:{k:self.reasons[n,k] for k in f.row} for n,f in self.functions.items()},
@@ -572,7 +622,7 @@ class Program:
             types,params = [],[]
             for idx,key in enumerate(sorted(f.row)):
                 var = f'{self.prefix}arg{idx}'
-                typ = self.instances.get(key,key)
+                typ = self.trait_path(f.name, key)
                 if key in self.arguments:
                     typ += '<' + ', '.join(self.arguments[key]) + '>'
                 types.append(f'{self.type_prefix}{idx}: {typ}')
@@ -597,7 +647,7 @@ class Program:
                         bindings[key] = env[selected.instance] if isinstance(selected, Forward) else selected
                 if site.operation:
                     key = site.target
-                    typ = self.instances.get(key,key)
+                    typ = self.trait_path(f.name, key)
                     ref = bindings[key].var
                     sep = ', ' if site.args.kids else ''
                     edits[site.node.start] = (site.args.start+1, f'{typ}::{site.operation}({ref}{sep}')

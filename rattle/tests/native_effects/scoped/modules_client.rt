@@ -1,0 +1,23 @@
+// SPDX-License-Identifier: Apache-2.0
+use provider::a::Source as LeftSource;
+use provider::b::Source as RightSource;
+use provider::a::Here as Left;
+use provider::b::Here as Right;
+use provider::compare::both as pair;
+
+#[derive(Clone, Copy)]
+struct Fixed;
+
+handler LeftSource<u8> for Fixed {
+    fn read() -> u8 { 41 }
+}
+handler RightSource<u8> for Fixed {
+    fn read() -> u8 { 42 }
+}
+
+fn main() -> u8 {
+    match handle { pair() } with { Left => Fixed, Right => Fixed } {
+        (41, 42) => 0,
+        _ => 1,
+    }
+}

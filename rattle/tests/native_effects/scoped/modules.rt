@@ -1,0 +1,25 @@
+// SPDX-License-Identifier: Apache-2.0
+pub mod a {
+    pub effect Source<T> {
+        fn read() -> T;
+    }
+    instance Here: Source<u8>;
+
+    pub fn get() -> u8 { perform Here.read() }
+}
+
+pub mod b {
+    pub effect Source<T> {
+        fn read() -> T;
+    }
+    instance Here: Source<u8>;
+
+    pub fn get() -> u8 { perform Here.read() }
+}
+
+pub mod compare {
+    use crate::a::get as first;
+    use crate::b::get as second;
+
+    pub fn both() -> (u8, u8) { (first(), second()) }
+}

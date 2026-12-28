@@ -69,6 +69,18 @@ if [[ ${1:-} == --native ]]; then native=(--native); fi
 sed 's/Left => forward Right, Right => forward Left/Left => forward Right, Right => forward Right/' \
     "$dir/forward.rt" >"$out/same.rt"
 reject same 'mutably borrowed while it is already borrowed' app="$out/same.rt"
+example modules "${native[@]}" provider="$dir/modules.rt" app="$dir/modules_client.rt"
+python3 -B - "$out/modules" <<'PYMOD'
+import json
+import sys
+from pathlib import Path
+root = Path(sys.argv[1])
+provider, client = [json.loads((root/c/'resolved.json').read_text())['operations']
+                    for c in ('provider','app')]
+names = [f'provider::{name}::Source::read' for name in ('a','b')]
+if provider != client or len({provider[n]['trait'] for n in names}) != 2:
+    sys.exit('same-named module operations lost their MIR identity')
+PYMOD
 example forward "${native[@]}" app="$dir/forward.rt"
 example shadow "${native[@]}" app="$dir/shadow.rt"
 example recurse "${native[@]}" recur="$dir/recur.rt" app="$dir/recur_client.rt"

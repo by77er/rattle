@@ -18,6 +18,8 @@ def extract(root, common, source, output):
 
 
 def qualified(crate, name):
+    if name.startswith('crate::'):
+        return crate + name[5:]
     return name if '::' in name else f'{crate}::{name}'
 
 
@@ -78,7 +80,7 @@ def validate(program, lines, known, exports):
         for op in ops:
             path = qualified(crate, typ) + '::' + op
             if path not in slots:
-                if '::' in typ:
+                if '::' in typ and not typ.startswith('crate::'):
                     # An interface can hide a dependency's private items.
                     continue
                 raise ValueError(f'missing operation in MIR: {path}')
@@ -92,7 +94,7 @@ def validate(program, lines, known, exports):
     forwarded = Counter()
     sites = []
     for fn in program.functions.values():
-        name = f'{crate}::{fn.name}'
+        name = qualified(crate, fn.name)
         owner = owners.get(name)
         if fn.row:
             labels = [program.prefix + 'arg' + str(i) for i in range(len(fn.row))]
@@ -132,6 +134,7 @@ def validate(program, lines, known, exports):
                               parameter=source_arg(instance, site.env), arguments=program.arguments.get(instance, [])))
 
     observed = Counter()
+    direct = {qualified(crate, fn) for fn in program.functions}
     actual_routes = Counter()
     inputs = {name: {f'v{index}': index for index in row.values()}
               for name, row in parameters.items()}
@@ -139,7 +142,7 @@ def validate(program, lines, known, exports):
         name = functions.get(owner)
         if name is None:
             raise ValueError(f'unknown MIR caller {owner}')
-        if name.removeprefix(crate+'::') not in program.functions:
+        if name not in direct:
             continue
         hidden = inputs.get(name, {})
         if kind == 'call' and target in exports:
