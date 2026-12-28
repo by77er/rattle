@@ -59,3 +59,5 @@ done
 ```
 
 Each isolated fixture removes one line from the explicit variant while keeping the probe. The first is identical to seven. The runtime isolation uses explicit core. See [diagnostic extracts](results.txt). These tests establish one removable clause among the six tested individually. They neither exhaust the power set nor rule out a different implementation, proof or public specification. In particular, a successful library theorem by itself need not give its callers an empty allowance.
+
+**Control without probes.** The explicit and two-limit libraries also passed theorem and typing checks in all three packages when the six quiet callers were absent. This is why a library-only check would miss the five broken client obligations. Those runs used the corresponding snapshots before adding probe functions. They are not further tests of a separately compiled consumer.
