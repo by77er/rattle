@@ -1,0 +1,17 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+from Rattle.task.crate.needs use impl-Future-for-YieldOnce-poll-returns-then-phase-ne0-goal
+
+from std.Path use refl
+
+pub impl-Future-for-YieldOnce-poll-returns-then-phase-ne0 {𝓁} :
+    impl-Future-for-YieldOnce-poll-returns-then-phase-ne0-goal {𝓁}
+impl-Future-for-YieldOnce-poll-returns-then-phase-ne0 known =
+    record {
+        advances = λ _ prev. record { lower = (prev.lower.0, grind only known.end-self) };
+        can_finish = λ _ _. (record { phase = 0 }, record { lower = (refl, grind only known.end-self) });
+        waits = λ _ _. grind only known.if-phase-ne0.is;
+    }

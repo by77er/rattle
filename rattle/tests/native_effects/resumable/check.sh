@@ -71,10 +71,45 @@ reject() {
     echo "PASS rejected $name"
 }
 
+poll_checks() {
+    local base_proof=(--antt Lib.antt="$root/task.antt")
+    app task "$root/task.rt"
+    reject send "$root/task.rt" '/^fn test/i fn send<T: Send>(_: \&T) {}
+        /let result = drive/i\    send(\&task);' 'implement `Send`'
+    reject pin "$root/task.rt" '/if WAKES.swap/i\        let moved = task;\n        task = moved;' "pinned value can't be moved"
+    reject lifetime "$root/task.rt" '/let mut channel =/d
+        s/= channel.split();/= { let mut channel = Channel::<u8, u8>::new(); channel.split() };/' 'dropped while it is borrowed'
+    reject finish_twice "$root/task.rt" '/^fn main()/i fn twice(task: YieldOnce) { Future::finish(task); Future::finish(task); }' 'may have been moved'
+
+    # Each goal is checked separately against the stated Future contract.
+    sed 's/self.phase = 1;/self.phase = 2;/
+         s/assert!(self.phase == 2)/assert!(self.phase == 1)/
+         /^fn main()/i fn early() { Future::finish(YieldOnce { phase: 0 }); }' \
+         "$root/task.rt" >"$out/invalid_pending.rt"
+    sed 's/self.phase = 2;/self.phase = 1;/' "$root/task.rt" >"$out/invalid_ready.rt"
+    local name
+    for name in invalid_pending invalid_ready; do
+        if cmp -s "$root/task.rt" "$out/$name.rt" ||
+           "$compiler" theorem --crate-name task "${common[@]}" "${logic[@]}" "${headers[@]}" \
+               "${contracts[@]}" --untracked --output "$out/$name.theorem" "${base_proof[@]}" \
+               "$out/$name.rt" >"$out/$name.log" 2>&1; then
+            echo "Unexpected result for $name" >&2
+            exit 1
+        fi
+    done
+    grep -Fq 'impl-Future-for-YieldOnce-poll-returns' "$out/invalid_pending.log"
+    grep -Fq 'goal assert!abort-else-phase-eq1-allowed,' "$out/invalid_pending.log"
+    grep -Fq 'goal finish-requires,' "$out/invalid_pending.log"
+    grep -Fq 'known.args.self.new.phase ≡ 2' "$out/invalid_ready.log"
+    echo "PASS rejected false Pending, Ready and finish guarantees and premature finish"
+}
+
 deps
 library resumable effects/resumable/src/lib.rt --antt Lib.antt=effects/resumable/proofs/Lib.antt \
     --antt Invariants.antt=effects/resumable/proofs/Invariants.antt
 deps "$out/resumable"
+poll_checks
+if [[ ${1:-} == --poll-only ]]; then exit 0; fi
 library producer "$root/producer.rt" "${base_proof[@]}"
 reject partial "$root/producer.rt" 's/sink.accept(tokens.1/sink.accept(tokens.0/' 'may have been moved'
 reject linear "$root/producer.rt" '/^pub async fn read/i struct Ticket(u8);
@@ -204,11 +239,6 @@ if "$compiler" theorem --crate-name stale "${common[@]}" "${logic[@]}" "${header
 fi
 grep -Fq 'goal sequential-requires,' "$out/stale.log"
 echo "PASS rejected stale second-call precondition"
-
-app task "$root/task.rt"
-reject send "$root/task.rt" '/^fn test/i fn send<T: Send>(_: \&T) {}
-    /let result = drive/i\    send(\&task);' 'implement `Send`'
-reject pin "$root/task.rt" '/if WAKES.swap/i\        let moved = task;\n        task = moved;' "pinned value can't be moved"
 
 # Exercise upstream coroutine tests with the same compiler and core.
 async_regressions() {

@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 use core::future::Future;
-use core::sync::atomic::{AtomicU8, Ordering};
+use core::sync::atomic::{AtomicU8, AtomicUsize, Ordering};
 use core::task::{Context, Poll, Task, Waker};
 use resumable::{Channel, Port};
 
 static WAKES: AtomicU8 = AtomicU8::new(0);
+static LAST: AtomicUsize = AtomicUsize::new(0);
 static FINISHES: AtomicU8 = AtomicU8::new(0);
 
 #[derive(Clone, Copy)]
@@ -12,6 +13,7 @@ struct Signal(usize);
 
 impl Task for Signal {
     fn wake_by_ref(&self) {
+        LAST.store(self.0, Ordering::SeqCst);
         WAKES.fetch_add(1, Ordering::SeqCst);
     }
 
@@ -20,17 +22,45 @@ impl Task for Signal {
     }
 }
 
-// The driver polls again only after a wake, and at most once per signal.
-fn drive<F: Future + Drop>(mut task: F, mut budget: u8) -> Option<F::Output> {
-    let signal = Waker::new(Signal(0));
-    let mut context = Context::from_waker(&signal);
+// Fault injection for the poll where this fixture queues a reply.
+#[derive(Clone, Copy)]
+struct Fault(usize);
+
+impl Task for Fault {
+    fn wake_by_ref(&self) {
+        match self.0 {
+            1 => (),                         // silence
+            2 => {
+                Signal(3).wake_by_ref();     // duplicate wake
+                Signal(3).wake_by_ref();
+            }
+            _ => Signal(4).wake_by_ref(),    // previous context
+        }
+    }
+
+    fn waker(&self) -> Waker {
+        Waker::new(*self)
+    }
+}
+
+// These particular children each issue one wake per Pending and none
+// on Ready. General executors may coalesce wakes or poll spuriously.
+fn drive<F: Future + Drop>(mut task: F, mut budget: u8, fault: usize) -> Option<F::Output> {
     WAKES.store(0, Ordering::SeqCst);
     FINISHES.store(0, Ordering::SeqCst);
     while budget > 0 {
+        // A new context on each poll detects use of a stale waker.
+        let signal = if budget == 3 && fault != 0 {
+            Waker::new(Fault(fault))
+        } else {
+            Waker::new(Signal(budget as usize))
+        };
+        let mut context = Context::from_waker(&signal);
         if let Poll::Ready(value) = F::poll(&pin mut task, &mut context) {
+            assert!(WAKES.load(Ordering::SeqCst) == 0);
             return Some(value);
         }
-        if WAKES.swap(0, Ordering::SeqCst) != 1 {
+        if WAKES.swap(0, Ordering::SeqCst) != 1 || LAST.load(Ordering::SeqCst) != budget as usize {
             return None;
         }
         budget -= 1;
@@ -39,19 +69,37 @@ fn drive<F: Future + Drop>(mut task: F, mut budget: u8) -> Option<F::Output> {
 }
 
 #[derive(Drop)]
-struct YieldOnce(bool);
+struct YieldOnce {
+    phase: u8,
+}
 
 impl Future for YieldOnce {
     type Output = ();
 
+    ghost reaches = {
+        λ start now poll.
+            Lift (elim poll [
+                Poll.Pending ↦ start.phase ≡ 0 × now.phase ≤ 1
+                | Poll.Ready _ ↦ start.phase ≡ 0 × now.phase ≡ 2
+            ])
+    };
+    ghost suspends = { λ it. eqb it.phase 0 };
+    ghost finished = { λ it. Lift (it.phase ≡ 2) };
+
     fn poll(&pin mut self, context: &mut Context<'_>) -> Poll<()> {
-        if self.0 { return Poll::Ready(()); }
-        self.0 = true;
+        if self.phase != 0 {
+            self.phase = 2;
+            return Poll::Ready(());
+        }
+        self.phase = 1;
         context.waker().wake_by_ref();
         Poll::Pending
     }
 
-    fn finish(pin self) {
+    fn finish(pin self)
+        effects {}
+    {
+        assert!(self.phase == 2);
         FINISHES.fetch_add(1, Ordering::SeqCst);
     }
 }
@@ -59,9 +107,9 @@ impl Future for YieldOnce {
 async fn update(input: &mut Port<'_, u8, u8>, scratch: &mut u8)
     canceled { scratch.new ≡ scratch.old }
 {
-    YieldOnce(false).await;
+    YieldOnce { phase: 0 }.await;
     let answer = input.request(*scratch).await;
-    YieldOnce(false).await;
+    YieldOnce { phase: 0 }.await;
     *scratch = answer;
 }
 
@@ -74,7 +122,7 @@ async fn outer(input: &mut Port<'_, u8, u8>, slot: &mut u8)
     *slot = scratch;
 }
 
-fn test(budget: u8, stop: bool) -> (Option<Option<()>>, u8, u8, u8) {
+fn test(budget: u8, stop: bool, fault: usize) -> (Option<Option<()>>, u8, u8, u8) {
     let mut channel = Channel::<u8, u8>::new();
     let (mut input, handler) = channel.split();
     let mut slot = 41;
@@ -83,29 +131,43 @@ fn test(budget: u8, stop: bool) -> (Option<Option<()>>, u8, u8, u8) {
         count = count.saturating_add(1);
         if stop { None } else { Some(arg.saturating_add(1)) }
     });
-    let result = drive(task, budget);
+    let result = drive(task, budget, fault);
     (result, slot, count, FINISHES.load(Ordering::SeqCst))
 }
 
 fn main() -> u8 {
-    match test(1, false) {
+    match test(1, false, 0) {
         (None, 41, 0, 0) => (),
         _ => return 1,
     }
-    match test(2, false) {
+    match test(2, false, 0) {
         (None, 41, 1, 1) => (),
         _ => return 2,
     }
-    match test(3, false) {
+    match test(3, false, 0) {
         (None, 41, 1, 1) => (),
         _ => return 3,
     }
-    match test(4, false) {
+    match test(4, false, 0) {
         (Some(Some(())), 42, 1, 2) => (),
         _ => return 4,
     }
-    match test(2, true) {
-        (Some(None), 41, 1, 1) => 0,
-        _ => 5,
+    match test(2, true, 0) {
+        (Some(None), 41, 1, 1) => (),
+        _ => return 5,
+    }
+    // A broken wake after the reply must stop the driver before the next
+    // poll. Cancellation leaves the loan intact and finishes no later wait.
+    match test(4, false, 1) {
+        (None, 41, 1, 1) => (),
+        _ => return 6,
+    }
+    match test(4, false, 2) {
+        (None, 41, 1, 1) => (),
+        _ => return 7,
+    }
+    match test(4, false, 3) {
+        (None, 41, 1, 1) => 0,
+        _ => 8,
     }
 }

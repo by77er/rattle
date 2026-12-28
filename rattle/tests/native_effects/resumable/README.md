@@ -76,9 +76,28 @@ This is an explicit two-branch continuation. Only the supplied closure is reused
 
 ## An effectful task
 
-[The task](task.rt) borrows a local from its pinned parent. It awaits an unrelated yield, an input request and another yield. Its driver repolls only after receiving a wake. Each of the three pending polls must wake the task exactly once in this example. Both yields finish on success. Cancelling after any pending poll leaves the caller's slot unchanged, and only the yields already completed count as finished. Both async functions have checked cancellation clauses. The exact wake and finish counts are runtime observations.
+Run `bash tests/native_effects/resumable/check.sh --poll-only` from `rattle/` with the same core artifacts. It rebuilds the resumable library locally, checks the task's theorem and native verdict, runs the executable and verifies why the invalid variants fail. The full script includes these checks.
 
-The scope handles the request while letting the two unrelated waits pass through. A general executor still has to schedule wakeups, own the task and drive it with a suitable context. The local channel uses a cell and cannot be transferred to another thread. The tests reject demanding `Send` or moving the task after polling. They also run the existing core coroutine regressions in `tests/programs/blocks`, `cancel` and both crates in `later`. Threaded standard library tests are outside this core-only script.
+[The task](task.rt) borrows a local from its pinned parent. It awaits a yield, an input request and another yield. The scope responds only to its own operation. The other waits pass through to the driver.
+
+| Poll | Event | Outcome if the driver stops here | Finished yields |
+|---|---|---|---:|
+| 1 | The first yield wakes the driver | Cancel, retain 41 | 0 |
+| 2 | The handler queues a response and wakes the driver | Cancel, retain 41 | 1 |
+| 3 | The child takes the response and starts its last yield | Cancel, retain 41 | 1 |
+| 4 | The child commits the response and returns | Complete with 42 | 2 |
+
+### What the verifier checks
+
+The yield future declares three phases. It starts in phase 0, may still be pending in phase 0 or 1 and can report `Ready` only in phase 2. Its `suspends` predicate forces the first poll to be pending. The [Ready proof](task.antt) shows how that poll result follows from a valid starting state. The completion contract and an effect-free assertion require phase 2 when `finish` consumes the yield. The compiler inserts this call at the end of each completed `await`. The parent and child cancellation clauses preserve the original slot. The generic scope proof separately preserves the child future's reachability. The driver owns a droppable scope, so after polling it may drop the wrapper.
+
+The proof mutations mislabel the pending and ready phases, assert the wrong phase on completion, and try to finish a fresh future. The ownership mutations finish the same future twice, let the handler outlive its local channel, move a pinned task and demand `Send` for the local scope.
+
+### What execution checks
+
+Each poll receives a distinct waker. The driver expects one notification to the current waker on each pending poll and none on completion. Three fault cases suppress the queued reply's wake, duplicate it or direct it to the previous context. Each must stop before the next poll, preserve the original slot and finish only the first yield. A handler that refuses the request also leaves 41 intact.
+
+These counts describe this task. A general executor can coalesce wakes and poll spuriously. Core's wake method has no delivery postcondition. The executable tests delivery and finish counts, while the proofs establish local state and cancellation properties. The runtime still needs a scheduler for external events, a context for each poll and pinned storage for the suspended future.
 
 ## What cancellation releases
 
