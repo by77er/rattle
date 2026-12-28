@@ -539,6 +539,17 @@ pub fn verdict(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String>
         )
         .map_err(without_sources)?;
 
+    // The ordinary receipt and its sidecar must cover every assumption.
+    // Compare project allowlists, including unused grants, before publication.
+    if !arguments.antt_files.is_empty() {
+        for name in verdict.request_axioms() {
+            if !verdict.axioms().iter().any(|other| other == name) {
+                return Err(format!("error: request proof adds axiom `{name}`"));
+            }
+            disk::note(&format!("request and program both allow axiom `{name}`"))?;
+        }
+        disk::note("request proof checked without additional axioms")?;
+    }
     crate::assembly::check_references(&verdict)?;
     let described = prover
         .describe_axioms(verdict.axioms())
