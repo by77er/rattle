@@ -1,0 +1,52 @@
+// SPDX-License-Identifier: Apache-2.0
+#![total]
+
+use effects::forward::{Cancel, Resume, forward};
+use effects::quota::Quota;
+
+struct Record<'a> {
+    slot: &'a mut u8,
+}
+
+impl<'a> Resume<&'a u8> for Record<'_> {
+    type Answer = ();
+    ghost resumes = { λ it payload _. it.slot.new ≡ payload.now };
+
+    fn resume(self, payload: &'a u8)
+        effects {}
+    {
+        let Record { slot } = self;
+        *slot = *payload;
+    }
+}
+
+impl<level m> Cancel<m> for Record<'_> {
+    ghost cancelled = { λ it. Lift {0, m} (it.slot.new ≡ it.slot.old) };
+
+    fn cancel(self)
+        effects {}
+    {
+        let Record { slot: _ } = self;
+    }
+}
+
+// All three permits coexist. The first and last borrow the same request.
+// The counter is available throughout, including before any handler runs.
+pub fn outstanding(first: &u8, second: &u8, a: &mut u8, b: &mut u8, c: &mut u8) -> u8
+    effects {}
+    ensures { a.new ≡ a.old × b.new ≡ second.now × c.new ≡ first.now × result ≡ 3 }
+{
+    let mut quota = Quota::new(3);
+    let original = forward(quota.issue(first).unwrap(), Record { slot: a });
+    let other = forward(quota.issue(second).unwrap(), Record { slot: b });
+    let retry = forward(quota.issue(first).unwrap(), Record { slot: c });
+    assert!(quota.spent() == 3);
+    other.resume(());
+    original.cancel();
+    retry.resume(());
+    if let Some(extra) = quota.issue(second) {
+        extra.cancel();
+        assert!(false);
+    }
+    quota.finish()
+}

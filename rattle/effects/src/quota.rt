@@ -5,7 +5,6 @@
 
 use crate::forward::{Cancel, Resume};
 
-#[derive(Drop)]
 pub struct Quota {
     limit: u8,
     spent: u8,
@@ -33,6 +32,15 @@ impl Quota {
         self.spent
     }
 
+    /// Retire this counter explicitly. Outstanding tickets remain charged.
+    pub fn finish(self) -> u8
+        effects {}
+        ensures { result ≡ self.spent }
+    {
+        let Quota { limit: _, spent } = self;
+        spent
+    }
+
     /// Charge before exposing the permit. Exhaustion never refills the quota.
     pub fn issue<'a, T>(&mut self, payload: &'a T) -> Option<Permit<'a, T>>
         effects {}
@@ -47,7 +55,7 @@ impl Quota {
             return None;
         }
         let ordinal = self.spent + 1;
-        *self = Quota { limit: self.limit, spent: ordinal };
+        self.spent = ordinal;
         Some(Permit { payload, ordinal })
     }
 }

@@ -74,3 +74,10 @@ pub fn exhausted() -> Order
     order.step(false, Submit);
     order
 }
+
+pub fn finish() -> (u8, u8)
+    effects {}
+    ensures { result ≡ (2, 2) }
+{
+    refused().close()
+}
