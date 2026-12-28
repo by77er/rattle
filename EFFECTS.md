@@ -62,6 +62,10 @@ clean bootstrap and kernel checks in E24 outstanding.
 | `15da9184a` | [Native command](rattle/compiler/cli/scoped/README.md#a-direct-handler-across-a-suspension) | The clock borrow remains live across input suspension. The unconditional executable verdict passed and the binary exited zero. |
 | `736d12947` | `bash tests/native_effects/semantics/check.sh --native` | A computed cross-crate Tap bound passed native verification. Adding a second request failed against the original cap. |
 | E12 | [Annotation matrix](rattle/compiler/cli/scoped/README.md#which-annotations-can-go-away) | The confined caller and panic proof passed. Mutations failed at the I/O, panic and termination obligations respectively. |
+| `6778c88c8` | [Choice](rattle/tests/native_effects/resumable/branches.rt) | Shared and sequential closure calls passed, including the handoff of a precondition. This does not duplicate a suspended frame. |
+| `b6c23569a` | [Checkout](rattle/tests/native_effects/checkout/README.md) | Two executable verdicts and 11 rejection controls passed. Both interpretations share the same computation. One writes order 42 on descriptor 2. Budgets apply to the helper expansion. Cancellation is a decision before settlement. |
+| `7030e6ee0` | [Route audit](rattle/tests/native_effects/semantics/README.md) | Checked nearest bindings for 20 direct edges and four cross-crate arguments. The extraction and scope of coverage remain explicit trust assumptions. |
+| `22dc98a5c` | [Borrowed lookup](rattle/tests/native_effects/scoped/generic.rt) | A two-operation generic effect returned a borrow through a caller. The verified executable exited zero. Returning the same reference from a locally owned handler failed the lifetime check. |
 
 Use a fresh output path on every check. The direct and suspension passes now compose in one invocation. Their refinement to MIR has not been established.
 
@@ -98,7 +102,7 @@ Dependencies — E01, E02.
 Dependencies — E03.
 
 - [x] Express a receiver-free clock declaration and `perform Clock.now()` in the scoped prototype.
-- [ ] Check generic and multi-operation effects, borrowed arguments/results and operation pre/postconditions.
+- [x] Check generic and multi-operation effects, borrowed arguments/results and operation pre/postconditions.
 - [ ] Check imports, exported requirements and compatibility with trait implementations. Reject invalid arguments, results and missing operations.
 
 ### E05 · Direct-return handlers
@@ -233,7 +237,8 @@ Dependencies — E16, E17, E18.
 Dependencies — E06, E18.
 
 - [ ] Verify abstract state transitions and invariants over request histories independently of handler representation.
-- [ ] Check one-time settlement, release on cancellation, approval ordering and a shared refund ceiling.
+- [x] Check one-time settlement, release on cancellation before settlement, approval ordering and a shared refund ceiling.
+- [ ] Verify release during suspension with a live reservation, including failures after approval.
 - [ ] Verify nesting, synchronization and concurrent histories. State assumptions on external systems explicitly.
 
 ### E22 · Quantitative effects
