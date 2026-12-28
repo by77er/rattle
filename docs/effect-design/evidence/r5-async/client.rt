@@ -1,0 +1,116 @@
+// SPDX-License-Identifier: Apache-2.0
+#![targets("x86_64-linux")]
+
+use async_core::budget::Budget;
+use rattle_async::context::detached;
+use rattle_async::yield_now;
+use std::future::Future;
+use std::task::{Context, Poll, Waker};
+
+ghost { from Rattle.async_core.specs.Budgets use Asked };
+
+// One already approved reservation. Its owner stays outside the cancelable wait.
+pub struct Refund {
+    key: u64,
+    amount: u64,
+    credits: u8,
+    reconcile: bool,
+    queued: Option<(u64, u64)>,
+    ghost bounded: { credits ≤ 3 },
+}
+
+pub fn reserve(key: u64, amount: u64) -> Refund
+    requires { 0 < amount }
+    ensures { result.key ≡ key × result.amount ≡ amount }
+    ensures { result.credits ≡ 3 × result.reconcile ≡ false × result.queued ≡ None }
+{
+    Refund { key, amount, credits: 3, reconcile: false, queued: None }
+}
+
+struct Permit {
+    key: u64,
+    amount: u64,
+}
+
+// Charge before creating the single-use ticket. There is no suspension here.
+fn issue(entry: &mut Refund) -> Permit
+    requires { 0 < entry.old.credits }
+    ensures { result.key ≡ entry.old.key × result.amount ≡ entry.old.amount }
+    ensures { entry.new.key ≡ entry.old.key × entry.new.amount ≡ entry.old.amount }
+    ensures { entry.old.credits ≡ entry.new.credits + 1 × entry.new.reconcile ≡ true }
+{
+    entry.credits -= 1;
+    entry.reconcile = true;
+    Permit { key: entry.key, amount: entry.amount }
+}
+
+// Local model boundary. An outbox update is not evidence of a remote payment.
+fn dispatch(ticket: Permit, entry: &mut Refund)
+    requires { ticket.key ≡ entry.old.key × ticket.amount ≡ entry.old.amount }
+    requires { entry.old.reconcile ≡ true }
+    ensures { entry.new.key ≡ ticket.key × entry.new.amount ≡ ticket.amount }
+    ensures { entry.new.credits ≡ entry.old.credits × entry.new.reconcile ≡ true }
+    ensures payload { entry.new.queued ≡ Some (ticket.key, ticket.amount) }
+{
+    let Permit { key, amount } = ticket;
+    entry.queued = Some((key, amount));
+}
+
+// No terminal evidence. Neither a yield nor a lost reply settles the reservation.
+#[partial]
+#[unconfined]
+async fn wait_for_reply(entry: &mut Refund) -> u64
+    ensures { entry.new ≡ entry.old × result ≡ entry.old.key }
+    canceled { entry.new ≡ entry.old }
+{
+    yield_now().await;
+    entry.key
+}
+
+#[partial]
+#[unconfined]
+// True means charged and queued, regardless of the number of subsequent polls.
+pub fn attempt(entry: &mut Refund, turn: &mut Budget, polls: u8) -> bool
+    ensures identity { entry.new.key ≡ entry.old.key × entry.new.amount ≡ entry.old.amount }
+    ensures schedule {
+        (grant : Bool) × Asked grant turn.old.left turn.new.left
+        × (result ≡ true ↔ (grant ≡ true × 0 < entry.old.credits))
+    }
+    ensures charge { result ≡ true → entry.old.credits ≡ entry.new.credits + 1 × entry.new.reconcile ≡ true }
+    ensures queued { result ≡ true → entry.new.queued ≡ Some (entry.old.key, entry.old.amount) }
+    ensures skipped { result ≡ false → entry.new ≡ entry.old }
+{
+    let (next, granted) = (*turn).ask();
+    *turn = next;
+    if !granted || entry.credits == 0 {
+        return false;
+    }
+    let ticket = issue(entry);
+    dispatch(ticket, entry);
+    let mut wait = detached(wait_for_reply(entry));
+    if polls == 0 { return true; }
+    let mut context = Context::from_waker(Waker::noop());
+    if let Poll::Pending = Future::poll(&pin mut wait, &mut context) {
+        if polls > 1 {
+            let _ = Future::poll(&pin mut wait, &mut context);
+        }
+    }
+    true
+}
+
+// Each retry gets a fresh scheduler allowance. All share one reservation.
+#[partial]
+#[unconfined]
+pub fn retries(key: u64, amount: u64, polls: u8) -> Refund
+    requires { 0 < amount }
+    ensures { result.key ≡ key × result.amount ≡ amount }
+    ensures { result.credits ≡ 0 × result.reconcile ≡ true × result.queued ≡ Some (key, amount) }
+{
+    let mut entry = reserve(key, amount);
+    let first = attempt(&mut entry, &mut Budget::full(), 0);
+    let second = attempt(&mut entry, &mut Budget::full(), 1);
+    let third = attempt(&mut entry, &mut Budget::full(), polls);
+    let fourth = attempt(&mut entry, &mut Budget::full(), polls);
+    prove! { first ≡ true × second ≡ true × third ≡ true × fourth ≡ false };
+    entry
+}

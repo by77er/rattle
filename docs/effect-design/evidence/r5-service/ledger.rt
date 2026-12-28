@@ -1,0 +1,60 @@
+#![targets("x86_64-linux")]
+use rattle_service::{Holding, Service};
+
+// The coordinator owns the reservation even after a lost reply.
+pub struct Held<T> {
+    ticket: T,
+    key: u8,
+    amount: u8,
+    spent: u8,
+}
+
+pub struct Permit<T> {
+    held: Held<T>,
+}
+
+// Only the reservation owner starts a lineage. The ledger is external.
+pub fn reserve<T>(ticket: T, key: u8, amount: u8) -> Held<T>
+    requires { 0 < amount }
+    ensures { result.ticket ≡ ticket × result.key ≡ key × result.amount ≡ amount × result.spent ≡ 0 }
+{
+    Held { ticket, key, amount, spent: 0 }
+}
+
+pub fn debit<T>(held: Held<T>) -> Permit<T>
+    requires { held.spent < 3 }
+    effects {}
+    ensures { result.held.ticket ≡ held.ticket × result.held.key ≡ held.key × result.held.amount ≡ held.amount }
+    ensures { result.held.spent ≡ held.spent + 1 × result.held.spent ≤ 3 }
+{
+    let Held { ticket, key, amount, spent } = held;
+    Permit { held: Held { ticket, key, amount, spent: spent + 1 } }
+}
+
+// If the sender stops before calling the service it still burns the debit.
+pub fn abandon<T>(permit: Permit<T>) -> Held<T>
+    effects {}
+    ensures { result ≡ permit.held }
+{
+    let Permit { held } = permit;
+    held
+}
+
+// Dispatch through the service. Cancel the returned future before polling it.
+// The transport guard can be disposed of. The reservation stays outside Holding.
+pub fn submit_and_cancel<T, G: Drop, S: Service<(u8, u8)>>(permit: Permit<T>, guard: G, service: &S) -> Held<T>
+    requires { S-Service.accepts service.now (permit.held.key, permit.held.amount) }
+    ensures { result ≡ permit.held × G-Drop.dropped guard }
+{
+    let Permit { held } = permit;
+    let future = service.call((held.key, held.amount));
+    Holding::new(future, guard).cancel();
+    held
+}
+
+pub fn payload<T>(held: &Held<T>) -> (u8, u8)
+    effects {}
+    ensures { result ≡ (held.now.key, held.now.amount) }
+{
+    (held.key, held.amount)
+}

@@ -1,0 +1,40 @@
+#![targets("x86_64-linux")]
+use ledger::{Held, abandon, debit, payload, reserve, submit_and_cancel};
+use rattle_service::{Check, Service};
+
+// The service need only accept requests authorized by this check.
+// A denial leaves the reservation and its remaining budget unchanged.
+pub fn try_once<T, C: Check<(u8, u8)>, S: Service<(u8, u8)>>(
+    held: Held<T>, gate: &C, service: &S,
+) -> (Held<T>, bool)
+    requires { held.spent < 3 }
+    requires { C-Check.allows gate.now (held.key, held.amount) → S-Service.accepts service.now (held.key, held.amount) }
+    ensures { result.0.ticket ≡ held.ticket × result.0.key ≡ held.key × result.0.amount ≡ held.amount }
+    ensures { result.1 ≡ true → C-Check.allows gate.now (held.key, held.amount) × result.0.spent ≡ held.spent + 1 }
+    ensures { result.1 ≡ false → result.0 ≡ held }
+{
+    if gate.check(&payload(&held)) {
+        let permit = debit(held);
+        (submit_and_cancel(permit, (), service), true)
+    } else {
+        (held, false)
+    }
+}
+
+// A grant abandoned before use costs one credit. Two canceled attempts
+// spend the other two on the same payload, with distinct transport guards.
+pub fn exhaust<T, G: Drop, S: Service<(u8, u8)>>(
+    ticket: T, key: u8, amount: u8, first: G, second: G, service: &S,
+) -> Held<T>
+    requires { 0 < amount }
+    requires { S-Service.accepts service.now (key, amount) }
+    ensures { result.ticket ≡ ticket × result.key ≡ key × result.amount ≡ amount }
+    ensures { result.spent ≡ 3 }
+    ensures { G-Drop.dropped first × G-Drop.dropped second }
+{
+    let held = reserve(ticket, key, amount);
+    let lost = debit(held);
+    let held = abandon(lost);
+    let held = submit_and_cancel(debit(held), first, service);
+    submit_and_cancel(debit(held), second, service)
+}
