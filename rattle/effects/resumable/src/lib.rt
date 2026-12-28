@@ -1,0 +1,153 @@
+// Adapted the local polling loop from tests/programs/blocks, Copyright 2026 Anthropic PBC
+// SPDX-License-Identifier: Apache-2.0
+
+//! Single-shot requests over pinned Rattle futures. A channel denotes one
+//! operation instance. Its exclusive split gives the computation the right
+//! to request and gives the enclosing handler the right to reply.
+use core::cell::Cell;
+use core::future::Future;
+use core::marker::Unconditional;
+use core::task::{Context, Poll};
+
+#[derive(Drop)]
+enum Phase<Q, R> {
+    Idle,
+    Asked(Q),
+    Answered(R),
+}
+
+#[derive(Drop)]
+pub struct Channel<Q, R> {
+    stage: Cell<Phase<Q, R>>,
+}
+
+#[derive(Drop)]
+pub struct Port<'a, Q, R> {
+    channel: &'a Channel<Q, R>,
+}
+
+#[derive(Drop)]
+pub struct Handler<'a, Q, R> {
+    channel: &'a Channel<Q, R>,
+}
+
+impl<Q: Drop, R: Drop> Channel<Q, R> {
+    pub fn new() -> Self {
+        Self { stage: Cell::new(Phase::Idle) }
+    }
+
+    pub fn split(&mut self) -> (Port<'_, Q, R>, Handler<'_, Q, R>) {
+        self.stage.set(Phase::Idle);
+        (Port { channel: self }, Handler { channel: self })
+    }
+}
+
+struct Wait<'a, Q: Drop, R: Drop> {
+    channel: &'a Channel<Q, R>,
+}
+
+impl<Q: Drop, R: Drop> Drop for Wait<'_, Q, R> {
+    fn drop(&mut self) {
+        self.channel.stage.set(Phase::Idle);
+    }
+}
+
+impl<Q: Drop, R: Drop> Future for Wait<'_, Q, R> {
+    type Output = R;
+
+    fn poll(&pin mut self, _context: &mut Context<'_>) -> Poll<R> {
+        match self.channel.stage.replace(Phase::Idle) {
+            Phase::Answered(reply) => Poll::Ready(reply),
+            other => {
+                self.channel.stage.set(other);
+                Poll::Pending
+            }
+        }
+    }
+
+    fn finish(pin self) {}
+}
+
+impl<Q: Drop, R: Drop> Port<'_, Q, R> {
+    /// The exclusive borrow lasts until the response or cancellation.
+    pub async fn request(&mut self, argument: Q) -> R {
+        self.channel.stage.set(Phase::Asked(argument));
+        Wait { channel: self.channel }.await
+    }
+}
+
+#[must_use]
+#[derive(Drop)]
+pub struct Scope<'a, Q, R, F, H> {
+    pin inner: F,
+    handler: Handler<'a, Q, R>,
+    action: H,
+}
+
+impl<'a, Q: Drop, R: Drop> Handler<'a, Q, R> {
+    pub fn handle<F: Future + Drop, H: FnMut(Q) -> Option<R> + Unconditional + Drop>(
+        self,
+        inner: F,
+        action: H,
+    ) -> Scope<'a, Q, R, F, H>
+        ensures { result.inner ≡ inner × result.action ≡ action }
+    {
+        Scope { inner, handler: self, action }
+    }
+}
+
+impl<Q: Drop, R: Drop, F: Future + Drop, H: FnMut(Q) -> Option<R> + Unconditional + Drop>
+    Future for Scope<'_, Q, R, F, H> {
+    type Output = Option<F::Output>;
+
+    ghost reaches = {
+        λ start now result.
+            (seed : _) → F-Future.reaches seed start.inner Poll.Pending → F-Future.reaches seed now.inner
+                (elim result [
+                    Poll.Pending ↦ Poll.Pending
+                    | Poll.Ready answer ↦ elim answer [
+                        None ↦ Poll.Pending
+                        | Some value ↦ Poll.Ready value
+                    ]
+                ])
+    };
+
+    fn poll(&pin mut self, context: &mut Context<'_>) -> Poll<Self::Output> {
+        if let Poll::Ready(value) = F::poll(&pin mut self.inner, context) {
+            return Poll::Ready(Some(value));
+        }
+        let slot = &self.handler.channel.stage;
+        match slot.replace(Phase::Idle) {
+            Phase::Asked(arg) => {
+                match (self.action)(arg) {
+                    Some(value) => {
+                        slot.set(Phase::Answered(value));
+                        context.waker().wake_by_ref();
+                        return Poll::Pending;
+                    }
+                    None => return Poll::Ready(None),
+                }
+            }
+            other => {
+                slot.set(other);
+                Poll::Pending
+            }
+        }
+    }
+
+    fn finish(pin self) {}
+}
+
+/// Drive a closed computation containing only local operations. Each wake
+/// requests another poll. External events require an actual executor instead.
+pub fn run<F: Future + Drop>(mut future: F) -> F::Output
+    requires { F-Future.reaches future future Poll.Pending }
+    ensures { (last : F) × F-Future.reaches future last (Poll.Ready result) }
+{
+    let mut context = Context::from_waker(core::task::Waker::noop());
+    loop {
+        if let Poll::Ready(output) = F::poll(&pin mut future, &mut context) {
+            return output;
+        }
+    }
+}
