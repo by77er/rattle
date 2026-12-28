@@ -1,0 +1,14 @@
+{
+  "root": "serve",
+  "scope": "initial",
+  "operations": ["Choose", "Write"],
+  "inputs": {},
+  "limits": {"Write": 2},
+  "functions": {
+    "decide": {"either": [
+      {"cancel": "Choose", "cleanup": [{"request": "Write"}, {"request": "Write"}]},
+      {"request": "Choose", "resumes": 2}
+    ]},
+    "serve": [{"call": "decide"}, {"request": "Write"}]
+  }
+}

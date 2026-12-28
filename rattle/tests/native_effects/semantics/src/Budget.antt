@@ -208,3 +208,27 @@ demo_link =
 
 pub demo_limit : cost replay charges (λ _. 0) program ≤ 3
 demo_limit = transfer replay charges demo_plan program demo_link 3 omega
+
+-- Keep each arm's charge paired with its own resumption count. A costly
+-- cancellation and a cheap double resumption cannot both happen on one path.
+abbrev pub peak : Plan → ℕ → ℕ
+peak (pay fee copies) tail = fee + copies * tail
+peak (append x y) tail = peak x (peak y tail)
+peak (alternative x y) tail = max (peak x tail) (peak y tail)
+peak (close x) tail = peak x 0 + tail
+
+pub path_bound : (t : Plan) (end : ℕ → Type 0) (tail : ℕ)
+    → ((n : ℕ) → end n → n ≤ tail)
+    → (n : ℕ) → runs t end n → n ≤ peak t tail
+path_bound (pay p m) end tail safe n proof = sound (pay p m) end tail safe n proof
+path_bound (append x y) end tail safe n proof =
+    path_bound x (runs y end) (peak y tail) (path_bound y end tail safe) n proof
+path_bound (alternative x y) end tail safe n (true, witness) =
+    omega (path_bound x end tail safe n witness, le-max_left (peak x tail) (peak y tail))
+path_bound (alternative x y) end tail safe n (false, witness) =
+    omega (path_bound y end tail safe n witness, le-max_right (peak x tail) (peak y tail))
+path_bound (close x) end tail safe n proof =
+    omega (proof.4, path_bound x zero_end 0 (λ k eq. omega) proof.0 proof.2, safe proof.1 proof.3)
+
+pub fits_path : (t : Plan) (cap : ℕ) → peak t 0 ≤ cap → (n : ℕ) → runs t zero_end n → n ≤ cap
+fits_path t cap fits n proof = omega (path_bound t zero_end 0 (λ k eq. omega) n proof)

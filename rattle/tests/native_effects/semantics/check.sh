@@ -61,6 +61,7 @@ if "$antt" check -j 2 --no-cache "$tmp/check-lowering/src" >"$tmp/lowering.log" 
 fi
 echo "PASS rejected erasure of an installed dictionary"
 
+python3 -B account.py branch.json >"$tmp/branch.json"
 python3 -B account.py retries.json --emit "$tmp/Policy.antt" >"$tmp/report.json"
 echo "PASS checked the retry plan, worker, cancellation and per-instance limits"
 

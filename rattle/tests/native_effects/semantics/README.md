@@ -376,3 +376,19 @@ checks actual borrowing and evaluation of initializer expressions. The
 theorem does not verify the Python parser or identify arbitrary Rattle MIR
 with a tree. For the cross-crate Tap example the suite also checks the
 initial and all-thread native policies against the same executable.
+
+### Keeping the arms of a choice separate
+
+In [branch.json](branch.json), cancellation writes twice during cleanup.
+The other arm resumes twice and writes once after each reply. Both arms
+cost two writes. Summarizing the helper by separate maxima gives two
+writes and two exits. Composing those numbers with one write per exit
+would reserve four writes.
+
+When the compact estimate exceeds the budget, the checker tries the
+`peak` rule. It first computes the suffix cost, then gives that same cost
+to each arm and takes the larger result. `closed_cost` records the
+result for the complete plan. Keep using `cost` and `exits` for the
+conservative summary with an arbitrary caller. The proof covers every
+run of the supplied plan. It does not infer which conditions on data
+in Rattle are satisfiable.

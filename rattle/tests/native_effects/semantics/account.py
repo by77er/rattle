@@ -55,9 +55,12 @@ class Projection:
         self.nodes = {}
         self.functions = {}
         self.path = []
+        self.parts = {}
+        self.prices = {}
 
-    def node(self, term, fees, exits):
+    def node(self, term, fees, exits, *children):
         if term not in self.nodes:
+            self.parts[len(self.nodes)] = children
             self.nodes[term] = Node(len(self.nodes), term, natural(fees), natural(exits))
         return self.nodes[term]
 
@@ -65,13 +68,13 @@ class Projection:
         return self.node(f"pay {n} {copies}", n, copies)
 
     def seq(self, a, b):
-        return self.node(f"append {a.name} {b.name}", a.fees + a.exits * b.fees, a.exits * b.exits)
+        return self.node(f"append {a.name} {b.name}", a.fees + a.exits * b.fees, a.exits * b.exits, a, b)
 
     def branch(self, a, b):
-        return self.node(f"alternative {a.name} {b.name}", max(a.fees, b.fees), max(a.exits, b.exits))
+        return self.node(f"alternative {a.name} {b.name}", max(a.fees, b.fees), max(a.exits, b.exits), a, b)
 
     def close(self, a):
-        return self.node(f"close {a.name}", a.fees, 1)
+        return self.node(f"close {a.name}", a.fees, 1, a)
 
     def call(self, name):
         require(type(name) is str and name in self.spec["functions"], f"unknown callee {name}")
@@ -138,10 +141,31 @@ class Projection:
             return self.pay(fee, copies)
         raise ValueError(f"unsupported plan {code}")
 
+    def peak(self, node, tail=0):
+        # Evaluate each arm at the same suffix cost. Limit distinct
+        # instantiations, since repeated plans can share a large subtree.
+        key = node.number, tail
+        if key in self.prices:
+            return self.prices[key]
+        require(len(self.prices) < 100000, "too many suffix instantiations")
+        parts = self.parts[node.number]
+        if not parts:
+            cost = node.fees + node.exits * tail
+        elif len(parts) == 1:
+            cost = self.peak(parts[0]) + tail
+        elif node.term.startswith('alternative '):
+            cost = max(self.peak(parts[0], tail), self.peak(parts[1], tail))
+        else:
+            cost = self.peak(parts[0], self.peak(parts[1], tail))
+        self.prices[key] = natural(cost)
+        return cost
+
     def certificate(self, index, cap):
         root = self.call(self.spec["root"])
         require(self.functions.keys() == self.spec["functions"].keys(), "unreachable function")
-        require(root.fees <= cap, f"{self.selector} requires bound {root.fees}, policy allows {cap}")
+        charge = root.fees if root.fees <= cap else self.peak(root)
+        require(charge <= cap, f"{self.selector} requires bound {charge}, policy allows {cap}")
+        proof = 'within' if root.fees <= cap else 'fits_path'
         # User-supplied identifiers never become AnTT syntax.
         lines = [f"mod Bound{index} where"]
         for n in self.nodes.values():
@@ -150,7 +174,7 @@ class Projection:
             f"  pub exact : summary {root.name} ≡ ({root.fees}, {root.exits})",
             "  exact = refl",
             f"  pub safe : (n : ℕ) → runs {root.name} zero_end n → n ≤ {cap}",
-            f"  safe = within {root.name} {cap} omega",
+            f"  safe = {proof} {root.name} {cap} omega",
         ])
         return "\n".join(lines)
 
@@ -174,7 +198,7 @@ def analyze(spec):
     lines = [
         "from Prim.Native.Nat use ℕ, ◌≤◌",
         "from std.Path use refl, ◌≡◌",
-        "from effects.Budget use Plan, alternative, append, close, pay, runs, summary, within, zero_end",
+        "from effects.Budget use Plan, alternative, append, close, pay, runs, summary, within, fits_path, zero_end",
     ]
     report = {}
     for index, (selector, cap) in enumerate(spec["limits"].items()):
@@ -184,6 +208,9 @@ def analyze(spec):
             name: {"cost": node.fees, "exits": node.exits}
             for name, node in model.functions.items()
         }
+        root = model.functions[spec["root"]]
+        if root.fees > cap:
+            report[selector][spec["root"]]["closed_cost"] = model.peak(root)
     return "\n\n".join(lines) + "\n", report
 
 

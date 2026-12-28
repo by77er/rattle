@@ -110,3 +110,15 @@ class Accounting(unittest.TestCase):
         report = analyze(spec)[1]
         self.assertEqual(report["Release"]["checkout"]["cost"], 2)
         self.assertEqual(report["Submit"]["checkout"]["cost"], 2)
+
+    def test_correlated_cancellation_and_replay(self):
+        spec = json.loads(Path(__file__).with_name('branch.json').read_text())
+        proof, report = analyze(spec)
+        self.assertIn('safe = fits_path', proof)
+        self.assertEqual(report['Write']['serve'], {'cost':4, 'exits':2, 'closed_cost':2})
+        spec['limits']['Write'] = 1
+        with self.assertRaisesRegex(ValueError, 'requires bound 2'):
+            analyze(spec)
+        spec['functions']['serve'].append({'request':'Write'})
+        with self.assertRaisesRegex(ValueError, 'requires bound 4'):
+            analyze(spec)
