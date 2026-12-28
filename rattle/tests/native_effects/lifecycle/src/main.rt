@@ -1,0 +1,36 @@
+// SPDX-License-Identifier: Apache-2.0
+#![total]
+
+use effects::forward::{Cancel, Resume};
+use effects::quota::Quota;
+use effects::rows::{once, pair, run_head};
+use effects::suspend;
+
+// The callback is allowed to see the outcome but not to consume the
+// outstanding request. The linear frame travels as the untouched tail.
+fn handle(payload: &u8, stop: bool) -> u8
+    ensures { result ≡ 1 }
+{
+    let mut quota = Quota::new(1);
+    let permit = quota.issue(payload).unwrap();
+    let waiting = suspend! {
+        resume (reply: u8) { let _sent = permit.resume(()); reply }
+        cancel { permit.cancel(); 0 }
+    };
+    let decide = |cancel: bool| -> bool
+        spec { λ run. total (λ _ _. no_effects) (λ _ _. ⊤) run (λ _ b result. result ≡ b) }
+    { cancel };
+    let (cancel, pending) = run_head(pair(once(decide), waiting), stop);
+    assert!(cancel == stop);
+    if cancel { pending.cancel(); } else { pending.resume(7); }
+    quota.finish()
+}
+
+fn main() -> u8
+    ensures { result ≡ 0 }
+{
+    let payload = 7;
+    assert!(handle(&payload, false) == 1);
+    assert!(handle(&payload, true) == 1);
+    0
+}
