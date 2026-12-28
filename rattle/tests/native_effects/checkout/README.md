@@ -26,7 +26,7 @@ again if any relevant operation or borrow changes.
 
 The Linux adapter also runs the same checkout with an exclusive inner
 `Audit` handler shadowing the silent default. Only the outer adapter may
-write on descriptor 2. It checks the audited ID against the receipt and
+request `Report.emit`. Its Linux handler may write on descriptor 2. It checks the audited ID against the receipt and
 emits that single byte. The clock is explicit input and the payment and
 storage handlers are in memory in both cases. No remote payment, crash
 recovery, concurrent journals or cancellation during an in-flight operation
@@ -54,7 +54,23 @@ The duplicate audit mutation supplies a witness for the second call and
 splits the log handler's exclusive borrow in the first witness. This lets
 the ordinary proof pass before testing the stronger numerical obligation.
 
-The native checks link the same crate theorems with their dependencies and
-execute the resulting programs. The request bounds only describe the checked
-MIR expansion of the generic computation. They do not count operations inside
-arbitrary concrete handler code or establish a whole-executable bound.
+## Checking the executable
+
+With `--native`, the driver also asks for an audited executable verdict.
+The [deterministic policy](deterministic.json) limits each of the four
+operations to one request from `main`. The second observation fails
+that policy at the log bound. Raising only that limit to two gives a
+checked executable identical byte for byte to the original. This comparison
+uses the development compiler and the same target for both builds.
+
+The [Linux policy](production.json) permits two checkouts because the
+adapter runs the deterministic test before processing its order. It permits
+a single report. A report counts as an attempt even if the write fails.
+The handler's primitive allowance limits the descriptor separately.
+The test checks that the successful run emits exactly byte 42 on descriptor 2.
+
+Both policies use the initial-thread meter. The verdict proves the bounds on
+that meter for every finite prefix, with verified helper summaries and the
+linked method table. Calls inside an endpoint and indirect calls are outside
+this meter. There is no worker in either example. Counting the report is
+distinct from counting kernel writes.

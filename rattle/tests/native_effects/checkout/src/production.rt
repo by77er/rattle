@@ -1,5 +1,27 @@
 // SPDX-License-Identifier: Apache-2.0
-// The production boundary wraps the same total computation in a Linux adapter.
+// The Linux boundary interprets reporting as one permitted write attempt.
+effect Report {
+    #[unconfined]
+    fn emit(id: u8) -> u8;
+}
+
+#[derive(Clone, Copy)]
+struct Linux;
+
+handler Report for Linux {
+    #[unconfined]
+    #[partial]
+    fn emit(id: u8) -> u8
+        effects { call_on "write" 2 }
+    {
+        let payload = [id];
+        match std::io::write(2, &payload) {
+            Ok(_) => 0,
+            Err(_) => 3,
+        }
+    }
+}
+
 #[derive(Drop)]
 struct Audit { seen: u8 }
 
@@ -33,11 +55,7 @@ fn main() -> u8
     match receipt {
         Some(paid) => {
             if audit.seen != paid.id { return 2; }
-            let payload = [audit.seen];
-            match std::io::write(2, &payload) {
-                Ok(_) => 0,
-                Err(_) => 3,
-            }
+            handle { perform Report.emit(audit.seen) } with { Report => Linux }
         }
         None => 4,
     }

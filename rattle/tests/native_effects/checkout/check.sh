@@ -47,15 +47,10 @@ build/effects typing "${common[@]}" "${logic[@]}" "${below[@]}" --output "$tmp/c
 echo "PASS checkout theorem, four composed request bounds and typing"
 
 if [[ ${1:-} == --native ]]; then
-    linux=("${logic[@]}")
-    linux[1]=bazel-bin/bazel/linux_logic.hashes
-    linux=("${linux[@]:0:${#linux[@]}-2}" --logic RattleLinuxHost=logic/linux/host/src
-           --checked-logic bazel-bin/bazel/checked_linux_logic)
-    build/effects verdict --threads 1 --crate-name checkout --output "$tmp/checkout" \
-        "${linux[@]}" "$base.theorem" "$tmp/original.theorem"
-    [[ ! -e "$tmp/checkout.axioms" ]]
-    "$tmp/checkout"
-    echo "PASS checkout executable"
+    audit=(python3 -B compiler/cli/scoped/check.py --infer-allowances)
+    "${audit[@]}" --core --policy "$root/deterministic.json" checkout="$source_file" -o "$tmp/first"
+    "$tmp/first/checked/app"
+    echo "PASS deterministic native policy for all four operations"
 fi
 
 mutate() {
@@ -112,15 +107,31 @@ attach
 sed '2a pub mod Budget' "$tmp/repeated.antt" > "$tmp/limited.antt"
 reject repeated_audit 'audit_budget' --antt "Lib.antt=$tmp/limited.antt" --antt "Budget.antt=$tmp/Budget.antt"
 
+if [[ ${1:-} == --native ]]; then
+    mkdir -p "$tmp/second"/{src,proofs}
+    cp "$tmp/change.rt" "$tmp/second/src/main.rt"
+    cp "$tmp/repeated.antt" "$tmp/second/proofs/Lib.antt"
+    if "${audit[@]}" --core --policy "$root/deterministic.json" checkout="$tmp/second/src/main.rt" \
+            -o "$tmp/denied" >"$tmp/denied.log" 2>&1 ||
+        [[ -e $tmp/denied ]] || ! grep -F 'rule2_rates' "$tmp/denied.log" | grep -Fq 'cost ≤ 1'; then
+        tail -c 1200 "$tmp/denied.log" >&2
+        exit 1
+    fi
+    sed 's/"checkout::Log::approved": 1/"checkout::Log::approved": 2/' \
+        "$root/deterministic.json" >"$tmp/twice.json"
+    "${audit[@]}" --core --policy "$tmp/twice.json" checkout="$tmp/second/src/main.rt" -o "$tmp/twice"
+    "$tmp/twice/checked/app"
+    cmp "$tmp/first/checked/app" "$tmp/twice/checked/app"
+    echo "PASS duplicate silent request required two credits for the identical binary"
+fi
+
 # Exercise the same checkout in a Linux adapter. Only the outer boundary may
 # write an audit record. Its nested Log binding overrides the silent default.
 common=(--threads 1 --crate-name checkout --library-crates core,os,access,global,alloc,heap,std)
-libraries=("$base.theorem")
 for name in os access global alloc heap std; do
     path=bazel-bin/library/$name/$name
     view+=(--interface "$path.rti" --codegen-interface "$path.rtc")
     below+=(--contracts "$path.contracts")
-    libraries+=("$path.theorem")
 done
 {
     sed 's/fn main()/fn deterministic()/' "$source_file"
@@ -133,10 +144,11 @@ build/effects typing "${common[@]}" "${logic[@]}" "${below[@]}" --output "$tmp/l
 echo "PASS Linux adapter, nested audit handler and typing"
 
 if [[ ${1:-} == --native ]]; then
-    build/effects verdict --threads 1 --crate-name checkout --output "$tmp/production" \
-        "${linux[@]}" "${libraries[@]}" "$tmp/linux.theorem"
-    [[ ! -e "$tmp/production.axioms" ]]
-    "$tmp/production" >"$tmp/stdout" 2>"$tmp/stderr"
+    mkdir -p "$tmp/adapter"/{src,proofs}
+    cp "$tmp/linux.rt" "$tmp/adapter/src/main.rt"
+    cp "$root/proofs/Lib.antt" "$tmp/adapter/proofs/Lib.antt"
+    "${audit[@]}" --policy "$root/production.json" checkout="$tmp/adapter/src/main.rt" -o "$tmp/production"
+    "$tmp/production/checked/app" >"$tmp/stdout" 2>"$tmp/stderr"
     [[ ! -s "$tmp/stdout" ]]
     printf '*' | cmp - "$tmp/stderr"
     echo "PASS Linux executable emitted order 42 on descriptor 2"

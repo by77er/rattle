@@ -1,0 +1,11 @@
+{
+  "root": "checkout::main",
+  "scope": "initial",
+  "limits": {
+    "checkout::Clock::now": 2,
+    "checkout::Payment::authorize": 2,
+    "checkout::Log::approved": 2,
+    "checkout::Storage::save": 2,
+    "checkout::Report::emit": 1
+  }
+}
