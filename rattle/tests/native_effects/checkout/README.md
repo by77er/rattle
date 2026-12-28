@@ -74,3 +74,14 @@ that meter for every finite prefix, with verified helper summaries and the
 linked method table. Calls inside an endpoint and indirect calls are outside
 this meter. There is no worker in either example. Counting the report is
 distinct from counting kernel writes.
+
+## Checking emitted calls
+
+The native suite passes both deterministic bundles to the independent
+[route audit](../semantics/route.py) with `--existential`. It rebuilds
+the existential permission unions for these flat operation signatures
+from the source declarations and inferred rows. It compares tokens,
+then checks the handler choices in AnTT. The first program has eleven
+handler arguments. Repeating the silent audit adds a twelfth. This
+source check complements the MIR identity check and linked request policy.
+It does not reconstruct the Linux adapter or arbitrary permissions.

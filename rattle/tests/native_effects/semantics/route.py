@@ -59,11 +59,13 @@ checked = {proof}
 class Audit:
     """Construct a token relation from declarations and direct calls, bottom up."""
 
-    def __init__(self):
+    def __init__(self, existential=False):
+        self.existential = existential
+        self.arities = {}
         self.effects, self.instances, self.rows = {}, {}, {}
         self.edges = []
 
-    def methods(self, nodes, effect):
+    def methods(self, nodes, effect, trait):
         for i, n in enumerate(nodes):
             if n.text == "fn":
                 method = word(nodes, i + 1)
@@ -73,6 +75,8 @@ class Audit:
                     params = ["&", "self"] + ([","] if params else []) + params
                 if effect is not None:
                     effect[method] = params[1] == "mut"
+                    # Restrict candidate reconstruction to flat parameter lists.
+                    self.arities[trait, method] = params.count(",") + (params[-1] != ",")
                 yield "("
                 yield from params
                 yield ")"
@@ -162,6 +166,28 @@ class Audit:
                     yield CLOSE[n.text]
                 i += 1
 
+    def allowance(self, params):
+        """Reconstruct the existential union directly from the inferred row."""
+        yield from ["effects", "{", "λ", "this", "-", "call"]
+        yield from ["_"] * (params.count(",") + (params[-1] != ","))
+        yield "."
+        first = True
+        for index, key in enumerate(sorted(self.row)):
+            trait = self.instances.get(key, key)
+            methods = self.effects[trait]
+            for method in sorted(methods):
+                if not first:
+                    yield "∪"
+                first = False
+                count = self.arities[trait, method]
+                values = [f"v{i}" for i in range(count)]
+                for value in values:
+                    yield from ["(", "at_some", "_", "(", "λ", value, "."]
+                yield from [f"RattleScope{index}", "-", trait, ".", method, "-",
+                            "allows", "this", "-", "call", *values]
+                yield from [")", ")"] * count
+        yield "}"
+
     def function(self, nodes, i, p, b):
         require(p == i+2 and nodes[b].text == "{", "need a nongeneric free function")
         self.fn, self.row = nodes[i+1].text, {}
@@ -187,6 +213,8 @@ class Audit:
             yield ">"
         yield from ["(", *params, ")"]
         yield from tokens(nodes[p+1:b])
+        if self.existential and self.row and not any(n.text == "effects" for n in nodes[p+1:b]):
+            yield from self.allowance(params)
         yield from body
 
     def declarations(self, nodes):
@@ -205,12 +233,13 @@ class Audit:
             elif t in ("effect", "handler"):
                 ops = None
                 if t == "effect":
-                    ops = self.effects[nodes[i+1].text] = {}
+                    trait = nodes[i+1].text
+                    ops = self.effects[trait] = {}
                 while nodes[i].text != "{":
                     yield nodes[i].text
                     i += 1
                 yield "{"
-                yield from self.methods(nodes[i].kids, ops)
+                yield from self.methods(nodes[i].kids, ops, trait if ops is not None else None)
                 yield "}"
                 i += 1
             else:
@@ -257,8 +286,10 @@ def main():
     parser.add_argument("bundle", type=Path)
     parser.add_argument("inputs", nargs="+")
     parser.add_argument("--emit", type=Path)
+    parser.add_argument("--existential", action="store_true",
+                        help="require inferred existential unions on unannotated nonempty rows")
     args = parser.parse_args()
-    audit = Audit()
+    audit = Audit(args.existential)
     for item in args.inputs:
         name, src = item.split("=", 1)
         require(NAME.fullmatch(name), "invalid crate name")

@@ -49,6 +49,7 @@ echo "PASS checkout theorem, four composed request bounds and typing"
 if [[ ${1:-} == --native ]]; then
     audit=(python3 -B compiler/cli/scoped/check.py --infer-allowances)
     "${audit[@]}" --core --policy "$root/deterministic.json" checkout="$source_file" -o "$tmp/first"
+    python3 -B tests/native_effects/semantics/route.py --existential "$tmp/first" checkout="$source_file"
     "$tmp/first/checked/app"
     echo "PASS deterministic native policy for all four operations"
 fi
@@ -120,6 +121,7 @@ if [[ ${1:-} == --native ]]; then
     sed 's/"checkout::Log::approved": 1/"checkout::Log::approved": 2/' \
         "$root/deterministic.json" >"$tmp/twice.json"
     "${audit[@]}" --core --policy "$tmp/twice.json" checkout="$tmp/second/src/main.rt" -o "$tmp/twice"
+    python3 -B tests/native_effects/semantics/route.py --existential "$tmp/twice" checkout="$tmp/second/src/main.rt"
     "$tmp/twice/checked/app"
     cmp "$tmp/first/checked/app" "$tmp/twice/checked/app"
     echo "PASS duplicate silent request required two credits for the identical binary"

@@ -21,6 +21,20 @@ def audit(src, generated, summary):
 
 
 class Route(unittest.TestCase):
+    def test_checkout_allowances(self):
+        src = (SCOPED.parent / "checkout/src/main.rt").read_text()
+        program = Program(src, "checkout", [])
+        code = program.emit(infer_allowances=True)
+        verifier = Audit(existential=True)
+        verifier.check("checkout", src, code, program.summary())
+        self.assertTrue(certificate(verifier.edges))
+        for changed in (program.emit(), code.replace("approved-allows", "authorize-allows"),
+                        code.replace("λ v1.", "λ v2."), code.replace(" ∪ ", " ∩ "),
+                        code.replace("effects { λ", "effects {} effects { λ")):
+            self.assertNotEqual(code, changed)
+            with self.assertRaises(ValueError):
+                Audit(existential=True).check("checkout", src, changed, program.summary())
+
     def test_lexical_scopes(self):
         for name, edges in [("clock", 5), ("instances", 4)]:
             self.assertEqual(audit(*lowered(name)).count("pass ("), edges)
