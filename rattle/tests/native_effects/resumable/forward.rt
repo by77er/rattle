@@ -1,0 +1,60 @@
+// SPDX-License-Identifier: Apache-2.0
+use resumable::Route;
+
+suspend effect Lookup {
+    fn get(id: u8) -> u8;
+}
+
+fn fetch(id: u8) -> u8 {
+    perform Lookup.get(id)
+}
+
+fn add() -> u16 {
+    let a = fetch(1);
+    let b = fetch(2);
+    let c = fetch(1);
+    a as u16 + b as u16 + c as u16
+}
+
+fn cached(stop: bool, hits: &mut u8) -> Option<u16> {
+    handle { add() } with {
+        forward Lookup.get(id) => {
+            if id == 1 {
+                *hits = hits.saturating_add(1);
+                Route::Reply(20)
+            } else if stop {
+                Route::Cancel
+            } else {
+                Route::Forward(id)
+            }
+        },
+    }
+}
+
+fn test(stop: bool, miss: bool) -> (Option<Option<u16>>, u8, u8) {
+    let mut hits = 0u8;
+    let mut calls = 0u8;
+    let result = handle { cached(stop, &mut hits) } with {
+        Lookup.get(id) => {
+            calls = calls.saturating_add(1);
+            if miss { None } else { Some(id) }
+        }
+    };
+    (result, hits, calls)
+}
+
+fn main() -> u8 {
+    match test(false, false) {
+        (Some(Some(42)), 2, 1) => (),
+        _ => return 1,
+    }
+    match test(true, false) {
+        (Some(None), 1, 0) => (),
+        _ => return 2,
+    }
+    match test(false, true) {
+        (None, 1, 1) => (),
+        _ => return 3,
+    }
+    0
+}

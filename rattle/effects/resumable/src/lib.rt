@@ -138,6 +138,100 @@ impl<Q: Drop, R: Drop, F: Future + Drop, H: FnMut(Q) -> Option<R> + Unconditiona
     fn finish(pin self) {}
 }
 
+/// A forwarding clause can reply locally, abandon its boundary, or pass
+/// the payload on to the next enclosing handler of this operation.
+#[derive(Drop)]
+pub enum Route<Q, R> {
+    Reply(R),
+    Cancel,
+    Forward(Q),
+}
+
+/// While waiting on the parent, hold the child fixed. The exclusive parent
+/// loan prevents reentry. The Wait destructor clears the slot on cancellation.
+#[must_use]
+#[derive(Drop)]
+pub struct Relay<'a, Q: Drop, R: Drop, F, H> {
+    pin inner: F,
+    handler: Handler<'a, Q, R>,
+    action: H,
+    upstream: Wait<'a, Q, R>,
+    waiting: bool,
+}
+
+impl<'a, Q: Drop, R: Drop> Handler<'a, Q, R> {
+    pub fn relay<F: Future + Drop, H: FnMut(Q) -> Route<Q, R> + Unconditional + Drop>(
+        self,
+        inner: F,
+        parent: &'a mut Port<'_, Q, R>,
+        action: H,
+    ) -> Relay<'a, Q, R, F, H>
+        ensures { result.inner ≡ inner × result.action ≡ action }
+    {
+        Relay { inner, handler: self, action, upstream: Wait { channel: parent.channel }, waiting: false }
+    }
+}
+
+impl<Q: Drop, R: Drop, F: Future + Drop, H: FnMut(Q) -> Route<Q, R> + Unconditional + Drop>
+    Future for Relay<'_, Q, R, F, H> {
+    type Output = Option<F::Output>;
+
+    ghost reaches = {
+        λ start now result.
+            (seed : _) → F-Future.reaches seed start.inner Poll.Pending → F-Future.reaches seed now.inner
+                (elim result [
+                    Poll.Pending ↦ Poll.Pending
+                    | Poll.Ready answer ↦ elim answer [
+                        None ↦ Poll.Pending
+                        | Some value ↦ Poll.Ready value
+                    ]
+                ])
+    };
+
+    fn poll(&pin mut self, context: &mut Context<'_>) -> Poll<Self::Output> {
+        let parent = &self.upstream.channel.stage;
+        if self.waiting {
+            match parent.replace(Phase::Idle) {
+                Phase::Answered(reply) => {
+                    self.handler.channel.stage.set(Phase::Answered(reply));
+                    self.waiting = false;
+                }
+                other => {
+                    parent.set(other);
+                    return Poll::Pending;
+                }
+            }
+        }
+        if let Poll::Ready(value) = F::poll(&pin mut self.inner, context) {
+            return Poll::Ready(Some(value));
+        }
+        let slot = &self.handler.channel.stage;
+        match slot.replace(Phase::Idle) {
+            Phase::Asked(arg) => {
+                match (self.action)(arg) {
+                    Route::Reply(value) => {
+                        slot.set(Phase::Answered(value));
+                        context.waker().wake_by_ref();
+                        return Poll::Pending;
+                    }
+                    Route::Cancel => return Poll::Ready(None),
+                    Route::Forward(payload) => {
+                        parent.set(Phase::Asked(payload));
+                        self.waiting = true;
+                        return Poll::Pending;
+                    }
+                }
+            }
+            other => {
+                slot.set(other);
+                Poll::Pending
+            }
+        }
+    }
+
+    fn finish(pin self) {}
+}
+
 /// Drive a closed computation containing only local operations. Each wake
 /// requests another poll. External events require an actual executor instead.
 pub fn run<F: Future + Drop>(mut future: F) -> F::Output

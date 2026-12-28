@@ -31,7 +31,11 @@ class Scope:
     end: Node
     arms: dict[str, tuple[str, str]]
     exits: dict[str, tuple[str, str]]
+    forwarded: set[str]
     inside: Body = field(default_factory=Body)
+
+    def residual(self):
+        return self.inside.row - (self.arms.keys() - self.forwarded)
 
 
 @dataclass
@@ -167,9 +171,10 @@ class Program:
                 i += 1
 
     def arms(self, group):
-        # Every clause uses the ordinary Option reply. The closure may inspect
+        # The closure may inspect
         # local state, but does not contain another suspension in this pass.
         nodes, arms, exits, i = group.kids, {}, {}, 0
+        forwarded = set()
         while i < len(nodes):
             if nodes[i].text in ("return", "cancel"):
                 clause = nodes[i].text
@@ -187,10 +192,13 @@ class Program:
                 exits[clause] = (var, self.source[nodes[start].start:nodes[end-1].end])
                 i = end + 1
                 continue
-            name, j = path(nodes, i)
+            forwarding = nodes[i].text == "forward" and word(nodes, i+1) != "."
+            name, j = path(nodes, i + int(forwarding))
             key = name + "." + word(nodes, j+1)
             if word(nodes, j) != "." or key not in self.effects:
                 self.fail(nodes[i], f"unknown operation {key}")
+            if forwarding:
+                forwarded.add(key)
             if key in arms:
                 self.fail(nodes[i], f"duplicate handler for {key}")
             if word(nodes, j+2) != "(" or word(nodes, j+3) != "=>":
@@ -211,7 +219,7 @@ class Program:
             self.fail(group, "missing handler clause")
         if exits and len(exits) != 2:
             self.fail(group, "provide both return and cancel for an answer transformation")
-        return arms, exits
+        return arms, exits, forwarded
 
     def scan(self, body, nodes, in_scope=False):
         i = 0
@@ -265,7 +273,7 @@ class Program:
         changed = False
         for scope in body.scopes:
             changed |= self.solve(scope.inside)
-            body.row.update(scope.inside.row - scope.arms.keys())
+            body.row.update(scope.residual())
         return changed or len(body.row) != before
 
     def elaborate(self, plan, bindings):
@@ -294,14 +302,18 @@ class Program:
                             f"let (mut {var}_port, {var}_handler) = {var}.split(); ",
                             f"let {var}_borrow = &mut {var}_port; "])
                 env[key] = var + "_borrow"
-                post.append((var, f"|{name}: {q}| -> Option<{r}> {{ {expr} }}"))
+                if key in scope.forwarded:
+                    action = f"|{name}: {q}| -> resumable::Route<{q}, {r}> {{ {expr} }}"
+                    post.append((var, "relay", f"{bindings[key]}, {action}"))
+                else:
+                    post.append((var, "handle", f"|{name}: {q}| -> Option<{r}> {{ {expr} }}"))
             self.elaborate(scope.inside, env)
             child = "rattle_scope_body"
             end = ["}; "]
-            for var, action in post:
-                end.append(f"let {var}_future = {var}_handler.handle({child}, {action}); ")
+            for var, method, action in post:
+                end.append(f"let {var}_future = {var}_handler.{method}({child}, {action}); ")
                 child = var + "_future"
-            result = f"{child}.await" if scope.inside.row - scope.arms.keys() else f"resumable::run({child})"
+            result = f"{child}.await" if scope.residual() else f"resumable::run({child})"
             if scope.exits or len(post) > 1:
                 value, returned = scope.exits.get("return", ("rattle_scope_value", "Some(rattle_scope_value)"))
                 _, canceled = scope.exits.get("cancel", ("_", "None"))

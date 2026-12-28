@@ -6,6 +6,8 @@ mod proofs ⦃this_target : ThisTarget⦄ where
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
 from Rattle.resumable.crate.needs use
     run-needs,
+    impl-Future-for-Relay-Q-R-F-H-poll-returns-in-Ready-goal,
+    impl-Future-for-Relay-Q-R-F-H-poll-returns-in-Cancel-goal,
     impl-Future-for-Scope-Q-R-F-H-poll-returns-in-Ready-goal,
     impl-Future-for-Scope-Q-R-F-H-poll-returns-in-None-goal
 from RattleGenerated.Prelude use Poll, Ready, Pending, ◌≡◌
@@ -36,6 +38,30 @@ impl-Future-for-Scope-Q-R-F-H-poll-returns-in-Ready generics known =
 pub impl-Future-for-Scope-Q-R-F-H-poll-returns-in-None {𝓁} :
     impl-Future-for-Scope-Q-R-F-H-poll-returns-in-None-goal {𝓁}
 impl-Future-for-Scope-Q-R-F-H-poll-returns-in-None generics known =
+    let next = step generics.F-Future.reaches known.args.self.old.inner known.borrow-poll.new
+          known.args.self.new.inner known.poll.result Pending
+          (grind only known.end-self) known.in-Pending.is known.poll.ensures.advances in
+    record {
+      advances = λ _ before seed valid. next seed (before seed valid);
+      can_finish = λ _ _. (known.args.self.old, next);
+      waits = λ _ _. refl;
+    }
+
+pub impl-Future-for-Relay-Q-R-F-H-poll-returns-in-Ready {𝓁} :
+    impl-Future-for-Relay-Q-R-F-H-poll-returns-in-Ready-goal {𝓁}
+impl-Future-for-Relay-Q-R-F-H-poll-returns-in-Ready generics known =
+    let next = step generics.F-Future.reaches known.args.self.old.inner known.borrow-poll.new
+          known.args.self.new.inner known.poll.result (Ready known.in-Ready.field-0)
+          (grind only known.end-self) known.in-Ready.is known.poll.ensures.advances in
+    record {
+      advances = λ _ before seed valid. next seed (before seed valid);
+      can_finish = λ _ _. (known.args.self.old, next);
+      waits = λ _ _. refl;
+    }
+
+pub impl-Future-for-Relay-Q-R-F-H-poll-returns-in-Cancel {𝓁} :
+    impl-Future-for-Relay-Q-R-F-H-poll-returns-in-Cancel-goal {𝓁}
+impl-Future-for-Relay-Q-R-F-H-poll-returns-in-Cancel generics known =
     let next = step generics.F-Future.reaches known.args.self.old.inner known.borrow-poll.new
           known.args.self.new.inner known.poll.result Pending
           (grind only known.end-self) known.in-Pending.is known.poll.ensures.advances in

@@ -52,6 +52,8 @@ python3 -B compiler/cli/scoped/check.py --core --suspend -o /tmp/read-example \
 
 [Meter](instances.rt) declares two instances with the same operation signatures. An inner scope handles only `debit.amount`. Calls to `credit.amount` and `debit.enabled` reach the outer scope, which can still cancel the entire computation. The next call to `debit.amount` after leaving the inner block uses the outer handler again.
 
+[The cache](forward.rt) decides at each request whether to answer, cancel locally, or forward to the enclosing handler of the same operation. A clause marked `forward` returns `Route::Reply(value)`, `Route::Cancel`, or `Route::Forward(argument)`. It retains the operation in the function signature. While a forwarded request is outstanding the inner child remains pinned, and its relay holds the exclusive outer port loan. After the outer response the cache handles the next request again. The test distinguishes inner cancellation from outer cancellation by checking the two nested answer layers and both counters.
+
 ## Verification boundaries
 
 The [AnTT proof](../../../effects/resumable/proofs/Lib.antt) transports a wrapped future's reachability through each poll. For every seed reaching the old child in a pending state, the new child is reachable with the matching output on success, or is still pending on cancellation. The proof also tracks the reachability invariant of the local polling loop. The compiler checks the typed source after elaboration, including the producer's postconditions, drops and cancellation obligations. Negative cases cover overlapping loans, a repeated move, writing a borrowed slot, a mismatched response, lost linear state and a false postcondition at each of three suspension points.

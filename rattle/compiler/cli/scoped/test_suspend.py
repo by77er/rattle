@@ -34,6 +34,7 @@ class SuspendTests(unittest.TestCase):
             ("suspend effect Bad { fn bad() ensures { True }; }", "without extra clauses"),
             ("suspend effect Bad { fn bad(x:u8,y:u8); }", "one named payload"),
             ("fn main() { partial() }", "unhandled suspension left.peek, right.read"),
+            ("fn main() { handle { get() } with { forward left.read() => None } }", "unhandled suspension left.read"),
             ("fn f() { handle { get() } with { left.read() => None, cancel => 0 } }",
              "both return and cancel"),
             ("fn f() { handle { get() } with { right.read() => None } }", "no request for right.read"),
