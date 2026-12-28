@@ -1,0 +1,59 @@
+// SPDX-License-Identifier: Apache-2.0
+// An independent ordinary Rattle implementation of resumable/nested.rt.
+use resumable::{Channel, Port, run};
+
+fn next(last: u8, sequence: &mut Port<'_, u8, u8>)
+    -> impl core::future::Future<Output = u8> + Drop
+{
+    sequence.request(last)
+}
+
+async fn combine(slot: &mut u8, gate: &mut Port<'_, u8, bool>,
+                 sequence: &mut Port<'_, u8, u8>) -> u16
+    ensures { result ≤ 510 }
+    canceled { slot.new ≡ slot.old }
+{
+    let first = next(*slot, sequence).await;
+    let admitted = gate.request(first).await;
+    let second = next(first, sequence).await;
+    *slot = second;
+    if admitted { first as u16 + second as u16 } else { 0 }
+}
+
+fn test(stop: bool) -> (Option<Option<u16>>, u8, u8) {
+    let mut slot = 7;
+    let mut count = 0u8;
+    let result = {
+        let mut outer = Channel::<u8, u8>::new();
+        let (mut source, supply) = outer.split();
+        let sequence = &mut source;
+        let outer_body = async {
+            let mut inner = Channel::<u8, bool>::new();
+            let (mut question, decide) = inner.split();
+            let gate = &mut question;
+            let inner_body = async { combine(&mut slot, gate, sequence).await };
+            let gated = decide.handle(inner_body, |n: u8| -> Option<bool> {
+                if stop { None } else { Some(n != 0) }
+            });
+            gated.await
+        };
+        let task = supply.handle(outer_body, |key: u8| -> Option<u8> {
+            count = count.saturating_add(1);
+            Some(if key == 7 { 40 } else if key == 40 { 2 } else { 0 })
+        });
+        run(task)
+    };
+    (result, slot, count)
+}
+
+fn main() -> u8 {
+    match test(false) {
+        (Some(Some(42)), 2, 2) => (),
+        _ => return 1,
+    }
+    match test(true) {
+        (Some(None), 7, 1) => (),
+        _ => return 2,
+    }
+    0
+}

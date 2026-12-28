@@ -1,0 +1,94 @@
+// SPDX-License-Identifier: Apache-2.0
+//! Compare the compiler's complete packed MIR before displaying selected frames.
+#![targets("x86_64-linux")]
+
+use cli::arguments::{Arguments, Step};
+use mir::{PackedDeclaration, PackedFunction, Statement};
+use pool::Pool;
+use std::process::ExitCode;
+
+#[unconfined]
+fn main() -> ExitCode {
+    let words: Vec<String> = std::env::args().skip(1).collect();
+    cli::finish(run(words))
+}
+
+#[derive(Drop)]
+struct Snapshot {
+    declarations: Vec<(u64, String, PackedDeclaration)>,
+    functions: Vec<(u64, String, PackedFunction)>,
+}
+
+#[unconfined]
+fn read(words: &[String], pool: &Pool) -> Result<Snapshot, String> {
+    let args = Arguments::parse(words)?;
+    if !matches!(args.step, Step::Mir) {
+        return Err(String::from("expected mir and its arguments"));
+    }
+    let mut session = cli::steps::open(&args, pool)?;
+    let batches = session.check(pool).map_err(|e| cli::render::errors(&session, &e))?;
+    let mut result = Snapshot { declarations: Vec::new(), functions: Vec::new() };
+    for batch in &batches {
+        for decl in batch.declarations() {
+            result.declarations.push((decl.id().to_bits(), String::from(decl.name().as_str()), decl.item().clone()));
+        }
+        for f in batch.functions() {
+            result.functions.push((f.id().to_bits(), String::from(f.name().as_str()), f.item().clone()));
+        }
+    }
+    Ok(result)
+}
+
+#[unconfined]
+fn run(mut words: Vec<String>) -> Result<(), String> {
+    // Keep the crate identity, dependencies and options identical for both runs.
+    if words.len() < 3 {
+        return Err(String::from("expected reference mir ... candidate"));
+    }
+    let pool = Pool::new(1);
+    let generated = read(&words[1..], &pool)?;
+    let last = words.len() - 1;
+    words.swap(0, last);
+    let reference = read(&words[1..], &pool)?;
+    let args = Arguments::parse(&words[1..])?;
+    if generated.functions.len() != reference.functions.len()
+        || generated.declarations.len() != reference.declarations.len()
+    {
+        return Err(String::from("different MIR item count"));
+    }
+    let mut out = String::new();
+    for (id, name, item) in &generated.functions {
+        if !reference.functions.iter().any(|(k, n, it)| id == k && name == n && item.is_same(it)) {
+            return Err(format!("different MIR function {name}"));
+        }
+        let fun = item.get();
+        out.push_str(&format!("fn {id} {name} {:?}\n", fun));
+        emit(fun.body, &mut out);
+    }
+    for (id, name, item) in &generated.declarations {
+        if !reference.declarations.iter().any(|(k, n, it)| id == k && name == n && item.is_same(it)) {
+            return Err(format!("different MIR declaration {name}"));
+        }
+        out.push_str(&format!("decl {id} {name} {:?}\n", item.get()));
+    }
+    cli::disk::write(args.output, out.as_bytes())
+}
+
+// The Debug representation of a Body elides its contents. Walk its children.
+fn emit(body: mir::Body<'_>, out: &mut String) {
+    out.push_str("{\n");
+    for stmt in body {
+        out.push_str(&format!("{:?}\n", stmt));
+        match stmt {
+            Statement::Cond(_, a, b) => { emit(a, out); emit(b, out); },
+            Statement::Switch(_, arms, other) => {
+                for arm in arms { emit(arm.body, out); }
+                emit(other, out);
+            },
+            Statement::Block(b) | Statement::Loop(b) | Statement::WithStorage(_, _, b)
+                | Statement::WithWitness(_, _, _, _, b) => emit(b, out),
+            _ => (),
+        }
+    }
+    out.push_str("}\n");
+}
