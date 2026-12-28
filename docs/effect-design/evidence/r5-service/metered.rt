@@ -1,0 +1,76 @@
+#![targets("x86_64-linux")]
+use effects::forward::{Cancel, Resume};
+use effects::quota::Quota;
+use rattle_service::{Holding, Service};
+
+// As in ledger.rt, the owner retains the reconciliation ticket.
+// Quota is the only source of credits and the only attempt counter.
+pub struct Refund<T> {
+    ticket: T,
+    request: (u8, u8),
+    quota: Quota,
+}
+
+pub fn reserve<T>(ticket: T, key: u8, amount: u8) -> Refund<T>
+    requires { 0 < amount }
+    effects {}
+    ensures { result.ticket ≡ ticket × result.request ≡ (key, amount) }
+    ensures { result.quota.limit ≡ 3 × result.quota.spent ≡ 0 }
+{
+    Refund { ticket, request: (key, amount), quota: Quota::new(3) }
+}
+
+pub fn abandon<T>(held: &mut Refund<T>)
+    requires { held.old.quota.spent < held.old.quota.limit }
+    ensures { held.new.ticket ≡ held.old.ticket × held.new.request ≡ held.old.request }
+    ensures { held.new.quota.limit ≡ held.old.quota.limit × held.new.quota.spent ≡ held.old.quota.spent + 1 }
+{
+    let permit = held.quota.issue(&held.request).unwrap();
+    permit.cancel();
+}
+
+// No authorization premise on exhaustion. Even constructing the service
+// future requires a proof of acceptance for the permitted payload.
+pub fn attempt<T, G: Drop, S: Service<(u8, u8)>>(held: &mut Refund<T>, guard: G, service: &S) -> bool
+    requires { held.old.quota.spent < held.old.quota.limit → S-Service.accepts service.now held.old.request }
+    ensures { G-Drop.dropped guard }
+    ensures { held.new.ticket ≡ held.old.ticket × held.new.request ≡ held.old.request }
+    ensures { held.new.quota.limit ≡ held.old.quota.limit }
+    ensures { held.old.quota.spent < held.old.quota.limit → result ≡ true × held.new.quota.spent ≡ held.old.quota.spent + 1 }
+    ensures { held.old.quota.spent ≡ held.old.quota.limit → result ≡ false × held.new ≡ held.old }
+{
+    match held.quota.issue(&held.request) {
+        Some(permit) => {
+            let request = permit.resume(());
+            let future = service.call(*request);
+            Holding::new(future, guard).cancel();
+            true
+        }
+        None => false,
+    }
+}
+
+// No service precondition is needed at the cap.
+pub fn refuse<T, S: Service<(u8, u8)>>(held: &mut Refund<T>, service: &S) -> bool
+    requires { held.old.quota.spent ≡ held.old.quota.limit }
+    ensures { result ≡ false × held.new ≡ held.old }
+{
+    attempt(held, (), service)
+}
+
+pub fn exhaust<T, G: Drop, S: Service<(u8, u8)>>(
+    ticket: T, key: u8, amount: u8, first: G, second: G, service: &S,
+) -> Refund<T>
+    requires { 0 < amount }
+    requires { S-Service.accepts service.now (key, amount) }
+    ensures { result.ticket ≡ ticket × result.request ≡ (key, amount) }
+    ensures { result.quota.spent ≡ 3 × result.quota.limit ≡ 3 }
+    ensures { G-Drop.dropped first × G-Drop.dropped second }
+{
+    let mut held = reserve(ticket, key, amount);
+    abandon(&mut held);
+    attempt(&mut held, first, service);
+    attempt(&mut held, second, service);
+    refuse(&mut held, service);
+    held
+}

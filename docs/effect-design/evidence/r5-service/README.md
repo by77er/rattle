@@ -39,3 +39,13 @@ bash ../docs/effect-design/evidence/r5-service/check.sh "$(head -1 "$LOGS/curren
 ~~~
 
 The script runs one thread per compiler invocation. It checks sliced theorems and typing for the producer and client and retains diagnostic logs in a fresh directory. No service runs, executable verdict or compiler rebuild is needed.
+
+## Shared quota comparison
+
+[The metered variant](metered.rt) uses the [effects quota](../../../../rattle/effects/src/quota.rt) as its only counter. It retains the reconciliation ticket outside the borrowed request. The first variant requires a credit before debit. The shared version instead returns false with the reservation unchanged on exhaustion. The refusal caller needs no service acceptance premise. A mutation that constructs a service future on this branch fails the call precondition. Both clients account for one abandonment and two calls, with the same original request and disposal of both transport guards.
+
+~~~sh
+bash ../docs/effect-design/evidence/r5-service/metered.sh "$(head -1 "$LOGS/current-service.log")"
+~~~
+
+The script can optionally take the directory of a matching checked effects export as its second argument.

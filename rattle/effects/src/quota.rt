@@ -10,6 +10,7 @@ pub struct Quota {
     limit: u8,
     spent: u8,
     ghost within: { spent ≤ limit },
+    ghost bounded: { limit < 256 },
 }
 
 pub struct Permit<'a, T> {
