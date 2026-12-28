@@ -317,3 +317,19 @@ after inserting implicit receivers. Parsing, name resolution, choice of
 edges and their numeric encoding remain trusted. The certificate says
 nothing about generated machine code. The ordinary Rattle checks still
 establish ownership, contracts and the native verdict.
+
+### Qualifying two identical method names
+
+The [module provider](../scoped/modules.rt) returns a pair of readings.
+The source accounting pass prices `provider::a::Source::read` and
+`provider::b::Source::read` independently. Each has a budget of one.
+The native checker verifies both selectors and the consumer's tuple match.
+Its rule for extracting a field covers a successful projection and a fault.
+Neither path invokes a method. This rule proves no extra charge for field
+extraction and makes no claim that an invalid projection succeeds.
+
+The negative control adds one discarded read of the first source. The
+inferred budgets become two and one. Under the original limits the native
+checker rejects the first bound, even though the returned tuple is unchanged.
+Instance suffixes in the source plan refer to the requested labels. The
+native policy aggregates those labels by resolved trait and method slot.

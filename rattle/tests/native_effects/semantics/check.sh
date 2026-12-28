@@ -98,6 +98,22 @@ if [[ ${1:-} == --native ]]; then
         exit 1
     fi
     echo "PASS rejected a second silent request under the original native bound"
+    # Identical final operation names in separate modules have distinct
+    # native selectors. Tuple extraction in main is covered by TreeBudget.
+    modules=(provider=../scoped/modules.rt app=../scoped/modules_client.rt)
+    python3 -B source.py "${modules[@]}" -o "$tmp/modules"
+    "${check[@]}" "${modules[@]}" --policy "$tmp/modules/policy.json" -o "$tmp/pair"
+    "$tmp/pair/checked/app"
+    sed 's/{ (first(), second()) }/{ let _extra = first(); (first(), second()) }/' \
+        ../scoped/modules.rt >"$tmp/extra-first.rt"
+    if "${check[@]}" provider="$tmp/extra-first.rt" app=../scoped/modules_client.rt \
+        --policy "$tmp/modules/policy.json" -o "$tmp/extra-first" >"$tmp/extra-first.log" 2>&1 ||
+       [[ -e $tmp/extra-first ]] || ! grep -F 'rule0_rates' "$tmp/extra-first.log" | grep -F 'cost ≤ 1'; then
+        tail -c 1600 "$tmp/extra-first.log" >&2
+        echo "unexpected result for a second read from module a" >&2
+        exit 1
+    fi
+    echo "PASS checked module identities and rejected a second read from a"
     python3 -B native_cases.py
     python3 -B matrix.py --compiled
 fi

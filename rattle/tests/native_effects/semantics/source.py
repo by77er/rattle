@@ -13,10 +13,11 @@ from account import HERE, Projection, require, verify
 
 sys.path.insert(0, str(HERE.parents[2] / "compiler/cli/scoped"))
 from lower import NAME, Program, word
+from resolution import qualified as resolved_path
 
 
 def qualified(program, name):
-    return name if "::" in name else f"{program.crate}::{name}"
+    return resolved_path(program.crate, name)
 
 
 def operation(program, site):

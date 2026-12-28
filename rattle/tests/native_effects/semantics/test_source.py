@@ -23,6 +23,17 @@ class Source(unittest.TestCase):
             "provider::inspect", "provider::relay", "app::read", "app::main",
         })
 
+    def test_module_policies(self):
+        src = (SCOPED/'modules.rt').read_text()
+        app = (SCOPED/'modules_client.rt').read_text()
+        a, b = ('provider::'+name+'::Source::read' for name in ('a','b'))
+        original, sites, policy, _ = infer([('provider',src),('app',app)])
+        self.assertEqual(policy['limits'], {a:1, b:1})
+        self.assertEqual(original['limits'][a+'@provider::a::Here'], 1)
+        self.assertEqual(sites[1]['function'], 'provider::b::get')
+        changed = src.replace('{ (first(), second()) }','{ let _extra = first(); (first(), second()) }')
+        self.assertEqual(infer([('provider',changed),('app',app)])[2]['limits'], {a:2, b:1})
+
     def test_path_costs(self):
         for expr, expected in [
             ("read(read(42))", 2),

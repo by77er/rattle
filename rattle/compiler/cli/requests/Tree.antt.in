@@ -24,8 +24,8 @@ from std.List use append-nil, List, [], ◌∷◌, ◌++◌
 from std.Bool use false≢true, Bool, true, false, cond
 from RattleLanguage.Value use Callee, Value, bool as bool_val, ptr, unit, has_nan
 from RattleLanguage.Operators use binary_value
-from RattleLanguage.Syntax use copy, constant, bool as bool_ty, Rvalue, loop, exit, block, binary, eq, construct, static_pointer
-from RattleLanguage.Value use aggregate, to_values
+from RattleLanguage.Syntax use copy, constant, bool as bool_ty, Rvalue, loop, exit, block, binary, eq, construct, extract, static_pointer
+from RattleLanguage.Value use aggregate, to_values, from_values
 from RattleLanguage.Syntax use field_of, Impl, function, method, indirect, indirect_c, Operand, load, store, deref, address_of, FunctionRef, type_overflow, Function, Statement, Ty, Body, skip, call, assign, operand, return, local_types, ◌⨾◌
 from RattleLanguage.Layout use Layout, layout_of
 from RattleLanguage.Layout use shape_of
@@ -401,6 +401,27 @@ mod _ (rates : Rates) where
           via (traverse (read ctx ls) fields) (λ xs. gives (aggregate own tag (to_values xs))) λ xs.
             free (aggregate own tag (to_values xs)))
         (finish ctx tys ls d)
+
+  -- Extracting a tuple or enum field can fault. Neither a fault nor a
+  -- successful field read calls a handler.
+  pub projection : (d : ℕ) (source : Operand) (variant index : ℕ)
+      → StepLimit (assign d (extract source variant index)) 0
+  projection d source variant index ctx tys ls _ =
+      combine 0 0 _ _
+        (via (read ctx ls source) (elim [
+            | aggregate _ own fields ↦
+                cond (eqb own variant) (bind (get_elem? (from_values fields) index) gives) none
+            | _ ↦ none
+          ]) (elim [
+            | aggregate _ own fields ↦ pick (eqb own variant) (get_elem? (from_values fields) index)
+            | _ ↦ optional none
+          ]))
+        (finish ctx tys ls d)
+    where
+      pick : (same : Bool) (value : Option Value) →
+          Bound (run_action (cond same (bind value gives) none)) 0
+      pick false value = optional none
+      pick true value = copied value
 
   pub equality : (d : ℕ) (ty : Ty) (x y : Operand)
       → StepLimit (assign d (binary eq ty x y)) 0
@@ -837,6 +858,8 @@ mod _ (rates : Rates) where
       prepend (assign d (static_pointer id)) b 0 (static_address d id) (inspect f b)
   inspect (suc f) (assign d (construct ty tag xs) ⨾ b) =
       prepend (assign d (construct ty tag xs)) b 0 (construction d ty tag xs) (inspect f b)
+  inspect (suc f) (assign d (extract source variant index) ⨾ b) =
+      prepend (assign d (extract source variant index)) b 0 (projection d source variant index) (inspect f b)
   inspect (suc f) (assign d (binary eq ty x y) ⨾ b) =
       prepend (assign d (binary eq ty x y)) b 0 (equality d ty x y) (inspect f b)
   inspect (suc f) (assign d (operand v) ⨾ b) =
