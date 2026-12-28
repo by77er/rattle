@@ -1,0 +1,44 @@
+// SPDX-License-Identifier: Apache-2.0
+// The production boundary wraps the same total computation in a Linux adapter.
+#[derive(Drop)]
+struct Audit { seen: u8 }
+
+handler Log for Audit {
+    fn approved(&mut self, approval: &Approval) -> u8 effects {} {
+        self.seen = approval.id;
+        self.seen
+    }
+}
+
+#[partial]
+#[unconfined]
+fn main() -> u8
+    effects { call_on "write" 2 }
+{
+    if deterministic() != 0 { return 1; }
+    let order = Order { id: 42, amount: 25, deadline: 8 };
+    let mut journal = Journal { attempts: 0, reserved: false, paid: 0, refunded: 0, saved: false };
+    let mut audit = Audit { seen: 0 };
+    let mut silent = Silent;
+    let receipt = handle {
+        handle {
+            checkout(order, 8, false, &mut journal)
+        } with { Log => &mut audit }
+    } with {
+        Clock => Manual,
+        Payment => Sandbox,
+        Storage => Memory,
+        Log => &mut silent,
+    };
+    match receipt {
+        Some(paid) => {
+            if audit.seen != paid.id { return 2; }
+            let payload = [audit.seen];
+            match std::io::write(2, &payload) {
+                Ok(_) => 0,
+                Err(_) => 3,
+            }
+        }
+        None => 4,
+    }
+}

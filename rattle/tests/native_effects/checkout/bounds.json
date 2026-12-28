@@ -1,0 +1,6 @@
+{
+    "clock":{"root":"checkout::checkout","operation":"checkout::Clock::now","maximum":1,"compose":true},
+    "authorize":{"root":"checkout::checkout","operation":"checkout::Payment::authorize","maximum":1,"compose":true},
+    "audit":{"root":"checkout::checkout","operation":"checkout::Log::approved","maximum":1,"compose":true},
+    "save":{"root":"checkout::checkout","operation":"checkout::Storage::save","maximum":1,"compose":true}
+}

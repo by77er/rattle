@@ -1,0 +1,35 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+from RattleStatements.Proofs.Effects use only_panics
+from std.Logic use inl, inr
+from Rattle.checkout.crate.contracts use settle-allows, checkout-allows
+from Rattle.checkout.crate.needs use
+    settle-authorize-approval-allowed-goal, settle-approved-logged-allowed-goal,
+    settle-save-allowed-goal, checkout-now-now-allowed-goal
+
+pub settle-authorize-approval-allowed {𝓁} : settle-authorize-approval-allowed-goal {𝓁}
+unfolding settle-allows
+settle-authorize-approval-allowed g k op nf h = (inr (inl (_, (_, (_, (_, h))))),
+    only_panics (g.RattleScope1-Payment.authorize-allows k.this-call k.args.rattle_scope_arg1 k.args.reserved k.args.now (record { old = k.args.journal.old; new = k.borrow-authorize.new }))
+        _ (λ may. inr (inl (inl (_, (_, (_, (_, may))))))) op nf h)
+
+pub settle-approved-logged-allowed {𝓁} : settle-approved-logged-allowed-goal {𝓁}
+unfolding settle-allows
+settle-approved-logged-allowed g k op nf h = (inl (_, (_, h)),
+    only_panics (g.RattleScope0-Log.approved-allows k.this-call k.args.rattle_scope_arg0 (record { now = k.authorize-approval.result }))
+        _ (λ may. inl (inl (_, (_, may)))) op nf h)
+
+pub settle-save-allowed {𝓁} : settle-save-allowed-goal {𝓁}
+unfolding settle-allows
+settle-save-allowed g k op nf h = (inr (inr (_, (_, (_, h)))),
+    only_panics (g.RattleScope2-Storage.save-allows k.this-call k.args.rattle_scope_arg2 k.authorize-approval.result (record { old = k.borrow-authorize.new; new = k.args.journal.new }))
+        _ (λ may. inr (inr (inl (inl (_, (_, (_, may))))))) op nf h)
+
+pub checkout-now-now-allowed {𝓁} : checkout-now-now-allowed-goal {𝓁}
+unfolding checkout-allows
+checkout-now-now-allowed g k op nf h = (inl (_, (_, h)),
+    only_panics (g.RattleScope0-Clock.now-allows k.this-call k.args.rattle_scope_arg0 k.args.tick)
+        _ (λ may. inl (inl (_, (_, may)))) op nf h)

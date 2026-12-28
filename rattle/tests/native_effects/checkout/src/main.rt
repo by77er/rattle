@@ -1,0 +1,185 @@
+// SPDX-License-Identifier: Apache-2.0
+#![total]
+
+#[derive(Clone, Copy)]
+struct Order {
+    id: u8,
+    amount: u8,
+    deadline: u8,
+}
+
+struct Reservation {
+    order: Order,
+}
+
+struct Approval {
+    id: u8,
+    amount: u8,
+}
+
+#[derive(Clone, Copy)]
+struct Receipt {
+    id: u8,
+    amount: u8,
+}
+
+#[derive(Drop)]
+struct Journal {
+    attempts: u8,
+    reserved: bool,
+    paid: u8,
+    refunded: u8,
+    saved: bool,
+}
+
+effect Clock {
+    fn now(&self, tick: u8) -> u8
+        ensures { result ≡ tick };
+}
+
+effect Payment {
+    fn authorize(&self, reserved: Reservation, now: u8, journal: &mut Journal) -> Approval
+        requires { now ≤ reserved.order.deadline }
+        requires { journal.old.attempts ≡ 0 × journal.old.reserved ≡ true }
+        requires { journal.old.saved ≡ false × journal.old.paid ≡ 0 }
+        ensures { journal.new.refunded ≡ journal.old.refunded }
+        ensures { result.id ≡ reserved.order.id × result.amount ≡ reserved.order.amount }
+        ensures { journal.new.attempts ≡ 1 × journal.new.paid ≡ reserved.order.amount }
+        ensures { journal.new.saved ≡ false × journal.new.reserved ≡ false };
+}
+
+effect Log {
+    fn approved(&mut self, approval: &Approval) -> u8
+        ensures { result ≡ approval.now.id };
+}
+
+effect Storage {
+    fn save(&self, approval: Approval, journal: &mut Journal) -> Receipt
+        requires { journal.old.attempts ≡ 1 × journal.old.saved ≡ false }
+        requires { journal.old.paid ≡ approval.amount × journal.old.reserved ≡ false }
+        ensures { journal.new.refunded ≡ journal.old.refunded }
+        ensures { result.id ≡ approval.id × result.amount ≡ approval.amount }
+        ensures { journal.new.saved ≡ true × journal.new.paid ≡ approval.amount }
+        ensures { journal.new.attempts ≡ 1 × journal.new.reserved ≡ false };
+}
+
+#[derive(Clone, Copy)]
+struct Manual;
+
+handler Clock for Manual {
+    fn now(&self, tick: u8) -> u8 effects {} { tick }
+}
+
+#[derive(Clone, Copy)]
+struct Sandbox;
+
+handler Payment for Sandbox {
+    fn authorize(&self, reserved: Reservation, now: u8, journal: &mut Journal) -> Approval effects {} {
+        let Reservation { order } = reserved;
+        journal.attempts += 1;
+        journal.reserved = false;
+        journal.paid = order.amount;
+        Approval { id: order.id, amount: order.amount }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Silent;
+
+handler Log for Silent {
+    fn approved(&mut self, approval: &Approval) -> u8 effects {} { approval.id }
+}
+
+#[derive(Clone, Copy)]
+struct Memory;
+
+handler Storage for Memory {
+    fn save(&self, approval: Approval, journal: &mut Journal) -> Receipt effects {} {
+        let Approval { id, amount } = approval;
+        journal.saved = true;
+        Receipt { id, amount }
+    }
+}
+
+fn release(reserved: Reservation, journal: &mut Journal)
+    ensures { journal.new.refunded ≡ journal.old.refunded }
+    ensures { journal.new.reserved ≡ false × journal.new.attempts ≡ journal.old.attempts }
+    ensures { journal.new.paid ≡ journal.old.paid × journal.new.saved ≡ journal.old.saved }
+    effects {}
+{
+    let Reservation { order: _ } = reserved;
+    journal.reserved = false;
+}
+
+fn settle(reserved: Reservation, now: u8, journal: &mut Journal) -> Receipt
+    requires { now ≤ reserved.order.deadline }
+    requires { journal.old.attempts ≡ 0 × journal.old.reserved ≡ true }
+    requires { journal.old.saved ≡ false × journal.old.paid ≡ 0 }
+    ensures { journal.new.refunded ≡ journal.old.refunded }
+    ensures { result.id ≡ reserved.order.id × result.amount ≡ reserved.order.amount }
+    ensures { journal.new.attempts ≡ 1 × journal.new.paid ≡ reserved.order.amount }
+    ensures { journal.new.saved ≡ true × journal.new.reserved ≡ false }
+{
+    let approval = perform Payment.authorize(reserved, now, journal);
+    let logged = perform Log.approved(&approval);
+    prove! { logged ≡ approval.id };
+    perform Storage.save(approval, journal)
+}
+
+fn checkout(order: Order, tick: u8, cancel: bool, journal: &mut Journal) -> Option<Receipt>
+    requires { journal.old.refunded ≡ 0 }
+    requires { journal.old.attempts ≡ 0 × journal.old.reserved ≡ false }
+    requires { journal.old.saved ≡ false × journal.old.paid ≡ 0 }
+    ensures { journal.new.refunded ≡ journal.old.refunded }
+    ensures { journal.new.reserved ≡ false × journal.new.attempts ≤ 1 }
+    ensures { (order.deadline < tick ⊎ cancel ≡ true) → result ≡ None × journal.new ≡ journal.old }
+    ensures { tick ≤ order.deadline → cancel ≡ false → journal.new.attempts ≡ 1 × journal.new.paid ≡ order.amount }
+    ensures { tick ≤ order.deadline → cancel ≡ false → journal.new.saved ≡ true × result ≡ Some (record { id = order.id; amount = order.amount }) }
+{
+    let now = perform Clock.now(tick);
+    let reserved = Reservation { order };
+    journal.reserved = true;
+    if now > order.deadline || cancel {
+        release(reserved, journal);
+        return None;
+    }
+    Some(settle(reserved, now, journal))
+}
+
+fn refund(journal: &mut Journal, amount: u8) -> bool
+    requires { journal.old.refunded ≤ journal.old.paid }
+    ensures { journal.new.refunded ≤ journal.new.paid × journal.new.paid ≡ journal.old.paid }
+    ensures { result ≡ false → journal.new ≡ journal.old }
+    ensures { result ≡ true → journal.old.saved ≡ true × journal.new.refunded ≡ journal.old.refunded + amount }
+    ensures { journal.old.saved ≡ true → journal.old.refunded + amount ≤ journal.old.paid → result ≡ true }
+    ensures { journal.new.saved ≡ journal.old.saved × journal.new.attempts ≡ journal.old.attempts × journal.new.reserved ≡ journal.old.reserved }
+    effects {}
+{
+    if !journal.saved || amount > journal.paid - journal.refunded { return false; }
+    journal.refunded += amount;
+    true
+}
+
+fn main() -> u8
+    ensures { result ≡ 0 }
+    effects {}
+{
+    let order = Order { id: 42, amount: 25, deadline: 8 };
+    let mut journal = Journal { attempts: 0, reserved: false, paid: 0, refunded: 0, saved: false };
+    let mut silent = Silent;
+    let receipt = handle {
+        checkout(order, 8, false, &mut journal)
+    } with {
+        Clock => Manual,
+        Payment => Sandbox,
+        Storage => Memory,
+        Log => &mut silent,
+    };
+    if !refund(&mut journal, 20) { return 3; }
+    if refund(&mut journal, 6) { return 4; }
+    if !refund(&mut journal, 5) { return 5; }
+    match receipt {
+        Some(paid) => if paid.id == 42 && paid.amount == 25 && journal.saved { 0 } else { 1 },
+        None => 2,
+    }
+}
