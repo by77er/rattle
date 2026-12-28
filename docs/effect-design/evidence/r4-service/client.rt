@@ -1,0 +1,23 @@
+#![targets("x86_64-linux")]
+use forwarding::forward;
+use rattle_service::Holding;
+
+// No Drop bound is needed on either owner if we return the holding.
+pub fn complete<F, K>(future: F, kept: K, state: &mut u8, status: &mut u8, reply: u8) -> Holding<F, K>
+    effects {}
+    ensures { result.future ≡ future × result.kept ≡ kept }
+    ensures { state.new ≡ reply × status.new ≡ 1 }
+{
+    let pending = forward(future, kept, state, status);
+    pending.resume(reply)
+}
+
+// Cancellation keeps a mutation performed before suspension.
+pub fn stop<F: Drop, K: Drop>(future: F, kept: K, state: &mut u8, status: &mut u8, progress: u8)
+    ensures { F-Drop.dropped future × K-Drop.dropped kept }
+    ensures { state.new ≡ progress × status.new ≡ 2 }
+{
+    *state = progress;
+    let pending = forward(future, kept, state, status);
+    pending.cancel();
+}

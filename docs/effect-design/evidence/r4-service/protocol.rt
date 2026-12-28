@@ -1,0 +1,74 @@
+// SPDX-License-Identifier: Apache-2.0
+#![targets("x86_64-linux")]
+
+use effects::forward::{Cancel, Forward, Resume};
+use rattle_service::Holding;
+use suspension::{Suspended, suspend};
+
+// The leaf comes from another crate. Adapt it locally.
+pub struct Held<'a, F, K> {
+    inner: Suspended<'a, F, K>,
+}
+
+impl<F, K> Resume<u8> for Held<'_, F, K> {
+    type Answer = Holding<F, K>;
+    ghost resumes = { λ it reply answer. answer ≡ it.inner.held × it.inner.state.new ≡ reply };
+
+    fn resume(self, reply: u8) -> Holding<F, K>
+        effects {}
+    {
+        let Held { inner } = self;
+        inner.resume(reply)
+    }
+}
+
+impl<F: Drop, K: Drop> Cancel for Held<'_, F, K> {
+    ghost cancelled = {
+        λ it. F-Drop.dropped it.inner.held.future × K-Drop.dropped it.inner.held.kept
+            × (it.inner.state.new ≡ it.inner.state.old)
+    };
+
+    fn cancel(self) {
+        let Held { inner } = self;
+        inner.cancel();
+    }
+}
+
+// The waiting caller works with any answer, including one without Drop.
+pub struct Status<'a> {
+    status: &'a mut u8,
+}
+
+impl<T> Resume<T> for Status<'_> {
+    type Answer = T;
+    ghost resumes = { λ it value answer. (answer ≡ value) × (it.status.new ≡ 1) };
+
+    fn resume(self, value: T) -> T
+        effects {}
+    {
+        let Status { status } = self;
+        *status = 1;
+        value
+    }
+}
+
+impl<level m> Cancel<m> for Status<'_> {
+    ghost cancelled = { λ it. Lift {0, m} (it.status.new ≡ 2) };
+
+    fn cancel(self)
+        effects {}
+    {
+        let Status { status } = self;
+        *status = 2;
+    }
+}
+
+pub fn forward<'a, F, K>(future: F, kept: K, state: &'a mut u8, status: &'a mut u8)
+    -> Forward<Held<'a, F, K>, Status<'a>>
+    effects {}
+    ensures { result.child.inner.held.future ≡ future × result.child.inner.held.kept ≡ kept }
+    ensures { result.child.inner.state ≡ state × result.waiting.status ≡ status }
+{
+    let inner = suspend(future, kept, state);
+    effects::forward::forward(Held { inner }, Status { status })
+}

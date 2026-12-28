@@ -1,0 +1,14 @@
+from RattleGenerated.Prelude use ThisTarget, refl
+mod proofs ⦃this_target : ThisTarget⦄ where
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+from Rattle.client.crate.needs use run-await-active-canceled-goal, run-returns-goal
+
+pub run-await-active-canceled {𝓁} : run-await-active-canceled-goal {𝓁}
+run-await-active-canceled generics known =
+    let same = (known.await-active.polled known.resume-active.result (record {}, refl)).1 in
+    grind_qf same
+
+pub run-returns {𝓁} : run-returns-goal {𝓁}
+run-returns generics known =
+    let same = (known.await-active.polled known.resume-active.result (record {}, refl)).1 in
+    grind_qf same

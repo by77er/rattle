@@ -1,0 +1,35 @@
+#![targets("x86_64-linux")]
+use rattle_service::Holding;
+
+pub struct Suspended<'a, F, K> {
+    held: Holding<F, K>,
+    state: &'a mut u8,
+}
+
+pub fn suspend<'a, F, K>(future: F, kept: K, state: &'a mut u8) -> Suspended<'a, F, K>
+    effects {}
+    ensures { result.held.future ≡ future × result.held.kept ≡ kept × result.state ≡ state }
+{
+    Suspended { held: Holding::new(future, kept), state }
+}
+
+impl<'a, F, K> Suspended<'a, F, K> {
+    pub fn resume(self, reply: u8) -> Holding<F, K>
+        effects {}
+        ensures { result ≡ self.held × self.state.new ≡ reply }
+    {
+        let Suspended { held, state } = self;
+        *state = reply;
+        held
+    }
+}
+
+impl<'a, F: Drop, K: Drop> Suspended<'a, F, K> {
+    pub fn cancel(self)
+        ensures { F-Drop.dropped self.held.future × K-Drop.dropped self.held.kept }
+        ensures { self.state.new ≡ self.state.old }
+    {
+        let Suspended { held, state: _ } = self;
+        held.cancel();
+    }
+}

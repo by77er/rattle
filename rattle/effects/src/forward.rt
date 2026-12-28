@@ -22,8 +22,8 @@ pub trait Resume<R> {
 }
 
 /// Cancellation has its own contract. It cannot assume normal return.
-pub trait Cancel {
-    ghost cancelled: { Self → Type 0 };
+pub trait Cancel<level m> {
+    ghost cancelled: { Self → Type m };
 
     fn cancel(self)
         ensures { cancelled self };
@@ -85,7 +85,7 @@ impl<R, K: Resume<R>, G: Resume<K::Answer>> Resume<R> for Forward<K, G> {
     }
 }
 
-impl<K: Cancel, G: Cancel> Cancel for Forward<K, G> {
+impl<level m, K: Cancel<m>, G: Cancel<m>> Cancel<m> for Forward<K, G> {
     ghost cancelled = { λ it. K-Cancel.cancelled it.child × G-Cancel.cancelled it.waiting };
 
     fn cancel(self)

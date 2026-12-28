@@ -1,0 +1,41 @@
+#![targets("x86_64-linux")]
+use rattle_service::Holding;
+use suspension::{Suspended, suspend};
+
+// A separate caller must retain its own loan until the child has returned.
+pub struct Waiting<'a, F, K> {
+    child: Suspended<'a, F, K>,
+    status: &'a mut u8,
+}
+
+pub fn forward<'a, F, K>(future: F, kept: K, state: &'a mut u8, status: &'a mut u8) -> Waiting<'a, F, K>
+    effects {}
+    ensures { result.child.held.future ≡ future × result.child.held.kept ≡ kept }
+    ensures { result.child.state ≡ state × result.status ≡ status }
+{
+    Waiting { child: suspend(future, kept, state), status }
+}
+
+impl<'a, F, K> Waiting<'a, F, K> {
+    pub fn resume(self, reply: u8) -> Holding<F, K>
+        effects {}
+        ensures { result ≡ self.child.held × self.child.state.new ≡ reply }
+        ensures { self.status.new ≡ 1 }
+    {
+        let Waiting { child, status } = self;
+        let held = child.resume(reply);
+        *status = 1;
+        held
+    }
+}
+
+impl<'a, F: Drop, K: Drop> Waiting<'a, F, K> {
+    pub fn cancel(self)
+        ensures { F-Drop.dropped self.child.held.future × K-Drop.dropped self.child.held.kept }
+        ensures { self.child.state.new ≡ self.child.state.old × self.status.new ≡ 2 }
+    {
+        let Waiting { child, status } = self;
+        child.cancel();
+        *status = 2;
+    }
+}

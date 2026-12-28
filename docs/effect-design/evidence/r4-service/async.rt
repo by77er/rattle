@@ -1,0 +1,34 @@
+#![targets("x86_64-linux")]
+use forwarding::forward;
+use std::future::Future;
+use std::task::{Context, Poll};
+
+// One poll can suspend, leaving the resumed Holding and its guard live.
+#[derive(Drop)]
+pub struct Pause {
+    seen: bool,
+}
+
+impl Future for Pause {
+    type Output = ();
+
+    fn poll(&pin mut self, _context: &mut Context<'_>) -> Poll<()> {
+        if self.seen {
+            return Poll::Ready(());
+        }
+        self.seen = true;
+        Poll::Pending
+    }
+
+    fn finish(pin self) {}
+}
+
+pub async fn run<K: Drop>(kept: K, state: &mut u8, status: &mut u8, reply: u8)
+    ensures { K-Drop.dropped kept × state.new ≡ reply × status.new ≡ 1 }
+    canceled { K-Drop.dropped kept }
+    canceled { (state.new ≡ state.old × status.new ≡ status.old) ⊎ (state.new ≡ reply × status.new ≡ 1) }
+{
+    let pending = forward(Pause { seen: false }, kept, state, status);
+    let active = pending.resume(reply);
+    active.await;
+}
