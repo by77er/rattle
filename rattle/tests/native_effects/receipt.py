@@ -22,14 +22,17 @@ def summarize(folder):
     if clean != sha256(b'').hexdigest() + '  -':
         raise ValueError('dirty source tree')
     hashes = {}
-    for line in tools:
+    for index, line in enumerate(tools):
         digest, name = line.split('  ', 1)
         if not re.fullmatch('[0-9a-f]{64}', digest):
             raise ValueError('invalid tool digest')
-        hashes[Path(name).name] = digest
-    if set(hashes) != {'effects', 'antt', 'requests'} or len(tools) != 3:
-        raise ValueError('unexpected compiler inputs')
+        hashes['correspondence' if index == 3 else Path(name).name] = digest
     suites = read('passed').splitlines()
+    expected = {'effects', 'antt', 'requests'}
+    if 'correspondence' in suites:
+        expected.add('correspondence')
+    if set(hashes) != expected or len(tools) != len(expected):
+        raise ValueError('unexpected compiler inputs')
     if len(set(suites)) != len(suites) or not suites:
         raise ValueError('missing or duplicated suites')
     checks = {}

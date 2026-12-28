@@ -12,26 +12,38 @@ and release requirements. This page records what a passing check covers.
 | Source | A separate auditor reconstructs direct calls, hidden arguments and lexical bindings on a subset of examples. | Tokenization, identification of scope boundaries and extraction of proof inputs are trusted. No full correspondence proof covers the translation, suspension, or generated source locations. |
 | Elaboration | The [driver](../../rattle/compiler/cli/scoped/check.py) checks dependencies in order and generates summaries from the supplied sources in a fresh directory. | The direct driver checks operation and forwarding counts against a MIR projection. The driver and source CLIs recompute imported exports before use. An in-process caller must supply trusted inputs. The Python passes do not use Rattle's full name resolver. |
 | Rattle | Theorem and typing check contracts, permissions and ownership on emitted programs. Negative cases check the reported obligation. | They cannot detect a mistranslation to a different valid program. Automatic tactics may fail to discharge true statements. |
-| Suspension | Native examples exercise cancellation, transfer, wakeups and closure reuse through pinned futures. | The [frame audit](../../rattle/compiler/cli/scoped/frames.py) checks static constructor, poll and finish sites per enclosing function. It cannot distinguish permutations of ports of the same type or prove frame layout, lifetime correspondence or scheduler progress. |
-| Accounting | A native request policy checks a cross-crate Tap client, including a second silent request. Checkout checks helper expansion separately. | Neither the checkout expansion nor the abstract accounting model is a whole-executable cost theorem for arbitrary suspended tasks. |
+| Suspension | Native examples exercise cancellation, transfer, wakeups and closure reuse through pinned futures. The [packed comparison](../../rattle/tests/native_effects/correspondence/README.md) pairs a three-site generated coroutine with a hand-written implementation. | The [frame audit](../../rattle/compiler/cli/scoped/frames.py) checks static constructor, poll and finish sites per enclosing function. It cannot distinguish permutations of ports of the same type or prove frame layout, lifetime correspondence or scheduler progress. |
+| Accounting | A native request policy checks a cross-crate Tap client, including a second silent request. The deterministic checkout checks four operation budgets on a linked binary. An extra silent audit request raises one bound while leaving the executable identical. | This does not give a whole-executable cost theorem for arbitrary suspended tasks. |
 | Native execution | The scoped driver requires a successful executable verdict and rejects a conditional artifact. The harness also checks observed results. | The development compiler and installed logic inputs are prebuilt. A sample execution is finite. |
 | Measurements | The [pinned comparisons](evidence/composable/README.md) distinguish checked consumers from timing builds and upstream smoke tests. | Process timings include startup. OS mappings omit allocator activity within a mapping. A separate calibrated allocator probe counts user-space calls on both variants. |
 
 ## Changes to trusted components
 
-Relative to `49d9e3b59`, this work adds Python translation, test and
-measurement tools, a Rattle library, clients and AnTT models. The native
-compiler, existing program logic and kernels are unchanged in the prototype.
-No new axiom is required by the new model or the checked executable examples.
-The translation expands the trusted path from original source to the program
-checked by Rattle. The original source is therefore a separate review target.
+The audit through `a348a535c` compares against `49d9e3b59`. The kernels,
+program logic, standard library and core compiler sources are unchanged.
+The native request tooling has two changes.
+
+* `compiler/cli/requests/Tree.antt.in` extends the checked evaluator and
+  its proofs for stack slots, arithmetic, comparisons and control flow.
+  The generator now needs to discharge those cases on the selected MIR.
+* `compiler/cli/requests/enforce.py` optionally retains the projections used
+  to generate a policy in the result bundle. Its input selection and
+  acceptance criteria are unchanged.
+
+The new `compiler/cli/scoped` Python passes, input selection and interface
+reconstruction are trusted for the relation to the original source.
+Rattle checks the translated program. The resumable library uses existing
+language constructs and its own checked contracts. No new axiom, admission
+or unsafe declaration appeared in the added Rattle or AnTT lines, including
+the request template. This review does not independently recheck existing
+axioms or the provenance of prebuilt compiler and logic inputs.
 
 From the repository root inspect the actual change list and any new proof
 assumptions when updating this record.
 
 ```sh
 git diff --name-status 49d9e3b59 HEAD -- antt rattle/logic rattle/compiler
-git diff -U0 49d9e3b59 HEAD -- '*.rt' '*.antt' | grep -E '^\+.*\b(axiom|admit|unsafe)\b'
+git diff -U0 49d9e3b59 HEAD -- '*.rt' '*.antt' '*.antt.in' | grep -E '^\+.*\b(axiom|admit|unsafe)\b'
 ```
 
 The second command is a search aid. An empty result does not establish

@@ -24,7 +24,7 @@ cd "$out/compiler/source/rattle"
 export ANTT="$PWD/build/cargo/release/antt"
 jobs=${JOBS:-4}
 bazel build --jobs="$jobs" --output_groups=default \
-    //compiler/cli/rattle:rattle.effects_dev //compiler/cli/requests
+    //compiler/cli/rattle:rattle.effects_dev //compiler/cli/requests //tests/native_effects/correspondence
 install -m755 bazel-bin/compiler/cli/rattle/rattle.effects_dev build/effects
 bazel build --jobs="$jobs" --//bazel:rattle=//:native_effects \
     //effects //tests/native_effects/app //tests/native_effects/bench:inputs
