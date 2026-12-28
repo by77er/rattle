@@ -1,0 +1,94 @@
+// SPDX-License-Identifier: Apache-2.0
+// Mirrors tests/native_effects/capture/src/main.rt using suspended requests.
+use resumable::branches;
+
+#[derive(Drop)]
+struct Replies(bool, bool);
+
+suspend effect Ask {
+    fn ask(value: bool) -> bool;
+}
+suspend effect Gate {
+    fn enter(open: bool) -> bool;
+}
+suspend effect Pick {
+    fn choose() -> Replies;
+}
+
+fn replace(slot: &mut bool, value: bool) -> bool
+    ensures { result ≡ slot.old }
+    canceled { slot.new ≡ slot.old }
+{
+    let reply = perform Ask.ask(value);
+    let previous = *slot;
+    *slot = reply;
+    previous
+}
+
+fn run(slot: &mut bool, value: bool) -> bool {
+    handle { replace(slot, value) } with {
+        Ask.ask(input) once k => k.resume(input),
+        return previous => !previous,
+        cancel => false,
+    }
+}
+
+fn explore(config: &bool) -> (bool, bool) {
+    handle {
+        branches! {
+            shared let branch: bool = perform Pick.choose();
+            if *config { !branch } else { branch }
+        }
+    } with {
+        Pick.choose() once k => k.resume(Replies(false, true)),
+        return answers => answers,
+        cancel => (false, false),
+    }
+}
+
+fn advance(slot: &mut bool) -> (bool, bool) {
+    handle {
+        branches! {
+            sequential let reply: bool = perform Pick.choose();
+            let previous = *slot;
+            *slot = reply;
+            previous
+        }
+    } with {
+        Pick.choose() once k => k.resume(Replies(true, false)),
+        return answers => answers,
+        cancel => (false, false),
+    }
+}
+
+fn guarded(slot: &mut bool, open: bool) -> bool {
+    handle {
+        let allowed = perform Gate.enter(open);
+        handle {
+            let value = perform Ask.ask(allowed);
+            *slot = value;
+            !value
+        } with {
+            Ask.ask(input) once k => k.resume(input),
+            return completed => !completed,
+            cancel => false,
+        }
+    } with {
+        Gate.enter(allow) => if allow { Some(true) } else { None },
+        return completed => completed,
+        cancel => false,
+    }
+}
+
+fn main() -> u8 {
+    let mut slot = false;
+    let result = run(&mut slot, true);
+    if !result || !slot { return 1; }
+    let (off, on) = explore(&true);
+    if !off || on { return 2; }
+    slot = false;
+    let (first, second) = advance(&mut slot);
+    if first || !second || slot { return 3; }
+    if guarded(&mut slot, false) || slot { return 4; }
+    if !guarded(&mut slot, true) || !slot { 5 } else { 0 }
+}

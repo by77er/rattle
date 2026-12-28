@@ -242,19 +242,35 @@ class Program:
                 forwarded.add(key)
             if key in arms:
                 self.fail(nodes[i], f"duplicate handler for {key}")
-            if word(nodes, j+2) != "(" or word(nodes, j+3) != "=>":
+            arrow = j + 3
+            continuation = None
+            if word(nodes, arrow) == "once":
+                continuation = word(nodes, arrow + 1)
+                if forwarding or not NAME.fullmatch(continuation) or continuation == "_":
+                    self.fail(nodes[arrow], "expected a named local continuation without forwarding")
+                arrow += 2
+            if word(nodes, j+2) != "(" or word(nodes, arrow) != "=>":
                 self.fail(nodes[i], "expected Effect.operation(argument) => reply")
             args = nodes[j+2].kids
             arity = 0 if self.effects[key][0] == "()" else 1
             if len(args) != arity or (args and not NAME.fullmatch(args[0].text)):
                 self.fail(nodes[j+2], f"expected {arity} parameter(s) for {key}")
-            start = end = j + 4
+            start = end = arrow + 1
             while end < len(nodes) and nodes[end].text != ",":
                 end += 1
             if start == end:
                 self.fail(nodes[i], "missing handler body")
-            arms[key] = (args[0].text if args else "_",
-                         self.source[nodes[start].start:nodes[end-1].end])
+            expr = self.source[nodes[start].start:nodes[end-1].end]
+            if continuation:
+                if args and continuation == args[0].text:
+                    self.fail(nodes[i], "continuation shadows its payload")
+                reply = self.effects[key][1]
+                # The private receipt ensures the callback consumes its one
+                # reply right. Execution resumes on the driver's next poll.
+                expr = (f"Some(resumable::once::answer(|{continuation}: "
+                        f"resumable::once::Continuation<{reply}>| -> resumable::once::Answer<{reply}> "
+                        f"{{ {expr} }}))")
+            arms[key] = (args[0].text if args else "_", expr)
             i = end + 1
         if not arms:
             self.fail(group, "missing handler clause")

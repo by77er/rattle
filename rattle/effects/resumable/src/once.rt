@@ -1,0 +1,29 @@
+// SPDX-License-Identifier: Apache-2.0
+//! A mandatory reply at one suspension. Neither the right to reply nor
+//! its receipt can be copied or dropped. Only this module opens a receipt.
+use core::marker::{PhantomData, Unconditional};
+
+pub struct Continuation<R> {
+    token: PhantomData<R>,
+}
+
+pub struct Answer<R> {
+    value: R,
+}
+
+impl<R> Continuation<R> {
+    pub fn resume(self, value: R) -> Answer<R>
+        effects {}
+        ensures { result.value ≡ value }
+    {
+        let Continuation { token: _ } = self;
+        Answer { value }
+    }
+}
+
+pub fn answer<R, F: FnOnce(Continuation<R>) -> Answer<R> + Unconditional>(choose: F) -> R
+    ensures { (k : _) × (given : _) × F-FnOnce.post choose k given × result ≡ given.value }
+{
+    let Answer { value } = choose(Continuation { token: PhantomData });
+    value
+}

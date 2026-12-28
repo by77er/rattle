@@ -57,6 +57,15 @@ class SuspendTests(unittest.TestCase):
             with self.subTest(clause=clause), self.assertRaisesRegex(Diagnostic, message):
                 Program(src).emit()
 
+    def test_mandatory_reply(self):
+        for head, message in [
+            ("left.read() once _", "expected a named local continuation"),
+            ("forward left.read() once k", "without forwarding"),
+        ]:
+            src = SOURCE + "fn main() { handle { get() } with { " + head + " => None } }"
+            with self.subTest(head=head), self.assertRaisesRegex(Diagnostic, message):
+                Program(src).emit()
+
     def test_errors(self):
         for snippet, message in [
             ("instance left: Input;", "duplicate instance"),

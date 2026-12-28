@@ -115,6 +115,15 @@ for name in nested generator instances forward search; do
     app "$name" "$out/$name.rt"
 done
 
+lower capture
+app capture "$out/capture.rt"
+reject twice "$out/capture.rt" 's/k.resume(input)/{ let sent = k.resume(input); let _other = k.resume(input); sent }/' 'may have been moved'
+reject lost "$out/capture.rt" '/^fn main()/i fn discard(k: resumable::once::Continuation<bool>) {}' "can't be dropped"
+reject forged "$out/capture.rt" 's/k.resume(input)/resumable::once::Answer { value: input }/' 'has no visible field `value`'
+reject lost_receipt "$out/capture.rt" 's/k.resume(input)/{ let _ = k.resume(input); loop {} }/' "can't be dropped"
+reject shared_write "$out/capture.rt" 's/sequential let/shared let/' 'changes what it captures'
+reject wrong_type "$out/capture.rt" 's/k.resume(input)/k.resume(1u8)/' 'expected `bool`, found `u8`'
+
 lower answers
 app answers "$out/answers.rt"
 reject result_type "$out/answers.rt" 's/let total: u16/let total: bool/' 'expected `bool`, found `u16`'

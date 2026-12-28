@@ -5,6 +5,7 @@
 //! operation instance. Its exclusive split gives the computation the right
 //! to request and gives the enclosing handler the right to reply.
 pub mod choice;
+pub mod once;
 
 use core::cell::Cell;
 use core::future::Future;

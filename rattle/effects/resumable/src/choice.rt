@@ -36,3 +36,21 @@ impl<R> Choice<R> {
         (resume(self.first), resume(self.second))
     }
 }
+
+/// Capture the suffix only after the single request has supplied its pair
+/// of alternatives. The callback borrows live locals for the two calls.
+#[macro_export]
+macro_rules! branches {
+    (shared let $name:ident : $ty:ty = $request:expr; $($suffix:tt)*) => {{
+        let alternatives = $request;
+        let resume = |$name: $ty| { $($suffix)* };
+        let choice = $crate::choice::Choice { first: alternatives.0, second: alternatives.1 };
+        choice.shared(&resume)
+    }};
+    (sequential let $name:ident : $ty:ty = $request:expr; $($suffix:tt)*) => {{
+        let alternatives = $request;
+        let mut resume = |$name: $ty| { $($suffix)* };
+        let choice = $crate::choice::Choice { first: alternatives.0, second: alternatives.1 };
+        choice.sequential(&mut resume)
+    }};
+}

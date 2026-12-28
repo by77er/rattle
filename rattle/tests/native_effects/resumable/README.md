@@ -131,3 +131,26 @@ Each exit runs outside its own handler. In the example, the enclosing writer rec
 | State refuses second update | `Err(3)` | 0 | 2 |
 
 The `charge` example requests the same operation from each exit. Both requests reach the outer instance. Even a request that appears only on cancellation must be handled by an enclosing scope or passed to the caller. Ordinary operation callbacks remain synchronous. Only the computation and the two exit expressions can suspend directly.
+
+## Requiring one reply
+
+The [suspended capture examples](capture.rt) reproduce the four cases and five checks from the [lexical examples](../capture/src/main.rt). An operation clause can bind its reply right explicitly.
+
+```rattle
+handle { replace(slot, value) } with {
+    Ask.ask(input) once k => k.resume(input),
+    return previous => !previous,
+    cancel => false,
+}
+```
+
+Here `k` authorizes one reply. It has neither Copy nor Drop. Its `resume` method consumes it and returns a private, linear receipt. The driver extracts that reply, polls the suspended computation again and eventually supplies the computation's result to the `return` clause. The method itself does not synchronously call the suffix. The one-reply obligation applies on normal return from the operation clause. It makes no promise that the driver runs forever or that an enclosing task cannot be cancelled.
+
+| Lexical case | Suspended case |
+|---|---|
+| `run` | A borrowed slot crosses an ordinary call. The return clause negates its previous value. |
+| `guarded` | An optional outer reply skips the nested request on cancellation. The inner request requires one reply. |
+| `explore` | One response carries two choices. `branches! { shared ... }` captures the suffix and reads the same configuration twice. |
+| `advance` | `branches! { sequential ... }` captures an exclusive borrow. The second branch observes the first write. |
+
+The branch macro expects a pair with fields `.0` and `.1`. It captures just the synchronous suffix after the reply. It never duplicates a pinned future. The tests reject losing or reusing the reply right, forging or discarding its receipt, replying with the wrong type, and using a shared callback for an exclusive write.

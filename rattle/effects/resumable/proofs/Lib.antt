@@ -6,6 +6,7 @@ mod proofs ⦃this_target : ThisTarget⦄ where
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
 from Rattle.resumable.crate.needs use
     run-needs,
+    once-answer-returns-goal,
     impl-Future-for-Relay-Q-R-F-H-poll-returns-in-Ready-goal,
     impl-Future-for-Relay-Q-R-F-H-poll-returns-in-Cancel-goal,
     impl-Future-for-Scope-Q-R-F-H-poll-returns-in-Ready-goal,
@@ -84,3 +85,7 @@ run generics =
           subst (reaches known.args.future known.borrow-poll.new) known.in-Pending.is
             (known.poll.ensures.advances known.args.future known.loop-future.invariant);
     }
+
+pub once-answer-returns {𝓁} : once-answer-returns-goal {𝓁}
+once-answer-returns generics known =
+    (record { token = record {} }, known.choose-value.result, known.choose-value.ensures.value, refl)
