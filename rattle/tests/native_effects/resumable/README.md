@@ -71,3 +71,9 @@ This is single-shot handling. The callback can answer or stop. It cannot duplica
 [The contract tests](branches.rt) prove the two state transitions with the second requiring exactly 40, and check independent shared reads producing two linear receipts. The verifier rejects changing the requirement to 41. It also rejects using an exclusive closure through shared access, moving out a captured ticket, concurrent reborrowing, consuming the same choice twice or losing one receipt.
 
 This is an explicit two-branch continuation. Only the supplied closure is reused. A shared borrow alone does not prove independence in the presence of interior mutation. The shared example uses an immutable byte and proves each answer. No pinned frame is cloned, and no arbitrary call stack is inferred to support replay.
+
+## An effectful task
+
+[The task](task.rt) borrows a local from its pinned parent. It awaits an unrelated yield, an input request and another yield. Its driver repolls only after receiving a wake. Each of the three pending polls must wake the task exactly once in this example. Both yields finish on success. Cancelling after any pending poll leaves the caller's slot unchanged, and only the yields already completed count as finished. Both async functions have checked cancellation clauses. The exact wake and finish counts are runtime observations.
+
+The scope handles the request while letting the two unrelated waits pass through. A general executor still has to schedule wakeups, own the task and drive it with a suitable context. The local channel uses a cell and cannot be transferred to another thread. The tests reject demanding `Send` or moving the task after polling. They also run the existing core coroutine regressions in `tests/programs/blocks`, `cancel` and both crates in `later`. Threaded standard library tests are outside this core-only script.

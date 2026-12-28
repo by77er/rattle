@@ -1,0 +1,111 @@
+// SPDX-License-Identifier: Apache-2.0
+use core::future::Future;
+use core::sync::atomic::{AtomicU8, Ordering};
+use core::task::{Context, Poll, Task, Waker};
+use resumable::{Channel, Port};
+
+static WAKES: AtomicU8 = AtomicU8::new(0);
+static FINISHES: AtomicU8 = AtomicU8::new(0);
+
+#[derive(Clone, Copy)]
+struct Signal(usize);
+
+impl Task for Signal {
+    fn wake_by_ref(&self) {
+        WAKES.fetch_add(1, Ordering::SeqCst);
+    }
+
+    fn waker(&self) -> Waker {
+        Waker::new(*self)
+    }
+}
+
+// The driver polls again only after a wake, and at most once per signal.
+fn drive<F: Future + Drop>(mut task: F, mut budget: u8) -> Option<F::Output> {
+    let signal = Waker::new(Signal(0));
+    let mut context = Context::from_waker(&signal);
+    WAKES.store(0, Ordering::SeqCst);
+    FINISHES.store(0, Ordering::SeqCst);
+    while budget > 0 {
+        if let Poll::Ready(value) = F::poll(&pin mut task, &mut context) {
+            return Some(value);
+        }
+        if WAKES.swap(0, Ordering::SeqCst) != 1 {
+            return None;
+        }
+        budget -= 1;
+    }
+    None
+}
+
+#[derive(Drop)]
+struct YieldOnce(bool);
+
+impl Future for YieldOnce {
+    type Output = ();
+
+    fn poll(&pin mut self, context: &mut Context<'_>) -> Poll<()> {
+        if self.0 { return Poll::Ready(()); }
+        self.0 = true;
+        context.waker().wake_by_ref();
+        Poll::Pending
+    }
+
+    fn finish(pin self) {
+        FINISHES.fetch_add(1, Ordering::SeqCst);
+    }
+}
+
+async fn update(input: &mut Port<'_, u8, u8>, scratch: &mut u8)
+    canceled { scratch.new ≡ scratch.old }
+{
+    YieldOnce(false).await;
+    let answer = input.request(*scratch).await;
+    YieldOnce(false).await;
+    *scratch = answer;
+}
+
+// The child holds a reference to scratch inside the pinned parent.
+async fn outer(input: &mut Port<'_, u8, u8>, slot: &mut u8)
+    canceled { slot.new ≡ slot.old }
+{
+    let mut scratch = *slot;
+    update(input, &mut scratch).await;
+    *slot = scratch;
+}
+
+fn test(budget: u8, stop: bool) -> (Option<Option<()>>, u8, u8, u8) {
+    let mut channel = Channel::<u8, u8>::new();
+    let (mut input, handler) = channel.split();
+    let mut slot = 41;
+    let mut count = 0u8;
+    let task = handler.handle(outer(&mut input, &mut slot), |arg: u8| -> Option<u8> {
+        count = count.saturating_add(1);
+        if stop { None } else { Some(arg.saturating_add(1)) }
+    });
+    let result = drive(task, budget);
+    (result, slot, count, FINISHES.load(Ordering::SeqCst))
+}
+
+fn main() -> u8 {
+    match test(1, false) {
+        (None, 41, 0, 0) => (),
+        _ => return 1,
+    }
+    match test(2, false) {
+        (None, 41, 1, 1) => (),
+        _ => return 2,
+    }
+    match test(3, false) {
+        (None, 41, 1, 1) => (),
+        _ => return 3,
+    }
+    match test(4, false) {
+        (Some(Some(())), 42, 1, 2) => (),
+        _ => return 4,
+    }
+    match test(2, true) {
+        (Some(None), 41, 1, 1) => 0,
+        _ => 5,
+    }
+}

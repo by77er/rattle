@@ -48,7 +48,9 @@ app() {
     "$compiler" verdict --crate-name "$name" --threads 1 "${host[@]}" --output "$out/$name" \
         "${theorems[@]}" "$out/$name.theorem"
     [[ ! -e "$out/$name.axioms" ]]
-    timeout 15 "$out/$name"
+    local status=0
+    timeout 15 "$out/$name" || status=$?
+    [[ "$status" == "${3:-0}" ]] || { echo "Unexpected $name exit $status" >&2; exit 1; }
     echo "PASS $name native verdict and execution"
 }
 
@@ -123,3 +125,38 @@ if "$compiler" theorem --crate-name stale "${common[@]}" "${logic[@]}" "${header
 fi
 grep -Fq 'goal sequential-requires,' "$out/stale.log"
 echo "PASS rejected stale second-call precondition"
+
+app task "$root/task.rt"
+reject send "$root/task.rt" '/^fn test/i fn send<T: Send>(_: \&T) {}
+    /let result = drive/i\    send(\&task);' 'implement `Send`'
+reject pin "$root/task.rt" '/if WAKES.swap/i\        let moved = task;\n        task = moved;' "pinned value can't be moved"
+
+# Exercise upstream coroutine tests with the same compiler and core.
+async_regressions() {
+    local suite=tests/programs
+    local -a base_proof
+    local name file
+    deps
+    for name in blocks cancel later/delays later/app; do
+        base_proof=()
+        for file in "$suite/$name"/proofs/*.antt; do
+            base_proof+=(--antt "${file##*/}=$file")
+        done
+        if [[ -d $suite/$name/specs ]]; then
+            for file in "$suite/$name"/specs/*.antt; do
+                base_proof+=(--spec "${file##*/}=$file")
+            done
+        fi
+        case $name in
+            blocks) app blocks "$suite/$name/src/main.rt" 42 ;;
+            cancel) app cancel "$suite/$name/src/main.rt" ;;
+            later/delays)
+                library delays "$suite/$name/src/lib.rt" "${base_proof[@]}"
+                deps "$out/delays"
+                ;;
+            later/app) app app "$suite/$name/src/main.rt" 42 ;;
+        esac
+    done
+}
+
+async_regressions
