@@ -1,0 +1,35 @@
+// SPDX-License-Identifier: Apache-2.0
+effect Source { fn read() -> u8; }
+instance Local: Source;
+instance Backup: Source;
+
+#[derive(Clone, Copy)]
+struct Fixed { byte: u8 }
+handler Source for Fixed {
+    fn read() -> u8 { self.byte }
+}
+handler pair::Trace for Fixed {
+    fn mark() {}
+}
+
+fn first() -> u8 { perform Local.read() }
+fn second() -> u8 { perform Backup.read() }
+
+fn compare() -> bool {
+    let a = first;
+    let b = &second;
+    let c = &a;
+    handle {
+        pair::equal(c, b)
+    } with { Local => Fixed { byte: 0 }, pair::Trace => Fixed { byte: 0 } }
+}
+
+fn main() -> u8 {
+    let one = Fixed { byte: 1 };
+    let zero = Fixed { byte: 0 };
+    handle {
+        if compare() { return 1; }
+        if !handle { compare() } with { Backup => &one } { return 2; }
+        0
+    } with { Local => &one, Backup => &zero }
+}

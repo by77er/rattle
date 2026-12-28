@@ -207,6 +207,11 @@ class ScopeTests(unittest.TestCase):
         self.assertEqual(summary['rows']['via'], {'middleware::Log':False})
         self.assertEqual(summary['rows']['routed'], {'Left':False, 'Right':False})
         forwarded, partial, closed = summary['applications']
+        self.assertEqual(forwarded['required'], dict(handlers={'middleware::Log':False},
+                                                     parameters=[1,2], opaque=[]))
+        self.assertEqual(partial['required'], dict(handlers={'Left':False,'Right':False},
+                                                   parameters=[], opaque=[]))
+        self.assertEqual(closed['required'], dict(handlers={}, parameters=[], opaque=[]))
         self.assertEqual(forwarded['arguments']['1'], dict(kind='parameter', position=1))
         self.assertEqual(partial['arguments']['2']['residual'], {'Right':False})
         self.assertEqual(closed['arguments']['1']['residual'], {})
@@ -214,6 +219,28 @@ class ScopeTests(unittest.TestCase):
         self.assertNotIn('rattle_scope_p0: V', program.emit())
         with self.assertRaisesRegex(Diagnostic, 'unhandled Right'):
             Program(source.replace('Right => &right,', ''),'app',[dep])
+
+    def test_bound_function_values(self):
+        dep = Program((CASES/'pair.rt').read_text(), 'pair').summary()
+        app = Program((CASES/'aliases.rt').read_text(), 'app', [dep])
+        call, = app.summary()['applications']
+        self.assertEqual(call['required']['handlers'], {'Local':False, 'Backup':False})
+        self.assertEqual(app.emit().count('let a = (|| { first('), 1)
+        app.functions['compare'].row.clear()
+        with self.assertRaisesRegex(Diagnostic, 'cannot supply callback'):
+            app.summary()
+
+    def test_same_open_variable_and_closed_argument(self):
+        src = CLOCK + READ + """
+            fn apply<F: Fn() -> u8, G: Fn() -> u8>(f: &F, g: &G) { f(); g(); }
+            fn forward<F: Fn() -> u8>(a: &F) {
+                let other = a;
+                apply(a, other);
+                apply(other, &read);
+            }"""
+        one, both = Program(src).summary()['applications']
+        self.assertEqual(one['required'], dict(parameters=[0], handlers={}, opaque=[]))
+        self.assertEqual(both['required'], dict(parameters=[0], handlers={'Clock':False}, opaque=[]))
 
     def test_opaque_callback_is_not_a_known_empty_row(self):
         src = 'fn invoke<F: Fn()>(f: &F) { f() } fn test() { let f = || {}; invoke(&f) }'

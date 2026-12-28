@@ -346,3 +346,25 @@ interfaces, typing, proofs and the request checker. The driver compares
 the resulting MIR and policy selectors before publishing. Native Rattle
 still reads ordinary Rattle interfaces. It never trusts a supplied JSON
 file as a proof or accepts it in place of dependency source.
+
+## Binding a callback before installing a handler
+
+In [aliases.rt](../../../tests/native_effects/scoped/aliases.rt),
+`let a = first;` binds a computation that reads `Local`. The adapter
+borrows its handler at this binding. A later `handle` around the call
+to `pair::equal` changes the meaning of new requests for `Local`.
+It cannot change the reference already captured by `a`.
+
+An application in `effects.json` shows the substitution for each
+callback position. Its `required` field combines the callee's own row
+and the callback captures. A repeated parameter contributes one open
+variable. Two uses of the same instance contribute one requirement,
+exclusive if either use needs exclusive access. Rattle still checks
+whether those loans can coexist. An opaque argument stays listed even
+when the other lists are empty. The checker compares each substitution
+with the inferred caller requirements.
+
+In `resolved.json`, `callbacks` lists the actual closure methods in
+source order and the named functions they call. This detects a changed
+callee. The MIR projection lacks the captured fields, so it cannot by
+itself detect two references swapped inside a closure.

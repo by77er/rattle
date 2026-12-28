@@ -512,6 +512,28 @@ class Program:
             i = end+1
         return scope, ''.join(bindings)
 
+    def local_callable(self, f, nodes, start, env, bound):
+        # A named function used as a value captures the environment *here*.
+        # Later calls may be under a different interpretation. Do not build
+        # a fresh adapter at each use, especially for exclusive captures.
+        if word(nodes, start) == '&':
+            start += 1
+            if word(nodes, start) == 'mut':
+                start += 1
+        if not NAME.fullmatch(word(nodes, start)):
+            return None
+        target, end = path(nodes, start)
+        if word(nodes, end) != ';':
+            return None
+        if target in bound:
+            return bound[target]
+        target = self.resolve(f.name, target)
+        if target not in self.callables:
+            return None
+        site = Site(nodes[start], nodes[start], target, env, callback_end=nodes[end-1].end)
+        f.sites.append(site)
+        return site
+
     def scan(self, f, nodes, env, outer):
         # Simple let declarations take effect after their initializer, and
         # bindings inside a child group do not escape to its parent.
@@ -523,9 +545,10 @@ class Program:
             if n.text == 'let' and word(nodes,i-1) not in ('if','while'):
                 k = i + (2 if word(nodes,i+1) == 'mut' else 1)
                 if NAME.fullmatch(word(nodes,k)) and word(nodes,k+1) in ('=',':',';'):
-                    pending = nodes[k].text
+                    value = self.local_callable(f, nodes, k+2, env, bound) if word(nodes,k+1) == '=' else None
+                    pending = nodes[k].text, value
             elif n.text == ';' and pending is not None:
-                bound[pending] = None
+                bound[pending[0]] = pending[1]
                 pending = None
             if n.text == 'handle' and word(nodes,i+1) == '{' and word(nodes,i+2) == 'with':
                 if word(nodes,i+3) != '{':
@@ -565,7 +588,7 @@ class Program:
                 name,j = path(nodes,i)
                 name = self.resolve(f.name, name)
                 if word(nodes,j) == '(' and n.text in bound and j == i+1:
-                    if bound[n.text] is not None:
+                    if isinstance(bound[n.text], str):
                         f.invokes.append((n.text, nodes[j]))
                     # A local callable masks both free functions and imports.
                     i += 1
@@ -623,28 +646,50 @@ class Program:
             location = f"{origin['crate']}:{origin['line']}:{origin['column']}"
             raise Diagnostic(f"{location}: unhandled {key} via " + ' -> '.join(chain))
 
+    def residual(self, site):
+        # The row is relative to the binding site, which may precede a
+        # narrower interpretation around a use of the captured callback.
+        row = {}
+        for key, exclusive in self.needs(site).items():
+            binding = site.env.get(key)
+            if isinstance(binding, Binding):
+                continue
+            residual = binding.instance if binding else key
+            row[residual] = exclusive or row.get(residual, False)
+        return row
+
     def instantiated_rows(self):
-        # Record the substitution after solving recursive call requirements.
-        # A value with no known signature is opaque, never an empty row.
+        # Normalize finite unions of handler requirements, caller variables
+        # and opaque expressions. Separate formal positions are independent
+        # even when their callable types have identical spellings.
         for owner, call, bindings in self.applications:
             actuals = {}
+            required = self.residual(call)
+            parameters, opaque = set(), []
             for formal, value in bindings.items():
                 if value is None:
                     term = dict(kind='opaque')
+                    opaque.append(int(formal))
                 elif isinstance(value, str):
                     term = dict(kind='parameter', position=int(value))
+                    parameters.add(int(value))
                 else:
-                    row = {}
-                    for key, exclusive in self.needs(value).items():
-                        binding = value.env.get(key)
-                        if isinstance(binding, Binding):
-                            continue
-                        residual = binding.instance if binding else key
-                        row[residual] = exclusive or row.get(residual, False)
+                    row = self.residual(value)
                     term = dict(kind='function', name=value.target, residual=row)
+                    for key, exclusive in row.items():
+                        required[key] = exclusive or required.get(key, False)
                 actuals[formal] = term
+            # Validate each substitution against the simultaneously solved
+            # caller, including recursive edges and renamed instances.
+            caller = self.functions[owner].row
+            for key, exclusive in required.items():
+                if key not in caller or (exclusive and not caller[key]):
+                    self.fail(call.node, f'{owner} cannot supply callback requirement {key}')
+            if any(str(i) not in self.tails.get(owner, {}) for i in parameters):
+                self.fail(call.node, 'callback escapes its row parameter scope')
             yield dict(caller=owner, callee=call.target, offset=call.node.start,
-                       arguments=actuals)
+                       arguments=actuals, required=dict(handlers=required,
+                           parameters=sorted(parameters), opaque=sorted(opaque)))
 
     def summary(self):
         return dict(format='rattle-scoped-1', crate=self.crate,
