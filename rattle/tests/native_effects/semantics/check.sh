@@ -23,19 +23,23 @@ out = Path(sys.argv[1])
 project = json.loads(Path("antt-project.json").read_text())
 project["mounts"] = {k: str(Path(v).resolve()) for k, v in project["mounts"].items()}
 (out / "antt-project.json").write_text(json.dumps(project))
-(out / "src/Lib.antt").write_text(Path("src/Trees.antt").read_text() + """
+(out / "src/Lib.antt").write_text("pub mod Bad\n" + Path("src/Trees.antt").read_text() + """
 pub wrong_count : cost replay (λ _. 1) (λ _. 0) program ≡ 2
 wrong_count = refl
 
 pub wrong_response : Tree Demo Response ℕ
 wrong_response = ask read (λ r. done (cond r 1 0))
 """)
+(out / "src/Bad.antt").write_text("from std.Path use refl\n" + Path("src/Routes.antt").read_text() + """
+pub wrong_route : Routed (pass (push 0 1 (push 0 0 empty)) 0 0 ∷ [])
+wrong_route = more refl end
+""")
 PY
 if "$antt" check -j 2 --no-cache "$tmp/src" >"$tmp/refusal" 2>&1; then
     echo "unexpected acceptance of wrong count or response type" >&2
     exit 1
 fi
-for goal in wrong_count wrong_response; do
+for goal in wrong_count wrong_response wrong_route; do
     grep -Fq "TypeMismatch: in \`$goal\`:" "$tmp/refusal" || {
         cat "$tmp/refusal" >&2
         exit 1
@@ -57,10 +61,27 @@ if json.loads((out/"policy.json").read_text()) != json.loads(Path("../scoped/obs
 PY
 echo "PASS checked direct source skeleton and matched the native Tap policy"
 
+python3 -B - <<'PY'
+from pathlib import Path
+from route import Audit, certificate, verify
+from source import Program
+
+edges = []
+for path in ("../scoped/clock.rt", "../scoped/instances.rt", "../checkout/src/main.rt"):
+    source = Path(path).read_text()
+    candidate = Program(source, "app", [])
+    auditor = Audit()
+    auditor.check("app", source, candidate.emit(), candidate.summary())
+    edges.extend(auditor.edges)
+verify(certificate(edges))
+print(f"PASS checked {len(edges)} handler arguments in clock, instances and checkout")
+PY
+
 if [[ ${1:-} == --native ]]; then
     check=(python3 -B ../../../compiler/cli/scoped/check.py --core)
     pair=(provider=../scoped/provider.rt app=../scoped/client.rt)
     "${check[@]}" "${pair[@]}" --policy "$tmp/provider/policy.json" -o "$tmp/native"
+    python3 -B route.py "$tmp/native" "${pair[@]}" --emit "$tmp/Routes.antt"
     "$tmp/native/checked/app"
     echo "PASS native verdict from inferred policy"
     # The result is unchanged. A silent second request still costs one.

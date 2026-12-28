@@ -226,3 +226,35 @@ Run `bash check.sh --native` to pass the inferred policy to the native
 checker and run the checked cross-crate Tap program. The test then adds
 another silent call under the same policy. The verifier must reject it
 before publishing a checked artifact.
+
+## Checking where a request went
+
+The request count alone cannot distinguish two clocks. The shadowed
+`expired(10)` in `clock.rt` must read the inner clock. The next call must
+read the outer one. To audit the source files in a bundle produced by
+`scoped/check.py`, pass the original inputs again in dependency order.
+
+```sh
+python3 -B route.py /path/to/bundle \
+  provider=../scoped/provider.rt app=../scoped/client.rt --emit /tmp/Routes.antt
+```
+
+The auditor shares the source tokenizer and declaration boundary helpers
+with the scoped frontend. It independently visits function bodies in
+declaration order, subtracts locally installed handlers, and derives each
+callee's hidden parameters and borrow modes. It compares the emitted token
+stream and the effect, instance, request and row records with that
+reconstruction. Each actual receiver and forwarded argument becomes an
+edge in the certificate. AnTT checks that the variable supplied at every
+edge is the nearest binding for that instance. `check.sh --native` audits
+the cross-crate bundle. The negative tests include a certificate that
+incorrectly selects a shadowed variable.
+
+This check targets the direct-call fixtures with callees declared before
+callers, simple initializer expressions and plain tokens. It excludes
+generic source functions, imports, callbacks, suspension and inferred
+allowance edits. Handler methods and contracts are compared as tokens
+after inserting implicit receivers. Parsing, name resolution, choice of
+edges and their numeric encoding remain trusted. The certificate says
+nothing about generated machine code. The ordinary Rattle checks still
+establish ownership, contracts and the native verdict.

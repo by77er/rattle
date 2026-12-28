@@ -1,0 +1,31 @@
+-- SPDX-License-Identifier: Apache-2.0
+from Prim.Native.Nat use suc, zero, ℕ
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌∷◌
+from std.Path use ◌≡◌
+
+-- Dense indices for effect instances and handler variables are independent.
+-- The head of the environment is the nearest binding. Zero denotes absence.
+pub data Scope : Type 0 where
+  empty : Scope
+  push : ℕ → ℕ → Scope → Scope
+
+abbrev same : ℕ → ℕ → Bool
+same zero zero = true
+same zero (suc _) = false
+same (suc _) zero = false
+same (suc x) (suc y) = same x y
+
+abbrev pub resolve : Scope → ℕ → ℕ
+resolve empty _ = zero
+resolve (push k x rest) i = cond (same k i) (suc x) (resolve rest i)
+
+pub data Edge : Type 0 where
+  pass : Scope → ℕ → ℕ → Edge
+
+pub data Routed : List Edge → Type 0 where
+  end : Routed []
+  more : {s : Scope} {i x : ℕ} {rest : List Edge}
+      → resolve s i ≡ suc x
+      → Routed rest
+      → Routed (pass s i x ∷ rest)

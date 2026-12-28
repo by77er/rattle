@@ -1,0 +1,70 @@
+# SPDX-License-Identifier: Apache-2.0
+from pathlib import Path
+import unittest
+
+from route import Audit, certificate
+from source import Program
+
+SCOPED = Path(__file__).resolve().parents[1] / "scoped"
+
+
+def lowered(name):
+    src = (SCOPED / f"{name}.rt").read_text()
+    candidate = Program(src, "app", [])
+    return src, candidate.emit(), candidate.summary()
+
+
+def audit(src, generated, summary):
+    checker = Audit()
+    checker.check("app", src, generated, summary)
+    return certificate(checker.edges)
+
+
+class Route(unittest.TestCase):
+    def test_lexical_scopes(self):
+        for name, edges in [("clock", 5), ("instances", 4)]:
+            self.assertEqual(audit(*lowered(name)).count("pass ("), edges)
+
+    def test_shadowing(self):
+        src, generated, ledger = lowered("clock")
+        for before, after in [
+            ("expired(10, rattle_scope_2)", "expired(10, rattle_scope_1)"),
+            ("expired(10, rattle_scope_1)", "expired(10, rattle_scope_2)"),
+            ("value: 5", "value: 20"),
+            ("Clock::now", "Clock::later"),
+            ("Clock::now(rattle_scope_arg0)", "0"),
+            ("read(rattle_scope_arg0)", "read()"),
+        ]:
+            with self.subTest(before=before), self.assertRaises(ValueError):
+                audit(src, generated.replace(before, after, 1), ledger)
+
+    def test_shared_and_exclusive_instances(self):
+        src, generated, ledger = lowered("instances")
+        for before, after in [
+            ("rattle_scope_2, rattle_scope_1", "rattle_scope_1, rattle_scope_2"),
+            ("Store::read(rattle_scope_arg1)", "Store::read(rattle_scope_arg0)"),
+            ("&mut RattleScope0", "&RattleScope0"),
+            ("&mut destination", "&destination"),
+        ]:
+            with self.subTest(before=before), self.assertRaises(ValueError):
+                audit(src, generated.replace(before, after, 1), ledger)
+
+    def test_ledger(self):
+        for field in ["requests", "instances", "effects", "rows"]:
+            src, generated, ledger = lowered("instances")
+            ledger[field].clear()
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                audit(src, generated, ledger)
+
+    def test_cross_crate(self):
+        provider = (SCOPED/"provider.rt").read_text()
+        client = (SCOPED/"client.rt").read_text()
+        first = Program(provider, "provider", [])
+        second = Program(client, "app", [first.summary()])
+        checker = Audit()
+        checker.check("provider", provider, first.emit(), first.summary())
+        checker.check("app", client, second.emit(), second.summary())
+        self.assertEqual(certificate(checker.edges).count("pass ("), 4)
+        changed = second.emit().replace("provider::relay(value,", "provider::inspect(value,")
+        with self.assertRaises(ValueError):
+            checker.check("other", client, changed, second.summary() | {"crate": "other"})
