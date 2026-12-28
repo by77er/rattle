@@ -1,0 +1,26 @@
+// SPDX-License-Identifier: Apache-2.0
+trait Gate {
+    fn available(&self, tick: u8) -> bool;
+}
+
+impl Gate for Server {
+    #[unconfined]
+    fn available(&self, tick: u8) -> bool { admit(self, tick) }
+}
+
+fn accept<G: Gate>(gate: &G, tick: u8) -> bool {
+    gate.available(tick)
+}
+
+fn serve<G: Gate>(gate: &G, tick: u8) -> bool {
+    accept(gate, tick)
+}
+
+#[unconfined]
+fn main() -> u8 {
+    let server = Server { connections: Semaphore::new(1), requests: Slots::new(1) };
+    for tick in 0u8..128 {
+        if !serve(&server, tick) { return 1; }
+    }
+    if server.connections.free() == 1 { 0 } else { 2 }
+}

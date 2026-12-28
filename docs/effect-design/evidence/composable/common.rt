@@ -1,0 +1,23 @@
+// SPDX-License-Identifier: Apache-2.0
+#![targets("x86_64-linux")]
+
+use async_core::ticks::deadline;
+use async_kit::semaphore::Semaphore;
+use rattle_async::context::detached;
+use rattle_service::Slots;
+use std::future::ready;
+
+#[derive(Drop)]
+struct Server {
+    connections: Semaphore,
+    requests: Slots,
+}
+
+#[unconfined]
+fn admit(server: &Server, now: u8) -> bool {
+    let Some(_permit) = server.connections.try_acquire() else { return false; };
+    let Some(_request) = server.requests.try_take() else { return false; };
+    let until = deadline(now as u64, 5);
+    let _task = detached(ready(until));
+    until > now as u64
+}
