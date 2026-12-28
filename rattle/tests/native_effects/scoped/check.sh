@@ -82,6 +82,11 @@ if provider != client or len({provider[n]['trait'] for n in names}) != 2:
     sys.exit('same-named module operations lost their MIR identity')
 PYMOD
 example forward "${native[@]}" app="$dir/forward.rt"
+example tails "${native[@]}" middleware="$dir/middleware.rt" app="$dir/tails.rt"
+example exclusive "${native[@]}" middleware="$dir/middleware.rt" app="$dir/exclusive.rt"
+sed 's/\&mut right)/\&mut left)/' "$dir/exclusive.rt" >"$out/shared-mutation.rt"
+reject shared-mutation 'mutably borrowed while it is already borrowed' \
+    middleware="$dir/middleware.rt" app="$out/shared-mutation.rt"
 example shadow "${native[@]}" app="$dir/shadow.rt"
 example recurse "${native[@]}" recur="$dir/recur.rt" app="$dir/recur_client.rt"
 example substitute "${native[@]}" "${substitute[@]}"

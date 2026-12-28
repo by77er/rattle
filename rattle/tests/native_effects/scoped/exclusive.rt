@@ -1,0 +1,33 @@
+// SPDX-License-Identifier: Apache-2.0
+effect Counter {
+    fn take(&mut self) -> u8;
+}
+instance A: Counter;
+instance B: Counter;
+
+#[derive(Drop)]
+struct Slot { byte: u8 }
+handler Counter for Slot {
+    fn take(&mut self) -> u8 {
+        let n = self.byte;
+        self.byte = 0;
+        n
+    }
+}
+
+fn left() -> u8 { perform A.take() }
+fn right() -> u8 { perform B.take() }
+
+fn drain() -> (u8, u8) {
+    middleware::both(&mut left, &mut right)
+}
+
+fn main() -> u8 {
+    let mut a = Slot { byte: 41 };
+    let mut b = Slot { byte: 42 };
+    let result = handle { drain() } with { A => &mut a, B => &mut b };
+    match result {
+        (41, 42) => if a.byte == 0 && b.byte == 0 { 0 } else { 1 },
+        _ => 2,
+    }
+}

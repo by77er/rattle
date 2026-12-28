@@ -263,3 +263,30 @@ bindings. They do not grant access to a handler or bypass trait visibility.
 An instance import disappears during translation. A trait or function
 import remains subject to Rattle's ordinary checks. Public re-exports of
 erased instance labels and multi-file scoped modules are unsupported.
+
+## Calling a generic callback
+
+The [middleware](../../../tests/native_effects/scoped/middleware.rt)
+chooses a callback by consulting a gate. The [caller](../../../tests/native_effects/scoped/tails.rt)
+supplies two generic functions. Each returns its argument and records a
+hit. The caller supplies logging locally. Its own caller supplies the two
+hit counters. Rattle infers the type of the generic argument at the call
+site, so a type name private to the callback definition cannot leak into
+the generated closure signature.
+
+In `effects.json`, `callbacks` lists the open positions and their callable
+bounds. Each entry in `applications` instantiates those positions at a call.
+
+* `parameter` passes through a callable parameter of the enclosing function.
+* `function` supplies a named function. Its residual map lists the instances
+  that still need a binding after interpreting the local handlers.
+* `opaque` leaves an expression such as a local closure to Rattle. It does
+  not certify any bound on that callback.
+
+Two reads can share a receiver. In [exclusive.rt](../../../tests/native_effects/scoped/exclusive.rt)
+the two callbacks borrow different counters mutably. Passing the same
+callback twice would capture two overlapping exclusive loans. Ordinary
+Rattle borrow checking rejects the call before it can mutate either counter.
+The compiler checks the callable preconditions even when both residual maps
+are empty. Captures are lexical. A handler installed inside the middleware
+does not rebind a previously captured function.

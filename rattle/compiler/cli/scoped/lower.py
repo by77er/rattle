@@ -166,6 +166,8 @@ class Program:
         self.counter = 0
         self.callables = {}
         self.tails = {}
+        self.formals = {}
+        self.applications = []
         self.aliases = {}
         self.modules = set()
         self.import_spans = {}
@@ -229,7 +231,8 @@ class Program:
             bound = {n.text for i,n in enumerate(args)
                      if NAME.fullmatch(n.text) and word(args,i+1) == ':'
                      and (not i or word(args,i-1) in (',','mut'))}
-            self.scan(f, f.body.kids, {}, bound)
+            scope = {n:self.formals.get(f.name, {}).get(n) for n in bound}
+            self.scan(f, f.body.kids, {}, scope)
         self.solve()
         for f in self.functions.values():
             for key in f.row:
@@ -271,15 +274,20 @@ class Program:
             types.append(self.source[arg[2].start:arg[-1].end])
         if tails:
             self.tails[name] = tails
-        if p == i+2:
-            self.callables[name] = types
+            self.formals[name] = {args[int(k)][0].text:k for k in tails}
+        # Generic argument types are scoped to the original declaration.
+        # Bind fresh closure parameters at the call and let Rattle instantiate
+        # them from the higher-order function's callable bounds.
+        self.callables[name] = types if p == i+2 else [None] * len(types)
 
-    def callback_sites(self,f,name,args,env,bound):
+    def callback_sites(self,f,call,args,env,bound):
         # Capture the current lexical interpretation in a closure. The regular
         # Fn/FnMut/FnOnce contract still checks multiplicity and the precondition.
-        tails = self.tails.get(name,{})
+        tails = self.tails.get(call.target,{})
         if not tails:
             return
+        assignments = dict.fromkeys(tails)
+        self.applications.append((f.name,call,assignments))
         pos = start = 0
         for j in range(len(args)+1):
             if j != len(args) and word(args,j) != ',':
@@ -287,7 +295,8 @@ class Program:
             k = start
             start = j+1
             pos += 1
-            if str(pos-1) not in tails:
+            formal = str(pos-1)
+            if formal not in tails:
                 continue
             if word(args,k) == '&':
                 k += 1
@@ -297,10 +306,14 @@ class Program:
                 continue
             target,end = path(args,k)
             if target in bound:
+                if end == j:
+                    assignments[formal] = bound[target]
                 continue
             target = self.resolve(f.name, target)
             if end == j and target in self.callables:
-                f.sites.append(Site(args[k],args[k],target,env,callback_end=args[end-1].end))
+                actual = Site(args[k],args[k],target,env,callback_end=args[end-1].end)
+                assignments[formal] = actual
+                f.sites.append(actual)
 
     def resolve(self, owner, path):
         # Keep top-level keys backward compatible. Nested declarations have
@@ -492,7 +505,7 @@ class Program:
     def scan(self, f, nodes, env, outer):
         # Simple let declarations take effect after their initializer, and
         # bindings inside a child group do not escape to its parent.
-        bound = set(outer)
+        bound = dict(outer)
         pending = None
         i = 0
         while i < len(nodes):
@@ -502,7 +515,7 @@ class Program:
                 if NAME.fullmatch(word(nodes,k)) and word(nodes,k+1) in ('=',':',';'):
                     pending = nodes[k].text
             elif n.text == ';' and pending is not None:
-                bound.add(pending)
+                bound[pending] = None
                 pending = None
             if n.text == 'handle' and word(nodes,i+1) == '{' and word(nodes,i+2) == 'with':
                 if word(nodes,i+3) != '{':
@@ -548,7 +561,7 @@ class Program:
                 if name in self.functions or name in self.external:
                     if word(nodes,j) == '(':
                         f.sites.append(Site(n,nodes[j],name,env))
-                        self.callback_sites(f,name,nodes[j].kids,env,bound)
+                        self.callback_sites(f,f.sites[-1],nodes[j].kids,env,bound)
                     elif word(nodes,j) == '::':
                         self.fail(n,'explicit generic arguments on scoped calls are unsupported')
             if n.kids:
@@ -598,12 +611,36 @@ class Program:
             location = f"{origin['crate']}:{origin['line']}:{origin['column']}"
             raise Diagnostic(f"{location}: unhandled {key} via " + ' -> '.join(chain))
 
+    def instantiated_rows(self):
+        # Record the substitution after solving recursive call requirements.
+        # A value with no known signature is opaque, never an empty row.
+        for owner, call, bindings in self.applications:
+            actuals = {}
+            for formal, value in bindings.items():
+                if value is None:
+                    term = dict(kind='opaque')
+                elif isinstance(value, str):
+                    term = dict(kind='parameter', position=int(value))
+                else:
+                    row = {}
+                    for key, exclusive in self.needs(value).items():
+                        binding = value.env.get(key)
+                        if isinstance(binding, Binding):
+                            continue
+                        residual = binding.instance if binding else key
+                        row[residual] = exclusive or row.get(residual, False)
+                    term = dict(kind='function', name=value.target, residual=row)
+                actuals[formal] = term
+            yield dict(caller=owner, callee=call.target, offset=call.node.start,
+                       arguments=actuals)
+
     def summary(self):
         return dict(format='rattle-scoped-1', crate=self.crate,
                     source_sha256=hashlib.sha256(self.source.encode()).hexdigest(),
                     instances={n:v for n,v in self.instances.items() if '::' not in n or n.startswith('crate::')},
                     arguments={n:v for n,v in self.arguments.items() if '::' not in n or n.startswith('crate::')},
                     effects={n:v for n,v in self.effects.items() if '::' not in n or n.startswith('crate::')},
+                    applications=list(self.instantiated_rows()),
                     callbacks={n:v for n,v in self.tails.items() if n in self.functions},
                     callables={n:v for n,v in self.callables.items() if n in self.functions},
                     reasons={n:{k:self.reasons[n,k] for k in f.row} for n,f in self.functions.items()},
@@ -662,7 +699,8 @@ class Program:
                     else:
                         parameters = self.callables[site.target]
                         names = [f'{self.prefix}p{i}' for i in range(len(parameters))]
-                        params = ', '.join(f'{n}: {t}' for n,t in zip(names,parameters))
+                        params = ', '.join(n if not t or site.target in self.external else f'{n}: {t}'
+                                           for n,t in zip(names,parameters))
                         actual = ', '.join(names + refs)
                         target = self.source[site.node.start:site.callback_end]
                         edits[site.node.start] = (site.callback_end,

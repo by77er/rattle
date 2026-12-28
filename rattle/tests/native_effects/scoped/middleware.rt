@@ -1,0 +1,25 @@
+// SPDX-License-Identifier: Apache-2.0
+pub trait Gate {
+    fn open(&self, value: u8) -> bool;
+}
+
+pub effect Log {
+    fn record();
+}
+
+pub fn select<T: Gate, F: Fn(u8) -> u8, G: Fn(u8) -> u8>(
+    gate: &T, first: &F, second: &G, value: u8,
+) -> u8
+    requires { F-Fn.pre first.now value }
+    requires { G-Fn.pre second.now value }
+{
+    perform Log.record();
+    if gate.open(value) { first(value) } else { second(value) }
+}
+
+pub fn both<F: FnMut() -> u8, G: FnMut() -> u8>(a: &mut F, b: &mut G) -> (u8, u8)
+    requires { F-FnMut.pre a.old tt }
+    requires { G-FnMut.pre b.old tt }
+{
+    (a(), b())
+}

@@ -1,0 +1,50 @@
+// SPDX-License-Identifier: Apache-2.0
+use core::cell::Cell;
+
+effect Audit {
+    fn hit(&self);
+}
+instance Left: Audit;
+instance Right: Audit;
+
+#[derive(Drop)]
+struct Count { n: Cell<u8> }
+
+handler Audit for Count {
+    fn hit(&self) { self.n.set(self.n.get().saturating_add(1)); }
+}
+handler middleware::Log for Count {
+    fn record(&self) { self.n.set(self.n.get().saturating_add(1)); }
+}
+impl middleware::Gate for Count {
+    fn open(&self, value: u8) -> bool { value == 42 }
+}
+
+fn first<V>(value: V) -> V { perform Left.hit(); value }
+fn second<V>(value: V) -> V { perform Right.hit(); value }
+
+fn via<F: Fn(u8) -> u8, G: Fn(u8) -> u8>(gate: &Count, a: &F, b: &G, value: u8) -> u8
+    requires { F-Fn.pre a.now value }
+    requires { G-Fn.pre b.now value }
+{
+    middleware::select(gate, a, b, value)
+}
+
+fn routed(gate: &Count, value: u8) -> u8 {
+    handle {
+        via(gate, &first, &second, value)
+    } with { middleware::Log => &*gate }
+}
+
+fn main() -> u8 {
+    let gate = Count { n: Cell::new(0) };
+    let left = Count { n: Cell::new(0) };
+    let right = Count { n: Cell::new(0) };
+    handle {
+        if routed(&gate, 42) != 42 { return 1; }
+        if routed(&gate, 7) != 7 { return 2; }
+        if left.n.get() != 1 || right.n.get() != 1 { return 3; }
+        if middleware::select(&gate, &first, &first, 7) != 7 { return 4; }
+    } with { Left => &left, Right => &right, middleware::Log => &gate };
+    if gate.n.get() == 3 && left.n.get() == 2 && right.n.get() == 1 { 0 } else { 5 }
+}

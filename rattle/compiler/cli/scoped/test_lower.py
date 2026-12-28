@@ -192,6 +192,33 @@ class ScopeTests(unittest.TestCase):
         }'''
         self.assertEqual(Program(src).emit(),src)
 
+    def test_generic_callback_substitution(self):
+        dep = Program((CASES/'middleware.rt').read_text(), 'middleware').summary()
+        source = (CASES/'tails.rt').read_text()
+        program = Program(source,'app',[dep])
+        summary = program.summary()
+        self.assertEqual(summary['rows']['via'], {'middleware::Log':False})
+        self.assertEqual(summary['rows']['routed'], {'Left':False, 'Right':False})
+        forwarded, partial, closed = summary['applications']
+        self.assertEqual(forwarded['arguments']['1'], dict(kind='parameter', position=1))
+        self.assertEqual(partial['arguments']['2']['residual'], {'Right':False})
+        self.assertEqual(closed['arguments']['1']['residual'], {})
+        self.assertIn('|rattle_scope_p0|', program.emit())
+        self.assertNotIn('rattle_scope_p0: V', program.emit())
+        with self.assertRaisesRegex(Diagnostic, 'unhandled Right'):
+            Program(source.replace('Right => &right,', ''),'app',[dep])
+
+    def test_opaque_callback_is_not_a_known_empty_row(self):
+        src = 'fn invoke<F: Fn()>(f: &F) { f() } fn test() { let f = || {}; invoke(&f) }'
+        call = Program(src).summary()['applications'][0]
+        self.assertEqual(call['arguments']['0'], {'kind':'opaque'})
+
+    def test_exclusive_callback_row(self):
+        dep = Program((CASES/'middleware.rt').read_text(), 'middleware').summary()
+        app = Program((CASES/'exclusive.rt').read_text(),'app',[dep])
+        self.assertEqual(app.functions['drain'].row, {'A':True,'B':True})
+        self.assertEqual(app.summary()['applications'][0]['arguments']['0']['residual'], {'A':True})
+
     def test_higher(self):
         p = Program((CASES/'higher.rt').read_text())
         self.assertEqual(p.summary()['callbacks']['traced'], {'0':'Fn'})
