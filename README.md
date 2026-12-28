@@ -4,8 +4,6 @@ Suppose you're writing a library that passes each byte it reads to a callback. Y
 
 In this fork of Rattle you can give the callback a contract and let the compiler work out which permissions the library needs from its caller. You can also ask for a separate proof of how often the library calls the callback. We'll try all three checks on the same program.
 
-Rattle has structs, traits, closures and borrowing much like Rust. Each value has one owner, who can lend it to several readers with `&` or to one writer with `&mut`. A value is linear by default. On a normal return you have to consume it or pass it on. Implementing `Drop` lets it go out of scope, and implementing `Copy` lets you duplicate it.
-
 Rattle checks contracts with AnTT, a proof assistant. The code in a contract describes the program's values and never runs. The compiler generates proof obligations from the code, and AnTT checks the proofs, including the ones found automatically.
 
 > [!WARNING]
@@ -113,7 +111,7 @@ The inference pass recognizes a limited set of bodies, including some constructo
 
 ## Calling a callback more than once
 
-A permission to read a clock lets you read it twice. Whether you can call the same closure twice also depends on what it captures. A closure that gives away a linear value can only do that once. One that increments a borrowed counter can do it again after the first call returns.
+A permission to read a clock lets you read it twice. Whether you can call the same closure twice also depends on what it captures. A closure that hands its caller a permit it owns can do that only once. One that increments a borrowed counter can do it again after the first call returns.
 
 The rows module lets you write a function that works with either kind of callback. Its `Invoke` trait describes one call. You choose how to supply the callback when you make the value that implements `Invoke`.
 
@@ -161,13 +159,13 @@ The `after` clause tells `middle` to wait for `child`. If the two bytes start at
 
 On resumption the 3 returned by the child becomes the argument `b` of the parent. On cancellation the child runs its cleanup first and the parent ignores the child's answer. If the child blocks, the parent's cleanup might never run.
 
-The `suspend!` macro puts both branches in one move closure. The compiler works out which values and loans to capture. This lets both branches mention the same linear value, since only one of them will run. Neither frame implements `Copy` or `Drop`. You can pass the outer frame to another caller, but you can't resume it twice or forget it.
+The `suspend!` macro puts both branches in one move closure. The compiler works out which values and loans to capture. Both branches can use the same exclusive borrow because only one branch runs. Neither frame implements `Copy` or `Drop`. You can pass the outer frame to another caller, but you can't resume it twice or forget it.
 
 You still choose where to suspend and which callers to include. Rattle doesn't capture an arbitrary call stack. If you want to call a continuation twice, the separate `handle!` macro can pass the rest of a lexical block to a handler as a closure. The closure's captures and its `Fn`, `FnMut` or `FnOnce` bound determine which calls are legal.
 
 ## Retry and request counts
 
-Suppose we want to charge an attempt even when the caller gives up before getting a reply. A `Quota` issues a linear permit and charges the counter before the caller can use it. The permit borrows the payload. This leaves the counter free to issue more permits if there are credits left.
+Suppose we want to charge an attempt even when the caller gives up before getting a reply. A `Quota` charges the counter when it issues a permit. The caller must resume the permit, cancel it or pass it on. The permit borrows the payload. This leaves the counter free to issue more permits if there are credits left.
 
 Here's the complete lifecycle example. `#![total]` asks Rattle to prove termination throughout the crate.
 
