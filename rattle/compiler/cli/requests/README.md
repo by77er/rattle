@@ -143,6 +143,42 @@ This adds a local program built with Rattle's `link` from the extracted function
 
 All these claims are upper bounds. They allow early termination, failed lookup and faults. They establish neither fault freedom nor that the maximum is attainable. Keep the ordinary verification steps. The scalar retry and branch projections still have separate semantics.
 
+### Build from a policy
+
+[enforce.py](enforce.py) builds a standalone application from source. A reviewed JSON document names an executable entry, one scope and one or more independent inclusive limits. No proof-writing step is needed for the request limits. The application still has to prove its ordinary contracts.
+
+~~~json
+{
+  "root": "sample::main",
+  "scope": "all",
+  "limits": {
+    "sample::Probe::read": 1,
+    "sample::Probe::mark": 1
+  }
+}
+~~~
+
+Build the development compiler, extractor and native example with the three build commands in the next section. From rattle/ use a new output directory for every invocation.
+
+~~~sh
+dir=compiler/cli/requests
+python3 -B "$dir/enforce.py" "$dir/tests/dual.json" "$dir/tests/dual.rt" ./checked-dual --core
+root=tests/native_effects
+python3 -B "$dir/enforce.py" "$dir/tests/initial.json" "$root/app/src/main.rt" ./checked-app \
+    --dep requests="$root/requests/src/lib.rt" --dep adapters="$root/adapters/src/lib.rt"
+python3 -B "$dir/tests/test_enforce.py"
+bash "$dir/tests/enforce.sh"
+~~~
+
+The driver takes crate roots and optional dependencies in build order. By default it links std. Use --core for core alone. For conventional src/ roots it loads the crate's ordinary proofs/ and specs/ modules. The policy cannot supply proof text, prices, IR, precompiled application theorems, compiler flags or an axiom list. Keep the checkout stable and trusted for the duration of a build. The driver uses fresh scratch files and the matching prebuilt standard-library artifacts.
+
+* **initial** uses the initial-thread meter, expands verified helper summaries, excludes handler internals and assigns indirect calls zero. The final checked statements include every finite machine prefix, every supplied Linux witness and the native corollary.
+* **all** uses the global meter. Its entry survey includes spawned workers and nested calls to priced endpoints. It requires a successful survey at the requested bound for every operation. The global native corollary preserves the existential observation witness. Neither scope counts arbitrary system activity outside its meter.
+
+For each operation the driver resolves the named trait and method index from fresh compiler exports. It rejects duplicate keys, missing and ambiguous selectors, and unsupported scopes. The final AnTT types are built directly from this resolution and the input limits, separately from the proof search. They pin the linked entry, slot function, local endpoint prices and limits. The checker also validates the linked implementation table. The front end, projection and policy driver remain trusted to translate names and select the intended semantics. No formal correctness proof of that translation is claimed.
+
+A successful run publishes app, Lib.antt, audit.log and policy.json together. A failed proof, unsupported program shape or search limit leaves no new bundle. A refusal alone does not establish that a violating execution exists. This path targets the existing finite proof fragments. It does not synthesize general loop invariants, prove liveness or accept arbitrary build configurations.
+
 ### Enforce the reviewed Tap policy
 
 From rattle/ with the bootstrap compiler installed, build the development compiler and extractor together. The native artifacts must match that compiler's source hash.
