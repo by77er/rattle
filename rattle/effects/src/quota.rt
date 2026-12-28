@@ -1,0 +1,77 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! Nonrenewable dispatch credits for one owner. A permit borrows its
+//! payload, never the counter. Several different requests can be in flight.
+
+use crate::forward::{Cancel, Resume};
+
+#[derive(Drop)]
+pub struct Quota {
+    limit: u8,
+    spent: u8,
+    ghost within: { spent ≤ limit },
+}
+
+pub struct Permit<'a, T> {
+    payload: &'a T,
+    ordinal: u8,
+}
+
+impl Quota {
+    pub fn new(limit: u8) -> Quota
+        effects {}
+        ensures { result.limit ≡ limit × result.spent ≡ 0 }
+    {
+        Quota { limit, spent: 0 }
+    }
+
+    pub fn spent(&self) -> u8
+        effects {}
+        ensures { result ≡ self.now.spent }
+    {
+        self.spent
+    }
+
+    /// Charge before exposing the permit. Exhaustion never refills the quota.
+    pub fn issue<'a, T>(&mut self, payload: &'a T) -> Option<Permit<'a, T>>
+        effects {}
+        ensures { self.new.limit ≡ self.old.limit }
+        ensures { self.old.spent ≡ self.old.limit → result ≡ None × self.new ≡ self.old }
+        ensures {
+            self.old.spent < self.old.limit → (self.new.spent ≡ self.old.spent + 1)
+                × (result ≡ Some (record { payload = payload; ordinal = self.new.spent }))
+        }
+    {
+        if self.spent == self.limit {
+            return None;
+        }
+        let ordinal = self.spent + 1;
+        *self = Quota { limit: self.limit, spent: ordinal };
+        Some(Permit { payload, ordinal })
+    }
+}
+
+// Compose with forward(permit, sender) to pass the borrowed payload
+// to a single consuming handler. The handler supplies its own policy.
+impl<'a, T> Resume<()> for Permit<'a, T> {
+    type Answer = &'a T;
+    ghost resumes = { λ it _ answer. answer ≡ it.payload };
+
+    fn resume(self, _reply: ()) -> &'a T
+        effects {}
+    {
+        let Permit { payload, ordinal: _ } = self;
+        payload
+    }
+}
+
+// Losing a credit is safe. Dropping a permit implicitly is forbidden.
+impl<level m, T> Cancel<m> for Permit<'_, T> {
+    ghost cancelled = { λ _. Unit {m} };
+
+    fn cancel(self)
+        effects {}
+    {
+        let Permit { payload: _, ordinal: _ } = self;
+    }
+}
