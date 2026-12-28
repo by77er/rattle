@@ -1,0 +1,54 @@
+{
+  "revision": "746b8856167aaab680afd7e278da3e1734e0d51f",
+  "clean_sources": true,
+  "prebuilt_inputs": true,
+  "tool_sha256": {
+    "effects": "7dc6c5ac38c66ef2ab1375c87dc6c7b1833734944ae881728f1d9ea022078783",
+    "antt": "d0c5009a2caf3a12c0257a93821281ee17e197efe77560d6b2658cbfbcccb6fe",
+    "requests": "250aac010aa63c48eb4d0d14d6ef10bb78e72dc47a71bb4f90c9f95e32651fdf"
+  },
+  "passed": [
+    "tracker",
+    "semantics",
+    "allowances",
+    "resolution",
+    "scoped",
+    "substitution",
+    "resumable",
+    "checkout"
+  ],
+  "checks": {
+    "tracker": {
+      "command": "python3 -B tests/native_effects/progress.py",
+      "log_sha256": "4c5aeb6da63a633b607b832e8cc2b3b015bf90539c4b4d12e69822607c2543f8"
+    },
+    "semantics": {
+      "command": "bash tests/native_effects/semantics/check.sh --native",
+      "log_sha256": "a934043f95eff05d0c5d7cbebe53dd313d99c86fdfd5a862f4fc07f4f45ad4b3"
+    },
+    "allowances": {
+      "command": "python3 -B compiler/cli/scoped/test_allowances.py",
+      "log_sha256": "edb4e2159c923ea45a32656078835cdf531c3d7b414c670dd786978875cb0678"
+    },
+    "resolution": {
+      "command": "python3 -B tests/native_effects/scoped/mir.py",
+      "log_sha256": "537f2cbe166b5b06c12d7457434ef7cde244cc99ebff03953c1fed4ea3f452c6"
+    },
+    "scoped": {
+      "command": "bash tests/native_effects/scoped/check.sh --native",
+      "log_sha256": "edd0871ef8e328d3b35048d6775489cb658073766c8e9a7f215631b382ba4a02"
+    },
+    "substitution": {
+      "command": "bash tests/native_effects/substitution/check.sh --native",
+      "log_sha256": "447b682d5453fe633248921ad4b0957c8c032b98cd1d5e444041036996326a14"
+    },
+    "resumable": {
+      "command": "bash tests/native_effects/resumable/check.sh",
+      "log_sha256": "d4d29afea92ebaa7bd55b57a13ab47646209fc65ee0939f9008d38ae10d163b1"
+    },
+    "checkout": {
+      "command": "bash tests/native_effects/checkout/check.sh --native",
+      "log_sha256": "0ff9b4a0a7e692f98c328f8f33a83a1d0edc884046d884270ae32876403f8f72"
+    }
+  }
+}
