@@ -19,7 +19,10 @@ ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_PROOF = ROOT / 'tests/native_effects/frames/proofs/Lib.antt'
 
 
-def check(output, inputs, policy, core, suspend=False, native=False, infer_allowances=False, deps=()):
+def check(output, inputs, policy, core, suspend=False, native=False, infer_allowances=False, deps=(),
+          infer_branches=False):
+    if infer_branches and not suspend:
+        raise ValueError('--infer-branches requires --suspend')
     if suspend and infer_allowances:
         raise ValueError('allowance candidates support direct handlers only')
     output = output.absolute()
@@ -79,6 +82,8 @@ def check(output, inputs, policy, core, suspend=False, native=False, infer_allow
                 (folder/'proofs').mkdir()
                 shutil.copyfile(DEFAULT_PROOF,folder/'proofs/Lib.antt')
             sources.append((name,dest))
+        if not policy or infer_branches:
+            prove(stage,sources,libs,programs,suspend,infer_branches)
         if policy:
             if json.loads(policy.read_text())['root'] != sources[-1][0]+'::main':
                 raise ValueError('policy root must match the last crate')
@@ -93,10 +98,8 @@ def check(output, inputs, policy, core, suspend=False, native=False, infer_allow
             receipt = json.loads((stage/'checked/policy.json').read_text())
             (frames if suspend else resolution).audit(stage, programs, projections, receipt)
             shutil.rmtree(folder)
-        else:
-            prove(stage,sources,libs,programs,suspend)
-            if native:
-                verdict(stage,sources,libs)
+        elif native:
+            verdict(stage,sources,libs)
         stage.rename(output)
 
 
@@ -119,7 +122,7 @@ def verdict(stage, sources, libs):
     print('native verdict passed',flush=True)
 
 
-def prove(stage,sources,libs,programs,suspend):
+def prove(stage,sources,libs,programs,suspend,infer_branches=False):
     compiler = os.environ.get('RATTLE','build/effects')
     logic = (ROOT/'compiler/cli/requests/tests/logic.args').read_text().splitlines()
     headers, contracts = [], []
@@ -133,9 +136,13 @@ def prove(stage,sources,libs,programs,suspend):
     for name in libs:
         include(Path('bazel-bin/library')/name/name)
 
-    for name,src in sources:
+    for index,(name,src) in enumerate(sources):
         base = stage/name/name
         common = ['--threads','1','--crate-name',name,'--library-crates',','.join(libs),*headers]
+        if infer_branches and index:
+            # sources[0] is the resumable runtime, without a scoped program.
+            import replay
+            replay.elaborate(ROOT, compiler, common, src, programs[index-1], programs[:index-1])
         def modules(kind,flag='--antt'):
             folder = src.parent.parent/kind
             return [arg for p in sorted(folder.rglob('*.antt'))
@@ -176,8 +183,11 @@ if __name__ == '__main__':
     p.add_argument('--suspend',action='store_true',help='lower typed single-shot requests via Rattle futures')
     p.add_argument('--native',action='store_true',help='require an unconditional executable verdict')
     p.add_argument('--infer-allowances',action='store_true',help='check inferred direct handler limits')
+    p.add_argument('--infer-branches',action='store_true',
+                   help='infer shared or sequential access for branches! { infer let ... } with --suspend')
     args = p.parse_args()
     try:
-        check(args.output,args.crates,args.policy,args.core,args.suspend,args.native,args.infer_allowances,args.dep)
+        check(args.output,args.crates,args.policy,args.core,args.suspend,args.native,args.infer_allowances,args.dep,
+              args.infer_branches)
     except (KeyError,ValueError,OSError,subprocess.CalledProcessError) as error:
         p.exit(1,f'error: {error}\n')
