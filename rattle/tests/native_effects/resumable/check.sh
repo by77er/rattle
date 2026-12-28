@@ -49,9 +49,13 @@ app() {
         "${theorems[@]}" "$out/$name.theorem"
     [[ ! -e "$out/$name.axioms" ]]
     local status=0
-    timeout 15 "$out/$name" || status=$?
+    timeout "${4:-15}" "$out/$name" || status=$?
     [[ "$status" == "${3:-0}" ]] || { echo "Unexpected $name exit $status" >&2; exit 1; }
-    echo "PASS $name native verdict and execution"
+    if (( status == 124 )); then
+        echo "PASS $name native verdict and observed timeout"
+    else
+        echo "PASS $name native verdict and execution"
+    fi
 }
 
 reject() {
@@ -162,6 +166,25 @@ for goal in await-approved-canceled returns drop-pending-ends drop-pending-allow
     grep -Fq "goal $goal," "$out/unpaid.log"
 done
 echo "PASS rejected incorrect cleanup, false cancellation, unconditional termination and missing permission"
+
+app refund "$root/refund.rt"
+sed 's/total_if { ready ≡ true }/total_if { ⊤ }/
+     /effects { λ _ balance/c\    effects {}' "$root/refund.rt" >"$out/free.rt"
+if "$compiler" theorem --crate-name free "${common[@]}" "${logic[@]}" "${headers[@]}" \
+    "${contracts[@]}" --untracked --output "$out/free.theorem" "${base_proof[@]}" \
+    "$out/free.rt" >"$out/free.log" 2>&1; then
+    echo "Accepted unconditional refund progress and an erased panic permission" >&2
+    exit 1
+fi
+grep -Fq 'goal drop-_pending-ends,' "$out/free.log"
+grep -Fq 'goal drop-_pending-allowed,' "$out/free.log"
+echo "PASS rejected unconditional cleanup and missing panic permission"
+
+# The same balance theorem holds without the acknowledgement. The
+# cancellation path now waits in the destructor before returning.
+sed 's/signal.store(true/signal.store(false/' "$root/refund.rt" >"$out/waiting.rt"
+! cmp -s "$root/refund.rt" "$out/waiting.rt" || exit 1
+app waiting "$out/waiting.rt" 124 1
 
 src=$root/branches.rt
 app branches "$src"

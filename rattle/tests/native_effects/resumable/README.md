@@ -154,3 +154,9 @@ Here `k` authorizes one reply. It has neither Copy nor Drop. Its `resume` method
 | `advance` | `branches! { sequential ... }` captures an exclusive borrow. The second branch observes the first write. |
 
 The branch macro expects a pair with fields `.0` and `.1`. It captures just the synchronous suffix after the reply. It never duplicates a pinned future. The tests reject losing or reusing the reply right, forging or discarding its receipt, replying with the wrong type, and using a shared callback for an exclusive write.
+
+## A refund that can wait
+
+[The refund guard](refund.rt) must release the balance when its destructor returns. An amount above 100 permits a panic. Without prior authorization the destructor waits for an atomic acknowledgement before clearing the balance. A caller with authorization and a balance at most 100 proves unconditional termination and an empty permission set. The verifier rejects promising unconditional progress or removing the panic permission from the general caller.
+
+The dispute task holds this guard over a request. The handler acknowledges the refund and cancels the request. The executable verifies the balance is clear after cancellation. A second build withholds the acknowledgement. Both programs receive unconditional native verdicts with the same cancellation postcondition. Only the first returns during the test. The one-second timeout on the second program is an observation. The postcondition describes the balance when cleanup returns and supplies no general liveness guarantee.

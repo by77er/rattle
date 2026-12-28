@@ -1,0 +1,78 @@
+// SPDX-License-Identifier: Apache-2.0
+use core::sync::atomic::{AtomicBool, Ordering};
+use resumable::{Channel, Port, run};
+
+// A peer may acknowledge the refund later. The program can prove that
+// cleanup finishes without the peer only for a pre-authorized refund.
+fn wait_for_ack(signal: &AtomicBool)
+    effects {}
+{
+    while !signal.load(Ordering::SeqCst) {}
+}
+
+struct Refund<'a> {
+    balance: &'a mut u8,
+    signal: &'a AtomicBool,
+    authorized: bool,
+}
+
+impl<level m> Drop<m> for Refund<'_> {
+    ghost dropped = { λ it. Lift {0, m} (it.balance.new ≡ 0) };
+
+    fn drop(&mut self)
+        total_if { self.authorized ≡ true }
+        effects { λ _ self op. Lift ((100 < self.balance.old) × op ≡ panic) }
+    {
+        assert!(*self.balance <= 100);
+        if !self.authorized {
+            wait_for_ack(self.signal);
+        }
+        *self.balance = 0;
+    }
+}
+
+fn refund(balance: &mut u8, signal: &AtomicBool, ready: bool)
+    total_if { ready ≡ true }
+    effects { λ _ balance signal ready op. Lift ((100 < balance.old) × op ≡ panic) }
+    ensures { balance.new ≡ 0 }
+{
+    let _pending = Refund { balance, signal, authorized: ready };
+}
+
+fn immediate(balance: &mut u8, signal: &AtomicBool)
+    total_if { ⊤ }
+    requires { balance.old ≤ 100 }
+    effects {}
+    ensures { balance.new ≡ 0 }
+{
+    refund(balance, signal, true);
+}
+
+async fn dispute(input: &mut Port<'_, (), ()>, balance: &mut u8, signal: &AtomicBool)
+    requires { balance.old ≡ 0 }
+    canceled { balance.new ≡ 0 }
+    ensures { balance.new ≡ 0 }
+{
+    *balance = 42;
+    let _pending = Refund { balance, signal, authorized: false };
+    input.request(()).await;
+}
+
+fn main() -> u8 {
+    let signal = AtomicBool::new(false);
+    let mut balance = 20;
+    immediate(&mut balance, &signal);
+    if balance != 0 { return 1; }
+
+    let mut channel = Channel::<(), ()>::new();
+    let (mut input, handler) = channel.split();
+    let task = dispute(&mut input, &mut balance, &signal);
+    let closed = handler.handle(task, |_: ()| -> Option<()> {
+        signal.store(true, Ordering::SeqCst);
+        None
+    });
+    match run(closed) {
+        None if balance == 0 => 0,
+        _ => 2,
+    }
+}
