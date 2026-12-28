@@ -139,6 +139,7 @@ class Function:
     body: Node
     generic: int | None
     sites: list[Site] = field(default_factory=list)
+    invokes: list[tuple[str, Node]] = field(default_factory=list)
     row: dict[str, bool] = field(default_factory=dict)
 
 
@@ -562,6 +563,8 @@ class Program:
                 name,j = path(nodes,i)
                 name = self.resolve(f.name, name)
                 if word(nodes,j) == '(' and n.text in bound and j == i+1:
+                    if bound[n.text] is not None:
+                        f.invokes.append((n.text, nodes[j]))
                     # A local callable masks both free functions and imports.
                     i += 1
                     continue

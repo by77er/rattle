@@ -1,0 +1,21 @@
+// SPDX-License-Identifier: Apache-2.0
+#[derive(Clone, Copy)]
+struct Silent;
+handler provider::Audit for Silent {
+    fn record(value: u8) effects {} {}
+    fn reset() effects { panics } {}
+}
+
+pub fn routed<F: Fn(u8), G: Fn(u8)>(first: &F, second: &G, value: u8, left: bool)
+    requires { F-Fn.pre first.now value }
+    requires { G-Fn.pre second.now value }
+    effects { λ this-call first second value _. (F-Fn.call-allows this-call first value) ∪ (G-Fn.call-allows this-call second value) }
+{
+    handle { provider::dispatch(first, second, value, left) } with { provider::Audit => Silent }
+}
+
+fn main() -> u8 {
+    let quiet = |_: u8| {};
+    routed(&quiet, &quiet, 42, true);
+    0
+}

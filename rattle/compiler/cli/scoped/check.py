@@ -9,6 +9,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import tempfile
+import sys
 
 from lower import Diagnostic, Program, NAME, validate_export
 import resolution
@@ -63,6 +64,13 @@ def check(output, inputs, policy, core, suspend=False, native=False, infer_allow
             (folder/'effects.json').write_text(json.dumps(summary, indent=2, sort_keys=True)+'\n')
             dest = folder/'src'/src.name
             dest.write_text(program.emit(infer_allowances=True) if infer_allowances else program.emit())
+            if infer_allowances:
+                from allowances import explain
+                report = explain(program)
+                (folder/'inference.json').write_text(json.dumps(report, indent=2, sort_keys=True)+'\n')
+                for fn, info in report.items():
+                    if info['kind'] == 'candidate':
+                        print(f"{src}:{info['line']}: checking {name}::{fn} {info['clause']}", file=sys.stderr)
             for kind in ('proofs','specs'):
                 orig = src.parent.parent/kind
                 if src.parent.name == 'src' and orig.is_dir():

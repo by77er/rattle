@@ -1,0 +1,19 @@
+// SPDX-License-Identifier: Apache-2.0
+pub effect Audit {
+    fn record(value: u8);
+    fn reset();
+}
+
+struct Guard;
+impl Drop for Guard {
+    fn drop(&mut self) effects {} {}
+}
+
+pub fn dispatch<F: Fn(u8), G: Fn(u8)>(first: &F, second: &G, value: u8, left: bool)
+    requires { F-Fn.pre first.now value }
+    requires { G-Fn.pre second.now value }
+{
+    let _guard = Guard;
+    perform Audit.record(value);
+    if left { first(value) } else { second(value) }
+}

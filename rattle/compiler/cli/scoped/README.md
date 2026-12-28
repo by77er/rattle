@@ -107,11 +107,23 @@ that same call fail. Inferring the attribute from the permission would
 therefore break an existing client. The scoped suite checks both versions.
 
 Use `--infer-allowances` for a direct program to try a primitive ceiling on
-simple helpers. The proposal covers every possible argument of every method
-on the required local handlers. For effects consisting only of shared, zero-argument methods, the proposal uses the actual receiver. Other signatures can lose precision. The pass preserves
-explicit ceilings and skips unsupported signatures. Inspect the generated
-`effects` clauses and check the proof before relying on a proposal. A missing
-proof still fails the build.
+simple helpers. In [dispatch](../../../tests/native_effects/inference/provider.rt),
+the audit handler has two methods. Only `record(value)` is called. The
+proposal uses the actual handler and value, plus the permissions for
+`first(value)` and `second(value)`. The [client](../../../tests/native_effects/inference/client.rt)
+installs a silent handler. Its explicit ceiling still needs both callbacks
+because either branch can run. Calling `reset` would require an additional
+permission. Changing only the guard's destructor to allow panic also fails
+the proof even though the source contains no explicit call to `drop`.
+
+This projection handles direct shared methods with scalar parameter
+arguments and shared `Fn` calls with zero or one such argument. For
+indirect calls the proposal can cover every method and argument on the
+required local handlers. Inspect `inference.json`. A `candidate` records
+the generated clause. An `explicit` contract remains intact. An `unknown`
+entry leaves the decision to native Rattle and makes no claim of purity.
+The checker prints the proposed clause and original body location before
+checking. A failed proof stops publication.
 
 ## Borrowing from a generic handler
 

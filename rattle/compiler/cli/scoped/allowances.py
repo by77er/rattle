@@ -1,10 +1,10 @@
 # SPDX-License-Identifier: Apache-2.0
 """Propose primitive limits from local scoped rows. Every proposal needs proof.
 
-An installed handler may service several operations, each at values chosen
-inside another function. Take the union over all its methods, receivers and
-arguments. This deliberately forgets argument refinements. Each operation
-retains the actual generic implementation's primitive allowance.
+Direct calls through shared parameters can keep the actual argument.
+For indirect calls a handler may service multiple operations at values
+chosen inside another function. Quantify over those receivers and arguments.
+The native proof checks every proposal including implicit drops.
 """
 
 
@@ -50,12 +50,78 @@ def _some(method, arity):
     return term
 
 
+def _fields(group):
+    fields = []
+    field = []
+    for node in group.kids:
+        if node.text == ',':
+            fields.append(field)
+            field = []
+        else:
+            field.append(node.text)
+    if field:
+        fields.append(field)
+    return fields
+
+
+def _project_calls(program, function, operations):
+    """Keep actual receivers and scalar arguments on direct shared calls."""
+    from lower import PRIMITIVES
+    if not function.sites or not all(site.operation and not site.env for site in function.sites):
+        return None
+    if any(function.row.values()):
+        return None
+    tails = program.tails.get(function.name, {})
+    if function.generic is not None and not tails:
+        return None
+    names, callbacks, scalars = [], {}, set()
+    for index, param in enumerate(_fields(function.params)):
+        if len(param) < 3 or param[1] != ':' or param[0] in names:
+            return None
+        name = param[0]
+        names.append(name)
+        if len(param) == 3 and param[2] in PRIMITIVES:
+            scalars.add(name)
+        elif len(param) == 4 and param[2] == '&' and tails.get(str(index)) == 'Fn':
+            callbacks[name] = param[3]
+        else:
+            return None
+
+    def actual(args):
+        values = _fields(args)
+        if any(len(v) != 1 or v[0] not in scalars for v in values):
+            return None
+        return [v[0] for v in values]
+
+    limits = []
+    for callback, args in function.invokes:
+        values = actual(args)
+        if callback not in callbacks or values is None or len(values) > 1:
+            return None
+        arg = values[0] if values else 'tt'
+        limits.append(f'{callbacks[callback]}-Fn.call-allows this-call {callback} {arg}')
+    ports = {}
+    indices = {key: i for i, key in enumerate(sorted(function.row))}
+    for key, i in indices.items():
+        ports[key] = f'{program.prefix}arg{i}'
+        names.append(ports[key])
+    for site in function.sites:
+        trait = program.instances.get(site.target, site.target)
+        values = actual(site.args)
+        if values is None or operations[trait][site.operation] != 1 + len(values):
+            return None
+        i = indices[site.target]
+        method = f'{program.type_prefix}{i}-{trait}.{site.operation}-allows'
+        limits.append(' '.join([method, 'this-call', ports[site.target], *values]))
+    return ' '.join(names), list(dict.fromkeys(limits))
+
+
 def add_candidates(program, edits):
     """Add insertions before eligible function bodies in original coordinates."""
     operations = _operations(program)
     for function in program.functions.values():
         size = _arity(function.params)
-        if not function.row or function.generic is not None or size is None:
+        if not function.row or size is None:
             continue
         if any(node.text in ("effects", "spec") and function.params.end <= node.start < function.body.start
                for node in program.nodes):
@@ -63,6 +129,15 @@ def add_candidates(program, edits):
         traits = [program.instances.get(k, k) for k in sorted(function.row)]
         # External metadata describes mutability but lacks operation signatures.
         if any(trait not in operations for trait in traits):
+            continue
+        projected = _project_calls(program, function, operations)
+        if projected:
+            binders, limits = projected
+            clause = "effects { λ this-call " + binders + ". " + " ∪ ".join(limits) + " }\n"
+            pos = function.body.start
+            edits[pos] = (pos, clause)
+            continue
+        if function.generic is not None:
             continue
         # With only shared, nullary methods the actual receiver is already
         # in scope and has exactly the type each method expects. Preserve it.
@@ -77,3 +152,23 @@ def add_candidates(program, edits):
         clause = "effects { λ this-call" + binders + ". " + " ∪ ".join(limits) + " }\n"
         pos = function.body.start
         edits[pos] = (pos, clause)
+
+
+def explain(program):
+    """A missing scoped candidate says nothing about the native default."""
+    edits = {}
+    add_candidates(program, edits)
+    report = {}
+    for name, function in program.functions.items():
+        position = function.body.start
+        line = program.source.count('\n', 0, position) + 1
+        if position in edits:
+            entry = dict(kind='candidate', clause=edits[position][1].strip())
+        elif any(node.text in ('effects', 'spec') and function.params.end <= node.start < position
+                 for node in program.nodes):
+            entry = dict(kind='explicit')
+        else:
+            entry = dict(kind='unknown')
+        report[name] = dict(entry, line=line, handlers=function.row,
+                            callbacks=program.tails.get(name, {}))
+    return report

@@ -37,5 +37,21 @@ class AllowanceTests(unittest.TestCase):
         self.assertEqual(caller.emit(infer_allowances=True), caller.emit())
 
 
+
+    def test_actual_arguments_and_opaque_default(self):
+        from allowances import explain
+        program = Program('effect Audit { fn record(n: u8); fn reset(); }'
+                          'fn both<F: Fn(u8)>(f: &F, n: u8) { perform Audit.record(n); f(n); }'
+                          'fn other<F: Fn(u8)>(f: &F) { perform Audit.reset(); f(42); }'
+                          'fn explicit() effects {} {} fn missing() {}')
+        report = explain(program)
+        self.assertIn('F-Fn.call-allows this-call f n', report['both']['clause'])
+        self.assertIn('Audit.record-allows this-call rattle_scope_arg0 n', report['both']['clause'])
+        self.assertNotIn('reset', report['both']['clause'])
+        self.assertEqual(report['other']['kind'], 'unknown')
+        self.assertEqual(report['explicit']['kind'], 'explicit')
+        self.assertEqual(report['missing']['kind'], 'unknown')
+
+
 if __name__ == '__main__':
     unittest.main()
