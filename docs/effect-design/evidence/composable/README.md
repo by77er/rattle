@@ -150,3 +150,24 @@ across a scheduler suspension here. Explicit context propagation in the
 runtime stays intact. The upstream context test exercises that mechanism.
 The wake tests check ownership and observed progress on the chosen runs.
 They cannot establish arbitrary scheduler liveness.
+
+### Observed library run
+
+`rewrites.json` combines the original measurements in `baseline.json`
+with separate runs of the rewrite, consumer and upstream checks on the
+same pins and compiler binary. Library theorems use slicing. Application
+theorems and verdicts use ordinary whole-program entry points. Both
+callers passed theorem and typing checks on each set of libraries.
+The rewritten service and async executables exited successfully, with
+84,328 and 315,960 bytes respectively. No extra axiom file was emitted.
+All four public interfaces and all four code generation interfaces were
+byte-identical across the changes.
+
+| Upstream smoke executable | Original bytes | Rewritten bytes | Successful checks or groups on each |
+| --- | ---: | ---: | ---: |
+| Layers | 567,552 | 571,904 | 64 |
+| Task context | 990,840 | 991,472 | 2 |
+
+The context driver reports one group per worker count, one and four.
+Other builds ran during the measurements. The recorded phase times are
+useful for planning a rerun, with no speedup claim.
