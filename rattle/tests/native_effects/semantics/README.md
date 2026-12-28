@@ -221,3 +221,8 @@ theorem covers every related tree with at most one reply per request.
 This checks the structured lowering from `Code` to `Plan`. The extraction
 from Rattle text into `Code` remains outside that theorem. A successful
 source check alone cannot certify an executable.
+
+Run `bash check.sh --native` to pass the inferred policy to the native
+checker and run the checked cross-crate Tap program. The test then adds
+another silent call under the same policy. The verifier must reject it
+before publishing a checked artifact.

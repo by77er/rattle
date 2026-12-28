@@ -1,6 +1,10 @@
 #!/bin/bash
 # SPDX-License-Identifier: Apache-2.0
 set -euo pipefail
+case "${1:-}" in
+    ""|--native) ;;
+    *) echo "usage: bash check.sh [--native]" >&2; exit 2 ;;
+esac
 cd "$(dirname "$0")"
 antt=${ANTT:-../../../build/antt}
 python3 -B -m unittest discover -v
@@ -52,3 +56,25 @@ if json.loads((out/"policy.json").read_text()) != json.loads(Path("../scoped/obs
     sys.exit("inferred and native Tap limits differ")
 PY
 echo "PASS checked direct source skeleton and matched the native Tap policy"
+
+if [[ ${1:-} == --native ]]; then
+    check=(python3 -B ../../../compiler/cli/scoped/check.py --core)
+    pair=(provider=../scoped/provider.rt app=../scoped/client.rt)
+    "${check[@]}" "${pair[@]}" --policy "$tmp/provider/policy.json" -o "$tmp/native"
+    "$tmp/native/checked/app"
+    echo "PASS native verdict from inferred policy"
+    # The result is unchanged. A silent second request still costs one.
+    sed 's/read(42)/read(read(42))/' ../scoped/client.rt >"$tmp/extra.rt"
+    if cmp -s "$tmp/extra.rt" ../scoped/client.rt; then
+        echo "mutation no longer applies" >&2
+        exit 1
+    fi
+    if "${check[@]}" provider=../scoped/provider.rt app="$tmp/extra.rt" \
+        --policy "$tmp/provider/policy.json" -o "$tmp/extra" >"$tmp/log" 2>&1 ||
+       [[ -e $tmp/extra ]] || ! grep -Fq 'cost ≤ 1' "$tmp/log"; then
+        cat "$tmp/log" >&2
+        echo "unexpected result for an extra request under the original cap" >&2
+        exit 1
+    fi
+    echo "PASS rejected a second silent request under the original native bound"
+fi
