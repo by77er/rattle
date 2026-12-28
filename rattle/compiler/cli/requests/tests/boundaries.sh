@@ -83,7 +83,43 @@ sed 's/"maximum": 2/"maximum": 1/' "$dir/tests/app.json" >"$tmp/one.json"
 generate global "$tmp/one.json" one --all-threads
 verdict global_too_many one "$tmp/global.theorem" '1 ≤ 0'
 
+# Check the pinned policy instead of letting the author choose the claim.
+python3 -B "$dir/tests/test_tap.py"
+python3 -B "$dir/tap.py" "$tmp/checked" --candidate "$tmp/two.antt"
+grep -Fxq 'note: request proof checked without additional axioms' "$tmp/checked/audit.log"
+[[ ! -e $tmp/checked/app.axioms ]]
+echo 'PASS reviewed Tap verdict'
+reject_policy() {
+    local label=$1 reason=$2
+    shift 2
+    if python3 -B "$dir/tap.py" "$tmp/$label" "$@" >"$tmp/$label.log" 2>&1 ||
+        [[ -e $tmp/$label ]] || ! grep -Fq "$reason" "$tmp/$label.log"; then
+        cat "$tmp/$label.log"
+        echo "Unexpected policy result for $label"
+        exit 1
+    fi
+    echo "PASS rejected $label"
+}
+reject_policy raised 'candidate differs' --candidate "$tmp/three.antt"
+reject_policy stale_program '.cost ≤ 2' --app "$extra" --candidate "$tmp/two.antt"
+
+# The low-level interface can opt in to an axiom. Check its provenance and
+# the ordinary conditional sidecar. The fixed policy has no such option.
+cat >"$tmp/classical.antt" <<'EOF'
+from Prim.Axiom use Lem, lem
+pub classical : Lem {0}
+classical = lem
+EOF
+verdict unauthorized classical "$original" 'Prim.Axiom.lem'
+bash "$dir/verdict.sh" "$tmp/conditional" "$tmp/classical.antt" --threads 2 --crate-name app \
+    --axiom Prim.Axiom.lem "${logic[@]}" "${theorems[@]}" "$adapters" "$original" >"$tmp/conditional.log" 2>&1 ||
+    { cat "$tmp/conditional.log"; exit 1; }
+grep -Fq 'request and program both allow axiom' "$tmp/conditional.log"
+grep -Fq 'Prim.Axiom.lem' "$tmp/conditional.axioms"
+echo 'PASS opt-in axiom reported'
+
 verdict original_app two "$original"
+cmp "$tmp/checked/app" "$tmp/original_app"
 verdict too_many two "$extra" '.cost ≤ 2'
 verdict extra_app three "$extra"
 # Change the trait slot without changing any implementation IDs.
@@ -98,6 +134,7 @@ sed "s/$entry/$helper/g" "$tmp/two.antt" >"$tmp/wrong_entry.antt"
 verdict wrong_entry wrong_entry "$original" 'executable_program executable_entry 2'
 
 adapters="bazel-bin/$tmp/changed/adapters/adapters.theorem"
+reject_policy stale_helper '.cost ≤ 1' --adapters "$adapters" --app "bazel-bin/$tmp/changed/app/app.theorem"
 verdict changed_helper two "bazel-bin/$tmp/changed/app/app.theorem" '.cost ≤ 1'
 
 for binary in "$tmp/original_app" "$tmp/extra_app"; do

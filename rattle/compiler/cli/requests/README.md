@@ -143,6 +143,27 @@ This adds a local program built with Rattle's `link` from the extracted function
 
 All these claims are upper bounds. They allow early termination, failed lookup and faults. They establish neither fault freedom nor that the maximum is attainable. Keep the ordinary verification steps. The scalar retry and branch projections still have separate semantics.
 
+### Enforce the reviewed Tap policy
+
+From rattle/ with the bootstrap compiler installed, build the development compiler and extractor together. The native artifacts must match that compiler's source hash.
+
+~~~sh
+bazel build --jobs=3 --output_groups=default //compiler/cli/rattle:rattle.effects_dev //compiler/cli/requests
+install -m755 bazel-bin/compiler/cli/rattle/rattle.effects_dev build/effects
+bazel build --jobs=4 --//bazel:rattle=//:native_effects //tests/native_effects/app:app
+python3 -B compiler/cli/requests/tap.py ./checked-tap
+~~~
+
+[The policy driver](tap.py) accepts only the reviewed three-crate example. It checks an inclusive bound of two on the initial thread starting at app::main. The selected operation is requests::Tap::observe. The existing Tree meter opens the three helper bodies and charges method entries. The synthetic startup call, indirect calls, other workers and work inside method implementations are outside this measure. A different scope needs a separate policy. Do not use this result as a global transport limit.
+
+[The pinned plan](tap.ir) records the trait ID, slot, implementations and helper calls for the example. No user-supplied projection determines prices. The [acceptance obligations](Tap.antt.in) additionally fix the entry, slot function, both unit prices and cap. AnTT must accept the finite-prefix bound and the bound on each supplied Linux witness as well as the existential native corollary. Entry and bodies come from the same Program and quoted layers as the ordinary verdict. Mapping source names to these IDs remains a review obligation. The integration test regenerates the candidate from all three MIR exports and demands exact equality. A changed source that still proves the fixed claim may pass.
+
+The driver always constructs its own proof. Optional `--candidate FILE` checks reproducibility and cannot introduce definitions. Even a different valid proof fails that comparison. Optional `--app` and `--adapters` select theorem files to recheck. Logic, dependencies and options are fixed. The tool publishes a new directory containing the executable, checked source, audit log and policy metadata only after both checks succeed. The hashes identify local artifacts. They are unsigned and require a trusted build environment. A nonzero exit supplies no verdict, including when proof search runs out of resources.
+
+The compiler keeps the Program and companion axiom grants separate. AnTT's [check_last](../../antt/src/project.rt) reports the complete allowed list, including unused grants. Both projects currently derive their grants from the same logic configuration. The CLI rejects additions to the companion list before publication. The ordinary sidecar therefore covers the union. The fixed driver supplies no opt-ins and refuses a conditional sidecar. The generic driver below supports conditional checking and arbitrary claims.
+
+For fast publication controls run `python3 -B compiler/cli/requests/tests/test_tap.py`. The full boundary script below also checks changed linked code, conditional evidence, fresh outputs and actual binaries.
+
 ### Check a native program
 
 Use the experimental compiler for the entire build. From `rattle/` run the [three-crate test](tests/boundaries.sh) after building the request tool and installing the compiler.
