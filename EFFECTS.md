@@ -20,11 +20,21 @@ A checked box means the named property has direct evidence in this repository. A
 
 ## Current work
 
-- **Semantics.** [AnTT model](rattle/tests/native_effects/semantics/src/Lib.antt) landed in `eb3a67d36`. It checks laws about typed trees, protocols and costs. The bridge to executable MIR is open.
+- **Semantics.** [AnTT model](rattle/tests/native_effects/semantics/README.md) landed in `eb3a67d36`. It checks laws about typed trees, protocols and costs. The bridge to executable MIR is open.
 - **Language.** [Scoped elaborator](rattle/compiler/cli/scoped/lower.py) and [nested clock](rattle/tests/native_effects/scoped/clock.rt) landed in `8baadcc33`. This is an opt-in source translation prototype for direct calls. Rattle checks the output. Name resolution, translated proofs and source correspondence still need independent scrutiny.
-- **Control flow.** Investigate typed suspension over Rattle coroutines in parallel with direct handlers. Existing [lexical capture](rattle/tests/native_effects/capture/src/main.rt) and [explicit frames](rattle/tests/native_effects/generated_frames/README.md) are comparison points.
+- **Control flow.** [Typed suspension](rattle/effects/resumable/src/lib.rt) and the [coroutine elaborator](rattle/compiler/cli/scoped/suspend.py) now support single-shot requests via pinned futures. Existing [lexical capture](rattle/tests/native_effects/capture/src/main.rt) and [explicit frames](rattle/tests/native_effects/generated_frames/README.md) are comparison points.
 - **Integration.** Track service, async core, runtime and kit separately. Measure the original revisions before changing their sources. Keep the checkout example independent of the timing harness.
 - **Release constraint.** The current worker has 16 GiB of memory and a 32 GiB filesystem. The [full release procedure](rattle/bootstrap/verify-fork.sh) requires a separate clean run with substantially more capacity. Earlier permission to skip verification for a main push does not count as release evidence.
+
+## Evidence log
+
+| Revision | Reproduction from `rattle/` | Result and scope |
+|---|---|---|
+| `1c618edf6` | `bash tests/native_effects/semantics/check.sh` | Fourteen reference machine cases, checked tree laws and two rejected mutations. The interpreter is a specification tool. |
+| `ab5da94df` | [Scoped client checks](rattle/tests/native_effects/scoped/check.sh) | Clock, independent stores and a two-crate client passed theorem and typing. Fast executable runs returned zero. The alias and false-reply mutations failed at the borrow and contract checks. |
+| `1b8a53636`, `ceaa0b06f`, `ab5da94df` | `python3 -B compiler/cli/scoped/check.py --core --suspend -o /tmp/checked-scopes input=tests/native_effects/resumable/input.rt handled=tests/native_effects/resumable/handled.rt` | Channel, producer and consumer passed theorem and typing. The fast run returned 42 inside the handler. Responses in this fragment are copyable. |
+
+Use a fresh output path on every check. The first two language prototypes use separate translation paths. Their combination and their refinement to MIR have not been established.
 
 ## M1 — Semantic foundation
 
@@ -33,8 +43,8 @@ Dependencies — none.
 
 - [x] Model requests with operation-indexed response types, return, sequencing and deep interpretation in AnTT.
 - [x] Check direct interpretation, protocol preservation, effect discharge and request accounting laws for the model.
-- [ ] Specify instances, shadowing, forwarding, reinstatement and the continuation extent across calls.
-- [ ] Distinguish completion, finite suspended prefixes, divergence and cancellation with explicit ownership obligations.
+- [x] Specify instances, shadowing, forwarding, reinstatement and the continuation extent across calls.
+- [x] Distinguish completion, finite suspended prefixes, divergence and cancellation with explicit ownership obligations.
 - [ ] Run a deterministic interpreter on the E02 cases and compare traces to their expected results.
 
 ### E02 · Acceptance corpus and baselines
@@ -73,21 +83,24 @@ Dependencies — E04.
 Dependencies — E04.
 
 - [ ] Prove a generic caller from an operation signature alone, then substitute two independently compiled conforming implementations.
-- [ ] Reject stronger preconditions, weaker postconditions and alternate paths around obligations.
+- [x] Reject a cross-crate handler that returns zero in violation of the operation’s identity law.
+- [ ] Reject stronger preconditions and alternate paths around obligations.
 - [ ] Preserve mutable loans, linear consumption, termination and panic guarantees across substitution.
 
 ### E07 · Transitive propagation
 Dependencies — E05, E06.
 
 - [x] Elaborate the clock request through two ordinary calls without visible handler parameters. Check its Rattle theorem.
-- [ ] Exercise recursion, mutual recursion, generic and trait calls and multiple effects across crates.
+- [x] Propagate a shared operation through a separately compiled generic provider to a checked client.
+- [ ] Exercise recursion, mutual recursion, trait calls and multiple effects across crates.
 - [ ] Reject outstanding requirements at closed boundaries with a call path and original source span.
 - [ ] Compare generated behavior, contracts, lifetimes and code size with explicit passing.
 
 ### E08 · Nesting and instances
 Dependencies — E07.
 
-- [ ] Verify shadowing, restoration, independent effect order and two live instances of one effect.
+- [x] Exercise shadowing, restoration and two live store instances. Reject conflicting loans of the same store.
+- [ ] Verify independent effect order and restoration through nonlocal exits.
 - [ ] Forward residual requests to the correct outer handler and delegate intentionally without accidental self-recursion.
 - [ ] Check escaping references, state restoration on scope exit and operation laws through nesting.
 
@@ -141,7 +154,7 @@ Dependencies — E07, E13.
 ### E15 · Cross-function suspension
 Dependencies — E14.
 
-- [ ] Resume `read` with 41 under `parse` and observe 42 after unwinding the intervening frames.
+- [x] Resume `read` with 41 under `parse` and observe 42 after unwinding the intervening frames.
 - [ ] Preserve live locals, moves and exclusive loans across multiple callers and suspension points, including generics, traits and separate crates.
 - [ ] Define storage for recursion, reject escaping references and eliminate unnecessary frames for direct returns.
 

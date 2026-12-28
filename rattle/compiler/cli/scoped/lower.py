@@ -140,18 +140,44 @@ class Program:
         self.external = {}
         self.instances = {}
         self.counter = 0
+        self.aliases = {}
+        self.dependencies = set()
+        if not NAME.fullmatch(crate):
+            raise Diagnostic('invalid crate name')
         for summary in dependencies:
-            prefix = summary['crate'] + '::'
+            dep = summary['crate']
+            if (summary.get('format') != 'rattle-scoped-1' or not NAME.fullmatch(dep)
+                    or dep == crate or dep in self.dependencies):
+                raise Diagnostic(f'invalid or duplicate dependency {dep}')
+            self.dependencies.add(dep)
+            prefix = dep + '::'
+            def imported(name):
+                if not all(NAME.fullmatch(piece) for piece in name.split('::')):
+                    raise Diagnostic('invalid imported name')
+                return name if '::' in name else prefix + name
             for name, ops in summary['effects'].items():
+                if not NAME.fullmatch(name) or any(not NAME.fullmatch(op) or type(m) is not bool
+                                                    for op,m in ops.items()):
+                    raise Diagnostic('invalid effect declaration')
                 self.effects[prefix + name] = ops
+            for instance,typ in summary['instances'].items():
+                if not NAME.fullmatch(instance):
+                    raise Diagnostic('invalid imported instance')
+                self.instances[prefix + instance] = imported(typ)
             for name, row in summary['rows'].items():
-                self.external[prefix + name] = {
-                    (prefix + e if '::' not in e else e): m for e,m in row.items()
-                }
+                if not NAME.fullmatch(name) or any(type(m) is not bool for m in row.values()):
+                    raise Diagnostic('invalid function row')
+                # Sort BEFORE qualifying names. The generated ABI uses the
+                # supplying crate's order, which can differ from ours.
+                self.external[prefix + name] = {imported(k):row[k] for k in sorted(row)}
         self.headers()
         for f in self.functions.values():
             self.scan(f, f.body.kids, {})
         self.solve()
+        for f in self.functions.values():
+            for key in f.row:
+                if self.instances.get(key,key) not in self.effects:
+                    self.fail(f.body,f'missing declaration for {key}')
 
     def fail(self, node, message):
         line = self.source.count('\n', 0, node.start) + 1
@@ -168,7 +194,20 @@ class Program:
         while i < len(nodes):
             tok = nodes[i].text
             name = word(nodes, i+1)
-            if tok == 'fn' and NAME.fullmatch(name):
+            if tok == 'use' and name in self.dependencies:
+                imported, end = path(nodes,i+1)
+                if word(nodes,end) == 'as':
+                    alias = word(nodes,end+1)
+                    end += 2
+                else:
+                    alias = imported.split('::')[-1]
+                if word(nodes,end) != ';' or not NAME.fullmatch(alias):
+                    self.fail(nodes[i], 'use one qualified import per scoped declaration')
+                if alias in self.aliases:
+                    self.fail(nodes[i],f'duplicate scoped import {alias}')
+                self.aliases[alias] = imported
+                i = end
+            elif tok == 'fn' and NAME.fullmatch(name):
                 p,b = signature(nodes,i)
                 if name in self.functions:
                     self.fail(nodes[i], f'duplicate function {name}')
@@ -210,7 +249,12 @@ class Program:
                 self.edit(nodes[i].start,nodes[end].end,'')
                 i = end
             i += 1
+        for key in self.aliases:
+            if key in self.effects or key in self.functions or key in self.instances:
+                raise Diagnostic(f'ambiguous scoped name {key}')
         for name,typ in self.instances.items():
+            typ = self.aliases.get(typ,typ)
+            self.instances[name] = typ
             if typ not in self.effects or name in self.effects:
                 raise Diagnostic(f'invalid instance {name} of {typ}')
 
@@ -221,6 +265,7 @@ class Program:
         i = 0
         while i < len(nodes):
             name, j = path(nodes,i)
+            name = self.aliases.get(name,name)
             if self.instances.get(name,name) not in self.effects:
                 self.fail(nodes[i],f'unknown effect {name}')
             if name in scope and scope[name] != env.get(name):
@@ -267,6 +312,7 @@ class Program:
                 continue
             if n.text == 'perform' and NAME.fullmatch(word(nodes,i+1)):
                 name,j = path(nodes,i+1)
+                name = self.aliases.get(name,name)
                 typ = self.instances.get(name,name)
                 if typ in self.effects:
                     op = word(nodes,j+1)
@@ -277,6 +323,7 @@ class Program:
                     continue
             if NAME.fullmatch(n.text) and word(nodes,i-1) not in ('.','::'):
                 name,j = path(nodes,i)
+                name = self.aliases.get(name,name)
                 if name in self.functions or name in self.external:
                     if word(nodes,j) == '(':
                         f.sites.append(Site(n,nodes[j],name,env))
@@ -320,7 +367,9 @@ class Program:
             self.fail(self.functions['main'].body, f'unhandled {key} via ' + ' -> '.join(chain))
 
     def summary(self):
-        return dict(crate=self.crate, effects={n:v for n,v in self.effects.items() if '::' not in n},
+        return dict(format='rattle-scoped-1', crate=self.crate,
+                    instances={n:v for n,v in self.instances.items() if '::' not in n},
+                    effects={n:v for n,v in self.effects.items() if '::' not in n},
                     rows={n:f.row for n,f in self.functions.items()},
                     requests=[dict(function=f.name,instance=s.target,operation=s.operation,
                                     offset=s.node.start) for f in self.functions.values()
@@ -359,7 +408,9 @@ class Program:
                 elif self.needs(site):
                     end = site.args.end-1
                     sep = ', ' if site.args.kids and site.args.kids[-1].text != ',' else ''
-                    refs = [bindings[k].var for k in sorted(self.needs(site))]
+                    row = self.needs(site)
+                    order = row if site.target in self.external else sorted(row)
+                    refs = [bindings[k].var for k in order]
                     edits[end] = (end,sep+', '.join(refs))
         output = []
         pos = 0
