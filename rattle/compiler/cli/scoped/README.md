@@ -182,7 +182,7 @@ python3 -B "$cli" --dep provider "$dir/provider.rt" "$out/provider.json" \
     "$dir/client.rt" -o "$out/client.rt"
 ```
 
-The direct CLI recomputes the canonical summary and compares it with the
+Both the direct and suspension CLIs recompute the canonical summary and compare it with the
 file. The source digest includes operation contracts, so a contract edit
 invalidates the file even when all names and types are unchanged. This
 checks consistency with the supplied source. It does not authenticate

@@ -76,7 +76,7 @@ clean bootstrap and kernel checks in E24 outstanding. See the
 | `d758e73b9` | [Logging](rattle/tests/native_effects/scoped/log.rt) and [installation](rattle/tests/native_effects/scoped/install.rt) | Observed one initialization per binding, restored outer state and a single byte on descriptor 2. Direct and nested hidden writes failed the quiet boundary's proof. |
 | `d0cd13695`, `91c26a779` | [Library rewrites](docs/effect-design/evidence/composable/rewrites.json) | Four changed modules grew from 289 to 391 lines. All eight interface files matched. Two clients checked on both variants. Both rewritten binaries passed unconditional verdicts and ran. Six ownership mutations failed. Measurements came from separate runs. |
 | `3d2197802` | [Mutual recursion](rattle/tests/native_effects/scoped/recur.rt) and [shadowing](rattle/tests/native_effects/scoped/shadow.rt) | Two native clients passed. A separate provider carries both shared and exclusive requirements around a cycle. Local callable names mask free functions. |
-| E03 | [Separate exports](rattle/compiler/cli/scoped/README.md#inspecting-a-separate-export) | Direct import accepts matching source and summary. A changed contract and a modified row both fail. The raw suspension elaborator and in-process APIs still trust their inputs. |
+| E03 | [Separate exports](rattle/compiler/cli/scoped/README.md#inspecting-a-separate-export) | Both source CLIs check matching source and summary. Changed contracts and modified rows fail. The in-process constructors still trust their inputs. |
 
 Use a fresh output path on every check. The direct and suspension passes now compose in one invocation. Their refinement to MIR has not been established.
 

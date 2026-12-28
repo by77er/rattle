@@ -99,7 +99,13 @@ reject reply "$root/main.rt" 's/{ Some(41) }/{ Some(true) }/' 'expected `u8`, fo
 deps "$out/resumable"
 lower() { python3 -B "$cli/suspend.py" --crate "$1" "$root/$1.rt" -o "$out/$1.rt" "${@:2}"; }
 lower input --summary "$out/input.json"
-lower handled --dep "$out/input.json"
+lower handled --dep input "$root/input.rt" "$out/input.json"
+sed 's/result ≤ 256/result ≤ 255/' "$root/input.rt" >"$out/changed.rt"
+if lower handled --dep input "$out/changed.rt" "$out/input.json" -o "$out/stale-input.rt" >"$out/stale-input.log" 2>&1 ||
+   [[ -e "$out/stale-input.rt" ]] || ! grep -Fq 'stale or altered scoped export' "$out/stale-input.log"; then
+    echo "unexpected result for a changed producer contract" >&2
+    exit 1
+fi
 library input "$out/input.rt" "${base_proof[@]}"
 deps "$out/resumable" "$out/input"
 app handled "$out/handled.rt"

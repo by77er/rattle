@@ -9,11 +9,12 @@ from __future__ import annotations
 
 import argparse
 from dataclasses import dataclass, field
+import hashlib
 import json
 from pathlib import Path
 import sys
 
-from lower import Diagnostic, NAME, Node, lex, path, signature, word
+from lower import Diagnostic, NAME, Node, checked_imports, lex, path, signature, word
 
 
 @dataclass
@@ -348,6 +349,7 @@ class Program:
 
     def summary(self):
         return {"format": "rattle-suspend-1", "crate": self.crate,
+                "source_sha256": hashlib.sha256(self.source.encode()).hexdigest(),
                 "operations": {k: v for k, v in self.effects.items() if "::" not in k},
                 "rows": {k: sorted(fn.plan.row) for k, fn in self.functions.items()}}
 
@@ -358,11 +360,12 @@ def main():
     parser.add_argument("-o", "--output", type=Path, required=True)
     parser.add_argument("--crate", default="app")
     parser.add_argument("--summary", type=Path)
-    parser.add_argument("--dep", type=Path, action="append", default=[])
+    parser.add_argument("--dep", action="append", nargs=3, default=[],
+                        metavar=("CRATE", "SOURCE", "SUMMARY"))
     args = parser.parse_args()
     try:
         program = Program(args.input.read_text(), args.crate,
-                          [json.loads(p.read_text()) for p in args.dep])
+                          checked_imports(args.dep, Program))
         code = program.emit()
         if args.summary:
             args.summary.write_text(json.dumps(program.summary(), indent=2, sort_keys=True) + "\n")

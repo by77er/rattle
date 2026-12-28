@@ -598,11 +598,11 @@ class Program:
         return ''.join(output)+self.source[pos:]
 
 
-def checked_imports(entries):
-    """Recompute direct rows in order. Never emit code from a raw JSON type."""
+def checked_imports(entries, frontend=Program):
+    """Recompute scoped rows in order. Never emit code from a raw JSON type."""
     dependencies = []
     for crate, source, export in entries:
-        current = Program(Path(source).read_text(), crate, dependencies).summary()
+        current = frontend(Path(source).read_text(), crate, dependencies).summary()
         # Compare canonical serialization to distinguish booleans from numbers
         # and reject duplicate keys in edited exports.
         expected = json.dumps(current, indent=2, sort_keys=True) + '\n'
