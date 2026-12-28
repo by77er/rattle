@@ -1,0 +1,157 @@
+// SPDX-License-Identifier: Apache-2.0
+use core::cell::Cell;
+use resumable::branches;
+
+struct Receipt { value: u16 }
+
+fn pure(base: &u8) -> (u16, u16)
+    ensures { result ≡ (base.now + 40, base.now + 2) }
+{
+    let (Receipt { value: a }, Receipt { value: b }) = branches! {
+        infer let reply: u8 = (40u8, 2u8);
+        Receipt { value: *base as u16 + reply as u16 }
+    };
+    (a, b)
+}
+
+struct Release<'a> { count: &'a mut u8 }
+
+impl<level m> Drop<m> for Release<'_> {
+    ghost dropped = { λ g. Lift {0, m} (g.count.new ≡ cond (leb g.count.old 254) (g.count.old + 1) g.count.old) };
+
+    fn drop(&mut self) effects {} {
+        if *self.count < 255 { *self.count += 1; }
+    }
+}
+
+fn leaf(slot: &mut u8, count: &mut u8, reply: u8) -> u8
+    requires { reply ≡ 2 → slot.old ≡ 40 × count.old ≡ 1 }
+    ensures { slot.new ≡ reply × result ≡ slot.old }
+    ensures { count.new ≡ cond (leb count.old 254) (count.old + 1) count.old }
+{
+    let _release = Release { count };
+    let before = *slot;
+    *slot = reply;
+    before
+}
+
+fn sequence(slot: &mut u8, count: &mut u8) -> (u8, u8)
+    requires { count.old ≡ 0 }
+    ensures { result ≡ (slot.old, 40) × slot.new ≡ 2 × count.new ≡ 2 }
+{
+    let mut inner = |value: u8| -> u8 { leaf(slot, count, value) };
+    branches! {
+        infer let reply: u8 = (40u8, 2u8);
+        inner(reply)
+    }
+}
+
+effect History {
+    ghost last: { Self → ℕ };
+
+    fn push(&mut self, next: u8) -> u8
+        ensures { result ≡ last self.old × last self.new ≡ next };
+}
+
+#[derive(Drop)]
+struct Log { written: u8 }
+
+handler History for Log {
+    ghost last = { λ it. it.written };
+
+    fn push(&mut self, next: u8) -> u8 effects {} {
+        let prior = self.written;
+        self.written = next;
+        prior
+    }
+}
+
+// The suffix has no visible writes or mutable arguments.
+fn logged(log: &mut Log) -> (u8, u8)
+    ensures { result ≡ (log.old.written, 40) × log.new.written ≡ 2 }
+{
+    handle {
+        branches! {
+            infer let reply: u8 = (40u8, 2u8);
+            perform History.push(reply)
+        }
+    } with { History => &mut *log }
+}
+
+fn interior() -> (u8, u8) {
+    let cache = Cell::new(9u8);
+    branches! {
+        infer let reply: u8 = (40u8, 2u8);
+        let old = cache.get();
+        cache.set(reply);
+        old
+    }
+}
+
+#[derive(Drop)]
+struct Replies(u8, u8);
+
+suspend effect Pick {
+    fn choose() -> Replies;
+}
+
+fn ask() -> Replies {
+    perform Pick.choose()
+}
+
+fn suspended(cancel: bool) -> (Option<(u8, u8)>, u8, u8, u8) {
+    let mut issued = 0u8;
+    let mut slot = 7u8;
+    let mut cleaned = 0u8;
+    let answers = handle {
+        branches! {
+            infer let reply: u8 = ask();
+            let _release = Release { count: &mut cleaned };
+            let old = slot;
+            slot = reply;
+            old
+        }
+    } with {
+        Pick.choose() => {
+            issued = issued.saturating_add(1);
+            if cancel { None } else { Some(Replies(40, 2)) }
+        },
+    };
+    (answers, issued, slot, cleaned)
+}
+
+fn main() -> u8 {
+    let mut slot = 7;
+    let mut count = 0;
+    match pure(&slot) {
+        (47, 9) => (),
+        _ => return 1,
+    }
+    match sequence(&mut slot, &mut count) {
+        (7, 40) if slot == 2 && count == 2 => (),
+        _ => return 2,
+    }
+    slot = 7;
+    count = 0;
+    match lexical(&mut slot, &mut count) {
+        (7, 40) if slot == 2 && count == 2 => (),
+        _ => return 6,
+    }
+    let mut log = Log { written: 7 };
+    match logged(&mut log) {
+        (7, 40) if log.written == 2 => (),
+        _ => return 7,
+    }
+    match interior() {
+        (9, 40) => (),
+        _ => return 3,
+    }
+    match suspended(false) {
+        (Some((7, 40)), 1, 2, 2) => (),
+        _ => return 4,
+    }
+    match suspended(true) {
+        (None, 1, 7, 0) => 0,
+        _ => 5,
+    }
+}

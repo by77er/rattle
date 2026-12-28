@@ -1,0 +1,23 @@
+// SPDX-License-Identifier: Apache-2.0
+use effects::handle;
+use core::marker::Unconditional;
+
+#[derive(Clone, Copy)]
+struct Pair;
+
+impl Pair {
+    fn repeat<K: FnMut(u8) -> u8 + Drop + Unconditional>(&self, mut k: K) -> (u8, u8) {
+        (k(40), k(2))
+    }
+}
+
+fn lexical(slot: &mut u8, count: &mut u8) -> (u8, u8) {
+    let pair = Pair;
+    handle! {
+        let reply: u8 = perform pair.repeat();
+        let _cleanup = Release { count: &mut *count };
+        let before = *slot;
+        *slot = reply;
+        before
+    }
+}
