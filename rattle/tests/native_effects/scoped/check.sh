@@ -24,6 +24,14 @@ reject() {
     fi
     echo "Rejected $name at $reason"
 }
+cp "$dir/generic.rt" "$out/escape.rt"
+cat >>"$out/escape.rt" <<'RT'
+fn escape() -> &'static u8 {
+    let table = Table { value: 0 };
+    handle { inspect() } with { Octet => &table }
+}
+RT
+reject escape "a borrowed value doesn't live long enough" app="$out/escape.rt"
 sed 's/never_panics/total/' "$dir/annotations.rt" >"$out/total.rt"
 reject total 'goal identity-ends,' app="$out/total.rt"
 sed 's/effects {}/effects { panics }/' "$dir/annotations.rt" >"$out/panic.rt"
@@ -36,10 +44,14 @@ sed 's/{ value }/{ 0 }/' "$dir/client.rt" >"$out/bad.rt"
 reject bad 'impl-provider-Tap-for-Silent-observe` has goals' provider="$dir/provider.rt" app="$out/bad.rt"
 
 if [[ ${1:-} == --native ]]; then
+    "${check[@]}" --native app="$dir/generic.rt" -o "$out/generic"
+    "$out/generic/checked/app"
     "${check[@]}" --native --suspend app="$dir/mixed.rt" -o "$out/mixed"
     "$out/mixed/checked/app"
     "${check[@]}" "${pair[@]}" --policy "$dir/observe.json" -o "$out/native"
     "$out/native/checked/app"
     sed 's/observe": 1/observe": 0/' "$dir/observe.json" >"$out/zero.json"
     reject zero 'cost ≤ 0' "${pair[@]}" --policy "$out/zero.json"
+else
+    "${check[@]}" app="$dir/generic.rt" -o "$out/generic"
 fi

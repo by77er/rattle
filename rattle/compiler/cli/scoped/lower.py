@@ -11,6 +11,10 @@ import re
 import sys
 
 
+# Only closed primitive arguments have the same meaning in every crate.
+PRIMITIVES = set("bool char i8 i16 i32 i64 i128 isize u8 u16 u32 u64 u128 usize".split())
+
+
 class Diagnostic(ValueError):
     pass
 
@@ -149,6 +153,7 @@ class Program:
         self.effects = {}
         self.external = {}
         self.instances = {}
+        self.arguments = {}
         self.counter = 0
         self.callables = {}
         self.tails = {}
@@ -176,6 +181,11 @@ class Program:
                 if not NAME.fullmatch(instance):
                     raise Diagnostic('invalid imported instance')
                 self.instances[prefix + instance] = imported(typ)
+            for key, args in summary.get('arguments', {}).items():
+                if (key not in summary['instances'] or type(args) is not list or not args
+                        or any(a not in PRIMITIVES for a in args)):
+                    raise Diagnostic('invalid imported effect arguments')
+                self.arguments[prefix+key] = args
             for name, tail in summary.get('callbacks',{}).items():
                 self.tails[prefix+name] = tail
             for name, arglist in summary.get('callables',{}).items():
@@ -328,6 +338,20 @@ class Program:
                 if typ in self.suspending:
                     i = end+1
                     continue
+                if word(nodes,end) == '<':
+                    args = []
+                    while True:
+                        end += 1
+                        if word(nodes,end) not in PRIMITIVES:
+                            self.fail(nodes[i], 'expected primitive instance type argument')
+                        args.append(word(nodes,end))
+                        end += 1
+                        if word(nodes,end) != ',':
+                            break
+                    if word(nodes,end) != '>':
+                        self.fail(nodes[i], 'expected > after instance arguments')
+                    self.arguments[name] = args
+                    end += 1
                 if word(nodes,end) != ';' or name in self.instances:
                     self.fail(nodes[i], 'invalid effect instance')
                 self.instances[name] = typ
@@ -464,6 +488,7 @@ class Program:
     def summary(self):
         return dict(format='rattle-scoped-1', crate=self.crate,
                     instances={n:v for n,v in self.instances.items() if '::' not in n},
+                    arguments={n:v for n,v in self.arguments.items() if '::' not in n},
                     effects={n:v for n,v in self.effects.items() if '::' not in n},
                     callbacks={n:v for n,v in self.tails.items() if n in self.functions},
                     callables={n:v for n,v in self.callables.items() if n in self.functions},
@@ -483,6 +508,8 @@ class Program:
             for idx,key in enumerate(sorted(f.row)):
                 var = f'{self.prefix}arg{idx}'
                 typ = self.instances.get(key,key)
+                if key in self.arguments:
+                    typ += '<' + ', '.join(self.arguments[key]) + '>'
                 types.append(f'{self.type_prefix}{idx}: {typ}')
                 env[key] = Binding(var,f.row[key])
                 borrow = '&mut ' if f.row[key] else '&'

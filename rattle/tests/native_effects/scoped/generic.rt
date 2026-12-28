@@ -1,0 +1,30 @@
+// SPDX-License-Identifier: Apache-2.0
+effect Lookup<T> {
+    fn view(&self) -> &T;
+    fn echo(&self, byte: T) -> T
+        ensures { result ≡ byte };
+}
+
+instance Octet: Lookup<u8>;
+
+#[derive(Drop)]
+struct Table { value: u8 }
+
+handler Lookup<u8> for Table {
+    fn view(&self) -> &u8 { &self.value }
+    fn echo(&self, byte: u8) -> u8 { byte }
+}
+
+fn inspect() -> &u8 {
+    perform Octet.view()
+}
+
+fn read() -> u8 {
+    perform Octet.echo(*inspect())
+}
+
+fn main() -> u8 {
+    let table = Table { value: 42 };
+    let byte = handle { read() } with { Octet => &table };
+    if byte == 42 { 0 } else { 1 }
+}

@@ -11,6 +11,18 @@ READ = 'fn read() -> u8 { perform Clock.now() }'
 
 
 class ScopeTests(unittest.TestCase):
+    def test_specialized_instance(self):
+        p = Program((CASES/'generic.rt').read_text(), 'data')
+        self.assertEqual(p.summary()['arguments'], {'Octet':['u8']})
+        client = Program('fn relay() -> u8 { data::read() }', 'client', [p.summary()])
+        self.assertIn('RattleScope0: data::Lookup<u8>', client.emit())
+        with self.assertRaisesRegex(Diagnostic, 'primitive instance type'):
+            Program('instance Wrong: Lookup<Local>;')
+        summary = p.summary()
+        summary['arguments']['Octet'] = ['u8> {}']
+        with self.assertRaisesRegex(Diagnostic, 'invalid imported effect arguments'):
+            Program('', 'client', [summary])
+
     def test_shadow(self):
         p = Program((CASES/'clock.rt').read_text())
         self.assertEqual(p.summary()['rows'], dict(read={'Clock':False},

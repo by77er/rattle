@@ -112,3 +112,14 @@ on the required local handlers. This can lose precision. The pass preserves
 explicit ceilings and skips unsupported signatures. Inspect the generated
 `effects` clauses and check the proof before relying on a proposal. A missing
 proof still fails the build.
+
+## Borrowing from a generic handler
+
+In [generic.rt](../../../tests/native_effects/scoped/generic.rt),
+`instance Octet: Lookup<u8>;` selects the type of value supplied by the
+table. The declaration contributes a `Lookup<u8>` bound to callers that
+need the instance. Its type arguments travel in the crate summary. This
+prototype accepts primitive type arguments whose names are stable across
+crates. `inspect` borrows from the sole input added by elaboration. Rattle
+checks how long that borrow may live. A function that constructs the table
+locally cannot return a static reference to its entry.
