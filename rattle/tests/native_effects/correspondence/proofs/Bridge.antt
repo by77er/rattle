@@ -1,0 +1,422 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use ThisTarget
+mod Bridge ⦃this_target : ThisTarget⦄ where
+use Rattle.app.crate.src
+from RattleLanguage.Syntax use
+    Body, Statement, Operand, Rvalue, assign, load, copy, switch, skip, arm, otherwise,
+    ◌⨾◌, store, constant, function, deref, address_of, field_of, with_storage, call,
+    extract, construct, operand, int, u8, u32, bool, Arms, variant_of, known, return
+from std.Path use refl, ◌≡◌
+from Prim.Native.Nat use ℕ, suc, zero, ◌≤◌, ◌+◌
+from std.List use List, [], ◌∷◌, map
+from std.Bool use Bool, true, false, cond, ◌&&◌
+from native.List use get_or
+from native.Bool use eqb
+
+from RattleLanguage.Syntax use type_term, const_term, Term
+from Rattle.app.crate.proofs.Trees use done, ask
+from Rattle.app.crate.proofs.Suspension use
+    Expr, frame, value, perform, Code, lower, checked, Steps, running, safe, verified
+
+-- Check the actual quoted resume switch, after RattleDenotation.Coroutine.resumed.
+abbrev pub select : ℕ → Arms → Body
+select n (arm (i ∷ []) body rest) = cond (eqb i n) body (select n rest)
+select _ _ = skip
+
+abbrev pub entry : Body → ℕ → Body
+entry (assign n (load (field_of (deref (copy zero) _) zero zero)) ⨾ switch (copy m) arms ⨾ skip) i =
+    cond (eqb n m) (select i arms) skip
+entry _ _ = skip
+
+-- A small provenance interpreter for straight-line environment creation.
+-- Storage addresses, closure fields and source names are distinct.
+pub data Role : Type 0 where
+  slot counter flag sequence gate missing : Role
+  reply : ℕ → Role
+
+pub data Origin : Type 0 where
+  named : Role → Origin
+  address : ℕ → Origin
+  captures : List Role → Origin
+  pair : Role → Origin
+  handler : Role → Origin
+  body_of : List Role → Origin
+  unknown : Origin
+
+abbrev pub Bank : Type 0
+Bank = ℕ → Origin
+
+abbrev pub put : Bank → ℕ → Origin → Bank
+put old i x = λ j. cond (eqb i j) x (old j)
+
+abbrev pub read : Bank → Origin → Origin
+read memory (address i) = memory i
+read _ other = other
+
+abbrev pub role : Bank → Bank → Operand → Role
+role reg memory (copy i) = elim (read memory (reg i)) [ named r ↦ r | _ ↦ missing ]
+role _ _ _ = missing
+
+abbrev pub project : Origin → ℕ → Origin
+project (captures xs) i = named (get_or xs i missing)
+project (pair r) zero = named r
+project (pair r) (suc zero) = handler r
+project _ _ = unknown
+
+abbrev pub evaluate : Bank → Bank → Rvalue → Origin
+evaluate reg memory (operand (copy i)) = reg i
+evaluate reg memory (address_of (deref (copy i) _)) = reg i
+evaluate reg memory (address_of (field_of (deref (copy zero) _) zero f)) = address f
+evaluate reg memory (load (deref (copy i) _)) = read memory (reg i)
+evaluate reg memory (extract (copy i) zero f) = project (reg i) f
+evaluate reg memory (construct _ zero args) = captures (map (role reg memory) args)
+evaluate _ _ _ = unknown
+
+abbrev pub saved : Bank → Operand → Origin
+saved reg (copy i) = reg i
+saved _ (constant (int u8) n) = cond (eqb n 7) (named slot) (cond (eqb n 0) (named counter) unknown)
+saved _ _ = unknown
+
+abbrev pub View : Type 0
+View = List Role × List Role
+
+abbrev pub unpack : Origin → Origin → View
+unpack (body_of xs) (captures ys) = (xs, ys)
+unpack _ _ = ([], [])
+
+abbrev pub wrap : Origin → Origin
+wrap (captures xs) = body_of xs
+wrap _ = unknown
+
+-- The three IDs are the outer block, inner block and combine constructors.
+-- Each wrapper must receive the local handler returned by its channel split.
+abbrev pub prefix : Body → Role → Bank → Bank → View
+prefix (with_storage i _ body ⨾ _) r reg mem = prefix body r (put reg i (address i)) mem
+prefix (assign i rhs ⨾ rest) r reg mem = prefix rest r (put reg i (evaluate reg mem rhs)) mem
+prefix (store (deref (copy i) _) x ⨾ rest) r reg mem =
+    elim (reg i) [
+      address d ↦ prefix rest r reg (put mem d (saved reg x))
+      | _ ↦ ([], [])
+    ]
+prefix (call i (function f _) [] ⨾ rest) r reg mem =
+    cond (eqb f 11300911218472898053) (prefix rest r (put reg i (named r)) mem) ([], [])
+prefix (call i (function f _) (copy j ∷ []) ⨾ rest) r reg mem =
+    let endpoint = role reg mem (copy j) in
+    let block : ℕ = elim r [ sequence ↦ 17842349951063952973 | _ ↦ 6217449732159924507 ] in
+    cond (eqb f 2347721685483653883) (prefix rest r (put reg i (pair endpoint)) mem)
+      (cond (eqb f block) (prefix rest r (put reg i (wrap (reg j))) mem) ([], []))
+prefix (call _ (function f _) (copy i ∷ copy j ∷ copy k ∷ []) ⨾ _) r reg mem =
+    cond (eqb f 14389736101139928459)
+      ((role reg mem (copy i) ∷ role reg mem (copy j) ∷ role reg mem (copy k) ∷ []), [])
+      (cond (eqb f 15403844466291553508)
+        (elim (reg i) [
+          handler sequence ↦ elim r [ sequence ↦ unpack (reg j) (reg k) | _ ↦ ([], []) ]
+          | handler gate ↦ elim r [ gate ↦ unpack (reg j) (reg k) | _ ↦ ([], []) ]
+          | _ ↦ ([], [])
+        ]) ([], []))
+prefix _ _ _ _ = ([], [])
+
+abbrev pub empty : Bank
+empty _ = unknown
+
+abbrev pub outside : View
+outside = prefix src.test.body sequence (put empty 0 (named flag)) empty
+
+abbrev pub inside : View
+inside = prefix (entry src.test-closure-3-async-block-future-impl-Future-poll.body 0)
+    gate empty (put empty 1 (captures outside.0))
+
+abbrev pub loans : List Role
+loans = (prefix (entry src.test-closure-1-async-block-future-impl-Future-poll.body 0)
+    missing empty (put empty 1 (captures inside.0))).0
+
+pub outer_fields : outside ≡ ((slot ∷ sequence ∷ flag ∷ []), (counter ∷ []))
+outer_fields = refl
+pub inner_fields : inside ≡ ((slot ∷ gate ∷ sequence ∷ []), (flag ∷ []))
+inner_fields = refl
+pub call_arguments : loans ≡ (slot ∷ gate ∷ sequence ∷ [])
+call_arguments = refl
+
+-- One (frame field, local) pair for each spill. A pending arm must save
+-- those locals, write the next tag, construct Pending and return it.
+abbrev pub Moves : Type 0
+Moves = List (ℕ × ℕ)
+
+abbrev pub Resource : Type 0
+Resource = ℕ × Moves
+
+abbrev pub save : Body → Resource
+save (assign p (address_of (field_of (deref (copy zero) _) zero f))
+      ⨾ store (deref (copy q) _) (copy x) ⨾ more) =
+    let saved = save more in
+    cond (eqb p q) (saved.0, (f, x) ∷ saved.1) (0, [])
+save (store (field_of (deref (copy zero) _) zero zero) (constant (int u32) n)
+      ⨾ assign x (construct _ zero []) ⨾ return (copy y) ⨾ skip) =
+    (cond (eqb x y) n 0, [])
+save _ = (0, [])
+
+abbrev pub restore : Body → Moves
+restore (assign p (address_of (field_of (deref (copy zero) _) zero f))
+         ⨾ assign x (load (deref (copy q) _)) ⨾ more) =
+    cond (eqb p q) ((f, x) ∷ restore more) []
+restore _ = []
+
+pub data Request : Type 0 where
+  byte admit invalid : Request
+
+abbrev pub Response : Request → Type 0
+Response admit = Bool
+Response _ = ℕ
+
+abbrev pub Destination : Request → Type 0
+Destination _ = Role
+
+abbrev pub Site : Type 0
+Site = Request × Resource
+
+abbrev pub classify : Term → Request
+classify (type_term (int u8)) = byte
+classify (type_term bool) = admit
+classify _ = invalid
+
+abbrev pub bad : List Site
+bad = (invalid, (0, [])) ∷ []
+
+abbrev pub pure_branch : Body → Bool
+pure_branch (assign _ _ ⨾ more) = pure_branch more
+pure_branch skip = true
+pure_branch _ = false
+
+-- Follow Ready fall-through. For each request require Poll, a switch
+-- on that poll, a Pending arm and consumption by finish of the same child.
+abbrev pub sites : List Term → Body → List Site
+sites ts (call x (function poll (known zero ∷ known r ∷ _)) (copy child ∷ copy (suc zero) ∷ [])
+          ⨾ assign v (variant_of (copy y))
+          ⨾ switch (copy w) (arm (zero ∷ []) pending (otherwise skip))
+          ⨾ assign _ (extract (copy z) (suc zero) zero)
+          ⨾ call _ (function finish (known zero ∷ known s ∷ _)) (copy consumed ∷ [])
+          ⨾ more) =
+    cond (eqb poll 14481674684465431817 && eqb finish 12449256083661074771
+          && eqb x y && eqb y z && eqb v w && eqb child consumed && eqb r s)
+      ((classify (get_or ts r (const_term 0)), save pending) ∷ sites ts more) bad
+sites ts (call _ (function f _) _ ⨾ more) =
+    cond (eqb f 3290510252816908753) (sites ts more) (cond (eqb f 7723914066293040334) (sites ts more) bad)
+sites ts (store (field_of (deref (copy zero) _) zero zero) (constant (int u32) end)
+          ⨾ assign x (construct _ (suc zero) (copy _ ∷ [])) ⨾ return (copy y) ⨾ skip) =
+    cond (eqb end 4 && eqb x y) [] bad
+sites ts (assign _ _ ⨾ more) = sites ts more
+sites ts (store _ _ ⨾ more) = sites ts more
+sites ts (Statement.cond (constant bool zero) _ skip ⨾ more) = sites ts more
+sites ts (Statement.cond (copy _) left_branch right_branch ⨾ more) =
+    cond (pure_branch left_branch && pure_branch right_branch) (sites ts more) bad
+sites _ _ = bad
+
+abbrev pub poll_body : ℕ → Body
+poll_body = entry src.combine-future-impl-Future-poll.body
+
+abbrev pub route : ℕ → List Site
+route n = sites src.combine-future-impl-Future-poll.generics.terms (poll_body n)
+
+abbrev pub first : Resource
+first = (1, (3, 4) ∷ (2, 3) ∷ (1, 2) ∷ [])
+abbrev pub second : Resource
+second = (2, (3, 4) ∷ (1, 2) ∷ [])
+abbrev pub third : Resource
+third = (3, (1, 2) ∷ (5, 13) ∷ [])
+
+pub first_call : route 0 ≡ ((byte, first) ∷ (admit, second) ∷ (byte, third) ∷ [])
+first_call = refl
+pub reenter : (route 1 ≡ route 0) × (route 2 ≡ ((admit, second) ∷ (byte, third) ∷ []))
+    × (route 3 ≡ ((byte, third) ∷ []))
+reenter = (refl, refl, refl)
+pub recovered : (restore (poll_body 1) ≡ first.1) × (restore (poll_body 2) ≡ second.1)
+    × (restore (poll_body 3) ≡ third.1)
+recovered = (refl, refl, refl)
+
+-- Each answer in the transcript is indexed by its own request. The payload
+-- itself and the final arithmetic are outside this control projection.
+abbrev pub Replies : Type 0
+Replies = List ((i : Request) × Response i)
+
+abbrev pub observed : Request → Role
+observed byte = get_or loans 2 missing
+observed admit = get_or loans 1 missing
+observed invalid = missing
+
+abbrev pub expected : Request → Role
+expected byte = sequence
+expected admit = gate
+expected invalid = missing
+
+abbrev pub decode : List Site → Replies → Code Response Destination Resource Replies
+decode [] acc = done acc
+decode ((i, saved) ∷ rest) acc =
+    ask ((i, observed i), saved ∷ []) λ x. decode rest ((i, x) ∷ acc)
+
+abbrev pub source_order : Expr Response Destination Resource Replies
+source_order =
+    frame first (perform byte) λ x.
+    frame second (perform admit) λ y.
+    frame third (perform byte) λ z.
+    value ((byte, z) ∷ (admit, y) ∷ (byte, x) ∷ [])
+
+pub match_tree : decode (route 0) [] ≡
+    lower Response Destination Resource source_order expected [] done
+match_tree = refl
+
+-- Apply the same safety theorem as the source model. For any contracts
+-- discharging its source obligations, every finite abstract path starting
+-- at the decoded control tree preserves safety and the cost cap.
+mod _ {S : Type 0} (fee : ((i : Request) × Destination i) → ℕ)
+    (drop : Resource → S → S × ℕ)
+    (pre : ((i : Request) × Destination i) → S → Type 0)
+    (post : (op : (i : Request) × Destination i) → S → Response op.0 → S → Type 0)
+    (owns : Resource → S → Type 0) (released : Resource → S → S → Type 0)
+    (cap : ℕ) (result : Replies → S → ℕ → Type 0) (canceled : S → ℕ → Type 0) where
+  pub bridge : (s : S) → checked Response Destination Resource fee drop
+      pre post owns released cap result canceled source_order expected s
+      → (p : _) (t : S) (m : ℕ) → Steps Response Destination Resource fee drop
+          pre post owns released cap result canceled (running (decode (route 0) [])) s 0 p t m
+      → m ≤ cap × safe Response Destination Resource fee drop pre post owns released
+          cap result canceled p t m
+  bridge s ok p t m path =
+      verified Response Destination Resource fee drop pre post owns released cap result canceled
+        source_order expected s ok p t m path
+
+-- Project the operand origins along the success spine. Unlike an address
+-- comparison this follows the byte in field 4 through both later requests.
+pub data Use : Type 0 where
+  invoke : Role → Role → Use
+  commit : Role → Use
+  decide : Role → Use
+  unsupported : Use
+
+abbrev pub uses : Body → Bank → Bank → List Use
+uses (assign i rhs ⨾ more) reg mem = uses more (put reg i (evaluate reg mem rhs)) mem
+uses (store (deref (copy i) _) x ⨾ more) reg mem =
+    elim (reg i) [
+      address d ↦ uses more reg (put mem d (saved reg x))
+      | named slot ↦ commit (role reg mem x) ∷ uses more reg mem
+      | _ ↦ unsupported ∷ []
+    ]
+uses (call _ (function f _) (copy x ∷ copy y ∷ [])
+      ⨾ assign _ (variant_of _)
+      ⨾ switch _ (arm (zero ∷ []) pending (otherwise skip))
+      ⨾ assign z (extract _ (suc zero) zero)
+      ⨾ call _ _ _ ⨾ more) reg mem =
+    cond (eqb f 14481674684465431817)
+      (uses more (put reg z (named (reply (save pending).0))) mem)
+      (unsupported ∷ [])
+uses (call d (function f _) (x ∷ y ∷ []) ⨾ more) reg mem =
+    let a = role reg mem x in
+    let b = role reg mem y in
+    let launch : Use = cond (eqb f 3290510252816908753) (invoke b a)
+        (cond (eqb f 7723914066293040334) (invoke a b) unsupported) in
+    launch ∷ uses more (put reg d unknown) mem
+uses (Statement.cond (constant bool zero) _ skip ⨾ more) reg mem = uses more reg mem
+uses (Statement.cond (copy b) _ _ ⨾ _) reg mem = decide (role reg mem (copy b)) ∷ []
+uses _ _ _ = unsupported ∷ []
+
+abbrev pub origins : ℕ → Origin
+origins zero = unknown
+origins (suc i) = named (get_or loans i missing)
+
+abbrev pub forwarding : Body → Bool
+forwarding (assign p (address_of (deref (copy (suc zero)) _))
+            ⨾ call d (function f _) (copy q ∷ copy zero ∷ [])
+            ⨾ return (copy r) ⨾ skip) =
+    eqb p q && eqb f 7723914066293040334 && eqb d r
+forwarding _ = false
+
+pub next_port : forwarding src.next.body ≡ true
+next_port = refl
+
+pub requests : uses (poll_body 0) empty origins ≡
+    (invoke sequence slot ∷ invoke gate (reply 1) ∷ invoke sequence (reply 1)
+      ∷ commit (reply 3) ∷ decide (reply 2) ∷ [])
+requests = refl
+
+abbrev pub flag_read : Body → Bool
+flag_read (assign _ _ ⨾ assign p (load (field_of (deref (copy zero) _) zero zero))
+           ⨾ assign x (load (deref (copy q) bool))
+           ⨾ Statement.cond (copy y) _ _ ⨾ _) =
+    eqb p q && eqb x y
+flag_read _ = false
+
+abbrev pub increment : Body → Bool
+increment (assign _ _ ⨾ assign p (load (field_of (deref (copy zero) _) zero zero))
+           ⨾ assign x (load (deref (copy q) (int u8)))
+           ⨾ call y (function f []) (copy a ∷ constant (int u8) n ∷ [])
+           ⨾ assign d (load (field_of (deref (copy zero) _) zero zero))
+           ⨾ store (deref (copy e) (int u8)) (copy b) ⨾ _) =
+    eqb p q && eqb x a && eqb y b && eqb d e && eqb f 5551668265980239585 && eqb n 1
+increment _ = false
+
+pub actions : (flag_read src.test-closure-2-FnMut-call_mut.body ≡ true)
+    × (increment src.test-closure-4-FnMut-call_mut.body ≡ true)
+actions = (refl, refl)
+
+-- A concrete, inhabited instance of the bridge. Charge one per request
+-- and one for releasing the parked frame. Completed replies advance the
+-- logical state by one; cancellation returns the actual tag of that frame.
+abbrev pub cost : ((i : Request) × Destination i) → ℕ
+cost _ = 1
+abbrev pub dispose : Resource → ℕ → ℕ × ℕ
+dispose g _ = (g.0, 1)
+abbrev pub precondition : ((i : Request) × Destination i) → ℕ → Type 0
+precondition _ _ = zero ≡ zero
+abbrev pub advance : (op : (i : Request) × Destination i) → ℕ → Response op.0 → ℕ → Type 0
+advance _ s _ t = t ≡ s + 1
+abbrev pub owned : Resource → ℕ → Type 0
+owned g s = g.0 ≡ s + 1
+abbrev pub released : Resource → ℕ → ℕ → Type 0
+released g _ t = t ≡ g.0
+abbrev pub success : Replies → ℕ → ℕ → Type 0
+success _ s n = s ≡ 3 × n ≡ 3
+abbrev pub cancelled : ℕ → ℕ → Type 0
+cancelled s n = s + 1 ≡ n
+
+pub admitted : checked Response Destination Resource cost dispose precondition advance
+    owned released 4 success cancelled source_order expected 0
+admitted =
+    (refl, (omega, ((refl, (refl, (omega, refl))), λ x s a.
+      (refl, (omega, ((omega (a), (refl, (omega, refl))), λ y t b.
+        (refl, (omega, ((omega (a, b), (refl, (omega, refl))), λ z u c.
+          (omega, (omega (a, b, c), refl)))))))))))
+
+pub bounded : (p : _) (t m : ℕ) → Steps Response Destination Resource cost dispose
+    precondition advance owned released 4 success cancelled
+    (running (decode (route 0) [])) 0 0 p t m
+    → m ≤ 4 × safe Response Destination Resource cost dispose precondition advance
+        owned released 4 success cancelled p t m
+bounded = bridge cost dispose precondition advance owned released 4 success cancelled 0 admitted
+
+-- Check the move into the initial frame before assigning roles to its fields.
+abbrev pub constructor : Body → Bool
+constructor (assign d (construct _ zero (constant (int u32) zero ∷ copy zero
+              ∷ copy (suc zero) ∷ copy (suc (suc zero)) ∷ _))
+            ⨾ return (copy y) ⨾ skip) = eqb d y
+constructor _ = false
+
+pub initial : constructor src.combine.body ≡ true
+initial = refl
+
+-- Each suspended tag also selects an actual destructor. It must recover
+-- the same set of spilled values and drop the request stored in field 6.
+abbrev pub destructor : List Term → Body → Request
+destructor ts (assign p (address_of (field_of (deref (copy zero) _) zero f))
+  ⨾ assign q (address_of (deref (copy r) _))
+  ⨾ call _ (function d (known zero ∷ known i ∷ _)) (copy x ∷ [])
+  ⨾ return _ ⨾ skip) =
+    cond (eqb f 6 && eqb p r && eqb q x && eqb d 14109398544517421147)
+      (classify (get_or ts i (const_term 0))) invalid
+destructor ts (assign _ _ ⨾ more) = destructor ts more
+destructor _ _ = invalid
+
+abbrev pub cleanup : ℕ → Site
+cleanup n =
+    let arm = entry src.combine-future-impl-Drop-drop.body n in
+    (destructor src.combine-future-impl-Drop-drop.generics.terms arm, (n, restore arm))
+
+pub cancelled_sites : route 0 ≡ (cleanup 1 ∷ cleanup 2 ∷ cleanup 3 ∷ [])
+cancelled_sites = refl

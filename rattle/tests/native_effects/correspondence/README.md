@@ -78,16 +78,59 @@ packed functions match. Four further controls damage the printed loans,
 child location, restored storage or cleanup target. Together with the
 original nine controls, the suite covers sixteen changes.
 
+## Checking the request tree with AnTT
+
+[Bridge.antt](proofs/Bridge.antt) runs inside the application theorem used
+for the executable verdict. It reads the compiler's quoted bodies in
+`Rattle.app.crate.src` directly. The packed comparison and its Python
+readers can fail independently of this proof.
+
+The first equations follow all eight captured fields through construction
+and the initial poll. They check the three arguments of `combine` and
+their movement into the initial frame. A second pass follows the ready
+path. It checks that both later requests receive the first reply, that
+the last reply reaches the slot and that the gate reply controls the
+branch. Other equations check the stop flag read and the counter update.
+
+For each suspension the proof reads the poll and finish calls, the reply
+type, the tag written on pending and the local variables spilled to the
+frame. Reentering by that tag must restore the same spills and expose the
+corresponding suffix of requests. The destructor at that tag must restore
+the same spills and drop a request of the matching response type in field 6.
+
+`match_tree` proves that the resulting request sequence, destinations,
+saved frames and typed reply transcript agree with the lowering of a
+three-request expression in the [single-shot model](../semantics/src/Suspension.antt).
+The model represents byte replies by natural numbers and gate replies by
+booleans. The test imports the shared model into the application, changing
+only its module path for the tree definitions.
+
+`bridge` applies the model's safety theorem for any contracts satisfying
+the source obligations. `bounded` supplies one concrete instance. Each
+request costs one unit and each answer advances the logical state by one.
+Waiting costs nothing. Canceling releases the parked frame for one more
+unit. Every finite path in the projected model costs at most four units.
+Normal completion costs three. These units count abstract events.
+
+The test reruns AnTT on three altered programs. Swapping the byte loans
+must fail at `outer_fields`, sending the initial byte again must fail at
+`requests`, and skipping the final request must fail at `match_tree`.
+
 ## Limits
 
 The correspondence check covers this particular program. The source roles
 and live sets are expectations written for this fixture. The capture
 reader follows the straight-line construction prefixes and selected
 uses in these wrappers. It does not infer arbitrary closure environments,
-prove alias freedom or validate all control flow. The
-comparison uses a separate compiler run from the native verdict. Neither
-the test tool nor the surface elaborator has a general refinement proof.
-A change in MIR formatting or layout can require updating the state check.
+prove alias freedom or validate all control flow.
+
+The packed comparator uses a separate
+compiler run from the native verdict. Its state check depends on MIR
+formatting. The AnTT projection depends on the selected compiler's item
+IDs and frame layout. It checks the control structure and selected operand
+origins. It omits payload arithmetic and does not prove that arbitrary
+machine executions follow the projected model. There is no general
+refinement proof for the elaborator.
 
 ## Run
 
