@@ -66,6 +66,10 @@ example() {
 }
 native=()
 if [[ ${1:-} == --native ]]; then native=(--native); fi
+sed 's/Left => forward Right, Right => forward Left/Left => forward Right, Right => forward Right/' \
+    "$dir/forward.rt" >"$out/same.rt"
+reject same 'mutably borrowed while it is already borrowed' app="$out/same.rt"
+example forward "${native[@]}" app="$dir/forward.rt"
 example shadow "${native[@]}" app="$dir/shadow.rt"
 example recurse "${native[@]}" recur="$dir/recur.rt" app="$dir/recur_client.rt"
 example substitute "${native[@]}" "${substitute[@]}"

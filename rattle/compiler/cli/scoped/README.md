@@ -220,3 +220,26 @@ Run `python3 -B tests/native_effects/scoped/mir.py` from `rattle/` to test
 the comparison. The compiler accepts a redirected call between two handlers
 of the same trait. The comparison rejects it because the original source
 requested the other instance.
+
+## Forwarding to an outer instance
+
+[Two counters](../../../tests/native_effects/scoped/forward.rt) illustrate
+the distinction between installing a new handler and passing a request to
+one already in scope.
+
+```rattle
+fn reverse() -> (u8, u8) {
+    handle { pair() } with { Left => forward Right, Right => forward Left }
+}
+```
+
+Each target refers to the enclosing scope. The first binding cannot change
+the meaning of the second. The two arguments passed to `pair` are reversed
+and the caller's own bindings stay in place. The MIR report records the
+permutation as `[1, 0]`. A helper without a local binding acquires the
+forwarded requirement in its own row.
+
+Forwarding requires the same effect and instance type arguments. It
+preserves exclusive access. Forwarding both counters to one variable
+would require two overlapping mutable borrows during `pair`. Rattle
+rejects the call. A shared read can use the same receiver twice.

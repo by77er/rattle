@@ -6,6 +6,8 @@ import json
 from pathlib import Path
 import subprocess
 
+from lower import Forward
+
 
 EXTRACTOR = Path('bazel-bin/compiler/cli/requests/requests')
 
@@ -104,7 +106,10 @@ def validate(program, lines, known, exports):
             exports[owner] = name, len(labels)
 
         def source_arg(instance, bindings):
-            if instance in bindings:
+            binding = bindings.get(instance)
+            if isinstance(binding, Forward):
+                instance = binding.instance
+            elif binding is not None:
                 return None
             return parameters[name][qualified(crate, instance)]
 

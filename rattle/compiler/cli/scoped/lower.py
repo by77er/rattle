@@ -115,12 +115,19 @@ class Binding:
     mutable: bool
 
 
+@dataclass(frozen=True)
+class Forward:
+    # The residual instance in the enclosing function's argument list.
+    # No recursive lookup in the child environment.
+    instance: str
+
+
 @dataclass
 class Site:
     node: Node
     args: Node
     target: str
-    env: dict[str, Binding]
+    env: dict[str, Binding | Forward]
     operation: str = ''
     callback_end: int | None = None
 
@@ -381,6 +388,7 @@ class Program:
 
     def bind(self, f, group, env):
         scope = env.copy()
+        installed = set()
         bindings = []
         nodes = group.kids
         i = 0
@@ -389,8 +397,9 @@ class Program:
             name = self.aliases.get(name,name)
             if self.instances.get(name,name) not in self.effects:
                 self.fail(nodes[i],f'unknown effect {name}')
-            if name in scope and scope[name] != env.get(name):
+            if name in installed:
                 self.fail(nodes[i],f'duplicate handler for {name}')
+            installed.add(name)
             if word(nodes,j) != '=>':
                 self.fail(nodes[i], 'expected =>')
             j += 1
@@ -399,6 +408,19 @@ class Program:
                 end += 1
             if end == j:
                 self.fail(nodes[i], 'missing handler expression')
+            if word(nodes,j) == 'forward' and NAME.fullmatch(word(nodes,j+1)):
+                target, after = path(nodes,j+1)
+                target = self.aliases.get(target,target)
+                if after != end or self.instances.get(target,target) not in self.effects:
+                    self.fail(nodes[j], f'invalid forwarding target {target}')
+                if (self.instances.get(name,name) != self.instances.get(target,target)
+                        or self.arguments.get(name) != self.arguments.get(target)):
+                    self.fail(nodes[j], f'incompatible forwarding from {name} to {target}')
+                # All right-hand sides see the outer scope, even if a sibling
+                # binds the same name. Outer forwarding was already resolved.
+                scope[name] = env.get(target, Forward(target))
+                i = end+1
+                continue
             self.counter += 1
             var = f'{self.prefix}{self.counter}'
             expr = self.source[nodes[j].start:nodes[end-1].end]
@@ -499,19 +521,22 @@ class Program:
             changed = False
             for f in self.functions.values():
                 for site in f.sites:
-                    for key,mut in list(self.needs(site).items()):
-                        if key in site.env:
-                            if mut and not site.env[key].mutable:
-                                self.fail(site.node,f'{key} needs an exclusive handler')
-                        elif key not in f.row or (mut and not f.row[key]):
+                    for requested,mut in list(self.needs(site).items()):
+                        binding = site.env.get(requested)
+                        if isinstance(binding, Binding):
+                            if mut and not binding.mutable:
+                                self.fail(site.node,f'{requested} needs an exclusive handler')
+                            continue
+                        key = binding.instance if binding else requested
+                        if key not in f.row or (mut and not f.row[key]):
                             if key not in f.row:
                                 node = site.node
                                 line = self.source.count('\n', 0, node.start) + 1
                                 column = node.start - self.source.rfind('\n', 0, node.start)
                                 edge = dict(crate=self.crate, function=f.name,
-                                            target=f'{key}.{site.operation}' if site.operation else site.target,
+                                            target=f'{requested}.{site.operation}' if site.operation else site.target,
                                             line=line, column=column, start=node.start, end=site.args.end)
-                                tail = [] if site.operation else self.reasons.get((site.target,key),[])
+                                tail = [] if site.operation else self.reasons.get((site.target,requested),[])
                                 self.reasons[f.name,key] = [edge, *tail]
                             f.row[key] = mut
                             changed = True
@@ -565,7 +590,11 @@ class Program:
                 sep = ', ' if f.params.kids and f.params.kids[-1].text != ',' else ''
                 edits[end] = (end,sep+', '.join(params))
             for site in f.sites:
-                bindings = env | site.env
+                bindings = dict(env)
+                for key in self.needs(site):
+                    selected = site.env.get(key)
+                    if selected is not None:
+                        bindings[key] = env[selected.instance] if isinstance(selected, Forward) else selected
                 if site.operation:
                     key = site.target
                     typ = self.instances.get(key,key)

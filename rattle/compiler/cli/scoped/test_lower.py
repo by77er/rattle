@@ -117,6 +117,31 @@ class ScopeTests(unittest.TestCase):
         self.assertFalse(program.functions['quiet'].row)
         self.assertEqual(program.emit(), src)
 
+    def test_forward_to_outer(self):
+        src = (CASES/'forward.rt').read_text()
+        program = Program(src)
+        rows = program.summary()['rows']
+        self.assertEqual(rows['reverse'], {'Right':True, 'Left':True})
+        self.assertEqual(rows['delegate'], {'Right':True})
+        self.assertEqual(rows['early'], {'Left':True})
+        self.assertFalse(rows['main'])
+        self.assertIn('pair(rattle_scope_arg1, rattle_scope_arg0)', program.emit())
+        self.assertIn('delegate(rattle_scope_1)', program.emit())
+        with self.assertRaisesRegex(Diagnostic, 'exclusive handler'):
+            Program(src.replace('Left => &mut a','Left => &a'))
+
+    def test_forward_type_and_duplicate(self):
+        source = ('effect Buffer<T> { fn read() -> T; } '
+                  'instance A: Buffer<u8>; instance B: Buffer<u16>; ')
+        with self.assertRaisesRegex(Diagnostic, 'incompatible forwarding'):
+            Program(source+'fn f(){ handle { perform A.read() } with { A => forward B } }')
+        with self.assertRaisesRegex(Diagnostic, 'duplicate handler'):
+            Program(source+'fn f(){ handle { } with { A => forward A, A => forward A } }')
+        with self.assertRaisesRegex(Diagnostic, 'invalid forwarding target'):
+            Program(source+'fn f(){ handle { } with { A => forward Missing } }')
+        with self.assertRaisesRegex(Diagnostic, 'unhandled A'):
+            Program(source+'fn main(){ handle { perform A.read() } with { A => forward A } }')
+
     def test_mutable(self):
         src = (CASES/'instances.rt').read_text()
         p = Program(src)

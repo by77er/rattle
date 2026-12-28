@@ -1,0 +1,55 @@
+// SPDX-License-Identifier: Apache-2.0
+effect Counter {
+    fn advance(&mut self, by: u8) -> u8;
+}
+instance Left: Counter;
+instance Right: Counter;
+
+#[derive(Drop)]
+struct Count { value: u8 }
+handler Counter for Count {
+    fn advance(&mut self, by: u8) -> u8 {
+        self.value = self.value.saturating_add(by);
+        self.value
+    }
+}
+
+fn pair() -> (u8, u8) {
+    let first = perform Left.advance(1);
+    let second = perform Right.advance(2);
+    (first, second)
+}
+
+fn reverse() -> (u8, u8) {
+    handle { pair() } with { Left => forward Right, Right => forward Left }
+}
+
+fn delegate() -> u8 {
+    handle { perform Left.advance(3) } with { Left => forward Right }
+}
+
+fn early() -> u8 {
+    handle {
+        if delegate() == 15 { return 0; }
+        1
+    } with { Right => forward Left }
+}
+
+fn main() -> u8 {
+    let mut a = Count { value: 10 };
+    let mut b = Count { value: 20 };
+    handle {
+        match reverse() {
+            (21, 12) => (),
+            _ => return 1,
+        }
+        if early() != 0 { return 2; }
+        match pair() {
+            (16, 23) => (),
+            _ => return 3,
+        }
+        let relayed = handle { delegate() } with { Right => forward Left };
+        if relayed != 19 { return 4; }
+    } with { Left => &mut a, Right => &mut b };
+    if a.value == 19 && b.value == 23 { 0 } else { 5 }
+}
