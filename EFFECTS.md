@@ -1,0 +1,222 @@
+# Composable effects in Rattle
+
+The goal is to write a computation once and interpret its operations at enclosing boundaries. A caller must be able to verify it from the operation contracts. A handler must preserve those contracts and discharge or expose every outstanding permission, resource and control obligation.
+
+This is the project plan and acceptance record for `effects/composable`. It starts at [49d9e3b59](https://github.com/by77er/rattle/tree/49d9e3b59). The [earlier study](docs/effect-design/README.md) supplies baseline experiments. Keep tutorial material in the root README separate from this record.
+
+## How to read progress
+
+A checked box means the named property has direct evidence in this repository. A passing example establishes only that example. A theorem about a model applies to compiled programs only after a correspondence proof. Each deliverable closes when **all** its checks and its dependencies close. On each change, update the affected boxes, link the evidence and record remaining limitations. Reopen checks on regression. Use `git log --oneline -- EFFECTS.md` for the history.
+
+| Milestone | Work | Exit test |
+|---|---|---|
+| M1 Foundations | E01–03 | Predict the result of an effectful program independently of lowering |
+| M2 Scoped effects | E04–08 | Swap production and test handlers without changing business logic |
+| M3 Polymorphism | E09–12 | Infer and eliminate open rows without losing a public guarantee |
+| M4 Resumption | E13–17 | Resume or cancel through ordinary calls with a different answer type |
+| M5 Composition | E18–20 | Compose handlers, futures and ownership-safe resumption disciplines |
+| M6 Verification | E21–22 | Verify protocols and quantitative bounds through interpretation |
+| M7 Release | E23–24 | Reproduce library, proof, bootstrap and release checks on one revision |
+
+## Current work
+
+- **Semantics.** [AnTT model](rattle/tests/native_effects/semantics/src/Lib.antt) landed in `eb3a67d36`. It checks laws about typed trees, protocols and costs. The bridge to executable MIR is open.
+- **Language.** [Scoped elaborator](rattle/compiler/cli/scoped/lower.py) and [nested clock](rattle/tests/native_effects/scoped/clock.rt) landed in `8baadcc33`. This is an opt-in source translation prototype for direct calls. Rattle checks the output. Name resolution, translated proofs and source correspondence still need independent scrutiny.
+- **Control flow.** Investigate typed suspension over Rattle coroutines in parallel with direct handlers. Existing [lexical capture](rattle/tests/native_effects/capture/src/main.rt) and [explicit frames](rattle/tests/native_effects/generated_frames/README.md) are comparison points.
+- **Integration.** Track service, async core, runtime and kit separately. Measure the original revisions before changing their sources. Keep the checkout example independent of the timing harness.
+- **Release constraint.** The current worker has 16 GiB of memory and a 32 GiB filesystem. The [full release procedure](rattle/bootstrap/verify-fork.sh) requires a separate clean run with substantially more capacity. Earlier permission to skip verification for a main push does not count as release evidence.
+
+## M1 — Semantic foundation
+
+### E01 · Semantics and reference interpreter
+Dependencies — none.
+
+- [x] Model requests with operation-indexed response types, return, sequencing and deep interpretation in AnTT.
+- [x] Check direct interpretation, protocol preservation, effect discharge and request accounting laws for the model.
+- [ ] Specify instances, shadowing, forwarding, reinstatement and the continuation extent across calls.
+- [ ] Distinguish completion, finite suspended prefixes, divergence and cancellation with explicit ownership obligations.
+- [ ] Run a deterministic interpreter on the E02 cases and compare traces to their expected results.
+
+### E02 · Acceptance corpus and baselines
+Dependencies — none.
+
+- [x] Pin the compiler baseline above, service at `789d9fb93e6ef798697026e61920ef11f444fd8e` and async at `9760a3cc0c571c3e7591f9cf216fabe855634e33`.
+- [ ] Exercise clock, logging, storage, distinct instances, recovery, retries, choice, generator, async, guard, transaction and checkout.
+- [ ] Pair each guarantee with a mutation rejected for the intended reason. Separate original code, refactored controls and effect variants.
+- [ ] Reproduce verification, annotations, handler arguments, bounds, proof work, build time, binary size, allocations and runtime measurements with one command.
+
+### E03 · Resolved representation
+Dependencies — E01, E02.
+
+- [x] Retain request locations, operation names, instance names and inferred handler requirements in an inspectable prototype.
+- [ ] Assign stable resolved identities across aliases, shadowing, generic substitution, modules and separate compilation.
+- [ ] Consume matching exports in typing, proof generation, diagnostics and the request checker. Reject stale and ambiguous identities.
+- [ ] Preserve existing contracts and account for any change in trusted code.
+
+## M2 — Scoped effects
+
+### E04 · Declarations and requests
+Dependencies — E03.
+
+- [x] Express a receiver-free clock declaration and `perform Clock.now()` in the scoped prototype.
+- [ ] Check generic and multi-operation effects, borrowed arguments/results and operation pre/postconditions.
+- [ ] Check imports, exported requirements and compatibility with trait implementations. Reject invalid arguments, results and missing operations.
+
+### E05 · Direct-return handlers
+Dependencies — E04.
+
+- [ ] Install handlers over blocks with owned, shared, mutable and captured state. Evaluate each binding once.
+- [ ] Reject incomplete implementations, mismatched contracts, invalid lifetimes and escaping handler references.
+- [ ] Retain handler permissions and compare specialized code and allocations with manually passed handlers.
+
+### E06 · Operation contracts
+Dependencies — E04.
+
+- [ ] Prove a generic caller from an operation signature alone, then substitute two independently compiled conforming implementations.
+- [ ] Reject stronger preconditions, weaker postconditions and alternate paths around obligations.
+- [ ] Preserve mutable loans, linear consumption, termination and panic guarantees across substitution.
+
+### E07 · Transitive propagation
+Dependencies — E05, E06.
+
+- [x] Elaborate the clock request through two ordinary calls without visible handler parameters. Check its Rattle theorem.
+- [ ] Exercise recursion, mutual recursion, generic and trait calls and multiple effects across crates.
+- [ ] Reject outstanding requirements at closed boundaries with a call path and original source span.
+- [ ] Compare generated behavior, contracts, lifetimes and code size with explicit passing.
+
+### E08 · Nesting and instances
+Dependencies — E07.
+
+- [ ] Verify shadowing, restoration, independent effect order and two live instances of one effect.
+- [ ] Forward residual requests to the correct outer handler and delegate intentionally without accidental self-recursion.
+- [ ] Check escaping references, state restoration on scope exit and operation laws through nesting.
+
+## M3 — Inference and abstraction
+
+### E09 · Inference
+Dependencies — E07.
+
+- [x] Solve a finite monotone system of shared and exclusive requirements for direct calls in the prototype.
+- [ ] Cover sequencing, branches, indirect calls, closures, destructor effects, generic arguments, recursion and dependent permissions.
+- [ ] Separate unknown from empty. Enforce declared ceilings, reject failed proofs and expose inferred requirements in diagnostics.
+
+### E10 · Open effect rows
+Dependencies — E08, E09.
+
+- [ ] Infer and quantify over callback requirements. Unify multiple open tails and closed rows, including generic traits and separate compilation.
+- [ ] Define duplicate and instance constraints. Reject incompatible rows and unsafe generalization of mutable state.
+- [ ] Retain receiver- and argument-dependent permissions. Compare middleware and async combinators.
+
+### E11 · Elimination
+Dependencies — E08, E10.
+
+- [ ] Check partial and full interpretation, preserving unrelated requirements and open tails across crates.
+- [ ] Verify handlers can introduce effects. In particular, file logging must retain the write requirement.
+- [ ] Reject lost permissions through unification, forwarding or nested interpretation.
+
+### E12 · Annotation economy
+Dependencies — E09, E10, E11.
+
+- [ ] Record implications for forwarding, generic bounds, callback permissions, panic, confinement, termination and domain guarantees.
+- [ ] Check that a silent function allowed to write retains its confinement. Verify panic exclusion without inferring termination from silence.
+- [ ] Remove redundant annotations only after checking independent clients. Preserve explicit public ceilings and explain failures.
+- [ ] Measure changes on both libraries, including displaced annotations and helper code.
+
+## M4 — Resumable control
+
+### E13 · Typed suspension representation
+Dependencies — E01, E03.
+
+- [ ] Represent multiple suspension sites, typed responses, live locals, partial moves, loans, environments and cleanup obligations.
+- [ ] Reject invalid site/reply combinations. Lower a checked state machine into MIR with no mandatory heap allocation for bounded storage.
+- [ ] Compare with coroutine lowering and establish source-to-frame state correspondence.
+
+### E14 · Single-shot continuations
+Dependencies — E07, E13.
+
+- [ ] Capture successive requests in a block. Verify typed replies, mutable and shared loans, and resumed postconditions.
+- [ ] Require linear consumption on normal return, permit lawful disposal, reject loss and double resumption.
+- [ ] Reproduce lexical examples without requiring manual closure construction.
+
+### E15 · Cross-function suspension
+Dependencies — E14.
+
+- [ ] Resume `read` with 41 under `parse` and observe 42 after unwinding the intervening frames.
+- [ ] Preserve live locals, moves and exclusive loans across multiple callers and suspension points, including generics, traits and separate crates.
+- [ ] Define storage for recursion, reject escaping references and eliminate unnecessary frames for direct returns.
+
+### E16 · Cancellation
+Dependencies — E15.
+
+- [ ] Dispose of every captured value exactly as its type permits. Check nested cleanup order and cancellation postconditions.
+- [ ] Reject lost linear resources, double cancellation and use after cancellation. Release loans correctly.
+- [ ] Charge cleanup effects. Distinguish blocking cleanup from completed cleanup on guard, reservation and refund cases.
+
+### E17 · Answer types
+Dependencies — E15.
+
+- [ ] Distinguish response, computation result and handler answer. Infer unambiguous types and check return clauses.
+- [ ] Verify non-resumption, inspection of resumed answers, borrowed results and composition of transformations.
+- [ ] Demonstrate error, state and writer handlers with transformed result types.
+
+## M5 — Composition
+
+### E18 · Composing resumable handlers
+Dependencies — E11, E16, E17.
+
+- [ ] Verify deep reinstatement, forwarding through intervening frames, re-performance and explicit instances.
+- [ ] Reject overlapping mutable reentry. Preserve handler state, cleanup context, residual effects and nested answer types.
+- [ ] Compare traces against E01. Record whether shallow handlers warrant separate semantics.
+
+### E19 · Async and generators
+Dependencies — E13, E15, E16, E18.
+
+- [ ] Demonstrate shared suspension machinery for nested await, a generator and an effectful task.
+- [ ] Preserve pinning, wake behavior, Pending/Ready/finish contracts, handler lifetimes and cancellation restrictions.
+- [ ] Reject unsafe cross-thread transfers. Run the async suite and explain remaining specialized machinery.
+
+### E20 · Multi-shot disciplines
+Dependencies — E16, E17, E18.
+
+- [ ] Infer safe invocation bounds over all captured frames and handler state. Demonstrate shared and sequential mutable resumption.
+- [ ] Verify retained mutation and preconditions between calls. Reject duplicate linear values, exclusive loans and unsafe reentry.
+- [ ] Account for cleanup per branch. Prove sufficient conditions for independent replay or explicitly reject unsupported replay with counterexamples.
+
+## M6 — Verification
+
+### E21 · Stateful protocols
+Dependencies — E06, E18.
+
+- [ ] Verify abstract state transitions and invariants over request histories independently of handler representation.
+- [ ] Check one-time settlement, release on cancellation, approval ordering and a shared refund ceiling.
+- [ ] Verify nesting, synchronization and concurrent histories. State assumptions on external systems explicitly.
+
+### E22 · Quantitative effects
+Dependencies — E11, E18, E20 multiplicity model, E21.
+
+- [ ] Compose sums, feasible branch maxima, loop measures, recursion and input-dependent bounds using exported summaries.
+- [ ] Account for nested requests, repeated resumption, failed attempts, cancellation, cleanup and spawned tasks under explicit scopes.
+- [ ] Preserve the silent-request regression and link abstract bounds to the executable. Fail closed on unsupported accounting.
+- [ ] Demonstrate per-instance, per-computation and whole-program bounds across crates without full reanalysis at each call.
+
+## M7 — Integration and release
+
+### E23 · Library integration
+Dependencies — E12, E18, E19, E20, E21, E22.
+
+- [ ] Check unchanged and rewritten service, async core, runtime and kit with independent callers and matched negatives.
+- [ ] Exercise middleware, authorization, clocks, task context, scheduling, retries, cancellation and suspended resources without manual environmental threading.
+- [ ] Compare domain and supporting code, generic bounds, annotations, proof effort, build and verification times, sizes, allocations, throughput and latency.
+- [ ] Explain differences and identify where ordinary traits remain preferable.
+
+### E24 · Soundness and release
+Dependencies — E01 through E23.
+
+- [ ] Establish type preservation, handler resolution, elimination, behavioral substitution, suspended ownership, cancellation and cost soundness for the implemented fragment.
+- [ ] Check correspondence to MIR. Audit trusted components and every axiom change.
+- [ ] Run clean compiler verification, bootstrap, optimized byte comparison, both independent kernel checks, regressions and both library suites on one revision.
+- [ ] Reproduce the checks in CI. Publish stable syntax, inference rules, diagnostics, tutorial, reference, migration guide and limitations.
+
+## Final acceptance program
+
+Use one unchanged checkout computation under production, deterministic test and nested audit interpretations. Prove that every successful receipt matches its order, expiry precludes authorization, the right amount is authorized at most once, persistence follows approval and failures preserve the protocol. Demonstrate cancellation and rejection of duplicate payment continuations. Prove the test boundary excludes unauthorized I/O, the production boundary retains its primitive limits and neither has an outstanding request. Check handler substitution and the final executable within the audited trust boundary.

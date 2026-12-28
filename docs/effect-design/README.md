@@ -1,5 +1,6 @@
 # Rattle effects study
 
+See the [composable effects project plan and progress](../../EFFECTS.md) for the current work.
 **Implementation update.** The [inference experiment](evidence/integration.md) now passes all six external clients. The decision record below describes the original study.
 
 **Decision record.** Keep direct traits and explicit public contracts as the control. Prioritize two compiler experiments independently. First recover precision lost in inference without accepting hidden calls or unaccounted destruction. Second bind a request proof to the exact proposition selected by the user. Neither change needs a new control construct. We have insufficient evidence to commit the language to general effect rows, an exported summary representation or a particular handler syntax.
