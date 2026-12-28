@@ -115,6 +115,13 @@ for name in nested generator instances forward search; do
     app "$name" "$out/$name.rt"
 done
 
+lower answers
+app answers "$out/answers.rt"
+reject result_type "$out/answers.rt" 's/let total: u16/let total: bool/' 'expected `bool`, found `u16`'
+reject answer_type "$out/answers.rt" 's/let rattle_scope_answer: Result<u16, u8>/let rattle_scope_answer: Result<bool, u8>/' 'expected `bool`, found `u16`'
+reject incompatible "$out/answers.rt" 's/(outcome, log)/(outcome, true)/' 'expected `(Result<u16, u8>, bool)`, found `(Result<u16, u8>, u8)`'
+reject ambiguous "$out/answers.rt" 's/let rattle_scope_answer: Option<u8>/let rattle_scope_answer/' 'needs a type annotation'
+
 # Keep the reference observations outside the pass under test.
 lower transfer
 python3 -B "$root/transfer.py" >>"$out/transfer.rt"

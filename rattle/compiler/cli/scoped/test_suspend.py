@@ -25,6 +25,38 @@ class SuspendTests(unittest.TestCase):
         self.assertEqual(program.summary()["rows"]["f"], ["producer::left.peek", "producer::right.read"])
         self.assertIn("producer::partial(rattle_scope_arg0, rattle_scope_arg1).await", program.emit())
 
+    def test_exit_rows_are_outside_their_own_boundary(self):
+        program = Program(SOURCE + """
+            fn branch() {
+                handle { get() } with {
+                    left.read() => Some(1),
+                    return x: u8 -> Result<u8, u8> => Ok(get()),
+                    cancel => Err(perform right.read()),
+                }
+            }
+        """)
+        self.assertEqual(program.summary()["rows"]["branch"], ["left.read", "right.read"])
+        generated = program.emit()
+        self.assertIn("let rattle_scope_answer: Result<u8, u8>", generated)
+        self.assertIn("let x: u8 = rattle_scope_value", generated)
+        self.assertIn("Ok(get(rattle_scope_arg0).await)", generated)
+        self.assertIn("Err(rattle_scope_arg1.request(()).await)", generated)
+        self.assertEqual(generated, program.emit())
+
+    def test_invalid_exit(self):
+        for clause, message in [
+            ("return x: => x, cancel => 0", "missing or unbalanced"),
+            ("return x -> Result<u8, u8 => x, cancel => 0", "missing or unbalanced"),
+            ("return x => , cancel => 0", "missing return body"),
+            ("return x => x, cancel => 0, cancel => 1", "duplicate cancel"),
+            ("return x => x, cancel y => 0", "expected return value"),
+            ("return x => x, cancel => get()", "unhandled suspension left.read"),
+            ("return x => perform right.read(), cancel => 0", "unhandled suspension right.read"),
+        ]:
+            src = SOURCE + "fn main() { handle { get() } with { left.read() => None, " + clause + "} }"
+            with self.subTest(clause=clause), self.assertRaisesRegex(Diagnostic, message):
+                Program(src).emit()
+
     def test_errors(self):
         for snippet, message in [
             ("instance left: Input;", "duplicate instance"),

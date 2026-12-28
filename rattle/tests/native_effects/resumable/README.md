@@ -104,3 +104,30 @@ With seed and mask both 1, these are the expected results. Inner cancellation pr
 The final left request relies on deep reinstatement of the outer handler, including its state. Shallow resumption would need a distinct rule governing who handles that request. These examples require only deep resumption.
 
 The unchanged probe must receive an unconditional native verdict. Nine deliberately corrupted copies of the generated code are compiled without proof and run against the unchanged observations. Each must fail at its predicted first case. They cover a same-typed port swap, wrong payload or reply, stale caller local, lost write, reset handler state, early cleanup, and incorrect cancellation transfers at both delimiters. These tests compare observable transitions on a bounded corpus. They do not inspect raw MIR layouts or prove a correspondence theorem for arbitrary source programs.
+
+## Choosing an answer type
+
+A request has a response type. A computation waiting for that response can produce a different result. The surrounding handler decides what to return to its caller. Without exit clauses it returns `Some(result)` on completion and `None` on cancellation.
+
+[The nested example](answers.rt) checks permission partway through two state updates. Its gate replies with unit, the computation produces a `u16`, and the handler returns a `Result<u16, u8>`.
+
+```rattle
+handle { work() } with {
+    Gate.check() => if stop == 1 { None } else { Some(()) },
+    return total: u16 -> Result<u16, u8> => { perform Writer.append(0); Ok(total) },
+    cancel => { perform Writer.append(9); Err(1) },
+}
+```
+
+The two annotations on `return` are independent. The colon checks the completed value bound to `total`. The arrow checks the common type of both exits. You can write `return total => ...` when Rattle can infer both types. When both exits yield `None` and nothing else determines the element type, `return _ -> Option<u8> => None` supplies the missing information. An explicit transformation must cover both exits.
+
+Each exit runs outside its own handler. In the example, the enclosing writer receives the final digit from the selected exit. It pairs the result with the digits so far. The outer state handler inspects that pair, increments successful answers and adds the final state. When the state handler cancels, it never receives a writer answer. Its cancellation clause supplies zero for the unavailable log.
+
+| Stop condition | Result | Writer digits | Final state |
+|---|---|---:|---:|
+| None | `Ok(8)` | 250 | 5 |
+| Gate refuses | `Err(1)` | 29 | 2 |
+| Writer refuses second digit | `Err(2)` | 2 | 5 |
+| State refuses second update | `Err(3)` | 0 | 2 |
+
+The `charge` example requests the same operation from each exit. Both requests reach the outer instance. Even a request that appears only on cancellation must be handled by an enclosing scope or passed to the caller. Ordinary operation callbacks remain synchronous. Only the computation and the two exit expressions can suspend directly.

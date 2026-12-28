@@ -26,12 +26,22 @@ class Body:
 
 
 @dataclass
+class Exit:
+    name: str
+    start: int
+    end: int
+    result_type: str
+    answer_type: str
+    plan: Body = field(default_factory=Body)
+
+
+@dataclass
 class Scope:
     start: Node
     body: Node
     end: Node
     arms: dict[str, tuple[str, str]]
-    exits: dict[str, tuple[str, str]]
+    exits: dict[str, Exit]
     forwarded: set[str]
     inside: Body = field(default_factory=Body)
 
@@ -171,9 +181,31 @@ class Program:
             else:
                 i += 1
 
+    def annotation(self, nodes, marker):
+        # Leave type resolution to Rattle. Track angle brackets so the comma
+        # inside Result<T, E> cannot be mistaken for another handler clause.
+        start = end = marker + 1
+        depth = 0
+        while end < len(nodes):
+            token = nodes[end].text
+            if token in ("=>", "->") or (token == "," and not depth):
+                break
+            if token == "<":
+                depth += 1
+            elif token == ">":
+                depth -= 1
+            elif not (NAME.fullmatch(token) or token.startswith("'")
+                      or token in ("(", "[", "&", "::", ",")):
+                self.fail(nodes[end], "unsupported return clause type")
+            if depth < 0:
+                break
+            end += 1
+        if start == end or depth:
+            self.fail(nodes[marker], "missing or unbalanced return clause type")
+        return self.source[nodes[start].start:nodes[end-1].end], end
+
     def arms(self, group):
-        # The closure may inspect
-        # local state, but does not contain another suspension in this pass.
+        # Operation closures may inspect local state, but cannot suspend.
         nodes, arms, exits, i = group.kids, {}, {}, 0
         forwarded = set()
         while i < len(nodes):
@@ -183,6 +215,12 @@ class Program:
                     self.fail(nodes[i], "duplicate " + clause)
                 var = word(nodes, i + 1) if clause == "return" else "_"
                 arrow = i + (2 if clause == "return" else 1)
+                result_type = answer_type = ""
+                if clause == "return":
+                    if word(nodes, arrow) == ":":
+                        result_type, arrow = self.annotation(nodes, arrow)
+                    if word(nodes, arrow) == "->":
+                        answer_type, arrow = self.annotation(nodes, arrow)
                 if not NAME.fullmatch(var) or word(nodes, arrow) != "=>":
                     self.fail(nodes[i], "expected return value => ... or cancel => ...")
                 start = end = arrow + 1
@@ -190,7 +228,9 @@ class Program:
                     end += 1
                 if start == end:
                     self.fail(nodes[i], "missing " + clause + " body")
-                exits[clause] = (var, self.source[nodes[start].start:nodes[end-1].end])
+                arm = Exit(var, nodes[start].start, nodes[end-1].end, result_type, answer_type)
+                self.scan(arm.plan, nodes[start:end], True)
+                exits[clause] = arm
                 i = end + 1
                 continue
             forwarding = nodes[i].text == "forward" and word(nodes, i+1) != "."
@@ -275,12 +315,53 @@ class Program:
         for scope in body.scopes:
             changed |= self.solve(scope.inside)
             body.row.update(scope.residual())
+            # Both exits run after this boundary has been removed. A request
+            # for the same operation here needs its enclosing handler.
+            for arm in scope.exits.values():
+                changed |= self.solve(arm.plan)
+                body.row.update(arm.plan.row)
         return changed or len(body.row) != before
 
-    def elaborate(self, plan, bindings):
+    def render(self, edits, start, end):
+        parts, last = [], start
+        for a, b, text in sorted(edits):
+            if a < last or b > end:
+                raise Diagnostic("overlapping suspension sites")
+            parts.extend([self.source[last:a], text])
+            last = b
+        return "".join(parts) + self.source[last:end]
+
+    def exit_expr(self, arm, bindings):
+        edits = []
+        self.elaborate(arm.plan, bindings, edits)
+        return self.render(edits, arm.start, arm.end)
+
+    def answer(self, scope, bindings, result):
+        # All installed operations share one answer. In the absence of
+        # explicit clauses, flatten their nested Options at this boundary.
+        if not scope.exits and len(scope.arms) == 1:
+            return result
+        value, returned, canceled = "rattle_scope_value", "Some(rattle_scope_value)", "None"
+        answer_type = ""
+        if scope.exits:
+            success = scope.exits["return"]
+            answer_type = success.answer_type
+            returned = self.exit_expr(success, bindings)
+            canceled = self.exit_expr(scope.exits["cancel"], bindings)
+            if success.result_type:
+                returned = f"let {success.name}: {success.result_type} = {value}; {returned}"
+            else:
+                value = success.name
+        some = "Some(" * len(scope.arms) + value + ")" * len(scope.arms)
+        match = f"match {result} {{ {some} => {{ {returned} }}, _ => {{ {canceled} }} }}"
+        if answer_type:
+            return f"let rattle_scope_answer: {answer_type} = {match}; rattle_scope_answer"
+        return match
+
+    def elaborate(self, plan, bindings, edits):
         for n, args, target in plan.calls:
             if target in self.effects:
-                self.edits.append((n.start, args.start + 1, bindings[target] + ".request("))
+                edits.append((n.start, args.start + 1, bindings[target] + ".request("))
                 extra = "" if args.kids else "()"
             elif self.needs(target):
                 comma = ", " if args.kids and args.kids[-1].text != "," else ""
@@ -288,7 +369,7 @@ class Program:
                 extra = comma + ", ".join(bindings[k] for k in order)
             else:
                 continue
-            self.edits.append((args.end - 1, args.end, extra + ").await"))
+            edits.append((args.end - 1, args.end, extra + ").await"))
 
         for scope in plan.scopes:
             env = dict(bindings)
@@ -308,44 +389,34 @@ class Program:
                     post.append((var, "relay", f"{bindings[key]}, {action}"))
                 else:
                     post.append((var, "handle", f"|{name}: {q}| -> Option<{r}> {{ {expr} }}"))
-            self.elaborate(scope.inside, env)
+            self.elaborate(scope.inside, env, edits)
             child = "rattle_scope_body"
             end = ["}; "]
             for var, method, action in post:
                 end.append(f"let {var}_future = {var}_handler.{method}({child}, {action}); ")
                 child = var + "_future"
             result = f"{child}.await" if scope.residual() else f"resumable::run({child})"
-            if scope.exits or len(post) > 1:
-                value, returned = scope.exits.get("return", ("rattle_scope_value", "Some(rattle_scope_value)"))
-                _, canceled = scope.exits.get("cancel", ("_", "None"))
-                # All operations installed at this boundary share its answer.
-                some = "Some(" * len(post) + value + ")" * len(post)
-                result = f"match {result} {{ {some} => {{ {returned} }}, _ => {{ {canceled} }} }}"
-            end.append(result + " }")
-            self.edits.extend([
+            end.append(self.answer(scope, bindings, result) + " }")
+            edits.extend([
                 (scope.start.start, scope.body.start + 1,
                  "{ " + "".join(pre) + "let rattle_scope_body = async {"),
                 (scope.body.end - 1, scope.end.end, "".join(end)),
             ])
 
     def emit(self):
+        edits = list(self.edits)
+        self.index = 0
         for fn in self.functions.values():
             env = {op: f"rattle_scope_arg{i}" for i, op in enumerate(sorted(fn.plan.row))}
             if env:
-                self.edits.append((fn.keyword.start, fn.keyword.start, "async "))
+                edits.append((fn.keyword.start, fn.keyword.start, "async "))
                 args = [f"{v}: &mut resumable::Port<'_, {self.effects[k][0]}, {self.effects[k][1]}>"
                         for k, v in env.items()]
                 sep = ", " if fn.parameters.kids and fn.parameters.kids[-1].text != "," else ""
                 end = fn.parameters.end-1
-                self.edits.append((end, end, sep + ", ".join(args)))
-            self.elaborate(fn.plan, env)
-        parts, last = [], 0
-        for a, b, text in sorted(self.edits):
-            if a < last:
-                raise Diagnostic("overlapping suspension sites")
-            parts.extend([self.source[last:a], text])
-            last = b
-        return "".join(parts) + self.source[last:]
+                edits.append((end, end, sep + ", ".join(args)))
+            self.elaborate(fn.plan, env, edits)
+        return self.render(edits, 0, len(self.source))
 
     def summary(self):
         return {"format": "rattle-suspend-1", "crate": self.crate,

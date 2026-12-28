@@ -1,0 +1,114 @@
+// SPDX-License-Identifier: Apache-2.0
+suspend effect State {
+    fn add(amount: u8) -> u8;
+}
+suspend effect Writer {
+    fn append(value: u8);
+}
+suspend effect Gate {
+    fn check();
+}
+
+fn work() -> u16
+    ensures { result ≤ 510 }
+{
+    let a = perform State.add(1);
+    perform Writer.append(a);
+    perform Gate.check();
+    let b = perform State.add(3);
+    perform Writer.append(b);
+    a as u16 + b as u16
+}
+
+// A denied request stops only the computation inside that handler.
+// The enclosing writer still returns the prefix it received.
+fn evaluate(stop: u8) -> (Result<u16, u8>, u8, u8) {
+    let mut state = 1u8;
+    handle {
+        let mut log = 0u8;
+        handle {
+            handle { work() } with {
+                Gate.check() => if stop == 1 { None } else { Some(()) },
+                return total: u16 -> Result<u16, u8> => { perform Writer.append(0); Ok(total) },
+                cancel => { perform Writer.append(9); Err(1) },
+            }
+        } with {
+            Writer.append(value) => {
+                if stop == 2 && log != 0 {
+                    None
+                } else {
+                    log = log.saturating_mul(10).saturating_add(value);
+                    Some(())
+                }
+            },
+            return outcome => (outcome, log),
+            cancel => (Err(2), log),
+        }
+    } with {
+        State.add(amount) => {
+            if stop == 3 && state != 1 {
+                None
+            } else {
+                state = state.saturating_add(amount);
+                Some(state)
+            }
+        },
+        return written => {
+            let (answer, digits) = written;
+            match answer {
+                Ok(total) => (Ok(total.saturating_add(1)), digits, state),
+                Err(reason) => (Err(reason), digits, state),
+            }
+        },
+        cancel => (Err(3), 0, state),
+    }
+}
+
+// Each exit makes a request after removing the inner State handler.
+fn charge(stop: bool) -> Option<u8> {
+    handle {
+        handle { perform State.add(1) } with {
+            State.add(amount) => if stop { None } else { Some(amount) },
+            return applied => perform State.add(applied),
+            cancel => perform State.add(2),
+        }
+    } with {
+        State.add(amount) => Some(amount.saturating_add(40)),
+    }
+}
+
+fn ascribed() -> bool {
+    let unused = handle { perform Gate.check() } with {
+        Gate.check() => Some(()),
+        return _ -> Option<u8> => None,
+        cancel => None,
+    };
+    match unused {
+        None => true,
+        Some(_) => false,
+    }
+}
+
+fn main() -> u8 {
+    if !ascribed() { return 5; }
+    match (charge(false), charge(true)) {
+        (Some(41), Some(42)) => (),
+        _ => return 6,
+    }
+    match evaluate(0) {
+        (Ok(8), 250, 5) => (),
+        _ => return 1,
+    }
+    match evaluate(1) {
+        (Err(1), 29, 2) => (),
+        _ => return 2,
+    }
+    match evaluate(2) {
+        (Err(2), 2, 5) => (),
+        _ => return 3,
+    }
+    match evaluate(3) {
+        (Err(3), 0, 2) => 0,
+        _ => 4,
+    }
+}
