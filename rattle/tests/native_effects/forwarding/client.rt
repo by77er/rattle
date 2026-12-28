@@ -1,0 +1,45 @@
+// SPDX-License-Identifier: Apache-2.0
+#![total]
+
+use effects::forward::{Advance, Cancel, Resume};
+use outer::begin;
+
+// A, B, A. A cancellation keeps the last reply already accepted.
+// On completion, the answer travels out through both waiting callers.
+pub fn drive(slot: &mut u8, first: &mut u8, second: &mut u8,
+             a: u8, b: u8, last: u8, stop: u8) -> u8
+    effects {}
+    ensures { stop ≡ 0 → slot.new ≡ slot.old }
+    ensures { stop ≡ 1 → slot.new ≡ a }
+    ensures { stop ≡ 2 → slot.new ≡ b }
+    ensures { stop < 3 → (first.new ≡ 1) × (second.new ≡ 2) × (result ≡ 0) }
+    ensures {
+        3 ≤ stop → (slot.new ≡ last) × (first.new ≡ b)
+            × (second.new ≡ first.old) × (result ≡ second.old)
+    }
+{
+    let one = begin(slot, first, second);
+    if stop == 0 {
+        one.cancel();
+        return 0;
+    }
+    let two = one.advance(a);
+    if stop == 1 {
+        two.cancel();
+        return 0;
+    }
+    let three = two.advance(b);
+    if stop == 2 {
+        three.cancel();
+        return 0;
+    }
+    three.resume(last)
+}
+
+// A different client places the same callers in reverse order.
+pub fn swapped(slot: &mut u8, first: &mut u8, second: &mut u8, reply: u8) -> u8
+    effects {}
+    ensures { slot.new ≡ reply × second.new ≡ slot.old × first.new ≡ second.old × result ≡ first.old }
+{
+    begin(slot, second, first).resume(reply)
+}

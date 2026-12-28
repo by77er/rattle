@@ -1,0 +1,54 @@
+// SPDX-License-Identifier: Apache-2.0
+#![total]
+
+use effects::forward::{Advance, Cancel, Resume};
+
+pub struct Stop<'a> {
+    state: &'a mut u8,
+}
+
+pub fn enter(state: &mut u8) -> Stop<'_>
+    effects {}
+    ensures { result.state ≡ state }
+{
+    Stop { state }
+}
+
+impl<'a> Advance<u8> for Stop<'a> {
+    type Next = Stop<'a>;
+    ghost advances = {
+        λ it reply next. (next.state.old ≡ reply) × (next.state.new ≡ it.state.new)
+    };
+
+    fn advance(self, reply: u8) -> Stop<'a>
+        effects {}
+    {
+        let Stop { state } = self;
+        *state = reply;
+        Stop { state }
+    }
+}
+
+impl Resume<u8> for Stop<'_> {
+    type Answer = u8;
+    ghost resumes = { λ it reply answer. (it.state.new ≡ reply) × (answer ≡ it.state.old) };
+
+    fn resume(self, reply: u8) -> u8
+        effects {}
+    {
+        let Stop { state } = self;
+        let previous = *state;
+        *state = reply;
+        previous
+    }
+}
+
+impl<level m> Cancel<m> for Stop<'_> {
+    ghost cancelled = { λ it. Lift {0, m} (it.state.new ≡ it.state.old) };
+
+    fn cancel(self)
+        effects {}
+    {
+        let Stop { state: _ } = self;
+    }
+}

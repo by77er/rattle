@@ -1,0 +1,16 @@
+// SPDX-License-Identifier: Apache-2.0
+#![total]
+
+use effects::forward::Forward;
+use leaf::Stop;
+use middle::{Waiting, start, wrap};
+
+pub fn begin<'a>(slot: &'a mut u8, first: &'a mut u8, second: &'a mut u8)
+    -> Forward<Forward<Stop<'a>, Waiting<'a>>, Waiting<'a>>
+    effects {}
+    ensures { result.child.child.state ≡ slot }
+    ensures { result.child.waiting.state ≡ first × result.child.waiting.mark ≡ 1 }
+    ensures { result.waiting.state ≡ second × result.waiting.mark ≡ 2 }
+{
+    wrap(start(slot, first), second, 2)
+}

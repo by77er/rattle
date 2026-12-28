@@ -1,0 +1,49 @@
+// SPDX-License-Identifier: Apache-2.0
+#![total]
+
+use effects::forward::{Cancel, Forward, Resume, forward};
+use leaf::{Stop, enter};
+
+pub struct Waiting<'a> {
+    state: &'a mut u8,
+    mark: u8,
+}
+
+pub fn wrap<'a, K>(child: K, state: &'a mut u8, mark: u8) -> Forward<K, Waiting<'a>>
+    effects {}
+    ensures { result.child ≡ child × result.waiting.state ≡ state × result.waiting.mark ≡ mark }
+{
+    forward(child, Waiting { state, mark })
+}
+
+impl Resume<u8> for Waiting<'_> {
+    type Answer = u8;
+    ghost resumes = { λ it answer result. (it.state.new ≡ answer) × (result ≡ it.state.old) };
+
+    fn resume(self, answer: u8) -> u8
+        effects {}
+    {
+        let Waiting { state, mark: _ } = self;
+        let old = *state;
+        *state = answer;
+        old
+    }
+}
+
+impl<level m> Cancel<m> for Waiting<'_> {
+    ghost cancelled = { λ it. Lift {0, m} (it.state.new ≡ it.mark) };
+
+    fn cancel(self)
+        effects {}
+    {
+        let Waiting { state, mark } = self;
+        *state = mark;
+    }
+}
+
+pub fn start<'a>(slot: &'a mut u8, first: &'a mut u8) -> Forward<Stop<'a>, Waiting<'a>>
+    effects {}
+    ensures { result.child.state ≡ slot × result.waiting.state ≡ first × result.waiting.mark ≡ 1 }
+{
+    wrap(enter(slot), first, 1)
+}

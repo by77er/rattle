@@ -1,0 +1,54 @@
+// SPDX-License-Identifier: Apache-2.0
+#![targets("x86_64-linux")]
+
+use effects::forward::{Advance, Cancel, Resume, forward};
+use outer::begin;
+
+// A third caller may need IO only on the cancellation path.
+struct Notify {
+    fd: u32,
+}
+
+impl<level m> Cancel<m> for Notify {
+    ghost cancelled = { λ _. Unit {m} };
+
+    #[unconfined]
+    fn cancel(self)
+        effects { λ _ self. call_on "write" self.fd }
+    {
+        let Notify { fd } = self;
+        match std::io::write(fd, &[1u8]) {
+            Ok(_) => (),
+            Err(_) => (),
+        };
+    }
+}
+
+impl Resume<u8> for Notify {
+    type Answer = u8;
+    ghost resumes = { λ _ value answer. value ≡ answer };
+
+    fn resume(self, value: u8) -> u8
+        effects {}
+    {
+        let Notify { fd: _ } = self;
+        value
+    }
+}
+
+#[unconfined]
+pub fn notify(slot: &mut u8, first: &mut u8, second: &mut u8, reply: u8, stop: bool) -> u8
+    effects { λ _ slot first second reply stop. only_if (Lift (stop ≡ true)) (call_on "write" 2) }
+    ensures { slot.new ≡ reply }
+    ensures { stop ≡ true → (first.new ≡ 1) × (second.new ≡ 2) × (result ≡ 0) }
+    ensures { stop ≡ false → (first.new ≡ reply) × (second.new ≡ first.old) × (result ≡ second.old) }
+{
+    let pending = forward(begin(slot, first, second), Notify { fd: 2 });
+    let next = pending.advance(reply);
+    if stop {
+        next.cancel();
+        0
+    } else {
+        next.resume(reply)
+    }
+}
