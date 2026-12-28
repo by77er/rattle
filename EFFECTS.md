@@ -46,7 +46,7 @@ clean bootstrap and kernel checks in E24 outstanding. See the
 
 ## Next acceptance work
 
-1. Extend the E24 proof from typed direct expressions and the bounded coroutine comparison to the executable frontend, including captured fields. The direct prototype still relies on a separate lexical resolver before native checks.
+1. Generalize the E24 proofs from typed direct expressions, checked coroutine arms, the nested capture proof and the reservation client to the executable frontend. The direct prototype still relies on a separate lexical resolver before native checks.
 2. Run clean bootstrap, the optimized comparison, both independent kernels, regressions and library measurements on one adequately sized worker. Record the manual CI result before claiming release readiness.
 
 ## Scope of the checks
@@ -120,6 +120,10 @@ E22 distinguishes model results from executable policies. Input-dependent repeti
 | `5511601e8`, `a1c7f4150` | [Ordered replay](rattle/tests/native_effects/multishot/README.md) | Five sites resolve to shared or sequential access. Fourteen controls check captures, repeated calls and cleanup. A shared Cell demonstrates why this cannot justify independent replay. Only synchronous suffixes are replayed. |
 | `35a5d1e07` | [Reservation across two awaits](rattle/tests/native_effects/protocol/README.md) | The journal distinguishes refusal from an unknown outcome after approval. Native poll-boundary checks cover nine transitions. Loan, token, order, cleanup and cancellation mutations fail. |
 | `541652017`, `d401b85ba` | [Callback captures](rattle/tests/native_effects/scoped/aliases.rt) and [library permissions](docs/effect-design/evidence/composable/permissions.json) | Open positions and closed rows combine across generic calls. Binding a function before shadowing a handler preserves its original receiver. The independent service and async caller passed both checks and nine negative controls. |
+| `240959845`, `b066b9da2` | [Linked call proofs](rattle/compiler/cli/requests/Calls.antt.in) | Scoped native verdicts compare calls and argument locals to the linked program. Poll proofs rebuild the resume switch from the initial body. Swapping the receiver with a value in the certificate fails even with the original theorem and budget. |
+| `1eb667031` | [Reservation refinement](rattle/tests/native_effects/refinement/README.md) | The returned answer, resource and explicit request count follow from generated future contracts and the final destructor. Five negative controls. One producer, no general scheduler theorem. |
+| `4f1174eba` | [Quoted control proof](rattle/tests/native_effects/correspondence/proofs/Bridge.antt) | The application theorem checks the nested three-site request tree, spill sets, cleanup and provenance against quoted MIR. Sixteen comparator controls plus three false AnTT equations were rejected. |
+| `f4a42fd2b` | [Release validation](rattle/bootstrap/release.py) | Checks one revision, both kernels, stages, actual commands, tools and pins. The synthetic test accepted the reference fixture and rejected seventeen mutations. No release receipt yet. |
 | `7357be153` | [Manual workflow](.github/workflows/rattle.yml) | Fetch both library revisions by digest and compare reports within the run. Actionlint and both fetches passed locally. |
 | `cfaa0c0e2`, `813b5dd64` | [Receiver audit](rattle/compiler/cli/scoped/receivers.py) and [checkout](rattle/tests/native_effects/checkout/README.md) | Three substitutions pass projected MIR but fail the lexical check. AnTT checked eleven and twelve handler arguments in the two native checkout bundles. |
 | `70ea311b1` | [Capture comparison](rattle/tests/native_effects/correspondence/README.md) | Eight fields in four environments, wrapper cleanup and sixteen negative controls. The [trust audit](docs/effect-design/COMPOSABLE-VERIFICATION.md) covers kernel, logic, compiler and axiom changes. |
