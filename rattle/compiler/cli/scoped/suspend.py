@@ -1,0 +1,307 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
+"""Elaborate named, single-shot requests into typed, pinned coroutine slots.
+
+This front end accepts a flat set of free functions. It emits regular Rattle
+source. The output and any dependencies must be checked together by Rattle.
+"""
+from __future__ import annotations
+
+import argparse
+from dataclasses import dataclass, field
+import json
+from pathlib import Path
+import sys
+
+from lower import Diagnostic, NAME, Node, lex, path, signature, word
+
+
+@dataclass
+class Body:
+    # Each edge either requests an operation or calls a function's entire row.
+    calls: list[tuple[Node, Node, str]] = field(default_factory=list)
+    scopes: list[Scope] = field(default_factory=list)
+    row: set[str] = field(default_factory=set)
+
+
+@dataclass
+class Scope:
+    start: Node
+    body: Node
+    end: Node
+    arms: dict[str, tuple[str, str]]
+    inside: Body = field(default_factory=Body)
+
+
+@dataclass
+class Function:
+    keyword: Node
+    parameters: Node
+    body: Node
+    plan: Body = field(default_factory=Body)
+
+
+class Program:
+    def __init__(self, source, crate="app", deps=()):
+        self.source, self.crate = source, crate
+        self.effects = {}
+        self.external = {}
+        self.functions = {}
+        self.instances = {}
+        self.edits = []
+        self.index = 0
+        for dep in deps:
+            if dep.get("format") != "rattle-suspend-1":
+                raise Diagnostic("incompatible suspension summary")
+            prefix = dep["crate"] + "::"
+            if not NAME.fullmatch(dep["crate"]):
+                raise Diagnostic("expected a dependency crate name")
+            for op, types in dep["operations"].items():
+                if prefix + op in self.effects:
+                    raise Diagnostic(f"duplicate operation {prefix + op}")
+                self.effects[prefix + op] = tuple(types)
+            for fn, row in dep["rows"].items():
+                if prefix + fn in self.external:
+                    raise Diagnostic(f"duplicate function {prefix + fn}")
+                self.external[prefix + fn] = {name if "::" in name else prefix + name for name in row}
+
+        self.headers(lex(source))
+        for fn in self.functions.values():
+            self.scan(fn.plan, fn.body.kids)
+        while any(self.solve(fn.plan) for fn in self.functions.values()):
+            pass
+        for fn in self.functions.values():
+            for op in fn.plan.row:
+                if op not in self.effects:
+                    self.fail(fn.keyword, f"missing operation declaration for {op}")
+        if "main" in self.functions and self.functions["main"].plan.row:
+            self.fail(self.functions["main"].keyword,
+                      "unhandled suspension " + ", ".join(sorted(self.functions["main"].plan.row)))
+
+    def fail(self, node, message):
+        line = self.source.count("\n", 0, node.start) + 1
+        raise Diagnostic(f"{self.crate}:{line}: {message}")
+
+    def declaration(self, name, group):
+        methods = group.kids
+        i = 0
+        while i < len(methods):
+            if word(methods, i) != "fn" or word(methods, i + 2) != "(":
+                self.fail(methods[i], "expected an operation declaration")
+            key = name + "." + word(methods, i + 1)
+            if key in self.effects:
+                self.fail(methods[i], f"duplicate operation {key}")
+            args = methods[i + 2].kids
+            if args and (len(args) != 3 or word(args, 1) != ":"):
+                self.fail(methods[i], "use one named payload or no arguments")
+            payload = word(args, 2) if args else "()"
+            i += 3
+            reply = "()"
+            if word(methods, i) == "->":
+                reply = word(methods, i + 1)
+                i += 2
+            if word(methods, i) != ";" or not all(
+                value == "()" or NAME.fullmatch(value) for value in (payload, reply)
+            ):
+                self.fail(group, "expected simple payload and reply types without extra clauses")
+            self.effects[key] = (payload, reply)
+            i += 1
+
+    def headers(self, nodes):
+        i = 0
+        while i < len(nodes):
+            n = nodes[i]
+            if n.text == "suspend" and word(nodes, i+1) == "effect":
+                name = word(nodes, i+2)
+                if not NAME.fullmatch(name) or word(nodes, i+3) != "{":
+                    self.fail(n, "expected suspend effect Name { ... }")
+                if word(nodes, i-1) == "pub":
+                    self.fail(n, "suspend effects are exported by the operation summary")
+                self.declaration(name, nodes[i+3])
+                self.edits.append((n.start, nodes[i+3].end, ""))
+                i += 4
+            elif n.text == "fn" and NAME.fullmatch(word(nodes, i+1)):
+                name = nodes[i+1].text
+                if name in self.functions:
+                    self.fail(n, f"duplicate function {name}")
+                if word(nodes, i-1) == "async":
+                    self.fail(n, "this pass inserts async on functions with outstanding requests")
+                p, b = signature(nodes, i)
+                if nodes[b].text != "{":
+                    self.fail(n, "missing function body")
+                self.functions[name] = Function(n, nodes[p], nodes[b])
+                i = b + 1
+            else:
+                i += 1
+
+    def arms(self, group):
+        # Every clause uses the ordinary Option reply. The closure may inspect
+        # local state, but does not contain another suspension in this pass.
+        nodes, arms, i = group.kids, {}, 0
+        while i < len(nodes):
+            name, j = path(nodes, i)
+            key = name + "." + word(nodes, j+1)
+            if word(nodes, j) != "." or key not in self.effects:
+                self.fail(nodes[i], f"unknown operation {key}")
+            if key in arms:
+                self.fail(nodes[i], f"duplicate handler for {key}")
+            if word(nodes, j+2) != "(" or word(nodes, j+3) != "=>":
+                self.fail(nodes[i], "expected Effect.operation(argument) => reply")
+            args = nodes[j+2].kids
+            arity = 0 if self.effects[key][0] == "()" else 1
+            if len(args) != arity or (args and not NAME.fullmatch(args[0].text)):
+                self.fail(nodes[j+2], f"expected {arity} parameter(s) for {key}")
+            start = end = j + 4
+            while end < len(nodes) and nodes[end].text != ",":
+                end += 1
+            if start == end:
+                self.fail(nodes[i], "missing handler body")
+            arms[key] = (args[0].text if args else "_",
+                         self.source[nodes[start].start:nodes[end-1].end])
+            i = end + 1
+        if not arms:
+            self.fail(group, "missing handler clause")
+        return arms
+
+    def scan(self, body, nodes, in_scope=False):
+        i = 0
+        while i < len(nodes):
+            n = nodes[i]
+            if n.text == "handle" and word(nodes, i+1) == "{":
+                if word(nodes, i+2) != "with" or word(nodes, i+3) != "{":
+                    self.fail(n, "missing with block")
+                scope = Scope(n, nodes[i+1], nodes[i+3], self.arms(nodes[i+3]))
+                body.scopes.append(scope)
+                self.scan(scope.inside, scope.body.kids, True)
+                i += 4
+                continue
+            if in_scope and n.text in ("return", "break", "continue", "?"):
+                self.fail(n, "control flow across a suspension boundary is unsupported")
+            if n.text == "perform":
+                name, j = path(nodes, i+1)
+                key = name + "." + word(nodes, j+1)
+                if word(nodes, j) != "." or word(nodes, j+2) != "(" or key not in self.effects:
+                    self.fail(n, f"unknown request {key}")
+                args = nodes[j+2]
+                if bool(args.kids) != (self.effects[key][0] != "()"):
+                    self.fail(n, f"incorrect payload for {key}")
+                body.calls.append((n, args, key))
+                i = j + 2
+                continue
+            if NAME.fullmatch(n.text) and word(nodes, i-1) not in (".", "::"):
+                name, j = path(nodes, i)
+                if name in self.functions or name in self.external:
+                    if word(nodes, j) == "(":
+                        body.calls.append((n, nodes[j], name))
+                    elif word(nodes, j) == "::":
+                        self.fail(n, "unsupported explicit generic invocation")
+            if n.kids:
+                self.scan(body, n.kids, in_scope)
+            i += 1
+
+    def needs(self, name):
+        if name in self.effects:
+            return {name}
+        if name in self.functions:
+            return self.functions[name].plan.row
+        return self.external[name]
+
+    def solve(self, body):
+        before = len(body.row)
+        for _, _, target in body.calls:
+            body.row.update(self.needs(target))
+        changed = False
+        for scope in body.scopes:
+            changed |= self.solve(scope.inside)
+            body.row.update(scope.inside.row - scope.arms.keys())
+        return changed or len(body.row) != before
+
+    def elaborate(self, plan, bindings):
+        for n, args, target in plan.calls:
+            if target in self.effects:
+                self.edits.append((n.start, args.start + 1, bindings[target] + ".request("))
+                extra = "" if args.kids else "()"
+            elif self.needs(target):
+                comma = ", " if args.kids and args.kids[-1].text != "," else ""
+                extra = comma + ", ".join(bindings[k] for k in sorted(self.needs(target)))
+            else:
+                continue
+            self.edits.append((args.end - 1, args.end, extra + ").await"))
+
+        for scope in plan.scopes:
+            env = dict(bindings)
+            pre, post = [], []
+            for key, (name, expr) in scope.arms.items():
+                if key not in scope.inside.row:
+                    self.fail(scope.start, f"no request for {key} in handled block")
+                self.index += 1
+                var = f"rattle_scope_{self.index}"
+                q, r = self.effects[key]
+                pre.extend([f"let mut {var} = resumable::Channel::<{q}, {r}>::new(); ",
+                            f"let (mut {var}_port, {var}_handler) = {var}.split(); ",
+                            f"let {var}_borrow = &mut {var}_port; "])
+                env[key] = var + "_borrow"
+                post.append(f"let {var}_future = {var}_handler.handle(")
+                post.append(f", |{name}: {q}| -> Option<{r}> {{ {expr} }}); ")
+            self.elaborate(scope.inside, env)
+            child = "rattle_scope_body"
+            end = ["}; "]
+            for i in range(0, len(post), 2):
+                end.append(post[i] + child + post[i+1])
+                child = post[i].split()[1]
+            if scope.inside.row - scope.arms.keys():
+                end.append(f"{child}.await }}")
+            else:
+                end.append(f"resumable::run({child}) }}")
+            self.edits.extend([
+                (scope.start.start, scope.body.start + 1,
+                 "{ " + "".join(pre) + "let rattle_scope_body = async {"),
+                (scope.body.end - 1, scope.end.end, "".join(end)),
+            ])
+
+    def emit(self):
+        for fn in self.functions.values():
+            env = {op: f"rattle_scope_arg{i}" for i, op in enumerate(sorted(fn.plan.row))}
+            if env:
+                self.edits.append((fn.keyword.start, fn.keyword.start, "async "))
+                args = [f"{v}: &mut resumable::Port<'_, {self.effects[k][0]}, {self.effects[k][1]}>"
+                        for k, v in env.items()]
+                sep = ", " if fn.parameters.kids and fn.parameters.kids[-1].text != "," else ""
+                end = fn.parameters.end-1
+                self.edits.append((end, end, sep + ", ".join(args)))
+            self.elaborate(fn.plan, env)
+        parts, last = [], 0
+        for a, b, text in sorted(self.edits):
+            if a < last:
+                raise Diagnostic("overlapping suspension sites")
+            parts.extend([self.source[last:a], text])
+            last = b
+        return "".join(parts) + self.source[last:]
+
+    def summary(self):
+        return {"format": "rattle-suspend-1", "crate": self.crate,
+                "operations": {k: v for k, v in self.effects.items() if "::" not in k},
+                "rows": {k: sorted(fn.plan.row) for k, fn in self.functions.items()}}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("input", type=Path)
+    parser.add_argument("-o", "--output", type=Path, required=True)
+    parser.add_argument("--crate", default="app")
+    parser.add_argument("--summary", type=Path)
+    parser.add_argument("--dep", type=Path, action="append", default=[])
+    args = parser.parse_args()
+    try:
+        program = Program(args.input.read_text(), args.crate,
+                          [json.loads(p.read_text()) for p in args.dep])
+        code = program.emit()
+        if args.summary:
+            args.summary.write_text(json.dumps(program.summary(), indent=2, sort_keys=True) + "\n")
+        args.output.write_text(code)
+    except (Diagnostic, OSError, KeyError, json.JSONDecodeError) as e:
+        sys.exit(f"error: {e}")
+
+
+if __name__ == "__main__":
+    main()

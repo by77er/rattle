@@ -1,0 +1,25 @@
+// SPDX-License-Identifier: Apache-2.0
+
+use resumable::Port;
+
+pub async fn read(input: &mut Port<'_, u8, u8>, key: u8) -> u8 {
+    input.request(key).await
+}
+
+pub async fn parse(input: &mut Port<'_, u8, u8>, gate: &mut Port<'_, bool, bool>, slot: &mut u8) -> u16
+    ensures { result ≤ 510 }
+    ensures { slot.new ≤ result }
+    canceled { slot.new ≡ slot.old }
+{
+    let first = read(input, *slot).await;
+    let accepted = gate.request(first != 0).await;
+    let second = read(input, first).await;
+    *slot = second;
+    if accepted { first as u16 + second as u16 } else { second as u16 }
+}
+
+pub async fn increment(input: &mut Port<'_, u8, u8>, key: u8) -> u16
+    ensures { 0 < result × result ≤ 256 }
+{
+    read(input, key).await as u16 + 1
+}

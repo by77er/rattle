@@ -1,0 +1,50 @@
+// SPDX-License-Identifier: Apache-2.0
+suspend effect Sequence {
+    fn next(previous: u8) -> u8;
+}
+suspend effect Gate {
+    fn enter(count: u8) -> bool;
+}
+
+fn next(last: u8) -> u8 {
+    perform Sequence.next(last)
+}
+
+fn combine(slot: &mut u8) -> u16
+    ensures { result ≤ 510 }
+    canceled { slot.new ≡ slot.old }
+{
+    let first = next(*slot);
+    let admitted = perform Gate.enter(first);
+    let second = next(first);
+    *slot = second;
+    if admitted { first as u16 + second as u16 } else { 0 }
+}
+
+fn test(stop: bool) -> (Option<Option<u16>>, u8, u8) {
+    let mut slot = 7;
+    let mut count = 0u8;
+    let result = handle {
+        handle { combine(&mut slot) } with {
+            Gate.enter(n) => if stop { None } else { Some(n != 0) },
+        }
+    } with {
+        Sequence.next(key) => {
+            count = count.saturating_add(1);
+            Some(if key == 7 { 40 } else if key == 40 { 2 } else { 0 })
+        },
+    };
+    (result, slot, count)
+}
+
+fn main() -> u8 {
+    match test(false) {
+        (Some(Some(42)), 2, 2) => (),
+        _ => return 1,
+    }
+    match test(true) {
+        (Some(None), 7, 1) => (),
+        _ => return 2,
+    }
+    0
+}

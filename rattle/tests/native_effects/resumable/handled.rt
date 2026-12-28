@@ -1,0 +1,10 @@
+// SPDX-License-Identifier: Apache-2.0
+fn main() -> u8 {
+    let result = handle { input::parse() } with {
+        input::Input.read() => Some(41),
+    };
+    match result {
+        Some(42) => 0,
+        _ => 1,
+    }
+}

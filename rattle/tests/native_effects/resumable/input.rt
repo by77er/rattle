@@ -1,0 +1,14 @@
+// SPDX-License-Identifier: Apache-2.0
+suspend effect Input {
+    fn read() -> u8;
+}
+
+fn read() -> u8 {
+    perform Input.read()
+}
+
+pub fn parse() -> u16
+    ensures { 0 < result × result ≤ 256 }
+{
+    read() as u16 + 1
+}

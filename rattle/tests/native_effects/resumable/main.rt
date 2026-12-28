@@ -1,0 +1,65 @@
+// SPDX-License-Identifier: Apache-2.0
+
+use core::future::Future;
+use core::task::{Context, Poll, Waker};
+use producer::{parse, increment};
+use resumable::Channel;
+
+// Each request makes this child pending. No unrelated waits in these tests.
+fn run<F: Future + Drop>(mut future: F, mut polls: u8) -> Option<F::Output> {
+    let mut context = Context::from_waker(Waker::noop());
+    while polls > 0 {
+        if let Poll::Ready(answer) = F::poll(&pin mut future, &mut context) {
+            return Some(answer);
+        }
+        polls -= 1;
+    }
+    None
+}
+
+fn parsed(stop: bool, polls: u8) -> (Option<Option<Option<u16>>>, u8, u8) {
+    let mut input = Channel::<u8, u8>::new();
+    let mut flag = Channel::<bool, bool>::new();
+    let (mut bytes, supply) = input.split();
+    let (mut gate, decide) = flag.split();
+    let mut slot = 7;
+    let mut count = 0u8;
+    let computation = parse(&mut bytes, &mut gate, &mut slot);
+    let filtered = decide.handle(computation, |b: bool| -> Option<bool> {
+        if stop { None } else { Some(b) }
+    });
+    let complete = supply.handle(filtered, |key: u8| -> Option<u8> {
+        count = count.saturating_add(1);
+        Some(if key == 7 { 40 } else if key == 40 { 2 } else { 0 })
+    });
+    let result = run(complete, polls);
+    (result, slot, count)
+}
+
+fn main() -> u8 {
+    let mut channel = Channel::<u8, u8>::new();
+    let (mut input, handler) = channel.split();
+    let computation = increment(&mut input, 0);
+    match run(handler.handle(computation, |_key: u8| -> Option<u8> { Some(41) }), 2) {
+        Some(Some(42)) => (),
+        _ => return 1,
+    }
+
+    match parsed(false, 4) {
+        (Some(Some(Some(42))), 2, 2) => (),
+        _ => return 2,
+    }
+    match parsed(true, 2) {
+        (Some(Some(None)), 7, 1) => (),
+        _ => return 3,
+    }
+    match parsed(false, 3) {
+        (None, 7, 2) => (),
+        _ => return 4,
+    }
+    match parsed(false, 0) {
+        (None, 7, 0) => (),
+        _ => return 5,
+    }
+    0
+}
