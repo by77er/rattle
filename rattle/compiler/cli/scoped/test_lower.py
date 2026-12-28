@@ -64,6 +64,13 @@ class ScopeTests(unittest.TestCase):
         with self.assertRaisesRegex(Diagnostic, 'unhandled Replica'):
             Program(src.replace('Replica => &b,', ''), 'app', [dep.summary()])
 
+    def test_forward_arm_in_combined_driver(self):
+        from combined import Program as Combined
+        src = (CASES.parent/'resumable/forward.rt').read_text()
+        app = Combined(src)
+        self.assertNotIn('forward Lookup.get', app.emit())
+        self.assertFalse(app.summary()['direct']['rows']['cached'])
+
     def test_mutable(self):
         src = (CASES/'instances.rt').read_text()
         p = Program(src)

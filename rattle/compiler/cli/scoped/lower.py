@@ -419,7 +419,9 @@ class Program:
                     self.fail(n,'expected handlers')
                 block, handlers = nodes[i+1], nodes[i+3]
                 if self.mixed and handlers.kids:
-                    head,j = path(handlers.kids,0)
+                    start = int(word(handlers.kids,0) == 'forward' and
+                                bool(NAME.fullmatch(word(handlers.kids,1))))
+                    head,j = path(handlers.kids,start)
                     if word(handlers.kids,j) == '.' or head in ('return','cancel'):
                         # Direct requests in a suspending scope and in its arms
                         # reference the enclosing direct-handler environment.
