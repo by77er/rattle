@@ -1,0 +1,26 @@
+// SPDX-License-Identifier: Apache-2.0
+effect Clock {
+    fn now() -> u8;
+}
+
+#[derive(Clone, Copy)]
+struct Fixed { value: u8 }
+
+handler Clock for Fixed {
+    fn now(&self) -> u8 { self.value }
+}
+
+fn read() -> u8 { perform Clock.now() }
+
+fn expired(deadline: u8) -> bool {
+    read() > deadline
+}
+
+fn main() -> u8 {
+    handle {
+        if !expired(10) { return 1; }
+        let hidden = handle { expired(10) } with { Clock => Fixed { value: 5 } };
+        if hidden { return 2; }
+        if expired(10) { 0 } else { 3 }
+    } with { Clock => Fixed { value: 20 } }
+}

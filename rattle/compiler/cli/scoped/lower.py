@@ -1,0 +1,393 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
+"""Opt-in elaboration of scoped effects into Rattle's checked generic calls."""
+from __future__ import annotations
+
+import argparse
+from dataclasses import dataclass, field
+import json
+from pathlib import Path
+import re
+import sys
+
+
+class Diagnostic(ValueError):
+    pass
+
+
+# All edits use original spans. Trivia is skipped for matching but retained in output.
+TOKEN = re.compile(r'''//[^\n]*|/\*|\s+|(?:br|r)(?P<hash>\#*)".*?"(?P=hash)
+    |b?"(?:\\.|[^"\\])*"|b?'(?:\\.|[^'\\\n])'|'\w+|\w+|::|=>|->|.''', re.S | re.X)
+NAME = re.compile(r'[A-Za-z_]\w*')
+CLOSE = {'(': ')', '[': ']', '{': '}'}
+CONTRACT = {'ensures','requires','always','spec','effects','total_if','panics_only_if','canceled','ghost'}
+
+
+@dataclass
+class Node:
+    text: str
+    start: int
+    end: int
+    kids: list[Node] = field(default_factory=list)
+
+
+def lex(source):
+    root = Node('', 0, len(source))
+    stack = [root]
+    i = 0
+    while i < len(source):
+        match = TOKEN.match(source, i)
+        token = match[0]
+        begin, i = i, match.end()
+        if token.isspace() or token.startswith('//'):
+            continue
+        if token == '/*':
+            depth = 1
+            while depth:
+                more = re.search(r'/\*|\*/', source[i:])
+                if more is None:
+                    raise Diagnostic('unterminated comment')
+                depth += 1 if more[0] == '/*' else -1
+                i += more.end()
+            continue
+        if token in CLOSE.values():
+            if len(stack) == 1 or token != CLOSE[stack[-1].text]:
+                raise Diagnostic(f'unbalanced {token} at offset {begin}')
+            stack.pop().end = i
+            continue
+        if token == '"' or token.startswith('RattleScope') or token.startswith('rattle_scope_'):
+            raise Diagnostic(f'invalid or reserved token {token} at offset {begin}')
+        node = Node(token, begin, i)
+        stack[-1].kids.append(node)
+        if token in CLOSE:
+            stack.append(node)
+    if len(stack) != 1:
+        raise Diagnostic('unclosed group')
+    return root.kids
+
+
+def word(nodes, i):
+    return nodes[i].text if 0 <= i < len(nodes) else ''
+
+
+def path(nodes, i):
+    if not NAME.fullmatch(word(nodes, i)):
+        raise Diagnostic('expected an effect or function path')
+    j = i + 1
+    while word(nodes, j) == '::' and NAME.fullmatch(word(nodes, j+1)):
+        j += 2
+    return ''.join(n.text for n in nodes[i:j]), j
+
+
+def signature(nodes, i):
+    """Indices of parameter list and body, skipping generics and proof clauses."""
+    j = i + 2
+    if word(nodes, j) == '<':
+        depth = 1
+        while depth:
+            j += 1
+            token = word(nodes, j)
+            if not token:
+                raise Diagnostic('unterminated generic parameter list')
+            depth += (token == '<') - (token == '>')
+        j += 1
+    if word(nodes, j) != '(':
+        raise Diagnostic(f'expected parameters on {word(nodes, i+1)}')
+    k = j + 1
+    while k < len(nodes):
+        if nodes[k].text in CONTRACT:
+            while k < len(nodes) and nodes[k].text not in ('{',';'):
+                k += 1
+        elif nodes[k].text in ('{',';'):
+            return j, k
+        k += 1
+    raise Diagnostic(f'missing body on {word(nodes, i+1)}')
+
+
+@dataclass(frozen=True)
+class Binding:
+    var: str
+    mutable: bool
+
+
+@dataclass
+class Site:
+    node: Node
+    args: Node
+    target: str
+    env: dict[str, Binding]
+    operation: str = ''
+
+
+@dataclass
+class Function:
+    name: str
+    params: Node
+    body: Node
+    generic: int | None
+    sites: list[Site] = field(default_factory=list)
+    row: dict[str, bool] = field(default_factory=dict)
+
+
+class Program:
+    def __init__(self, source, crate='app', dependencies=()):
+        self.source = source
+        self.crate = crate
+        self.nodes = lex(source)
+        self.edits = {}
+        self.functions = {}
+        self.effects = {}
+        self.external = {}
+        self.instances = {}
+        self.counter = 0
+        for summary in dependencies:
+            prefix = summary['crate'] + '::'
+            for name, ops in summary['effects'].items():
+                self.effects[prefix + name] = ops
+            for name, row in summary['rows'].items():
+                self.external[prefix + name] = {
+                    (prefix + e if '::' not in e else e): m for e,m in row.items()
+                }
+        self.headers()
+        for f in self.functions.values():
+            self.scan(f, f.body.kids, {})
+        self.solve()
+
+    def fail(self, node, message):
+        line = self.source.count('\n', 0, node.start) + 1
+        raise Diagnostic(f'{self.crate}:{line}: {message}')
+
+    def edit(self, a, b, text):
+        if a in self.edits:
+            raise Diagnostic(f'overlapping elaboration at {a}')
+        self.edits[a] = (b, text)
+
+    def headers(self):
+        nodes = self.nodes
+        i = 0
+        while i < len(nodes):
+            tok = nodes[i].text
+            name = word(nodes, i+1)
+            if tok == 'fn' and NAME.fullmatch(name):
+                p,b = signature(nodes,i)
+                if name in self.functions:
+                    self.fail(nodes[i], f'duplicate function {name}')
+                self.functions[name] = Function(name,nodes[p],nodes[b],
+                    nodes[p-1].start if p != i+2 else None)
+                i = b
+            elif tok in ('effect','handler') and NAME.fullmatch(name):
+                b = i+2
+                while b < len(nodes) and nodes[b].text != '{':
+                    b += 1
+                if b == len(nodes):
+                    self.fail(nodes[i], 'expected declaration body')
+                methods = nodes[b].kids
+                ops = {}
+                j = 0
+                while j < len(methods):
+                    if methods[j].text != 'fn':
+                        j += 1
+                        continue
+                    op = word(methods,j+1)
+                    p,end = signature(methods,j)
+                    args = methods[p]
+                    if word(args.kids,0) != '&' or word(args.kids,1) not in ('mut','self'):
+                        self.edit(args.start,args.start+1,'(&self' + (', ' if args.kids else ''))
+                        ops[op] = False
+                    else:
+                        ops[op] = word(args.kids,1) == 'mut'
+                    j = end+1
+                if tok == 'effect':
+                    if name in self.effects:
+                        self.fail(nodes[i], f'duplicate effect {name}')
+                    self.effects[name] = ops
+                i = b
+            elif tok == 'instance' and NAME.fullmatch(name) and word(nodes,i+2) == ':':
+                typ, end = path(nodes,i+3)
+                if word(nodes,end) != ';' or name in self.instances:
+                    self.fail(nodes[i], 'invalid effect instance')
+                self.instances[name] = typ
+                self.edit(nodes[i].start,nodes[end].end,'')
+                i = end
+            i += 1
+        for name,typ in self.instances.items():
+            if typ not in self.effects or name in self.effects:
+                raise Diagnostic(f'invalid instance {name} of {typ}')
+
+    def bind(self, f, group, env):
+        scope = env.copy()
+        bindings = []
+        nodes = group.kids
+        i = 0
+        while i < len(nodes):
+            name, j = path(nodes,i)
+            if self.instances.get(name,name) not in self.effects:
+                self.fail(nodes[i],f'unknown effect {name}')
+            if name in scope and scope[name] != env.get(name):
+                self.fail(nodes[i],f'duplicate handler for {name}')
+            if word(nodes,j) != '=>':
+                self.fail(nodes[i], 'expected =>')
+            j += 1
+            end = j
+            while end < len(nodes) and nodes[end].text != ',':
+                end += 1
+            if end == j:
+                self.fail(nodes[i], 'missing handler expression')
+            self.counter += 1
+            var = f'rattle_scope_{self.counter}'
+            expr = self.source[nodes[j].start:nodes[end-1].end]
+            if any(n.text in ('perform','handle') for n in nodes[j:end]):
+                self.fail(nodes[j],'bind an effectful handler initializer before the block')
+            # Installation evaluates each handler exactly once. A borrowed handler
+            # remains borrowed for as long as the checked body needs it.
+            borrowed = word(nodes,j) == '&'
+            mut = word(nodes,j+1) == 'mut' if borrowed else word(nodes,j) == 'mut'
+            if not borrowed:
+                if mut:
+                    expr = expr[len('mut'):]
+                expr = ('&mut ' if mut else '&') + '(' + expr + ')'
+            bindings.append(f'let {var} = {expr}; ')
+            scope[name] = Binding(var,mut)
+            i = end+1
+        return scope, ''.join(bindings)
+
+    def scan(self, f, nodes, env):
+        i = 0
+        while i < len(nodes):
+            n = nodes[i]
+            if n.text == 'handle' and word(nodes,i+1) == '{' and word(nodes,i+2) == 'with':
+                if word(nodes,i+3) != '{':
+                    self.fail(n,'expected handlers')
+                block, handlers = nodes[i+1], nodes[i+3]
+                child, intro = self.bind(f, handlers, env)
+                self.edit(n.start,block.start+1,'{ '+intro+'{')
+                self.edit(block.end-1,handlers.end,'} }')
+                self.scan(f,block.kids,child)
+                i += 4
+                continue
+            if n.text == 'perform' and NAME.fullmatch(word(nodes,i+1)):
+                name,j = path(nodes,i+1)
+                typ = self.instances.get(name,name)
+                if typ in self.effects:
+                    op = word(nodes,j+1)
+                    if word(nodes,j) != '.' or word(nodes,j+2) != '(' or op not in self.effects[typ]:
+                        self.fail(n,f'unknown operation {name}.{op}')
+                    f.sites.append(Site(n,nodes[j+2],name,env,op))
+                    i = j+2
+                    continue
+            if NAME.fullmatch(n.text) and word(nodes,i-1) not in ('.','::'):
+                name,j = path(nodes,i)
+                if name in self.functions or name in self.external:
+                    if word(nodes,j) == '(':
+                        f.sites.append(Site(n,nodes[j],name,env))
+                    elif word(nodes,j) == '::':
+                        self.fail(n,'explicit generic arguments on scoped calls are unsupported')
+            if n.kids:
+                self.scan(f,n.kids,env)
+            i += 1
+
+    def needs(self, site):
+        if site.operation:
+            key = site.target
+            return {key:self.effects[self.instances.get(key,key)][site.operation]}
+        if site.target in self.functions:
+            return self.functions[site.target].row
+        return self.external[site.target]
+
+    def solve(self):
+        # Positive equations over a finite lattice: absent < shared < exclusive.
+        # Scopes subtract a constant set. Cycles therefore reach a least fixed point.
+        changed = True
+        why = {}
+        while changed:
+            changed = False
+            for f in self.functions.values():
+                for site in f.sites:
+                    for key,mut in list(self.needs(site).items()):
+                        if key in site.env:
+                            if mut and not site.env[key].mutable:
+                                self.fail(site.node,f'{key} needs an exclusive handler')
+                        elif key not in f.row or (mut and not f.row[key]):
+                            if key not in f.row:
+                                why[f.name,key] = site.target if not site.operation else f'{key}.{site.operation}'
+                            f.row[key] = mut
+                            changed = True
+        if 'main' in self.functions and self.functions['main'].row:
+            key = sorted(self.functions['main'].row)[0]
+            chain = ['main']
+            while (chain[-1],key) in why:
+                chain.append(why[chain[-1],key])
+            self.fail(self.functions['main'].body, f'unhandled {key} via ' + ' -> '.join(chain))
+
+    def summary(self):
+        return dict(crate=self.crate, effects={n:v for n,v in self.effects.items() if '::' not in n},
+                    rows={n:f.row for n,f in self.functions.items()},
+                    requests=[dict(function=f.name,instance=s.target,operation=s.operation,
+                                    offset=s.node.start) for f in self.functions.values()
+                              for s in f.sites if s.operation])
+
+    def emit(self):
+        edits = dict(self.edits)
+        for f in self.functions.values():
+            env = {}
+            types,params = [],[]
+            for idx,key in enumerate(sorted(f.row)):
+                var = f'rattle_scope_arg{idx}'
+                typ = self.instances.get(key,key)
+                types.append(f'RattleScope{idx}: {typ}')
+                env[key] = Binding(var,f.row[key])
+                borrow = '&mut ' if f.row[key] else '&'
+                params.append(f'{var}: {borrow}RattleScope{idx}')
+            if types:
+                args = ', '.join(types)
+                if f.generic is None:
+                    edits[f.params.start] = (f.params.start+1, '<'+args+'>(')
+                else:
+                    sep = '' if self.source[:f.generic].rstrip().endswith((',', '<')) else ', '
+                    edits[f.generic] = (f.generic,sep+args)
+                end = f.params.end-1
+                sep = ', ' if f.params.kids and f.params.kids[-1].text != ',' else ''
+                edits[end] = (end,sep+', '.join(params))
+            for site in f.sites:
+                bindings = env | site.env
+                if site.operation:
+                    key = site.target
+                    typ = self.instances.get(key,key)
+                    ref = bindings[key].var
+                    sep = ', ' if site.args.kids else ''
+                    edits[site.node.start] = (site.args.start+1, f'{typ}::{site.operation}({ref}{sep}')
+                elif self.needs(site):
+                    end = site.args.end-1
+                    sep = ', ' if site.args.kids and site.args.kids[-1].text != ',' else ''
+                    refs = [bindings[k].var for k in sorted(self.needs(site))]
+                    edits[end] = (end,sep+', '.join(refs))
+        output = []
+        pos = 0
+        for start,(end,text) in sorted(edits.items()):
+            if start < pos:
+                raise Diagnostic('overlapping scopes')
+            output.extend((self.source[pos:start],text))
+            pos = end
+        return ''.join(output)+self.source[pos:]
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('input',type=Path)
+    parser.add_argument('-o','--output',type=Path,required=True)
+    parser.add_argument('--crate',default='app')
+    parser.add_argument('--summary',type=Path)
+    parser.add_argument('--dep',action='append',type=Path,default=[])
+    args = parser.parse_args()
+    try:
+        program = Program(args.input.read_text(),args.crate,[json.loads(x.read_text()) for x in args.dep])
+        code = program.emit()
+        if args.summary:
+            args.summary.write_text(json.dumps(program.summary(),indent=2,sort_keys=True)+'\n')
+        args.output.write_text(code)
+    except (Diagnostic,OSError,KeyError) as error:
+        sys.exit(f'error: {error}')
+
+
+if __name__ == '__main__':
+    main()
