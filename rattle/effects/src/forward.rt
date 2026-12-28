@@ -1,0 +1,98 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! Explicit suspension across callers. Each transition consumes its source.
+//! Only the final reply runs the waiting caller's return action.
+
+/// A reply that leads to another suspension.
+pub trait Advance<R> {
+    type Next;
+    ghost advances: { Self → R → Self-Next → Type 0 };
+
+    fn advance(self, reply: R) -> Self::Next
+        ensures { advances self reply result };
+}
+
+/// A final reply or the return action of a waiting caller.
+pub trait Resume<R> {
+    type Answer;
+    ghost resumes: { Self → R → Self-Answer → Type 0 };
+
+    fn resume(self, reply: R) -> Self::Answer
+        ensures { resumes self reply result };
+}
+
+/// Cancellation has its own contract. It cannot assume normal return.
+pub trait Cancel {
+    ghost cancelled: { Self → Type 0 };
+
+    fn cancel(self)
+        ensures { cancelled self };
+}
+
+/// Keep a waiting caller with its child, without granting Drop or Copy.
+pub struct Forward<K, G> {
+    child: K,
+    waiting: G,
+}
+
+pub fn forward<K, G>(child: K, waiting: G) -> Forward<K, G>
+    ensures { result.child ≡ child × result.waiting ≡ waiting }
+{
+    Forward { child, waiting }
+}
+
+impl<R, K: Advance<R>, G> Advance<R> for Forward<K, G> {
+    type Next = Forward<K::Next, G>;
+    ghost advances = {
+        λ it reply next.
+            K-Advance.advances it.child reply next.child × (next.waiting ≡ it.waiting)
+    };
+
+    fn advance(self, reply: R) -> Self::Next
+        effects { λ this-call self reply. K-Advance.advance-allows this-call self.child reply }
+    {
+        let Forward { child, waiting } = self;
+        forward(child.advance(reply), waiting)
+    }
+}
+
+// Give the internal answer as the witness here. It is unavailable in
+// the outer signature, which can still name the waiting caller.
+fn after<R, G: Resume<R>>(waiting: G, value: R) -> G::Answer
+    effects { λ this-call waiting value. at_some _ (G-Resume.resume-allows this-call waiting) }
+    ensures { G-Resume.resumes waiting value result }
+{
+    waiting.resume(value)
+}
+
+impl<R, K: Resume<R>, G: Resume<K::Answer>> Resume<R> for Forward<K, G> {
+    type Answer = G::Answer;
+    ghost resumes = {
+        λ self reply answer.
+            (middle : _) × K-Resume.resumes self.child reply middle × G-Resume.resumes self.waiting middle answer
+    };
+
+    fn resume(self, reply: R) -> Self::Answer
+        effects {
+            λ this-call self reply.
+                (K-Resume.resume-allows this-call self.child reply) ∪
+                (at_some _ (G-Resume.resume-allows this-call self.waiting))
+        }
+    {
+        let Forward { child, waiting } = self;
+        let middle = child.resume(reply);
+        after(waiting, middle)
+    }
+}
+
+impl<K: Cancel, G: Cancel> Cancel for Forward<K, G> {
+    ghost cancelled = { λ it. K-Cancel.cancelled it.child × G-Cancel.cancelled it.waiting };
+
+    fn cancel(self)
+        effects { λ this-call self. (K-Cancel.cancel-allows this-call self.child) ∪ (G-Cancel.cancel-allows this-call self.waiting) }
+    {
+        let Forward { child, waiting } = self;
+        child.cancel();
+        waiting.cancel();
+    }
+}

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
+#![total]
 //! Delimited requests using the compiler's closure capture and borrow checking.
 //! The operation accepts a continuation as its final argument. Quantifying over
 //! K: FnOnce without Copy or Drop requires consumption on normal return.
@@ -11,3 +12,5 @@ macro_rules! handle {
         $h.$op($($arg,)* move |$name: $ty| { $($rest)* })
     };
 }
+
+pub mod forward;
