@@ -1,0 +1,17 @@
+# Dissent · Keep A as the default
+
+Use direct calls, explicit public contracts and ordinary AnTT lemmas. Keep the fork's optional request proofs where their meter fits. The [study](METHOD.md) has shown several reasons to ask for stronger theorems. It has yet to show that generating and exporting a new class of summaries is the cheapest way to obtain them.
+
+## What the evidence buys
+
+* The [constructor comparison](compiler.md#a-current-regression-changes-the-priority) favors writing two empty allowances. A consumer can rely on that promise across changes to inference. The failure concerns the inferred permission available to a client. It says nothing about a destructor actually running. Even a successful fix for complete moves would measure permission inference. The [historical reduction](proofs.md#3-thenpoll-disposal-and-where-a-right-lives) also bundles separate hand refactors. Neither measures the cost of a lifetime proof.
+* Count only work unique to B. A library can already package a hand-proved lemma or implement explicit waiting states. The clock and callback calculations assume the hard premises, including which receivers share a provider and whether the second call still satisfies its bound. Who supplies and maintains those premises after a wrapper changes? The finite examples establish arithmetic and trace distinctions. They give no estimate of how often a client needs a stronger claim or how often inference discharges it.
+* A has real costs. A silent duplicate dispatch can preserve every value contract. Proving its absence may require a handwritten machine proof, and today's companion check can accept a valid theorem about the wrong policy. Until someone independently checks the expected statement against the build, report that limitation. If automated policy enforcement is mandatory, A alone has a gap. Closing that gap and inferring reusable summaries are separate investments.
+
+## Experiment that could reverse the decision
+
+Start from the [three-crate silent operation](../../rattle/compiler/cli/requests/tests/boundaries.sh). Freeze one proposition across variants, bounding the selected method by two on every finite linked execution prefix from executable entry across all threads, including handler interiors. Keep native safety checks. Compare A with reviewed theorem statements, then add only independent checking of the requested proposition, then add B's exported summaries. Record the manual review dependency in A. Compare the last two variants to isolate reuse.
+
+Change a private helper without changing its cost, then insert a reachable third silent call. Separately substitute a valid proof of three and replay a stale dependency. Run clean and incremental builds for one client and ten distinct clients. Require valid edits to pass and unsafe or mismatched submissions to block publication. Record unsupported cases separately from demonstrated violations. Count initial and maintenance hours, including review, policy files, lemmas, failed searches and downstream edits. Report build times and which proofs were rechecked.
+
+Choose reusable summaries for this workload if they preserve those checks and reduce total maintenance effort across repeated edits enough to repay setup. If independent statement checking captures the safety gain and reuse saves little, keep explicit contracts and address that narrow verification gap. This experiment is proposed, with no measured outcome yet.

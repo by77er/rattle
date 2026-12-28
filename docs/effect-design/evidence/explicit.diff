@@ -1,0 +1,215 @@
+--- a/core/proofs/Aheads.antt
++++ b/core/proofs/Aheads.antt
+@@ -6,5 +6,5 @@
+-from Prim.Native.Nat use suc, zero, ◌+◌, ◌-◌, ◌<◌
+-from RattleGenerated.Prelude use None, Some, ℕ, ◌≡◌
+-from native.List use drop, get_elem?, length, length-take_of_le, take, take-append-drop
+-from std.List use List, [], ◌++◌, ◌∷◌
+-from std.Path use refl
++from Prim.Native.Nat use ◌+◌, ◌-◌, ◌<◌
++from RattleGenerated.Prelude use Some, ℕ, ◌≡◌
++from native.List use drop, get_elem?, length, length-take_of_le, take, take-append-drop, take-take
++from std.List use List, ◌++◌, ◌∷◌
++from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, drop_next
+@@ -14,12 +13,0 @@
+-
+-split_at : (list : List ℕ) (place item : ℕ)
+-    → get_elem? list place ≡ Some item
+-    → list ≡ take place (take (suc place) list) ++ (item ∷ drop (suc place) list)
+-split_at [] place item found = absurd (grind only found)
+-split_at (_ ∷ _) zero item found = grind
+-split_at (_ ∷ list) (suc place) item found = grind (split_at list place item (grind only found))
+-
+-inside : (list : List ℕ) (place item : ℕ) → get_elem? list place ≡ Some item → place < length list
+-inside [] place item found = absurd (grind only found)
+-inside (_ ∷ _) zero item found = grind
+-inside (_ ∷ list) (suc place) item found = grind (inside list place item (grind only found))
+@@ -34 +22 @@
+-    let there : place < length list = inside list place 10 found in
++    let there : place < length list = at_bound list place found in
+@@ -36,2 +24,2 @@
+-    let same : line ≡ take place (take (suc place) list) = grind only (whole, rest, size) in
+-    (grind only (split_at list place 10 found, same), grind only (same, there, length-take_of_le))
++    let same : line ≡ take place list = grind only (whole, rest, size, take-take) in
++    (grind only (drop_next list place found, take-append-drop place list, same), grind only (same, there, length-take_of_le))
+--- a/core/proofs/Lib.antt
++++ b/core/proofs/Lib.antt
+@@ -13 +12,0 @@
+-pub mod TableGoals
+@@ -20 +19 @@
+-pub from Rattle.async_core.crate.proofs.TableGoals use *
++pub from Rattle.async_core.crate.proofs.Rules use for_tables as table-impl-Table-V-get_mut-default_tactic
+--- a/core/proofs/TableGoals.antt
++++ /dev/null
+@@ -1,12 +0,0 @@
+--- The rules for lists would slow this one down.
+-from RattleGenerated.Prelude use ThisTarget
+-
+-mod TableGoals ⦃this_target : ThisTarget⦄ where
+-
+-from Rattle.async_core.crate.needs use table-impl-Table-V-get_mut-returns-goal
+-from Rattle.async_core.crate.proofs.Rules use for_tables
+-from Rattle.std.contracts use collections-btree_map-BTreeMap-read-Hidden
+-
+-pub table-impl-Table-V-get_mut-returns {𝓁} :
+-    ⦃tree : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄ → table-impl-Table-V-get_mut-returns-goal {𝓁}
+-table-impl-Table-V-get_mut-returns generics known = grind (for_tables)
+--- a/core/src/budget.rt
++++ b/core/src/budget.rt
+@@ -25,0 +26 @@
++        effects {}
+@@ -32,0 +34 @@
++        effects {}
+@@ -36,0 +39,6 @@
++
++pub fn quiet_full() -> Budget
++    effects {}
++{
++    Budget::full()
++}
+--- a/core/src/ticks.rt
++++ b/core/src/ticks.rt
+@@ -7,0 +8 @@
++    effects {}
+@@ -19,0 +21 @@
++    effects {}
+@@ -24,0 +27,13 @@
++
++pub fn quiet_deadline(now: u64, duration: u128) -> u64
++    effects {}
++{
++    deadline(now, duration)
++}
++
++pub fn quiet_tick(last: u64, period: u64, now: u64) -> u64
++    requires { 0 < period }
++    effects {}
++{
++    next_tick(last, period, now)
++}
+--- a/runtime/proofs/Polls.antt
++++ b/runtime/proofs/Polls.antt
+@@ -13 +13 @@
+-from RattleGenerated.Prelude use Poll, ◌≡◌
++from RattleGenerated.Prelude use Ok, Ready, ◌≡◌
+@@ -15,6 +14,0 @@
+-
+-moved {𝓁} : {F Output : Type 0} (reaches : F → F → Poll Output → Type 𝓁) (seen first : F) (output : Output)
+-    → seen ≡ first
+-    → IsResultOf reaches seen output
+-    → IsResultOf reaches first output
+-moved reaches _ _ output same = subst (λ it. IsResultOf reaches it output) same
+@@ -30,13 +24,12 @@
+-join-impl-Future-for-JoinHandle-F-poll-returns generics known = record {
+-  advances = λ start before.
+-      (grind only (before.0, known.end-self),
+-        λ output is. moved generics.F-Future.reaches known.deref-cell.result.now.slot.value.first.of.1
+-          known.args.self.new.cell.slot.value.first.of.1 output (grind only (known.end-self, known.deref-cell))
+-          (known.take.ensures.value output (grind only (known.match-take, is))));
+-  can_finish = λ output is.
+-      (known.args.self.old, (grind only known.end-self,
+-        λ output is. moved generics.F-Future.reaches known.deref-cell.result.now.slot.value.first.of.1
+-          known.args.self.new.cell.slot.value.first.of.1 output (grind only (known.end-self, known.deref-cell))
+-          (known.take.ensures.value output (grind only (known.match-take, is)))));
+-  waits = λ _ _. refl;
+-}
++join-impl-Future-for-JoinHandle-F-poll-returns generics known =
++  let reaches = generics.F-Future.reaches in
++  let first = known.args.self.new.cell.slot.value.first.of.1 in
++  let same : known.deref-cell.result.now.slot.value.first.of.1 ≡ first = grind only (known.end-self, known.deref-cell) in
++  let finish = λ (output : generics.F-Output.Value) (is : known.match-take.value ≡ Ready (Ok output)).
++      subst (λ it. IsResultOf reaches it output) same
++        (known.take.ensures.value output (grind only (known.match-take, is))) in
++  record {
++    advances = λ start before. (grind only (before.0, known.end-self), finish);
++    can_finish = λ _ _. (known.args.self.old, (grind only known.end-self, finish));
++    waits = λ _ _. refl;
++  }
+--- a/runtime/src/context.rt
++++ b/runtime/src/context.rt
+@@ -122,0 +123,2 @@
++    ensures no_view { result.view ≡ None }
++    effects {}
+@@ -154,0 +157,6 @@
++
++pub fn quiet_detached<F: Future + Drop>(future: F) -> Scoped<F>
++    effects {}
++{
++    detached(future)
++}
+--- a/service/proofs/Moves.antt
++++ b/service/proofs/Moves.antt
+@@ -24,5 +23,0 @@
+-pub was_pending : {Response Error Outer : Type 0} (inner : Error → Outer) (before : Poll (Result Response Error))
+-    → turned inner before ≡ Pending → before ≡ Pending
+-was_pending _ Pending _ = refl
+-was_pending _ (Ready _) is = grind only (is)
+-
+@@ -51 +46 @@
+-  step_ends answers last _ {output} says (taken, middle, reached, was, gave) =
++  step_ends answers last _ {output} says (taken, middle, reached, was, gave, _) =
+--- a/service/proofs/Races.antt
++++ b/service/proofs/Races.antt
+@@ -4 +4 @@
+-from Rattle.rattle_service.crate.proofs.Moves use arrive, back, was_pending, was_ready
++from Rattle.rattle_service.crate.proofs.Moves use arrive, back, was_ready
+@@ -34 +34 @@
+-                  (was_pending {Outer = LayerError generics.Late.Value generics.Error.Value} Inner known.poll.result (grind only (way.in-Pending.is, known.through.ensures.value)))
++                  (grind only (way.in-Pending.is, known.through.ensures.value))
+--- a/service/proofs/Then.antt
++++ b/service/proofs/Then.antt
+@@ -27 +27 @@
+-            way.step.ensures.value) ];
++            way.step.ensures.value, grind only (known.end-self, way.self-step-is, way.take.ensures)) ];
+@@ -37 +37 @@
+-              way.step.ensures.value)) ];
++              way.step.ensures.value, grind only (known.end-self, way.self-step-is, way.take.ensures))) ];
+--- a/service/specs/Futures.antt
++++ b/service/specs/Futures.antt
+@@ -3 +3 @@
+-    Err, Lift, Ok, Option, Pending, Poll, Ready, Result, Some, inl, inr, ◌⊎◌, ◌≡◌
++    Err, Lift, None, Ok, Option, Pending, Poll, Ready, Result, Some, inl, inr, ◌⊎◌, ◌≡◌
+@@ -13 +13 @@
+-    × reaches start now (Ready middle) × (start_step ≡ Some step) × gives step middle output
++    × reaches start now (Ready middle) × (start_step ≡ Some step) × gives step middle output × (now_step ≡ None)
+--- a/service/src/holding.rt
++++ b/service/src/holding.rt
+@@ -15,0 +16 @@
++        effects {}
+@@ -22 +23 @@
+-    /// Cancels it. Its contract is the proof that this drops both, whatever `K` is.
++    /// Cancel by dropping the future first and then the retained value. Each drop contributes its own effects.
+@@ -24,0 +26 @@
++        effects { λ this-call self. F-Drop.drop-allows this-call self.future ∪ K-Drop.drop-allows this-call self.kept }
+@@ -26 +28,3 @@
+-        let _it = self;
++        let Holding { future, kept } = self;
++        { let _future = future; }
++        let _kept = kept;
+@@ -35,2 +39,2 @@
+-    /// What finishing it shows: it has let go of what it kept.
+-    ghost finished = { λ it. K-Drop.dropped it.kept };
++    /// Finishing drops the retained value and the wrapped future.
++    ghost finished = { λ it. K-Drop.dropped it.kept × F-Drop.dropped it.future };
+@@ -43,0 +48,6 @@
++
++pub fn quiet_holding<F, K>(future: F, kept: K) -> Holding<F, K>
++    effects {}
++{
++    Holding::new(future, kept)
++}
+--- a/service/src/then.rt
++++ b/service/src/then.rt
+@@ -23,0 +24 @@
++        effects {}
+@@ -43,0 +45,3 @@
++    /// A completed future consumed its continuation. A pending one still owns it.
++    ghost finished = { λ it. Lift (it.step ≡ None) };
++
+@@ -45,0 +50,6 @@
++
++pub fn quiet_then<F, M>(future: F, step: M) -> Then<F, M>
++    effects {}
++{
++    Then::new(future, step)
++}
