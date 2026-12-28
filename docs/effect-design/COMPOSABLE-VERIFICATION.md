@@ -7,15 +7,15 @@ and release requirements. This page records what a passing check covers.
 
 | Stage | Checked evidence | Remaining trust or limitation |
 |---|---|---|
-| Reference machine | Fixed workloads compare traces and answers. Two native programs compare answers. | The Python interpreter and workload mapping are handwritten. Matching answers cannot distinguish silent requests. |
+| Reference machine | Fixed workloads compare traces and answers. Native probes compare answers and a bounded suspension trace. | The Python interpreter and workload mapping are handwritten. Matching answers cannot distinguish silent requests. |
 | AnTT | The [semantics suite](../../rattle/tests/native_effects/semantics/README.md) checks trees, costs and binding selection, including deliberately false statements. | The mathematical models have restricted control flow. The checker uses the standard natural-number extension. |
 | Source | A separate auditor reconstructs direct calls, hidden arguments and lexical bindings on a subset of examples. | Tokenization, identification of scope boundaries and extraction of proof inputs are trusted. No full correspondence proof covers the translation, suspension, or generated source locations. |
-| Elaboration | The [driver](../../rattle/compiler/cli/scoped/check.py) checks dependencies in order and generates summaries from the supplied sources in a fresh directory. | The source CLIs recompute exports. An in-process caller must supply trusted inputs. The Python passes do not use Rattle's full name resolver. |
+| Elaboration | The [driver](../../rattle/compiler/cli/scoped/check.py) checks dependencies in order and generates summaries from the supplied sources in a fresh directory. | The direct driver checks operation and forwarding counts against a MIR projection. The source CLIs recompute exports. An in-process caller must supply trusted inputs. The Python passes do not use Rattle's full name resolver. |
 | Rattle | Theorem and typing check contracts, permissions and ownership on emitted programs. Negative cases check the reported obligation. | They cannot detect a mistranslation to a different valid program. Automatic tactics may fail to discharge true statements. |
 | Suspension | Native examples exercise cancellation, transfer, wakeups and closure reuse through pinned futures. | No arbitrary stack copying, global scheduler progress proof, or general theorem about captured frames. |
 | Accounting | A native request policy checks a cross-crate Tap client, including a second silent request. Checkout checks helper expansion separately. | Neither the checkout expansion nor the abstract accounting model is a whole-executable cost theorem for arbitrary suspended tasks. |
 | Native execution | The scoped driver requires a successful executable verdict and rejects a conditional artifact. The harness also checks observed results. | The development compiler and installed logic inputs are prebuilt. A sample execution is finite. |
-| Measurements | The [pinned comparisons](evidence/composable/README.md) distinguish checked consumers from timing builds and upstream smoke tests. | Process timings include startup. OS mappings omit allocator activity within a mapping. |
+| Measurements | The [pinned comparisons](evidence/composable/README.md) distinguish checked consumers from timing builds and upstream smoke tests. | Process timings include startup. OS mappings omit allocator activity within a mapping. A separate calibrated allocator probe counts user-space calls on both variants. |
 
 ## Changes to trusted components
 

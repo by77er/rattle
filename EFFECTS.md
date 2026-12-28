@@ -4,7 +4,7 @@ The goal is to write a computation once and interpret its operations at enclosin
 
 This is the project plan and acceptance record for `effects/composable`. It starts at [49d9e3b59](https://github.com/by77er/rattle/tree/49d9e3b59). The [earlier study](docs/effect-design/README.md) supplies baseline experiments. Keep tutorial material in the root README separate from this record.
 
-**37/89 acceptance checks recorded, 1/24 deliverables closed.** Counts describe the available evidence. Checks vary in scope and effort.
+**40/89 acceptance checks recorded, 1/24 deliverables closed.** Counts describe the available evidence. Checks vary in scope and effort.
 
 ## How to read progress
 
@@ -12,11 +12,11 @@ A checked box means the named property has direct evidence in this repository. A
 
 | Milestone | Work | Checks | Exit test |
 |---|---|---|---|
-| M1 Foundations | E01–03 | 8/13 | Predict the result of an effectful program independently of lowering |
-| M2 Scoped effects | E04–08 | 12/19 | Swap production and test handlers without changing business logic |
+| M1 Foundations | E01–03 | 9/13 | Predict the result of an effectful program independently of lowering |
+| M2 Scoped effects | E04–08 | 13/19 | Swap production and test handlers without changing business logic |
 | M3 Polymorphism | E09–12 | 5/14 | Infer and eliminate open rows without losing a public guarantee |
 | M4 Resumption | E13–17 | 6/16 | Resume or cancel through ordinary calls with a different answer type |
-| M5 Composition | E18–20 | 2/10 | Compose handlers, futures and ownership-safe resumption disciplines |
+| M5 Composition | E18–20 | 3/10 | Compose handlers, futures and ownership-safe resumption disciplines |
 | M6 Verification | E21–22 | 1/8 | Verify protocols and quantitative bounds through interpretation |
 | M7 Release | E23–24 | 3/9 | Reproduce library, proof, bootstrap and release checks on one revision |
 
@@ -45,7 +45,7 @@ clean bootstrap and kernel checks in E24 outstanding. See the
 
 ## Next acceptance work
 
-1. Finish E02 by pairing the remaining guarantees with explicit negative controls and distinguishing allocator calls from OS mappings. Repeat the full comparison on one revision.
+1. Repeat the full E02 comparison on one revision, with calibrated allocator counts alongside verification and timing.
 2. Move E03 resolution into the compiler. Carry one resolved operation identity through module imports, typing, proof generation and MIR accounting. Keep the current direct and suspension fixtures as comparison cases.
 3. Use those identities for open rows and for the source-to-frame correspondence required by E13. The release procedure also needs a worker with enough memory for both kernels.
 
@@ -88,6 +88,11 @@ clean bootstrap and kernel checks in E24 outstanding. See the
 | E03 | [Separate exports](rattle/compiler/cli/scoped/README.md#inspecting-a-separate-export) | Both source CLIs check matching source and summary. Changed contracts and modified rows fail. The in-process constructors still trust their inputs. |
 | `1dec46b91` | [Combined run](docs/effect-design/evidence/composable/run-1dec46b91.json) | Seven suites passed on a clean detached source tree using prebuilt tools. This version included the admission comparison. The later library rewrites, added fixtures and summary validation were checked separately. |
 | `d758e73b9` scoped suite | `bash tests/native_effects/scoped/check.sh --native` | Expanded run passed, including both quiet-boundary mutations, independent substitution, the counter and cross-crate middleware. The later recursion and shadowing cases ran separately. |
+| `93ba1e25f` | [Workload matrix](rattle/tests/native_effects/semantics/matrix.py) | Each of the 17 interpreter workloads rejected a discriminating mutation. Another 29 checks lowered request budgets. Concrete, explicit and scoped clock controls returned 45 and rejected a clock that exceeded its guarantee. |
+| `55d488331` | [Allocator calibration](docs/effect-design/evidence/composable/allocator.py) | Three runs per variant agreed on one setup allocation, no allocator calls during 128 admissions and one teardown deallocation. Separate instrumented builds exclude timing and proof claims. |
+| `449087fd6` | [Frame transfer](rattle/tests/native_effects/resumable/README.md) | The native probe matched the machine across 16 scenarios, including partial handling and cancellation. Nine corrupted translations failed their predicted cases. These observations use deep reinstatement. |
+| `6253659cd` | [Direct MIR comparison](rattle/tests/native_effects/scoped/mir.py) | Rattle accepted four well-typed changes to requests or forwarding. The comparison rejected all four plus stale and ambiguous slots. This checks a projection of direct calls. |
+| `17096e359` | [Direct forwarding](rattle/tests/native_effects/scoped/forward.rt) | The native counter swap produced the expected states through an early return. MIR showed reversed parameters. Forwarding both mutable inputs to the same counter failed borrowing. |
 
 Use a fresh output path on every check. The direct and suspension passes now compose in one invocation. Their refinement to MIR has not been established.
 
@@ -107,7 +112,7 @@ Dependencies — none.
 
 - [x] Pin the compiler baseline above, service at `789d9fb93e6ef798697026e61920ef11f444fd8e` and async at `9760a3cc0c571c3e7591f9cf216fabe855634e33`.
 - [x] Exercise clock, logging, storage, distinct instances, recovery, retries, choice, generator, async, guard, transaction and checkout.
-- [ ] Pair each guarantee with a mutation rejected for the intended reason. Separate original code, refactored controls and effect variants.
+- [x] Pair each guarantee with a mutation rejected for the intended reason. Separate original code, refactored controls and effect variants.
 - [ ] Reproduce verification, annotations, handler arguments, bounds, proof work, build time, binary size, allocations and runtime measurements with one command.
 
 ### E03 · Resolved representation
@@ -156,7 +161,7 @@ Dependencies — E07.
 
 - [x] Exercise shadowing, restoration and two live store instances. Reject conflicting loans of the same store.
 - [ ] Verify independent effect order and restoration through nonlocal exits.
-- [ ] Forward residual requests to the correct outer handler and delegate intentionally without accidental self-recursion.
+- [x] Forward residual requests to the correct outer handler and delegate intentionally without accidental self-recursion.
 - [ ] Check escaping references, state restoration on scope exit and operation laws through nesting.
 
 ## M3 — Inference and abstraction
@@ -236,7 +241,7 @@ Dependencies — E11, E16, E17.
 
 - [ ] Verify deep reinstatement, forwarding through intervening frames, re-performance and explicit instances.
 - [ ] Reject overlapping mutable reentry. Preserve handler state, cleanup context, residual effects and nested answer types.
-- [ ] Compare traces against E01. Record whether shallow handlers warrant separate semantics.
+- [x] Compare traces against E01. Record whether shallow handlers warrant separate semantics.
 
 ### E19 · Async and generators
 Dependencies — E13, E15, E16, E18.
