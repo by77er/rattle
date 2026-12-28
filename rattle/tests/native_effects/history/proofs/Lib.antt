@@ -1,0 +1,6 @@
+-- SPDX-License-Identifier: Apache-2.0
+pub mod Sums
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+pub mod Counters
+pub from Rattle.history.crate.proofs.Counters use
+    counters-impl-Tally-Brand-add_one-by_hand, counters-impl-Tally-Brand-total-by_hand, counters-race-by_hand

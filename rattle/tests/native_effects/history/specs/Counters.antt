@@ -1,0 +1,105 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+-- Based on tests/programs/counter. Two worker histories share one ordinal.
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌≤◌, ◌<◌
+from Rattle.core.specs.Threads.AtomicWord use as_number
+from RattleAssertions.Shares use half, whole
+from RattleOwnership.Builtin use datum_model
+from RattleOwnership.Formula use Definition, Formula, ftrue, fvariable, ◌⋆◌
+from RattleOwnership.Formula.Binders use fsome
+from RattleOwnership.Model use Model, left_of, number, number_of, pair, right_of
+from RattleOwnership.Name use Name, item
+from RattleOwnership.Values use first_value, values_in
+from native.Bool use eqb
+from std.Bool use cond
+from std.Logic use ◌⊎◌, ◌≢◌
+from std.Option use none
+from std.Path use refl, ◌≡◌
+
+abbrev pub Events : Type 0
+Events = ℕ × ℕ
+
+pub record Contribution : Type 0 where
+  pub name : ℕ
+  pub events : Events
+
+abbrev pub Names : Type 0
+Names = ℕ × ℕ
+
+abbrev pub push : Events → ℕ → Events
+push h n = cond (eqb h.0 0) (n, 0) (h.0, n)
+
+abbrev pub adding : Contribution → ℕ → Contribution
+adding it n = record it { events = push it.events n }
+
+abbrev pub used : Events → ℕ
+used h = cond (eqb h.0 0) 0 (cond (eqb h.1 0) 1 2)
+
+abbrev pub Ordered : ℕ → Events → Type 0
+Ordered n h = (h.0 ≤ n) × (h.1 ≤ n) × (h.1 ≢ 0 → (0 < h.0) × h.0 < h.1)
+
+abbrev pub Apart : ℕ → ℕ → Type 0
+Apart a b = a ≡ b → a ≡ 0
+
+abbrev pub History : ℕ → Events → Events → Type 0
+History n a b = (used a + used b ≡ n) × Ordered n a × Ordered n b
+  × Apart a.0 b.0 × Apart a.0 b.1 × Apart a.1 b.0 × Apart a.1 b.1
+
+abbrev pub IsShareOf : Names → Contribution → Type 0
+IsShareOf names it = (it.name ≡ names.0) ⊎ (it.name ≡ names.1)
+
+abbrev pub AreNewShares : Names → (left right : Contribution) → Type 0
+AreNewShares names left right =
+    (names ≡ (left.name, right.name)) × (left.events ≡ (0, 0)) × (right.events ≡ (0, 0))
+
+-- Ordinal four represents a refusal. Zero is reserved for empty history slots.
+abbrev pub rank : ℕ → ℕ
+rank x = cond (eqb x 0) 4 x
+
+abbrev pub Answer : Events × Events → Type 0
+Answer a = (a.0.0 ≤ 3) × (a.0.1 ≤ 3) × (a.1.0 ≤ 3) × (a.1.1 ≤ 3)
+  × (a.0.0 ≢ a.0.1) × (a.0.0 ≢ a.1.0) × (a.0.0 ≢ a.1.1)
+  × (a.0.1 ≢ a.1.0) × (a.0.1 ≢ a.1.1) × (a.1.0 ≢ a.1.1)
+  × (rank a.0.0 < rank a.0.1) × (rank a.1.0 < rank a.1.1)
+
+abbrev pub names_of : Model → Names
+names_of m = (number_of (left_of m), number_of (right_of m))
+
+abbrev pub contribution_of : Model → Contribution
+contribution_of m = record { name = number_of (left_of m); events = names_of (right_of m) }
+
+abbrev pub names_in {𝓁} : (brand : Name {𝓁}) → Names
+names_in (item _ _ argument) = names_of (datum_model argument)
+names_in _ = (0, 0)
+
+abbrev pub encoding : Events → Model
+encoding h = pair (number h.0) (number h.1)
+
+abbrev pub added_by {𝓁} : (name : ℕ) → Events → Formula {𝓁}
+added_by name h = fvariable name (half whole) (encoding h)
+
+abbrev pub is_sum {𝓁} : Names → ℕ → Formula {𝓁}
+is_sum names n =
+    fsome ((a b : Events) × History n a b)
+      λ z. added_by names.0 z.0 ⋆ added_by names.1 z.1
+
+abbrev pub name_at_side : Names → (side : ℕ) → ℕ
+name_at_side names zero = names.0
+name_at_side names (suc _) = names.1
+
+abbrev pub as_share {𝓁} : (brand : Name {𝓁}) → Contribution → Contribution
+as_share brand it = record it { name = name_at_side (names_in brand) it.name }
+
+abbrev pub part_definition {𝓁} : (brand : Name {𝓁}) → Definition {𝓁}
+part_definition brand = record {
+  owned = λ m _. added_by (as_share brand (contribution_of m)).name (contribution_of m).events;
+  lent = λ _ _ _. ftrue;
+  pinned = none;
+}
+
+abbrev pub tally_definition {𝓁} : (brand : Name {𝓁}) → Definition {𝓁}
+tally_definition brand = record {
+  owned = λ _ v. is_sum (names_in brand) (as_number (first_value (values_in v)));
+  lent = λ _ _ _. ftrue;
+  pinned = none;
+}

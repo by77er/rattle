@@ -1,0 +1,286 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The functions of `counters.rt`.
+from RattleGenerated.Prelude use ThisTarget
+mod Counters {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌
+from Rattle.core.specs.Threads.AtomicWord use a_u32, as_number, word_type
+from Rattle.core.specs.Lemmas.Threads.AtomicSharing {𝓁} use struct_value, wrapping
+from Rattle.core.specs.Lemmas.Steps.ByHand {𝓁} use
+    calls_down, passing_in, plain_result, scalar_owned, the_partial, with_plain
+from Rattle.core.specs.Lemmas.Steps.Entering {𝓁} use entered, passed_on
+from Rattle.core.specs.Lemmas.Steps.Invoking use invoking
+from Rattle.core.specs.Lemmas.Tokens {𝓁} use for_ever
+from Rattle.core.specs.Lemmas.Steps.Unlimited {𝓁} use implementing_plain
+from Rattle.core.specs.Lemmas.Steps.Wrappers {𝓁} use
+    as_tuple, known_struct, owned_in, owned_out, tuple_in, tuple_parts, with_a_parameter
+from Rattle.core.specs.Lemmas.Written use implies, asked_possible, with_clause
+use Rattle.core.types {𝓁} as core_types
+use Rattle.history.contracts {𝓁} as contracts
+use Rattle.history.crate.contracts {𝓁} as private
+use Rattle.history.crate.goals {𝓁} as goals
+from Rattle.history.crate.proofs.Sums {𝓁} use adds_one, new_sum, sum_of_both
+use Rattle.history.crate.src
+from Rattle.history.specs.Counters use
+    Contribution, Names, added_by, as_share, History, encoding, push, contribution_of, is_sum,
+    name_at_side, names_in, part_definition, tally_definition
+use Rattle.history.types {𝓁} as types
+from RattleAssertions.Assertion {𝓁} use Resources, emp, ◌∗◌, ◌⊢◌
+from RattleAssertions.Shares use whole
+from RattleContracts.AtomicSteps {𝓁} use u32_fits, u32_value
+from RattleContracts.Steps use implementing
+from RattleContracts.Steps {𝓁, 𝓁} use leaving
+from RattleDescriptions.DataType {𝓁} use fields_use, structure_in
+from RattleDescriptions.Use {𝓁} use Basics
+from RattleIntegers.Integer use pos
+from RattleLanguage.Syntax use Ty, u32
+from RattleLanguage.Types use Concrete
+from RattleLanguage.Value use Value, aggregate, no_values, to_values
+from RattleOwnership.Builtin {𝓁} use Mut, Scalar
+from RattleOwnership.Meaning {𝓁} use mean, own, place
+from RattleOwnership.Model use Model, left_of, nil, number, number_of, pair, right_of
+from RattleOwnership.Name {𝓁} use Name, a_model, concrete_of, datum, item
+from RattleOwnership.Place {𝓁} use points
+from RattleOwnership.Proofs.Lifetime use ⊑_static, ⊑_trans
+from RattleOwnership.References use mut_name, mut_now, scalar_model, variant
+from RattleOwnership.Setting {𝓁} use
+    Setting, the_base, the_declarations, the_lifetimes, the_machine, the_notes
+from RattleOwnership.Source {𝓁} use unit_source
+from RattleOwnership.Values use HasType, first_value, other_values, pointer_of, unit_type
+from RattleSep.Obtaining use learn
+from RattleSep.Places.Fields {𝓁} use points_field
+from RattleSep.Places.Laws {𝓁} use points_room, points_typed
+from RattleSep.Script {𝓁} use ◌▸◌
+from RattleSep.Statements.Accesses {𝓁} use loading, storing
+from RattleSep.Statements.Copies {𝓁} use past_copies
+from RattleSep.Statements.Effects {𝓁} use known_variant
+from RattleSep.Statements.Scalars use in_range_if
+from RattleSep.Statements.Steps {𝓁} use assigning, computing, returning, rewriting, typing
+from RattleSpecs.Contract {𝓁} use the_logic
+from RattleSpecs.Proofs.SepAssertion {𝓁} use
+    alone, along, applied, first, itself, mono, same, second, ◌⨾◌
+from RattleSpecs.Proofs.SepObtaining use obtain
+from RattleSpecs.Proofs.SepQuantifiers use choosing, for_each, picking
+from RattleSpecs.Proofs.SepScript {𝓁} use entailed, have, update, ◌>>=◌, ◌>>◌
+from RattleStatements.Clauses {𝓁} use fresult
+from RattleStatements.Proofs.Calls {𝓁} use goal_contract, known_by
+from RattleStatements.Use {𝓁} use calls_partially
+from RattleTypes.Builtin.Mutable {𝓁} use mut_close, mut_open, mut_shape
+from RattleTypes.Builtin.Owned {𝓁} use data_in
+from RattleTypes.Lifetime use meet_left
+from RattleTypes.Observing use observed_possible
+from RattleTyping.Givens {𝓁} use use_among
+from std.List use [], ◌∷◌
+from std.Logic use Lift, inl, inr, ◌⊎◌
+from std.Option use none
+from std.Path use ap, subst, refl, sym, ◌∙◌, ◌≡◌
+
+abbrev Tally : Name → Name
+Tally = types.counters-Tally-name
+
+abbrev part_type : Name → Concrete
+part_type brand = concrete_of (types.counters-Part-name brand)
+
+abbrev numbers : ℕ → ℕ → Model
+numbers a b = pair (number a) (number b)
+
+is_a_side : (names : Names) (side : ℕ)
+    → (name_at_side names side ≡ names.0) ⊎ (name_at_side names side ≡ names.1)
+is_a_side _ zero = inl refl
+is_a_side _ (suc _) = inr refl
+
+mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
+  -- Matching both shares gives the complete history behind the final count.
+  gives_total :
+      Basics
+      → (names : Names) (l r : Contribution) (v : Value) → HasType word_type v
+      → names ≡ (l.name, r.name)
+      → mean (is_sum names (as_number v))
+          ∗ mean (added_by l.name l.events)
+          ∗ mean (added_by r.name r.events)
+        ⊢ mean (fresult (Scalar (Ty.int u32)) (λ m _. Lift {0, 𝓁} (History (number_of m) l.events r.events)) v)
+  gives_total G names l r v typed e =
+      let (n, is) = u32_value typed in
+      sum_of_both names l r (as_number v) e
+      ⨾ for_each λ sum.
+        plain_result G (Ty.int u32) (λ m _. Lift {0, 𝓁} (History (number_of m) l.events r.events)) v
+          λ _. record {
+            lower = subst (λ y. History y l.events r.events)
+                (sym (ap (λ u. number_of (scalar_model u)) (sym is) ∙ ap as_number is)) sum;
+          }
+
+  pub counters-impl-Tally-Brand-add_one-by_hand : goals.counters-impl-Tally-Brand-add_one
+  counters-impl-Tally-Brand-add_one-by_hand G B generics uses _ _ =
+      let K = known_by G B.callees goals.counters-impl-Tally-Brand-add_one-uses uses in
+      let from_uses = use_among G B.callees goals.counters-impl-Tally-Brand-add_one-uses uses in
+      implementing src.counters-impl-Tally-Brand-add_one [ concrete_of generics.Brand.name ]
+        (goal_contract contracts.counters-impl-Tally-Brand-add_one-contract none B generics) K refl
+        refl
+        λ g τ _ lasts _. do
+          let brand = generics.Brand.name
+          let tally_means =
+              with_a_parameter types.counters-Tally-head.id (λ _. tally_definition) brand
+                (from_uses contracts.counters-Tally-ownership refl)
+          let part_means =
+              with_a_parameter types.counters-Part-head.id (λ _. part_definition) brand
+                (from_uses contracts.counters-Part-ownership refl)
+          let c = concrete_of (Tally brand)
+          let fields = [ word_type,
+              concrete_of (core_types.marker-PhantomData-name (Scalar Ty.raw_pointer)) ]
+          let κ = g.0.ghost.0 0
+          let self = first_value g.0.values
+          let p = pointer_of self
+          let γ = mut_name (left_of g.0.models)
+          let m = mut_now (left_of g.0.models)
+          let mine = contribution_of (left_of (right_of g.0.models))
+          facts ← learn [ "pre" ] (second _ ⨾ asked_possible _)
+          have [ "pre" ] [ "self", "share" ]
+              (first _ ⨾ mono itself (first _ ⨾ owned_out part_means (part_type brand) _ _))
+          is_mut ← learn [ "self" ] (mut_shape ⦃B = G.runtime.builtins⦄ κ (Tally brand) _ _)
+          update [ "self", "alive" ] [ "opened", "self" ] (
+              entailed (mono (along (λ x. own (Mut κ (Tally brand)) x self) is_mut) itself)
+              ▸ mut_open ⦃B = G.runtime.builtins⦄ emp τ (Tally brand) γ m self
+                  (⊑_trans lasts (meet_left κ B.witnesses.during)))
+          v ← obtain "self" itself
+          typed ← learn [ "self" ] (first _ ⨾ points_typed _ _ _ _)
+          let (values, is, have_types) = struct_value (known_struct {types = fields} K c refl) typed
+          let (n, is_number) = u32_value have_types.0
+          -- Append the same ordinal the thread reads back from the locked word.
+          let more = pair (number mine.name) (encoding (push mine.events (n + 1)))
+          let Result =
+              ((contracts.counters-impl-Tally-Brand-add_one-contract.at_generics S.declarations
+                  generics).callable.stated
+                g.0.ghost).result
+          let with_count = λ (count : Value). aggregate c 0 (to_values [ count, values.1.0 ])
+          have [ "self" ] [ "place", "sum" ] (
+              along (λ u. points c whole p u ∗ own (Tally brand) m u)
+                (sym (ap with_count is_number ∙ is))
+              ⨾ mono
+                  (points_field whole p (known_variant {types = fields} K c 0 refl)
+                    (a_u32 n, values.1) 0 refl)
+                  (owned_out tally_means c m _))
+          have [ "place" ] [ "count", "others" ] itself
+          update [ "sum", "share" ] [ "sum" ] (
+              adds_one (names_in brand) (as_share brand mine) n
+                (is_a_side (names_in brand) mine.name) facts.1.0)
+          small ← obtain "sum" itself
+          have [ "sum" ] [ "sum", "share" ] itself
+          past_copies refl
+          loading _ _ "count" refl itself
+          computing refl (in_range_if {t = u32} {n = pos (n + 1)} (u32_fits (n + 1) (omega only small)))
+          storing "count" refl (points_room _ _ _)
+          past_copies refl
+          loading _ _ "count" refl itself
+          have [ "others", "count" ] [ "place" ]
+              (mono (picking _ (a_u32 (n + 1))) itself ⨾ applied _)
+          have [ "place", "sum" ] [ "self" ] (
+              choosing _ (with_count (a_u32 (n + 1)))
+                (mono itself (owned_in tally_means c m (with_count (a_u32 (n + 1)))))
+              ⨾ same (place (Tally brand) m p))
+          update [ "opened", "self" ] [ "_", "alive" ]
+              (mut_close ⦃B = G.runtime.builtins⦄ emp κ τ (Tally brand) γ m self)
+          let all = variant 0 [ more, scalar_model (a_u32 (n + 1)) ]
+          past_copies refl
+          assigning refl
+          past_copies refl
+          returning refl
+          leaving [ "share" ] refl (
+              choosing _ all (
+                alone ⨾ mono
+                  (owned_in part_means (part_type brand) more _)
+                  (scalar_owned G (Ty.int u32) (a_u32 (n + 1)) ⨾ alone)
+                ⨾ data_in ⦃B = G.runtime.builtins⦄
+                    (structure_in (as_tuple Result 2) S.declarations (tuple_parts Result).1) all
+                    (aggregate (concrete_of Result) 0 (to_values [
+                        first_value (other_values g.0.values), a_u32 (n + 1) ]))
+                    refl
+                ⨾ tuple_in Result 2 (from_uses (fields_use (as_tuple Result 2)) refl) all _
+                ⨾ with_clause λ _. (refl, omega, small)))
+
+  pub counters-impl-Tally-Brand-total-by_hand : goals.counters-impl-Tally-Brand-total
+  counters-impl-Tally-Brand-total-by_hand G B generics uses _ _ =
+      let K = known_by G B.callees goals.counters-impl-Tally-Brand-total-uses uses in
+      let from_uses = use_among G B.callees goals.counters-impl-Tally-Brand-total-uses uses in
+      implementing src.counters-impl-Tally-Brand-total [ concrete_of generics.Brand.name ]
+        (goal_contract contracts.counters-impl-Tally-Brand-total-contract none B generics) K refl
+        refl
+        λ g _ _ _ _. do
+          let brand = generics.Brand.name
+          let tally_means =
+              with_a_parameter types.counters-Tally-head.id (λ _. tally_definition) brand
+                (from_uses contracts.counters-Tally-ownership refl)
+          let part_means =
+              with_a_parameter types.counters-Part-head.id (λ _. part_definition) brand
+                (from_uses contracts.counters-Part-ownership refl)
+          let c = concrete_of (Tally brand)
+          let fields = [ word_type,
+              concrete_of (core_types.marker-PhantomData-name (Scalar Ty.raw_pointer)) ]
+          facts ← learn [ "pre" ] (second _ ⨾ asked_possible _)
+          typed ← typing 0 refl
+          let (values, is, have_types) = struct_value (known_struct {types = fields} K c refl) typed
+          rewriting 0 refl (sym is)
+          past_copies refl
+          assigning refl
+          past_copies refl
+          returning refl
+          leaving [ "pre" ] refl (
+              first _
+              ⨾ mono
+                  (along (own (Tally brand) (left_of g.0.models)) (sym is)
+                    ⨾ owned_out tally_means c _ _)
+                  (mono (owned_out part_means (part_type brand) _ _)
+                    (first _ ⨾ owned_out part_means (part_type brand) _ _))
+              ⨾ gives_total G (names_in brand)
+                  (as_share brand (contribution_of (left_of (right_of g.0.models))))
+                  (as_share brand (contribution_of (left_of (right_of (right_of g.0.models)))))
+                  values.0 have_types.0
+                  λ i. (name_at_side (names_in brand) (sym facts.1.0.0 i),
+                    name_at_side (names_in brand) (sym facts.1.0.1 i)))
+
+  pub counters-race-by_hand : goals.counters-race
+  counters-race-by_hand G B generics uses _ _ =
+      let K = known_by G B.callees goals.counters-race-uses uses in
+      let from_uses = use_among G B.callees goals.counters-race-uses uses in
+      implementing_plain src.counters-race []
+        contracts.counters-race-contract none B generics K refl refl
+        λ no_limit _ τ t _ suits. do
+          let instance unlimited = no_limit
+          let instance calm = entered B t suits
+          facts ← learn [ "pre" ] (second _ ⨾ observed_possible _)
+          update [] [ "new" ] new_sum
+          names ← obtain "new" itself
+          -- The two fresh ghost names are available only in this instantiation.
+          let brand = item unit_type 0 (datum (a_model (numbers names.0 names.1)))
+          let tally_means =
+              with_a_parameter types.counters-Tally-head.id (λ _. tally_definition) brand
+                (from_uses contracts.counters-Tally-ownership refl)
+          let part_means =
+              with_a_parameter types.counters-Part-head.id (λ _. part_definition) brand
+                (from_uses contracts.counters-Part-ownership refl)
+          let c = concrete_of (Tally brand)
+          let marker =
+              aggregate (concrete_of (core_types.marker-PhantomData-name (Scalar Ty.raw_pointer)))
+                0 no_values
+          let tally = aggregate c 0 (to_values [ a_u32 0, marker ])
+          let part = wrapping (part_type brand) marker
+          let part_in = λ (side : ℕ). owned_in part_means (part_type brand) (pair (number side) (encoding (0, 0))) part
+          assigning refl
+          assigning refl
+          assigning refl
+          assigning refl
+          assigning refl
+          assigning refl
+          _ ←
+              invoking τ t
+                (the_partial G B [] private.count_on_two_threads-contract
+                  (record { Brand = record unit_source { name = brand } })
+                  (from_uses (calls_partially private.count_on_two_threads-contract) refl) (implies facts.1.1)
+                  (tt, (for_ever, tt)))
+                (passing_in [] [ nil, pair (number 0) (encoding (0, 0)), pair (number 1) (encoding (0, 0)) ] [ tally, part, part ]) [ "new" ]
+                "total" refl ⊑_static (passed_on B t _ suits) (calls_down B 1)
+                (mono (owned_in tally_means c nil tally) (mono (part_in 0) (part_in 1 ⨾ alone))
+                  ⨾ with_plain λ _. (record { lower = (refl, refl, refl) }, facts.1.1, facts.1.2, tt))
+          past_copies refl
+          returning refl
+          leaving [ "total" ] refl itself

@@ -1,0 +1,4 @@
+-- SPDX-License-Identifier: Apache-2.0
+pub mod Counters
+pub from Rattle.history.specs.Counters use
+    AreNewShares, Contribution, adding, contribution_of, part_definition, tally_definition, History, Answer, rank

@@ -1,0 +1,55 @@
+// Copyright 2026 Anthropic PBC
+// SPDX-License-Identifier: Apache-2.0
+//! Branded shares adapted from tests/programs/counter.
+use std::marker::{Owns, PhantomData};
+pub struct Tally<Brand> {
+    count: u32,
+    brand: PhantomData<*mut Brand>,
+}
+
+unsafe impl<Brand> Owns for Tally<Brand> {
+    ghost Value = { Unit };
+    ghost decode = { λ _ _. tt };
+    ghost definition = { specs.tally_definition Brand-name };
+}
+
+unsafe impl<Brand> Send for Tally<Brand> {}
+
+/// One of the two shares of a `Tally`.
+pub struct Part<Brand>(PhantomData<*mut Brand>);
+
+unsafe impl<Brand> Owns for Part<Brand> {
+    ghost Value = { specs.Contribution };
+    ghost decode = { λ _. specs.contribution_of };
+    ghost definition = { specs.part_definition Brand-name };
+}
+
+unsafe impl<Brand> Send for Part<Brand> {}
+
+impl<Brand> Tally<Brand> {
+    #[total]
+    pub fn add_one(&mut self, share: Part<Brand>) -> (Part<Brand>, u32)
+        requires { share.events.1 ≡ 0 }
+        ensures { (result.0 ≡ specs.adding share result.1) × (0 < result.1) × result.1 ≤ 4 }
+    {
+        self.count += 1;
+        (share, self.count)
+    }
+
+    #[total]
+    pub fn total(self, left: Part<Brand>, right: Part<Brand>) -> u32
+        requires { (left.name ≡ 0) × (right.name ≡ 1) }
+        ensures { specs.History result left.events right.events }
+    {
+        let Part(_) = left;
+        let Part(_) = right;
+        let Tally { count, brand: _ } = self;
+        count
+    }
+}
+
+pub fn race() -> ((u32, u32), (u32, u32))
+    ensures { specs.Answer result }
+{
+    crate::count_on_two_threads::<()>(Tally { count: 0, brand: PhantomData }, Part(PhantomData), Part(PhantomData))
+}

@@ -1,0 +1,9 @@
+// SPDX-License-Identifier: Apache-2.0
+
+// Appended to lib.rt by the native check.
+fn main() -> u8
+    ensures { result ≡ 6 }
+{
+    let ((a, b), (c, d)) = race();
+    (a + b + c + d) as u8
+}
