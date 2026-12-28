@@ -1,0 +1,20 @@
+{
+  "root": "checkout",
+  "scope": "all",
+  "inputs": {"attempts": 3},
+  "operations": ["Choose", "Submit@primary", "Submit@worker", "Release", "Audit"],
+  "limits": {"Choose": 3, "Submit": 7, "Submit@primary": 6, "Release": 3, "Audit": 3},
+  "functions": {
+    "attempt": [
+      {"either": [
+        {"request": "Choose", "resumes": 2, "handler": {"request": "Audit"}},
+        {"cancel": "Choose", "cleanup": {"request": "Release"}}
+      ]},
+      {"request": "Submit@primary"}
+    ],
+    "checkout": [
+      {"repeat": "attempts", "body": {"close": {"call": "attempt"}}},
+      {"spawn": {"request": "Submit@worker"}}
+    ]
+  }
+}

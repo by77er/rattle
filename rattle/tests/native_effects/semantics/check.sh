@@ -19,7 +19,7 @@ out = Path(sys.argv[1])
 project = json.loads(Path("antt-project.json").read_text())
 project["mounts"] = {k: str(Path(v).resolve()) for k, v in project["mounts"].items()}
 (out / "antt-project.json").write_text(json.dumps(project))
-(out / "src/Lib.antt").write_text(Path("src/Lib.antt").read_text() + """
+(out / "src/Lib.antt").write_text(Path("src/Trees.antt").read_text() + """
 pub wrong_count : cost replay (λ _. 1) (λ _. 0) program ≡ 2
 wrong_count = refl
 
@@ -38,3 +38,6 @@ for goal in wrong_count wrong_response; do
     }
     echo "PASS rejected $goal"
 done
+
+python3 -B account.py retries.json --emit "$tmp/Policy.antt" >"$tmp/report.json"
+echo "PASS checked the retry plan, worker, cancellation and per-instance limits"

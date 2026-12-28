@@ -12,7 +12,7 @@ Suppose a helper asks for a Boolean. Its caller reads a number and adds one if
 the helper returned true. Interpreting the Boolean both ways and summing the
 answers, with every read returning 41, gives 83. The helper only asked once.
 There were two reads. Cancelling at the Boolean would cost one request and
-skip both reads. These are the closed computations in `src/Lib.antt` and
+skip both reads. These are the closed computations in `src/Trees.antt` and
 `test_schedules` in `test_machine.py`.
 
 The formal computation type `Tree I R A` uses a request index `i : I` that
@@ -119,3 +119,58 @@ it with an independently proved upper bound. This theorem assumes the listed
 schedule and prices. Account separately for any handler work outside that
 model. It says nothing by itself about optimized executables, other threads
 or the correctness of the source elaborator.
+
+## Compositional accounting
+
+Run `python3 -B account.py retries.json --emit /tmp/Policy.antt` from here.
+The checker writes a new proof module only after AnTT checks every bound.
+Use a fresh output file, or omit `--emit` to print the results alone.
+
+The retry plan has three attempts. A successful decision calls its
+continuation twice. A cancelled attempt releases a resource and never
+runs its suffix. The enclosing handler joins those replies into one answer
+before the next attempt. A worker also submits once. The bound for primary
+submissions is six, and the bound for submissions on either instance is
+seven. The eight possible sequences of decisions are exercised separately
+against the reference machine.
+
+Each function gets one pair `(fee, exits)` per selected operation. The pair
+means that, given a continuation costing at most `k`, the computation together
+with its continuation costs at most `fee + exits × k`. The number of exits
+can exceed one. Counting just the fee would miss downstream requests made
+by a second resumption.
+
+| Plan | Summary rule |
+| --- | --- |
+| `{"request": "Choose", "resumes": 2}` | Pay one if this request matches the selector, then allow at most two exits. The default is one. |
+| A request with a `handler` plan | Also pay for handler work once, excluding resumptions counted separately. |
+| `{"cancel": "Choose", "cleanup": plan}` | Pay for the request and cleanup, then allow zero exits. |
+| `[x, y]` | For summaries `(a,b)` and `(c,d)`, use `(a + b × c, b × d)`. |
+| `{"either": [x, y]}` | Take the maximum in each component. This can overestimate when the maxima occur on different paths. |
+| `{"close": plan}` | A delimiter returns at most once outside its scope, even if its body resumes internally more than once. |
+| `{"call": "helper"}` | Reuse the named summary. Cycles are rejected. |
+| `{"repeat": "attempts", "body": plan}` | Compose that many copies using a concrete natural input or literal. An empty list models doing nothing. |
+| `{"spawn": plan}` | Charge the child's closed cost in scope `all`. Scope `initial` excludes children. |
+
+Operations can be qualified with `@instance`. A selector without that suffix
+prices all its instances. The scope in this file selects worker accounting.
+Requests represented in the handler and cleanup plans are charged in either
+scope. These rules are local to the model. Native meters have separate scopes.
+
+`src/Budget.antt` defines `runs` independently of the summary calculation.
+A paid operation can execute any list of permitted suffix traces up to the
+declared multiplicity. Each trace may make a different branch choice.
+`sound` proves the affine bound for every such trace. `within` specializes it
+to a closed computation. `Models` links an accounting plan and a typed
+request tree for every choice of caller costs. `through` composes those links
+and `transfer` transports the bound. `demo_link` and `demo_limit` check this
+connection on the example with two replies.
+
+The generated theorems apply to plans. Establishing a bound for some other
+program requires checking the link to that program. In particular, the plan
+author must justify the multiplicity, coverage of handler work and cleanup,
+and where a delimiter really produces at most one answer. The translator
+from JSON and selector projection are outside the proof. The model assumes
+finite acyclic summaries. It rejects unknown operations, missing callees,
+recursive summary dependencies, repeats above 1024 and counts wider than
+512 bits. It does not infer arbitrary loop invariants or model thread races.

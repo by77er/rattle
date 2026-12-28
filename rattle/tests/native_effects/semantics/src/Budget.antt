@@ -1,0 +1,210 @@
+-- SPDX-License-Identifier: Apache-2.0
+from Prim.Native.Nat use max, suc, ℕ, ◌*◌, ◌+◌, ◌≤◌
+from effects.Trees use
+    Demo, Tree, ask, bind, choose, cost, cost_bind, done, program, read, replay, sum_by
+from native.Nat use le-max_left, le-max_right, mul-add, mul-le-mul_right, mul_assoc
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌∷◌
+from std.Path use ap, refl, ◌≡◌
+
+-- A summary is an affine transformer of the cost of the remaining suffix.
+abbrev pub Bound : Type 0
+Bound = ℕ × ℕ
+
+abbrev pub at : Bound → ℕ → ℕ
+at b tail = b.0 + b.1 * tail
+
+abbrev pub seq : Bound → Bound → Bound
+seq x y = (x.0 + x.1 * y.0, x.1 * y.1)
+
+pub composes : (x y : Bound) (tail : ℕ) → at (seq x y) tail ≡ at x (at y tail)
+composes x y tail = rw (mul-add x.1 y.0 (y.1 * tail), mul_assoc x.1 y.1 tail) omega
+
+abbrev pub branch : Bound → Bound → Bound
+branch x y = (max x.0 y.0, max x.1 y.1)
+
+pub left : (x y : Bound) (tail : ℕ) → at x tail ≤ at (branch x y) tail
+left x y tail = omega (le-max_left x.0 y.0, mul-le-mul_right tail (le-max_left x.1 y.1))
+
+pub right : (x y : Bound) (tail : ℕ) → at y tail ≤ at (branch x y) tail
+right x y tail = omega (le-max_right x.0 y.0, mul-le-mul_right tail (le-max_right x.1 y.1))
+
+abbrev pub count : {X : Type 0} → List X → ℕ
+count [] = 0
+count (x ∷ xs) = suc (count xs)
+
+pub sum_bound : {X : Type 0} (xs : List X) (f : X → ℕ) (b : ℕ)
+    → ((x : X) → f x ≤ b)
+    → sum_by xs f ≤ count xs * b
+sum_bound [] f b le = omega
+sum_bound (x ∷ xs) f b le = omega (le x, sum_bound xs f b le)
+
+mod _ {I : Type 0} {R : I → Type 0} (schedule : (i : I) → List (R i)) (price : I → ℕ) where
+  abbrev pub Covers : {A : Type 0} → Tree I R A → Bound → Type 0
+  Covers {A} t b =
+      (end : A → ℕ) (limit : ℕ) → ((a : A) → end a ≤ limit) → cost schedule price end t ≤ at b limit
+
+  pub pure : {A : Type 0} (a : A) → Covers (done a) (0, 1)
+  pure a end limit le = omega (le a)
+
+  -- The request price is paid even if the response list is empty.
+  pub request : {A : Type 0} (i : I) (k : R i → Tree I R A) (charge copies : ℕ) (b : Bound)
+      → price i ≤ charge
+      → count (schedule i) ≤ copies
+      → ((r : R i) → Covers (k r) b)
+      → Covers (ask i k) (seq (charge, copies) b)
+  request i k charge copies b fee uses safe end limit le = rw (composes (charge, copies) b limit) (
+      omega
+        (sum_bound (schedule i) (λ r. cost schedule price end (k r)) (at b limit)
+            λ r. safe r end limit le,
+          mul-le-mul_right (at b limit) uses))
+
+  pub sequence : {A B : Type 0} (t : Tree I R A) (f : A → Tree I R B) (x y : Bound)
+      → Covers t x
+      → ((a : A) → Covers (f a) y)
+      → Covers (bind t f) (seq x y)
+  sequence t f x y first second end limit le =
+      rw (cost_bind schedule price end t f, composes x y limit)
+        (first (λ a. cost schedule price end (f a)) (at y limit) λ a. second a end limit le)
+
+  pub upper : {A : Type 0} (t : Tree I R A) (x y : Bound)
+      → Covers t x
+      → ((tail : ℕ) → at x tail ≤ at y tail)
+      → Covers t y
+  upper t x y safe le end limit bound = omega (safe end limit bound, le limit)
+
+  pub check : {A : Type 0} (t : Tree I R A) (x : Bound)
+      → Covers t x
+      → (cap : ℕ) → x.0 ≤ cap
+      → cost schedule price (λ _. 0) t ≤ cap
+  check t x safe cap fits = omega (safe (λ _. 0) 0 λ _. omega)
+
+-- Accounting plans allow each replay to choose its own suffix trace.
+pub data Plan : Type 0 where
+  pay : ℕ → ℕ → Plan
+  append : Plan → Plan → Plan
+  alternative : Plan → Plan → Plan
+  close : Plan → Plan
+
+abbrev pub summary : Plan → Bound
+summary (pay p m) = (p, m)
+summary (append x y) = seq (summary x) (summary y)
+summary (alternative x y) = branch (summary x) (summary y)
+summary (close x) = ((summary x).0, 1)
+
+abbrev pub each : (ℕ → Type 0) → List ℕ → Type 0
+each ok [] = Unit {0}
+each ok (x ∷ xs) = ok x × each ok xs
+
+abbrev pub total : List ℕ → ℕ
+total xs = sum_by xs λ x. x
+
+pub by_count : (ok : ℕ → Type 0) (bound : ℕ)
+    → ((n : ℕ) → ok n → n ≤ bound)
+    → (xs : List ℕ) → each ok xs
+    → total xs ≤ count xs * bound
+by_count ok bound safe [] valid = omega
+by_count ok bound safe (x ∷ xs) valid = omega (safe x valid.0, by_count ok bound safe xs valid.1)
+
+abbrev pub zero_end : ℕ → Type 0
+zero_end n = n ≡ 0
+
+abbrev pub runs : Plan → (ℕ → Type 0) → ℕ → Type 0
+runs (pay p m) end n =
+    (fee : ℕ) × (xs : List ℕ) × (fee ≤ p) × (count xs ≤ m) × each end xs × (n ≡ fee + total xs)
+runs (append x y) end n = runs x (runs y end) n
+runs (alternative x y) end n = (b : Bool) × cond b (runs x end n) (runs y end n)
+runs (close x) end n =
+    (inside outside : ℕ) × runs x zero_end inside × end outside × (n ≡ inside + outside)
+
+pub sound : (t : Plan) (end : ℕ → Type 0) (limit : ℕ)
+    → ((n : ℕ) → end n → n ≤ limit)
+    → (n : ℕ) → runs t end n
+    → n ≤ at (summary t) limit
+sound (pay p m) end limit safe n proof =
+    omega
+      (proof.2, proof.5, by_count end limit safe proof.1 proof.4, mul-le-mul_right limit proof.3)
+sound (append x y) end limit safe n proof =
+    rw (composes (summary x) (summary y) limit)
+      (sound x (runs y end) (at (summary y) limit) (sound y end limit safe) n proof)
+sound (alternative x y) end limit safe n (true, witness) =
+    omega (sound x end limit safe n witness, left (summary x) (summary y) limit)
+sound (alternative x y) end limit safe n (false, witness) =
+    omega (sound y end limit safe n witness, right (summary x) (summary y) limit)
+sound (close x) end limit safe n proof =
+    omega (proof.4, sound x zero_end 0 (λ n eq. omega) proof.0 proof.2, safe proof.1 proof.3)
+
+pub within : (t : Plan) (cap : ℕ) → (summary t).0 ≤ cap → (n : ℕ) → runs t zero_end n → n ≤ cap
+within t cap fits n proof = omega (sound t zero_end 0 (λ k eq. omega) n proof)
+
+-- Relate a tree to a plan without fixing a caller's suffix.
+abbrev pub costs : {X : Type 0} → List X → (X → ℕ) → List ℕ
+costs [] end = []
+costs (x ∷ xs) end = end x ∷ costs xs end
+
+pub mapped : {X : Type 0} (xs : List X) (end : X → ℕ) (ok : ℕ → Type 0)
+    → ((x : X) → ok (end x))
+    → (count (costs xs end) ≡ count xs)
+      × each ok (costs xs end)
+      × (sum_by xs end ≡ total (costs xs end))
+mapped [] end ok safe = (refl, tt, refl)
+mapped (x ∷ xs) end ok safe =
+    let p = mapped xs end ok safe in (ap suc p.0, (safe x, p.1), ap (λ y. end x + y) p.2)
+
+mod _ {I : Type 0} {R : I → Type 0} (schedule : (i : I) → List (R i)) (price : I → ℕ) where
+  abbrev pub Models : {A : Type 0} → Plan → Tree I R A → Type 1
+  Models {A} plan t =
+      (end : A → ℕ) (ok : ℕ → Type 0)
+      → ((a : A) → ok (end a))
+      → runs plan ok (cost schedule price end t)
+
+  pub leaf : {A : Type 0} (a : A) → Models (pay 0 1) (done a)
+  leaf a end ok safe = (0, [ end a ], omega, omega, (safe a, tt), omega)
+
+  pub dispatch :
+      (i : I) (p m : ℕ) → price i ≤ p → count (schedule i) ≤ m → Models (pay p m) (ask i done)
+  dispatch i p m fee n end ok safe =
+      let witness = mapped (schedule i) end ok safe in
+      (price i, costs (schedule i) end, fee, omega witness.0, witness.1,
+        ap (λ x. price i + x) witness.2)
+
+  pub through : {A B : Type 0} (t : Tree I R A) (f : A → Tree I R B) (x y : Plan)
+      → Models x t
+      → ((a : A) → Models y (f a))
+      → Models (append x y) (bind t f)
+  through t f x y first second end ok safe =
+      rw (cost_bind schedule price end t f)
+        (first (λ a. cost schedule price end (f a)) (runs y ok) λ a. second a end ok safe)
+
+  pub select_left :
+      {A : Type 0} (x y : Plan) (t : Tree I R A) → Models x t → Models (alternative x y) t
+  select_left x y t valid end ok safe = (true, valid end ok safe)
+
+  pub select_right :
+      {A : Type 0} (x y : Plan) (t : Tree I R A) → Models y t → Models (alternative x y) t
+  select_right x y t valid end ok safe = (false, valid end ok safe)
+
+  pub transfer : {A : Type 0} (plan : Plan) (t : Tree I R A)
+      → Models plan t
+      → (cap : ℕ) → (summary plan).0 ≤ cap
+      → cost schedule price (λ _. 0) t ≤ cap
+  transfer plan t valid cap fits =
+      within plan cap fits (cost schedule price (λ _. 0) t) (valid (λ _. 0) zero_end λ _. refl)
+
+-- The plan and tree models can be linked by composing local witnesses.
+abbrev pub demo_plan : Plan
+demo_plan = append (pay 1 2) (append (pay 1 1) (pay 0 1))
+
+abbrev pub charges : Demo → ℕ
+charges _ = 1
+
+pub demo_link : Models replay charges demo_plan program
+demo_link =
+    through replay charges (ask choose done) (λ b. ask read λ n. done (cond b (n + 1) n)) (pay 1 2)
+      (append (pay 1 1) (pay 0 1)) (dispatch replay charges choose 1 2 omega omega)
+      λ b.
+        through replay charges (ask read done) (λ n. done (cond b (n + 1) n)) (pay 1 1) (pay 0 1)
+          (dispatch replay charges read 1 1 omega omega) λ n. leaf replay charges (cond b (n + 1) n)
+
+pub demo_limit : cost replay charges (λ _. 0) program ≤ 3
+demo_limit = transfer replay charges demo_plan program demo_link 3 omega
