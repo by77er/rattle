@@ -11,6 +11,7 @@ import subprocess
 import tempfile
 
 from lower import Program, NAME
+import resolution
 
 ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_PROOF = ROOT / 'tests/native_effects/frames/proofs/Lib.antt'
@@ -26,6 +27,7 @@ def check(output, inputs, policy, core, suspend=False, native=False, infer_allow
     with tempfile.TemporaryDirectory(dir=output.parent) as tmp:
         stage = Path(tmp)
         summaries = []
+        programs = []
         names = set(libs) | {"checked"}
         sources = []
         frontend = Program
@@ -46,6 +48,7 @@ def check(output, inputs, policy, core, suspend=False, native=False, infer_allow
             program = frontend(src.read_text(), name, summaries)
             summary = program.summary()
             summaries.append(summary)
+            programs.append(program)
             (folder/'effects.json').write_text(json.dumps(summary, indent=2, sort_keys=True)+'\n')
             dest = folder/'src'/src.name
             dest.write_text(program.emit(infer_allowances=True) if infer_allowances else program.emit())
@@ -64,9 +67,16 @@ def check(output, inputs, policy, core, suspend=False, native=False, infer_allow
                    sources[-1][1],stage/'checked']
             for name,path in sources[:-1]:
                 cmd += ['--dep',f'{name}={path}']
+            if not suspend:
+                cmd.append('--emit-mir')
             subprocess.run(cmd+(['--core'] if core else []),cwd=ROOT,check=True)
+            if not suspend:
+                projections = stage/'checked/projections'
+                receipt = json.loads((stage/'checked/policy.json').read_text())
+                resolution.audit(stage, programs, [projections/f'{p.crate}.ir' for p in programs], receipt)
+                shutil.rmtree(projections)
         else:
-            prove(stage,sources,libs)
+            prove(stage,sources,libs,programs if not suspend else [])
             if native:
                 verdict(stage,sources,libs)
         stage.rename(output)
@@ -91,10 +101,11 @@ def verdict(stage, sources, libs):
     print('native verdict passed',flush=True)
 
 
-def prove(stage,sources,libs):
+def prove(stage,sources,libs,programs):
     compiler = os.environ.get('RATTLE','build/effects')
     logic = (ROOT/'compiler/cli/requests/tests/logic.args').read_text().splitlines()
     headers, contracts = [], []
+    projections = []
 
     def include(base):
         headers.extend(['--interface',base.with_suffix('.rti'),
@@ -125,7 +136,15 @@ def prove(stage,sources,libs):
         run('typing','.typing',*logic,*contracts,base.with_suffix('.theorem'))
         if (name,src) != sources[-1]:
             include(base)
+        if programs:
+            projection = stage/f'{name}.ir'
+            resolution.extract(ROOT, common, src, projection)
+            projections.append(projection)
         print(f'{name}: theorem and typing passed', flush=True)
+
+    resolution.audit(stage, programs, projections)
+    for file in projections:
+        file.unlink()
 
 
 if __name__ == '__main__':

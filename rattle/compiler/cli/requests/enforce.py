@@ -139,7 +139,7 @@ def build(work, sources, libraries):
     return join_crates(projections), theorems
 
 
-def enforce(output, policy, source, dependencies, core):
+def enforce(output, policy, source, dependencies, core, emit_mir=False):
     if output.exists() or output.is_symlink():
         raise ValueError("choose an unused output directory")
     spec = parse(policy.read_text())
@@ -180,6 +180,11 @@ def enforce(output, policy, source, dependencies, core):
         receipt = dict(policy=spec, entry=entry, operations=ops,
                        sha256={p.name: digest(p) for p in [binary, module, COMPILER, EXTRACTOR]})
         (bundle / "policy.json").write_text(json.dumps(receipt, indent=2) + "\n")
+        if emit_mir:
+            projections = bundle / 'projections'
+            projections.mkdir()
+            for name, _ in sources:
+                (work / f'{name}.ir').rename(projections / f'{name}.ir')
         bundle.rename(output)
 
 
@@ -190,8 +195,9 @@ if __name__ == "__main__":
     parser.add_argument("output", type=Path)
     parser.add_argument("--dep", action="append", default=[], help="crate=path in dependency order")
     parser.add_argument("--core", action="store_true", help="link core only")
+    parser.add_argument("--emit-mir", action="store_true", help="include the raw request projections used by the policy")
     args = parser.parse_args()
     try:
-        enforce(args.output, args.policy, args.source, args.dep, args.core)
+        enforce(args.output, args.policy, args.source, args.dep, args.core, args.emit_mir)
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         parser.exit(1, f"{error}\n")

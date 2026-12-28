@@ -189,3 +189,34 @@ checks consistency with the supplied source. It does not authenticate
 the source, the external proof tree or compiled objects. The in-process
 Python constructor accepts trusted summaries. Use the proof driver for
 program checks.
+
+## Comparing direct requests with MIR
+
+Build `//compiler/cli/requests` before using the direct proof driver.
+Each crate in a successful direct check now contains `resolved.json`.
+For example, the provider's `inspect` function has one ordinary argument
+and one handler. The request for `provider::Tap::observe` must use parameter
+1, counting from zero. `relay` must pass its own parameter 1 to `inspect`.
+
+The driver reads the compiler's MIR projection with the same source and
+interfaces as the proof. It compares the trait identifier and method slot
+across crates, checks the order of added parameters, and compares static
+counts grouped by caller, operation and forwarded parameter. It follows
+copies and reborrows inside a straight-line body. A direct call to an
+implementation method is matched through its trait entry. For a request
+policy the driver reuses the projections from the policy run and compares
+the selected slots with the published receipt.
+
+A null parameter means the source supplies a handler locally. This check
+cannot distinguish two different local values. The independent lexical
+[route audit](../../../tests/native_effects/semantics/README.md) checks
+nearest bindings on a smaller subset. The MIR comparison covers direct
+free functions. It does not relate closure bodies or suspension frames
+to source, establish control-flow equivalence, or prove a dynamic bound.
+Instance type arguments and source offsets in the report are source
+metadata. A mismatched projection stops publication of the whole bundle.
+
+Run `python3 -B tests/native_effects/scoped/mir.py` from `rattle/` to test
+the comparison. The compiler accepts a redirected call between two handlers
+of the same trait. The comparison rejects it because the original source
+requested the other instance.
