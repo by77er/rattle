@@ -23,3 +23,24 @@ pub async fn increment(input: &mut Port<'_, u8, u8>, key: u8) -> u16
 {
     read(input, key).await as u16 + 1
 }
+
+// The consuming method belongs to the client. A partially moved pair and
+// the same exclusive receiver survive the first request. The remaining
+// field survives a second request after the first method call.
+pub trait Consume<T> {
+    fn accept(&mut self, token: T, reply: u8) -> u8
+        ensures { result ≡ reply };
+}
+
+pub async fn transfer<T: Drop, C: Consume<T>>(
+    input: &mut Port<'_, u8, u8>, sink: &mut C, tokens: (T, T),
+) -> u16
+    ensures { result ≤ 510 }
+{
+    let head = tokens.0;
+    let a = read(input, 0).await;
+    let next = sink.accept(head, a);
+    let b = read(input, next).await;
+    let last = sink.accept(tokens.1, b);
+    next as u16 + last as u16
+}

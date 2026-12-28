@@ -36,6 +36,31 @@ fn parsed(stop: bool, polls: u8) -> (Option<Option<Option<u16>>>, u8, u8) {
     (result, slot, count)
 }
 
+#[derive(Drop)]
+struct Token(u8);
+
+#[derive(Drop)]
+struct Sink(u8);
+
+impl producer::Consume<Token> for Sink {
+    fn accept(&mut self, token: Token, reply: u8) -> u8 {
+        let Token(digit) = token;
+        self.0 = self.0.saturating_mul(10).saturating_add(digit);
+        reply
+    }
+}
+
+fn transferred(stop: bool) -> (Option<u16>, u8) {
+    let mut channel = Channel::<u8, u8>::new();
+    let (mut input, handler) = channel.split();
+    let mut sink = Sink(0);
+    let action = producer::transfer(&mut input, &mut sink, (Token(1), Token(2)));
+    let future = handler.handle(action, |key: u8| -> Option<u8> {
+        if key == 0 { Some(40) } else if key == 40 && !stop { Some(2) } else { None }
+    });
+    (resumable::run(future), sink.0)
+}
+
 fn main() -> u8 {
     let mut channel = Channel::<u8, u8>::new();
     let (mut input, handler) = channel.split();
@@ -60,6 +85,14 @@ fn main() -> u8 {
     match parsed(false, 0) {
         (None, 7, 0) => (),
         _ => return 5,
+    }
+    match transferred(false) {
+        (Some(42), 12) => (),
+        _ => return 6,
+    }
+    match transferred(true) {
+        (None, 1) => (),
+        _ => return 7,
     }
     0
 }

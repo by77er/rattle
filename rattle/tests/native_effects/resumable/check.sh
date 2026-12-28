@@ -72,6 +72,7 @@ library resumable effects/resumable/src/lib.rt --antt Lib.antt=effects/resumable
     --antt Invariants.antt=effects/resumable/proofs/Invariants.antt
 deps "$out/resumable"
 library producer "$root/producer.rt" "${base_proof[@]}"
+reject partial "$root/producer.rt" 's/sink.accept(tokens.1/sink.accept(tokens.0/' 'may have been moved'
 reject linear "$root/producer.rt" '/^pub async fn read/i struct Ticket(u8);
     /let first =/i\    let ticket = Ticket(*slot);
     /let first =/a\    let Ticket(_before) = ticket;' "can't be dropped"
@@ -89,6 +90,7 @@ echo "PASS rejected false cancellation postcondition at every await"
 
 deps "$out/resumable" "$out/producer"
 app client "$root/main.rt"
+reject receiver "$root/main.rt" '/let future = handler.handle/i\    sink.0 = 9;' 'assigned while it is borrowed'
 reject double "$root/main.rt" '/let result = run(complete/i\    let _again = run(complete, polls);' 'may have been moved'
 reject overwrite "$root/main.rt" '/let result = run(complete/i\    slot = 9;' 'assigned while it is borrowed'
 reject overlap "$root/main.rt" '/let filtered = decide/i\    let twin = parse(\&mut bytes, \&mut gate, \&mut slot);\n    drop(twin);' 'mutably borrowed while it is already borrowed'
