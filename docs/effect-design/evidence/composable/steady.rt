@@ -1,0 +1,30 @@
+// SPDX-License-Identifier: Apache-2.0
+// Timing only. Each expansion uses the checked client's original 128-tick loop.
+use std::time::Instant;
+
+#[unconfined]
+fn main() -> u8 {
+    let server = Server { connections: Semaphore::new(1), requests: Slots::new(1) };
+    for _ in 0u32..64 {
+        // WARM
+    }
+    let start = Instant::now();
+    for _ in 0u32..1024 {
+        // BULK
+    }
+    let bulk = start.elapsed().as_nanos() as u64;
+    let mut calls = [0u64; 512];
+    let mut empty = [0u64; 512];
+    for block in 0usize..4 {
+        // SINGLE
+    }
+    for i in 0usize..512 {
+        let before = Instant::now();
+        empty[i] = before.elapsed().as_nanos() as u64;
+    }
+    if server.connections.free() != 1 { return 2; }
+    std::println!("{}", bulk);
+    std::println!("{:?}", calls);
+    std::println!("{:?}", empty);
+    0
+}

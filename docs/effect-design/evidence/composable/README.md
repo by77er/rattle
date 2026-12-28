@@ -162,6 +162,85 @@ size samples. The counts describe requests at the global allocator boundary
 for this single-threaded workload. They exclude the allocator's internal
 bookkeeping, direct page mappings and any work after the snapshot.
 
+## Admission throughput and latency after warmup
+
+The process timing above includes launch and shutdown. To time admissions
+on a reusable server, run the following from the repository root with the
+same compiler and libraries as the baseline.
+
+```sh
+python3 -B docs/effect-design/evidence/composable/steady.py /workspace \
+  --output /tmp/steady.json
+```
+
+The driver checks the compiler digest, library revisions and both client
+source hashes against `baseline.json`. It then replaces the entry point in
+each temporary copy with the same timing harness. The harness reuses each
+client's entire 128-tick admission loop. Every call must succeed and the
+connection permit must be available at the end. These instrumented builds
+use baseline code generation without a proof verdict. They include no
+allocator probe.
+
+Each process creates one server, warms it with 8,192 admissions and times
+1,024 batches of 128 more. Bulk timing includes one scope installation per
+batch on the scoped side. A separate pass brackets 512 individual calls
+to `serve` with `Instant`. These intervals include the success check and
+clock overhead. They exclude scope installation. The harness also measures
+512 empty clock intervals. No overhead estimate is subtracted. All output
+is formatted after measurement.
+
+The [recorded run](steady.json) alternated which binary ran first in each
+of 20 pairs on logical CPU 4 of a Xeon Platinum 8573C. Use `--cpu` to
+choose another allowed CPU. By default the highest allowed CPU is used.
+Each row reports the median across the 20 processes. Each process computes
+its own latency percentiles by nearest rank.
+
+| Steady-state measurement | Explicit | Scoped |
+| --- | ---: | ---: |
+| Admissions per second | 1,426,661 | 1,416,875 |
+| Individual call p50, ns | 813.5 | 794.5 |
+| Individual call p95, ns | 920 | 889.5 |
+| Individual call p99, ns | 1,010.5 | 1,016.5 |
+| Empty interval p50, ns | 108 | 106 |
+
+The explicit version had higher throughput in nine pairs and the scoped
+version in eleven. Rates ranged from 0.75 to 2.33 million admissions per
+second for the explicit client and 1.16 to 2.36 million for the scoped
+client. CPU affinity does not reserve a core. Other workloads were active,
+and these samples support no speed ranking. This loop measures uncontended
+successful admission. It constructs a detached task and drops it. It never
+schedules that task or measures queueing, retries or network response time.
+
+### Reading the costs together
+
+The shared server and admission logic occupies 23 lines of `common.rt`,
+including imports and blanks. Each variant adds the gate declaration and
+implementation, two forwarding functions and an entry point. One blank
+line joins the files. The scoped version trades two handwritten bounds
+and two parameters for one binding. Lowering restores both bounds and
+parameters. The three unconfined annotations stay in both versions.
+
+The following costs come from the original baseline. The proof timings,
+code generation, executable sizes and calibrated allocation counts come
+from separate phases. None includes the steady-state timing harness.
+
+| Cost | Explicit | Scoped |
+| --- | ---: | ---: |
+| Variant source lines | 26 | 28 |
+| Handwritten client proof bodies | 0 | 0 |
+| Client theorem, s | 5.458 | 5.868 |
+| Client typing, s | 1.731 | 2.413 |
+| Baseline build including libraries, s | 4.715 | 3.104 |
+| Executable bytes | 396,264 | 396,264 |
+| Global allocator calls during 128 admissions | 0 | 0 |
+
+Both clients use the same default tactic import. These phase times are
+single observations with no correction for cache state. They do not time
+scoped translation or tell us how long a person took to write the proofs.
+For this short forwarding chain the main measurable benefit is keeping
+the choice of gate out of two helper signatures. The ordinary trait needs
+less source overall.
+
 ## Changing library implementations
 
 `rewrites.py` starts with the same revisions and changes four library

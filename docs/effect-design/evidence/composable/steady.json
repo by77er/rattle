@@ -1,0 +1,363 @@
+{
+  "compiler_sha256": "7dc6c5ac38c66ef2ab1375c87dc6c7b1833734944ae881728f1d9ea022078783",
+  "baseline_sha256": "71a546d81c433d93c34907d55f0beece26787c91f24a63a7e750ef2c1c5fb092",
+  "library_revisions": {
+    "rattle-service": "789d9fb93e6ef798697026e61920ef11f444fd8e",
+    "rattle-async": "9760a3cc0c571c3e7591f9cf216fabe855634e33"
+  },
+  "model": "INTEL(R) XEON(R) PLATINUM 8573C",
+  "cpu": 4,
+  "warmup": 8192,
+  "bulk_count": 131072,
+  "latency_count": 512,
+  "starting_variant": "explicit",
+  "alternate": true,
+  "results": {
+    "explicit": {
+      "instrumented_sha256": "8fc9b0abc22a8e9158b53ae27c067d4ed977a993c85d1e4449916f663dfbb579",
+      "samples": [
+        {
+          "bulk_ns": 99520300,
+          "admissions_per_s": 1317038,
+          "call_p50_ns": 836,
+          "call_p95_ns": 951,
+          "call_p99_ns": 1136,
+          "timer_p50_ns": 109
+        },
+        {
+          "bulk_ns": 56270913,
+          "admissions_per_s": 2329303,
+          "call_p50_ns": 567,
+          "call_p95_ns": 720,
+          "call_p99_ns": 771,
+          "timer_p50_ns": 89
+        },
+        {
+          "bulk_ns": 68172717,
+          "admissions_per_s": 1922646,
+          "call_p50_ns": 429,
+          "call_p95_ns": 609,
+          "call_p99_ns": 735,
+          "timer_p50_ns": 89
+        },
+        {
+          "bulk_ns": 78632482,
+          "admissions_per_s": 1666894,
+          "call_p50_ns": 874,
+          "call_p95_ns": 1279,
+          "call_p99_ns": 1610,
+          "timer_p50_ns": 129
+        },
+        {
+          "bulk_ns": 126170810,
+          "admissions_per_s": 1038846,
+          "call_p50_ns": 809,
+          "call_p95_ns": 893,
+          "call_p99_ns": 967,
+          "timer_p50_ns": 106
+        },
+        {
+          "bulk_ns": 92501776,
+          "admissions_per_s": 1416967,
+          "call_p50_ns": 812,
+          "call_p95_ns": 925,
+          "call_p99_ns": 1060,
+          "timer_p50_ns": 108
+        },
+        {
+          "bulk_ns": 99613780,
+          "admissions_per_s": 1315802,
+          "call_p50_ns": 815,
+          "call_p95_ns": 953,
+          "call_p99_ns": 1208,
+          "timer_p50_ns": 96
+        },
+        {
+          "bulk_ns": 109060484,
+          "admissions_per_s": 1201829,
+          "call_p50_ns": 811,
+          "call_p95_ns": 911,
+          "call_p99_ns": 1023,
+          "timer_p50_ns": 111
+        },
+        {
+          "bulk_ns": 112317588,
+          "admissions_per_s": 1166977,
+          "call_p50_ns": 741,
+          "call_p95_ns": 890,
+          "call_p99_ns": 1064,
+          "timer_p50_ns": 107
+        },
+        {
+          "bulk_ns": 101803293,
+          "admissions_per_s": 1287503,
+          "call_p50_ns": 833,
+          "call_p95_ns": 925,
+          "call_p99_ns": 970,
+          "timer_p50_ns": 119
+        },
+        {
+          "bulk_ns": 107154776,
+          "admissions_per_s": 1223203,
+          "call_p50_ns": 855,
+          "call_p95_ns": 936,
+          "call_p99_ns": 993,
+          "timer_p50_ns": 112
+        },
+        {
+          "bulk_ns": 175589555,
+          "admissions_per_s": 746468,
+          "call_p50_ns": 826,
+          "call_p95_ns": 934,
+          "call_p99_ns": 1220,
+          "timer_p50_ns": 108
+        },
+        {
+          "bulk_ns": 78364641,
+          "admissions_per_s": 1672591,
+          "call_p50_ns": 780,
+          "call_p95_ns": 863,
+          "call_p99_ns": 907,
+          "timer_p50_ns": 107
+        },
+        {
+          "bulk_ns": 91921552,
+          "admissions_per_s": 1425912,
+          "call_p50_ns": 796,
+          "call_p95_ns": 883,
+          "call_p99_ns": 907,
+          "timer_p50_ns": 106
+        },
+        {
+          "bulk_ns": 71638386,
+          "admissions_per_s": 1829634,
+          "call_p50_ns": 877,
+          "call_p95_ns": 1074,
+          "call_p99_ns": 1528,
+          "timer_p50_ns": 123
+        },
+        {
+          "bulk_ns": 90784961,
+          "admissions_per_s": 1443763,
+          "call_p50_ns": 774,
+          "call_p95_ns": 861,
+          "call_p99_ns": 919,
+          "timer_p50_ns": 109
+        },
+        {
+          "bulk_ns": 90840580,
+          "admissions_per_s": 1442879,
+          "call_p50_ns": 832,
+          "call_p95_ns": 907,
+          "call_p99_ns": 990,
+          "timer_p50_ns": 112
+        },
+        {
+          "bulk_ns": 80944852,
+          "admissions_per_s": 1619275,
+          "call_p50_ns": 828,
+          "call_p95_ns": 1068,
+          "call_p99_ns": 1289,
+          "timer_p50_ns": 109
+        },
+        {
+          "bulk_ns": 91393899,
+          "admissions_per_s": 1434144,
+          "call_p50_ns": 809,
+          "call_p95_ns": 915,
+          "call_p99_ns": 998,
+          "timer_p50_ns": 106
+        },
+        {
+          "bulk_ns": 91825039,
+          "admissions_per_s": 1427410,
+          "call_p50_ns": 815,
+          "call_p95_ns": 982,
+          "call_p99_ns": 1157,
+          "timer_p50_ns": 103
+        }
+      ],
+      "median": {
+        "bulk_ns": 91873295.5,
+        "admissions_per_s": 1426661.0,
+        "call_p50_ns": 813.5,
+        "call_p95_ns": 920.0,
+        "call_p99_ns": 1010.5,
+        "timer_p50_ns": 108.0
+      }
+    },
+    "scoped": {
+      "instrumented_sha256": "aa8294b91309c73e94bee3252bf3177f7343fcae1d26f1108e96ede6a6f77903",
+      "samples": [
+        {
+          "bulk_ns": 85532082,
+          "admissions_per_s": 1532431,
+          "call_p50_ns": 581,
+          "call_p95_ns": 856,
+          "call_p99_ns": 2119,
+          "timer_p50_ns": 89
+        },
+        {
+          "bulk_ns": 68683218,
+          "admissions_per_s": 1908356,
+          "call_p50_ns": 425,
+          "call_p95_ns": 481,
+          "call_p99_ns": 671,
+          "timer_p50_ns": 89
+        },
+        {
+          "bulk_ns": 68780301,
+          "admissions_per_s": 1905662,
+          "call_p50_ns": 431,
+          "call_p95_ns": 639,
+          "call_p99_ns": 758,
+          "timer_p50_ns": 89
+        },
+        {
+          "bulk_ns": 55549130,
+          "admissions_per_s": 2359569,
+          "call_p50_ns": 459,
+          "call_p95_ns": 849,
+          "call_p99_ns": 1095,
+          "timer_p50_ns": 98
+        },
+        {
+          "bulk_ns": 105675355,
+          "admissions_per_s": 1240327,
+          "call_p50_ns": 809,
+          "call_p95_ns": 901,
+          "call_p99_ns": 1040,
+          "timer_p50_ns": 106
+        },
+        {
+          "bulk_ns": 90112091,
+          "admissions_per_s": 1454544,
+          "call_p50_ns": 812,
+          "call_p95_ns": 884,
+          "call_p99_ns": 941,
+          "timer_p50_ns": 112
+        },
+        {
+          "bulk_ns": 97809687,
+          "admissions_per_s": 1340072,
+          "call_p50_ns": 827,
+          "call_p95_ns": 1061,
+          "call_p99_ns": 1462,
+          "timer_p50_ns": 111
+        },
+        {
+          "bulk_ns": 102151440,
+          "admissions_per_s": 1283115,
+          "call_p50_ns": 843,
+          "call_p95_ns": 931,
+          "call_p99_ns": 1063,
+          "timer_p50_ns": 110
+        },
+        {
+          "bulk_ns": 108613971,
+          "admissions_per_s": 1206769,
+          "call_p50_ns": 789,
+          "call_p95_ns": 881,
+          "call_p99_ns": 993,
+          "timer_p50_ns": 104
+        },
+        {
+          "bulk_ns": 113458289,
+          "admissions_per_s": 1155244,
+          "call_p50_ns": 737,
+          "call_p95_ns": 848,
+          "call_p99_ns": 917,
+          "timer_p50_ns": 106
+        },
+        {
+          "bulk_ns": 98772054,
+          "admissions_per_s": 1327015,
+          "call_p50_ns": 786,
+          "call_p95_ns": 932,
+          "call_p99_ns": 1433,
+          "timer_p50_ns": 104
+        },
+        {
+          "bulk_ns": 94171597,
+          "admissions_per_s": 1391842,
+          "call_p50_ns": 752,
+          "call_p95_ns": 858,
+          "call_p99_ns": 969,
+          "timer_p50_ns": 108
+        },
+        {
+          "bulk_ns": 88411374,
+          "admissions_per_s": 1482524,
+          "call_p50_ns": 811,
+          "call_p95_ns": 895,
+          "call_p99_ns": 959,
+          "timer_p50_ns": 110
+        },
+        {
+          "bulk_ns": 97534306,
+          "admissions_per_s": 1343855,
+          "call_p50_ns": 809,
+          "call_p95_ns": 933,
+          "call_p99_ns": 1145,
+          "timer_p50_ns": 106
+        },
+        {
+          "bulk_ns": 100868483,
+          "admissions_per_s": 1299435,
+          "call_p50_ns": 423,
+          "call_p95_ns": 631,
+          "call_p99_ns": 780,
+          "timer_p50_ns": 89
+        },
+        {
+          "bulk_ns": 92235815,
+          "admissions_per_s": 1421053,
+          "call_p50_ns": 800,
+          "call_p95_ns": 908,
+          "call_p99_ns": 1169,
+          "timer_p50_ns": 109
+        },
+        {
+          "bulk_ns": 89933702,
+          "admissions_per_s": 1457429,
+          "call_p50_ns": 825,
+          "call_p95_ns": 908,
+          "call_p99_ns": 972,
+          "timer_p50_ns": 111
+        },
+        {
+          "bulk_ns": 88865893,
+          "admissions_per_s": 1474942,
+          "call_p50_ns": 544,
+          "call_p95_ns": 856,
+          "call_p99_ns": 1095,
+          "timer_p50_ns": 89
+        },
+        {
+          "bulk_ns": 92781383,
+          "admissions_per_s": 1412697,
+          "call_p50_ns": 860,
+          "call_p95_ns": 939,
+          "call_p99_ns": 984,
+          "timer_p50_ns": 111
+        },
+        {
+          "bulk_ns": 87742055,
+          "admissions_per_s": 1493833,
+          "call_p50_ns": 835,
+          "call_p95_ns": 946,
+          "call_p99_ns": 1070,
+          "timer_p50_ns": 104
+        }
+      ],
+      "median": {
+        "bulk_ns": 92508599.0,
+        "admissions_per_s": 1416875.0,
+        "call_p50_ns": 794.5,
+        "call_p95_ns": 889.5,
+        "call_p99_ns": 1016.5,
+        "timer_p50_ns": 106.0
+      }
+    }
+  }
+}
