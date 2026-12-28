@@ -1,0 +1,138 @@
+// SPDX-License-Identifier: Apache-2.0
+#![total]
+
+effect Store {
+    ghost contents: { Self → ℕ };
+
+    fn swap(&mut self, next: u8) -> u8
+        ensures prior { result ≡ contents self.old }
+        ensures saved { contents self.new ≡ next };
+
+    fn view(&self) -> &u8
+        ensures seen { result.now ≡ contents self.now };
+}
+
+effect Audit {
+    ghost last: { Self → ℕ };
+
+    fn record(&mut self, value: u8)
+        ensures logged { last self.new ≡ value };
+}
+
+#[derive(Drop)]
+struct Slot { byte: u8 }
+
+handler Store for Slot {
+    ghost contents = { λ it. it.byte };
+
+    fn swap(&mut self, next: u8) -> u8 effects {} {
+        let old = self.byte;
+        self.byte = next;
+        old
+    }
+
+    fn view(&self) -> &u8 effects {} { &self.byte }
+}
+
+#[derive(Drop)]
+struct Journal { entry: u8 }
+
+handler Audit for Journal {
+    ghost last = { λ it. it.entry };
+
+    fn record(&mut self, value: u8) effects {} {
+        self.entry = value;
+    }
+}
+
+fn ordered(slot: &mut Slot, journal: &mut Journal, next: u8, reverse: bool) -> u8
+    effects {}
+    ensures prior { result ≡ slot.old.byte }
+    ensures saved { slot.new.byte ≡ next }
+    ensures logged { journal.new.entry ≡ slot.old.byte }
+{
+    if reverse {
+        handle {
+            handle {
+                let old = perform Store.swap(next);
+                perform Audit.record(old);
+                old
+            } with { Store => &mut *slot }
+        } with { Audit => &mut *journal }
+    } else {
+        handle {
+            handle {
+                let old = perform Store.swap(next);
+                perform Audit.record(old);
+                old
+            } with { Audit => &mut *journal }
+        } with { Store => &mut *slot }
+    }
+}
+
+fn exits(outer: &mut Slot, inner: &mut Slot, journal: &mut Journal, stop: bool, skip: bool) -> u8
+    effects {}
+    ensures answer { result ≡ cond stop inner.old.byte 17 }
+    ensures restored { outer.new.byte ≡ cond stop 17 99 }
+    ensures saved { inner.new.byte ≡ cond stop 22 (cond skip 22 23) }
+    ensures logged { journal.new.entry ≡ inner.old.byte }
+{
+    handle {
+        'done: {
+            perform Store.swap(17);
+            handle {
+                handle {
+                    let previous = perform Store.swap(22);
+                    perform Audit.record(previous);
+                    if stop { return previous; }
+                    if skip { break 'done; }
+                    perform Store.swap(23);
+                } with { Audit => &mut *journal };
+            } with { Store => &mut *inner };
+        }
+        perform Store.swap(99)
+    } with { Store => &mut *outer }
+}
+
+fn borrowed<'a>(slot: &'a Slot, journal: &mut Journal) -> &'a u8
+    effects {}
+    ensures { result.now ≡ slot.now.byte }
+    ensures { journal.new.entry ≡ slot.now.byte }
+{
+    handle {
+        handle {
+            let seen = perform Store.view();
+            perform Audit.record(*seen);
+            seen
+        } with { Store => &*slot }
+    } with { Audit => &mut *journal }
+}
+
+fn main() -> u8
+    effects {}
+    ensures { result ≡ 0 }
+{
+    let mut left = Slot { byte: 7 };
+    let mut right = Slot { byte: 7 };
+    let mut first = Journal { entry: 0 };
+    let mut second = Journal { entry: 0 };
+    let off = core::hint::black_box(false);
+    let on = core::hint::black_box(true);
+    let next = core::hint::black_box(42u8);
+    let a = ordered(&mut left, &mut first, next, off);
+    let b = ordered(&mut right, &mut second, next, on);
+    if a != b || left.byte != right.byte || first.entry != second.entry { return 1; }
+
+    let normal = exits(&mut left, &mut right, &mut first, off, off);
+    if normal != 17 || left.byte != 99 || right.byte != 23 || first.entry != 42 { return 2; }
+    let skipped = exits(&mut left, &mut right, &mut first, off, on);
+    if skipped != 17 || left.byte != 99 || right.byte != 22 || first.entry != 23 { return 3; }
+    let early = exits(&mut left, &mut right, &mut first, on, off);
+    if early != 22 || left.byte != 17 || right.byte != 22 || first.entry != 22 { return 4; }
+
+    let retained = borrowed(&left, &mut first);
+    first.entry = 1;
+    if *retained != 17 { return 5; }
+    left.byte = 0;
+    left.byte
+}
