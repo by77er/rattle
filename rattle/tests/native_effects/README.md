@@ -43,6 +43,8 @@ See [scoped callback inference](../../../docs/effect-design/evidence/scoped.md) 
 
 [Explicit suspension forwarding](../../../docs/effect-design/evidence/forwarding.md) composes consuming frames across crates. Run `bash tests/native_effects/forwarding/variants.sh` for the protocol and `bash tests/native_effects/guards/variants.sh` for ordered cancellation IO.
 
+[R5 settlement](../../../docs/effect-design/evidence/settlement.md) applies consuming handoffs to order-wide quotas, cancellation and reconciliation. Run `bash tests/native_effects/settlement/variants.sh` for the order and worker proofs.
+
 ## Automatic permission proofs
 
 The retry target checks a changing mutable receiver with only the default tactic in Lib.antt. The last group in variants.sh checks shared receivers, a guarded read and a callback with a fixed receiver. The negative cases demand a failure at the specific call when the program changes the operation, reads at zero or enables a callback in a silent client.

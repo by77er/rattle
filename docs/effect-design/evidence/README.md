@@ -1,6 +1,6 @@
 # Checking the six client guarantees again
 
-This page records the pre-change baseline. See the [compiler integration results](integration.md) for the subsequent implementation and independent consumers. The [R3 study](scoped.md) extends those tests to callback permissions. See [R4 forwarding](forwarding.md) for suspension and cancellation across callers.
+This page records the pre-change baseline. See the [compiler integration results](integration.md) for the subsequent implementation and independent consumers. The [R3 study](scoped.md) extends those tests to callback permissions. See [R4 forwarding](forwarding.md) for suspension and cancellation across callers. [R5 settlement](settlement.md) tests order-wide budgets, worker ownership and recovery.
 
 The historical experiment reported eight handwritten limits reduced to two, with six clients still able to require an empty machine allowance. We tested the same local snapshots against the available fork compiler. These tests concern modular proof obligations. They cannot measure program performance, and they are not a run of the aggregate compiler verdicts.
 

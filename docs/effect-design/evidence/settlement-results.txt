@@ -1,0 +1,86 @@
+R5 sliced theorem and typing checks, x86_64-linux
+07e992da8c80e5b4639ecb4bdaca66f10835416ebe00bba8438f88494c794063  build/effects
+rattle-service 789d9fb93e6ef798697026e61920ef11f444fd8e
+rattle-async 9760a3cc0c571c3e7591f9cf216fabe855634e33
+10 positive Rattle checks, 37 expected rejections. Shared effects build counted once.
+
+settlement
+PASS effects theorem and typing
+PASS handoff theorem and typing
+PASS settlement theorem and typing
+PASS rejected lookup
+PASS rejected unfenced
+PASS rejected late
+PASS rejected no_approval
+PASS rejected overbook
+PASS rejected altered
+PASS rejected double
+PASS rejected reused
+PASS rejected discarded
+PASS rejected lost_quota
+PASS client theorem and typing
+PASS rejected premature
+PASS rejected stale
+PASS workers theorem and typing
+PASS rejected mixed
+PASS rejected reused_worker
+
+credits
+PASS shared credit theorem and typing
+PASS rejected double-dispatch
+PASS rejected lost-permit
+PASS rejected dispatch-before-unlock
+PASS rejected duplicate-callback
+PASS rejected lost-permission
+PASS rejected skipped-shift
+PASS rejected fourth-credit
+PASS rejected second-debit
+
+service
+PASS ledger theorem and typing
+PASS rejected reset
+PASS rejected swapped
+PASS client theorem and typing
+PASS rejected twice
+PASS rejected lost
+PASS rejected fourth
+PASS rejected unchecked
+
+metered
+PASS metered theorem and typing
+PASS rejected reused
+PASS rejected unpaid
+PASS rejected false_success
+
+async
+PASS refund budget theorem and typing
+PASS release rejected at goal await-yield_now-canceled
+PASS restore rejected at goal await-yield_now-canceled
+PASS refill rejected at goal returns-then-credits-eq0-clause-skipped
+PASS reset rejected at goal prove
+PASS payload rejected at goal returns-clause-payload
+PASS twice rejected at error: this value may have been moved
+
+graph
+(2, 2) 822 states 2049 transitions 48 states with an unfunded unresolved item
+(1, 2) 1970 states 6669 transitions 246 states with an unfunded unresolved item
+(1, 1) 1970 states 6669 transitions 246 states with an unfunded unresolved item
+wait without fence 170 states 371 transitions, safe with stranded reservation -> approve 0:hold 0:debit 0:send 0:cancel 0:lost
+no-approval sent before approval -> 0:hold 0:debit 0:send
+split over-reserved -> approve 0:check 1:check 0:hold 1:hold
+release released committed refund -> approve 0:hold 0:debit 0:send 0:cancel 0:deliver
+lookup released committed refund -> approve 0:hold 0:debit 0:send 0:cancel 0:read-absent 0:deliver 0:free
+fresh-key duplicate remote commit -> approve 0:hold 0:debit 0:send 0:debit 0:send 0:deliver 0:deliver
+reset order dispatch bound -> approve 0:hold 0:debit 0:send restart 0:debit 0:send 0:debit 0:send 0:debit 0:send
+release over-refund -> approve 0:hold 0:debit 0:send 0:cancel 0:deliver 1:hold 1:debit 1:send 1:deliver
+lookup over-refund -> approve 0:hold 0:debit 0:send 0:cancel 0:read-absent 0:deliver 0:free 1:hold 1:debit 1:send 1:deliver
+split over-refund -> approve 0:check 1:check 0:hold 0:debit 0:send 0:deliver 1:hold 1:debit 1:send 1:deliver
+
+storage
+PASS commit first x5
+PASS fence first x5
+PASS race x5
+PASS identity_and_budget x5
+PASS cancel_dispatch x5
+PASS three child exits per order x3
+PASS fenced control paid 2 of 3, stale absence mutant paid 4 of 3
