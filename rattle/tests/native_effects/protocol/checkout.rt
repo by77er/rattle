@@ -1,0 +1,196 @@
+// SPDX-License-Identifier: Apache-2.0
+use core::future::Future;
+use core::task::{Context, Poll, Waker};
+use resumable::{Channel, Port};
+
+#[derive(Drop)]
+struct Journal {
+    held: u8,
+    attempts: u8,
+    approved: bool,
+    paid: u8,
+    review: bool,
+    void_due: u8,
+}
+
+struct Reservation<'a> {
+    book: &'a mut Journal,
+    amount: u8,
+    approved: bool,
+    saved: bool,
+    awaiting: bool,
+}
+
+// An unanswered request demands reconciliation. A definite persistence
+// failure after approval instead requires a void of the original amount.
+impl<level m> Drop<m> for Reservation<'_> {
+    ghost dropped = {
+        λ it. Lift {0, m} (
+            it.book.new.held ≡ 0 × it.book.new.attempts ≡ it.book.old.attempts
+            × it.book.new.approved ≡ it.approved
+            × it.book.new.paid ≡ cond it.saved it.amount 0
+            × it.book.new.review ≡ it.awaiting
+            × it.book.new.void_due ≡ cond it.awaiting 0 (cond it.saved 0 (cond it.approved it.amount 0))
+        )
+    };
+
+    fn drop(&mut self)
+        effects {}
+    {
+        self.book.held = 0;
+        self.book.approved = self.approved;
+        self.book.paid = if self.saved { self.amount } else { 0 };
+        self.book.review = self.awaiting;
+        self.book.void_due = if self.awaiting || self.saved || !self.approved { 0 } else { self.amount };
+    }
+}
+
+#[derive(Drop)]
+struct Request {
+    storing: bool,
+    amount: u8,
+}
+
+struct Approval(u8);
+
+fn approve(amount: u8, accepted: bool) -> Approval
+    requires { accepted ≡ true }
+    ensures { result.field-0 ≡ amount }
+    effects {}
+{
+    Approval(amount)
+}
+
+fn persistence(token: Approval) -> Request
+    ensures { result.storing ≡ true × result.amount ≡ token.field-0 }
+    effects {}
+{
+    let Approval(amount) = token;
+    Request { storing: true, amount }
+}
+
+// In this phase a cancellation must retain evidence of approval.
+async fn persist(port: &mut Port<'_, Request, bool>, mut pending: Reservation<'_>, request: Request) -> bool
+    requires { pending.approved ≡ true × pending.saved ≡ false × pending.awaiting ≡ true }
+    requires { pending.book.old.held ≡ pending.amount × pending.book.old.attempts ≡ 1 }
+    requires { request.storing ≡ true × request.amount ≡ pending.amount }
+    ensures { pending.book.new.held ≡ 0 × pending.book.new.attempts ≡ 1 }
+    ensures { pending.book.new.approved ≡ true × pending.book.new.review ≡ false }
+    ensures { pending.book.new.paid ≡ cond result pending.amount 0 }
+    ensures { pending.book.new.void_due ≡ cond result 0 pending.amount }
+    canceled {
+        pending.book.new.held ≡ 0 × pending.book.new.attempts ≡ 1
+        × pending.book.new.approved ≡ true × pending.book.new.review ≡ true
+        × pending.book.new.paid ≡ 0 × pending.book.new.void_due ≡ 0
+    }
+{
+    let saved = port.request(request).await;
+    pending.awaiting = false;
+    pending.saved = saved;
+    saved
+}
+
+// 0 declined, 1 persistence refused, 2 committed. Both replies are arbitrary.
+async fn checkout(port: &mut Port<'_, Request, bool>, book: &mut Journal, amount: u8) -> u8
+    requires { 0 < amount × book.old.held ≡ 0 × book.old.attempts ≡ 0 }
+    requires { book.old.approved ≡ false × book.old.paid ≡ 0 }
+    requires { book.old.review ≡ false × book.old.void_due ≡ 0 }
+    ensures { book.new.held ≡ 0 × book.new.attempts ≡ 1 × book.new.review ≡ false }
+    ensures { result ≤ 2 }
+    ensures { result ≡ 0 → book.new.approved ≡ false × book.new.paid ≡ 0 × book.new.void_due ≡ 0 }
+    ensures { result ≡ 1 → book.new.approved ≡ true × book.new.paid ≡ 0 × book.new.void_due ≡ amount }
+    ensures { result ≡ 2 → book.new.approved ≡ true × book.new.paid ≡ amount × book.new.void_due ≡ 0 }
+    canceled {
+        book.new.held ≡ 0 × book.new.paid ≡ 0 × book.new.void_due ≡ 0
+        × (book.new ≡ book.old ⊎ (book.new.attempts ≡ 1 × book.new.review ≡ true))
+    }
+{
+    book.held = amount;
+    book.attempts += 1;
+    let mut pending = Reservation { book, amount, approved: false, saved: false, awaiting: true };
+    let approved = port.request(Request { storing: false, amount }).await;
+    if !approved {
+        pending.awaiting = false;
+        return 0;
+    }
+    pending.approved = true;
+    let token = approve(amount, approved);
+    let saved = persist(port, pending, persistence(token)).await;
+    if saved { 2 } else { 1 }
+}
+
+// Exhausting the poll budget drops the scope with a reply still queued.
+fn drive<F: Future + Drop>(mut task: F, mut polls: u8) -> Option<F::Output> {
+    let mut context = Context::from_waker(Waker::noop());
+    while polls > 0 {
+        if let Poll::Ready(value) = F::poll(&pin mut task, &mut context) {
+            return Some(value);
+        }
+        polls -= 1;
+    }
+    None
+}
+
+fn test(auth: Option<bool>, save: Option<bool>, polls: u8)
+    -> (Option<Option<u8>>, u8, u8, u8, bool, u8, bool, u8)
+{
+    let mut book = Journal {
+        held: 0, attempts: 0, approved: false, paid: 0, review: false, void_due: 0,
+    };
+    let mut channel = Channel::<Request, bool>::new();
+    let (mut port, handler) = channel.split();
+    let action = checkout(&mut port, &mut book, 42);
+    let mut trace = 0u8;
+    let task = handler.handle(action, |arg: Request| -> Option<bool> {
+        if arg.storing {
+            trace = if trace == 1 && arg.amount == 42 { 2 } else { 255 };
+            save
+        } else {
+            trace = if trace == 0 && arg.amount == 42 { 1 } else { 255 };
+            auth
+        }
+    });
+    let result = drive(task, polls);
+    (result, trace, book.held, book.attempts, book.approved, book.paid, book.review, book.void_due)
+}
+
+fn main() -> u8 {
+    // Unpolled, abandoned by handler, abandoned with approval queued.
+    match test(Some(true), Some(true), 0) {
+        (None, 0, 0, 0, false, 0, false, 0) => (),
+        _ => return 1,
+    }
+    match test(None, Some(true), 3) {
+        (Some(None), 1, 0, 1, false, 0, true, 0) => (),
+        _ => return 2,
+    }
+    match test(Some(true), Some(true), 1) {
+        (None, 1, 0, 1, false, 0, true, 0) => (),
+        _ => return 3,
+    }
+    match test(Some(false), Some(true), 3) {
+        (Some(Some(0)), 1, 0, 1, false, 0, false, 0) => (),
+        _ => return 4,
+    }
+    // After approval the same two cancellation paths must retain approval.
+    match test(Some(true), None, 3) {
+        (Some(None), 2, 0, 1, true, 0, true, 0) => (),
+        _ => return 5,
+    }
+    match test(Some(true), Some(true), 2) {
+        (None, 2, 0, 1, true, 0, true, 0) => (),
+        _ => return 6,
+    }
+    match test(Some(true), Some(false), 2) {
+        (None, 2, 0, 1, true, 0, true, 0) => (),
+        _ => return 7,
+    }
+    match test(Some(true), Some(false), 3) {
+        (Some(Some(1)), 2, 0, 1, true, 0, false, 42) => (),
+        _ => return 8,
+    }
+    match test(Some(true), Some(true), 3) {
+        (Some(Some(2)), 2, 0, 1, true, 42, false, 0) => 0,
+        _ => 9,
+    }
+}
