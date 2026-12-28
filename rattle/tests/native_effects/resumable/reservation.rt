@@ -1,0 +1,75 @@
+// SPDX-License-Identifier: Apache-2.0
+use core::future::Future;
+use resumable::{Channel, Port, run};
+
+struct Reservation<'a> {
+    slot: &'a mut u8,
+    commit: bool,
+}
+
+impl<level m> Drop<m> for Reservation<'_> {
+    ghost dropped = { λ it. Lift {0, m} (it.slot.new ≡ cond it.commit it.slot.old 0) };
+
+    fn drop(&mut self)
+        effects {}
+    {
+        if !self.commit { *self.slot = 0; }
+    }
+}
+
+// Dropping at any point before the decision releases the reservation.
+async fn reserve(input: &mut Port<'_, u8, bool>, slot: &mut u8, amount: u8) -> bool
+    requires { slot.old ≡ 0 }
+    ensures { slot.new ≡ cond result amount 0 }
+    canceled { slot.new ≡ 0 }
+{
+    *slot = amount;
+    let mut pending = Reservation { slot, commit: false };
+    let approved = input.request(amount).await;
+    pending.commit = approved;
+    approved
+}
+
+// Cancellation can claim only the guarantees and cost of this destructor.
+fn cancel<F: Future + Drop>(pending: F)
+    effects { λ this-call pending. F-Drop.drop-allows this-call pending }
+    total_if { F-Drop.drop-total_if this-call pending }
+    panics_only_if { F-Drop.drop-allows this-call pending panic }
+    ensures { F-Drop.dropped pending }
+{
+    let _ = pending;
+}
+
+fn test(answer: Option<bool>, early: bool) -> (Option<bool>, u8) {
+    let mut slot = 0;
+    let mut channel = Channel::<u8, bool>::new();
+    let (mut port, handler) = channel.split();
+    let action = reserve(&mut port, &mut slot, 42);
+    let pending = handler.handle(action, |_value: u8| -> Option<bool> { answer });
+    let result = if early {
+        cancel(pending);
+        None
+    } else {
+        run(pending)
+    };
+    (result, slot)
+}
+
+fn main() -> u8 {
+    match test(Some(true), false) {
+        (Some(true), 42) => (),
+        _ => return 1,
+    }
+    match test(Some(false), false) {
+        (Some(false), 0) => (),
+        _ => return 2,
+    }
+    match test(None, false) {
+        (None, 0) => (),
+        _ => return 3,
+    }
+    match test(Some(true), true) {
+        (None, 0) => 0,
+        _ => 4,
+    }
+}

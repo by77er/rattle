@@ -107,6 +107,32 @@ for name in nested generator instances forward search; do
     app "$name" "$out/$name.rt"
 done
 
+lower cleanup
+app cleanup "$out/cleanup.rt"
+reject dangling "$out/cleanup.rt" '/let trace = Cell/i\    let local = 0u8;
+    s/select(\&trace, a/select(\&trace, \&local/' "doesn't live long enough"
+reject mismatch "$out/cleanup.rt" 's/Err(trace.get())/Err(true)/' 'expected `Result<&u8, u8>`, found `Result<&u8, bool>`'
+
+app reservation "$root/reservation.rt"
+reject double_cancel "$root/reservation.rt" '/^        cancel(pending);/a\        cancel(pending);' 'may have been moved'
+reject consumed "$root/reservation.rt" '/^        cancel(pending);/a\        let _illegal = run(pending);' 'may have been moved'
+# The failing destructor, its caller's cancellation condition and the generic
+# cancellation driver are independently checked against declared contracts.
+sed 's/effects { λ this-call pending. F-Drop.drop-allows this-call pending }/effects {}/
+     s/total_if { F-Drop.drop-total_if this-call pending }/total_if { ⊤ }/
+     s/\*self.slot = 0/\*self.slot = 1/
+     s/canceled { slot.new ≡ 0 }/canceled { slot.new ≡ amount }/' "$root/reservation.rt" >"$out/unpaid.rt"
+if "$compiler" theorem --crate-name reservation "${common[@]}" "${logic[@]}" "${headers[@]}" \
+    "${contracts[@]}" --untracked --output "$out/unpaid.theorem" "${base_proof[@]}" \
+    "$out/unpaid.rt" >"$out/unpaid.log" 2>&1; then
+    echo "Accepted invalid cancellation and destructor contracts" >&2
+    exit 1
+fi
+for goal in await-approved-canceled returns drop-pending-ends drop-pending-allowed; do
+    grep -Fq "goal $goal," "$out/unpaid.log"
+done
+echo "PASS rejected incorrect cleanup, false cancellation, unconditional termination and missing permission"
+
 src=$root/branches.rt
 app branches "$src"
 reject alias "$src" 's/pending.sequential(\&mut resume)/pending.shared(\&resume)/' "changes what it captures"

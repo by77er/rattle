@@ -1,0 +1,58 @@
+// SPDX-License-Identifier: Apache-2.0
+use core::cell::Cell;
+
+suspend effect Select {
+    fn left() -> bool;
+}
+
+struct Guard<'a> {
+    trace: &'a Cell<u8>,
+    digit: u8,
+}
+
+impl Drop for Guard<'_> {
+    fn drop(&mut self)
+        effects {}
+    {
+        self.trace.set(self.trace.get().saturating_mul(10).saturating_add(self.digit));
+    }
+}
+
+fn choose<'a>(trace: &Cell<u8>, a: &'a u8, b: &'a u8) -> &'a u8
+    ensures { (result.now ≡ a.now) ⊎ (result.now ≡ b.now) }
+{
+    let _inner = Guard { trace, digit: 2 };
+    if perform Select.left() { a } else { b }
+}
+
+fn select<'a>(trace: &Cell<u8>, a: &'a u8, b: &'a u8) -> &'a u8 {
+    let _outer = Guard { trace, digit: 1 };
+    choose(trace, a, b)
+}
+
+fn read<'a>(a: &'a u8, b: &'a u8, answer: Option<bool>) -> (Result<&'a u8, u8>, u8) {
+    let trace = Cell::new(0u8);
+    let result = handle { select(&trace, a, b) } with {
+        Select.left() => answer,
+        return value => Ok(value),
+        cancel => Err(trace.get()),
+    };
+    (result, trace.get())
+}
+
+fn main() -> u8 {
+    let a = 40;
+    let b = 2;
+    match read(&a, &b, Some(true)) {
+        (Ok(value), 21) if *value == 40 => (),
+        _ => return 1,
+    }
+    match read(&a, &b, Some(false)) {
+        (Ok(value), 21) if *value == 2 => (),
+        _ => return 2,
+    }
+    match read(&a, &b, None) {
+        (Err(21), 21) => 0,
+        _ => 3,
+    }
+}
