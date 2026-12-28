@@ -1,0 +1,172 @@
+// SPDX-License-Identifier: Apache-2.0
+#![targets("x86_64-linux")]
+
+use async_core::ticks::deadline;
+use async_kit::{select, Either};
+use async_kit::semaphore::Semaphore;
+use rattle_async::{yield_now, Runtime};
+use rattle_async::context::{current, scope};
+use rattle_service::{Authorize, AuthorizeLayer, Busy, Check, Concurrency, ConcurrencyLayer,
+    Layer, LayerError, Service, Slots, Unauthorized};
+use std::future::{ready, Future};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+#[derive(Drop)]
+struct Job {
+    key: u8,
+    until: u64,
+}
+
+#[derive(Drop)]
+struct Secret;
+
+impl Check<Job> for Secret {
+    ghost allows = { λ _ job. job.key ≡ 7 };
+
+    fn check(&self, job: &Job) -> bool {
+        job.key == 7
+    }
+}
+
+#[derive(Drop)]
+struct Worker {
+    permits: Semaphore,
+    started: Arc<AtomicU64>,
+}
+
+impl Service<Job> for Worker {
+    type Response = u64;
+    type Error = ();
+    ghost accepts = { λ _ job. job.key ≡ 7 };
+    ghost answers = { λ _ job out. (value : _) → out ≡ Ok value → value ≡ job.until };
+
+    #[partial]
+    #[unconfined]
+    fn call(&self, job: Job) -> impl Future<Output = Result<u64, ()>> + Drop + Send {
+        execute(self.permits.clone(), self.started.clone(), job)
+    }
+}
+
+#[partial]
+#[unconfined]
+async fn execute(pool: Semaphore, started: Arc<AtomicU64>, job: Job) -> Result<u64, ()>
+    ensures { (value : _) → result ≡ Ok value → value ≡ job.until }
+{
+    let Some(_held) = pool.try_acquire() else { return Err(()); };
+    started.fetch_add(1, Ordering::SeqCst);
+    yield_now().await;
+    if current::<u8>() == Some(job.key) { Ok(job.until) } else { Err(()) }
+}
+
+type Reply = Result<u64, LayerError<Unauthorized, LayerError<Busy, ()>>>;
+
+effect Identity {
+    fn token(&self) -> u8;
+}
+
+effect Clock {
+    fn expires(&self, tick: u8) -> u64
+        ensures { result ≡ tick + 5 };
+}
+
+effect Dispatch {
+    fn submit(&self, job: Job) -> impl Future<Output = Reply> + Drop + Send;
+}
+
+#[derive(Drop)]
+struct Local;
+
+handler Identity for Local {
+    #[partial]
+    #[unconfined]
+    fn token(&self) -> u8 {
+        current::<u8>().unwrap_or(0)
+    }
+}
+
+handler Clock for Local {
+    fn expires(&self, tick: u8) -> u64 {
+        deadline(tick as u64, 5)
+    }
+}
+
+#[derive(Drop)]
+struct Router {
+    stack: Authorize<Concurrency<Worker>, Secret>,
+}
+
+handler Dispatch for Router {
+    #[partial]
+    #[unconfined]
+    fn submit(&self, job: Job) -> impl Future<Output = Reply> + Drop + Send {
+        self.stack.call(job)
+    }
+}
+
+fn expiry(tick: u8) -> u64
+    ensures { result ≡ tick + 5 }
+{
+    perform Clock.expires(tick)
+}
+
+#[partial]
+#[unconfined]
+fn send(tick: u8) -> impl Future<Output = Reply> + Drop + Send {
+    let key = perform Identity.token();
+    let until = expiry(tick);
+    perform Dispatch.submit(Job { key, until })
+}
+
+#[partial]
+#[unconfined]
+async fn retry(tick: u8) -> u8 {
+    let pending = send(tick);
+    match send(tick).await {
+        Err(LayerError::Inner(LayerError::Own(Busy))) => (),
+        _ => return 1,
+    }
+    match scope(9u8, async { send(tick).await }).await {
+        Err(LayerError::Own(Unauthorized)) => (),
+        _ => return 2,
+    }
+    match select(pending, ready(())).await {
+        Either::Second(()) => (),
+        _ => return 3,
+    }
+    match send(tick).await {
+        Ok(until) if until == tick as u64 + 5 => 0,
+        _ => 4,
+    }
+}
+
+#[partial]
+#[unconfined]
+async fn serve() -> u8 {
+    let permits = Semaphore::new(1);
+    let slots = Arc::new(Slots::new(1));
+    let started = Arc::new(AtomicU64::new(0));
+    let worker = Worker { permits: permits.clone(), started: started.clone() };
+    let limited = ConcurrencyLayer { slots: slots.clone() }.layer(worker);
+    let stack = AuthorizeLayer { check: Secret }.layer(limited);
+    let router = Router { stack };
+    let local = Local;
+    let status = handle { retry(255).await } with {
+        Clock => &local, Identity => &local, Dispatch => &router,
+    };
+    if status != 0 { return status; }
+    if started.load(Ordering::SeqCst) != 2 { return 5; }
+    if permits.free() != 1 { return 6; }
+    if slots.try_take().is_none() { return 7; }
+    0
+}
+
+#[partial]
+#[unconfined]
+fn main() -> u8 {
+    let Ok(runtime) = Runtime::new(1) else { return 8; };
+    match runtime.run(scope(7u8, serve())) {
+        Ok(status) => status,
+        Err(_) => 9,
+    }
+}
