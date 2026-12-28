@@ -472,8 +472,11 @@ class Program:
                                     offset=s.node.start) for f in self.functions.values()
                               for s in f.sites if s.operation])
 
-    def emit(self):
+    def emit(self, *, infer_allowances=False):
         edits = dict(self.edits)
+        if infer_allowances:
+            from allowances import add_candidates
+            add_candidates(self, edits)
         for f in self.functions.values():
             env = {}
             types,params = [],[]
@@ -535,10 +538,12 @@ def main():
     parser.add_argument('--crate',default='app')
     parser.add_argument('--summary',type=Path)
     parser.add_argument('--dep',action='append',type=Path,default=[])
+    parser.add_argument('--infer-allowances', action='store_true',
+                        help='emit proof obligations for candidate operation limits')
     args = parser.parse_args()
     try:
         program = Program(args.input.read_text(),args.crate,[json.loads(x.read_text()) for x in args.dep])
-        code = program.emit()
+        code = program.emit(infer_allowances=args.infer_allowances)
         if args.summary:
             args.summary.write_text(json.dumps(program.summary(),indent=2,sort_keys=True)+'\n')
         args.output.write_text(code)

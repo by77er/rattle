@@ -16,7 +16,9 @@ ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_PROOF = ROOT / 'tests/native_effects/frames/proofs/Lib.antt'
 
 
-def check(output, inputs, policy, core, suspend=False, native=False):
+def check(output, inputs, policy, core, suspend=False, native=False, infer_allowances=False):
+    if suspend and infer_allowances:
+        raise ValueError('allowance candidates support direct handlers only')
     output = output.absolute()
     if output.exists() or output.is_symlink():
         raise ValueError('choose a new output directory')
@@ -46,7 +48,7 @@ def check(output, inputs, policy, core, suspend=False, native=False):
             summaries.append(summary)
             (folder/'effects.json').write_text(json.dumps(summary, indent=2, sort_keys=True)+'\n')
             dest = folder/'src'/src.name
-            dest.write_text(program.emit())
+            dest.write_text(program.emit(infer_allowances=True) if infer_allowances else program.emit())
             for kind in ('proofs','specs'):
                 orig = src.parent.parent/kind
                 if src.parent.name == 'src' and orig.is_dir():
@@ -134,8 +136,9 @@ if __name__ == '__main__':
     p.add_argument('--core',action='store_true')
     p.add_argument('--suspend',action='store_true',help='lower typed single-shot requests via Rattle futures')
     p.add_argument('--native',action='store_true',help='require an unconditional executable verdict')
+    p.add_argument('--infer-allowances',action='store_true',help='check inferred direct handler limits')
     args = p.parse_args()
     try:
-        check(args.output,args.crates,args.policy,args.core,args.suspend,args.native)
+        check(args.output,args.crates,args.policy,args.core,args.suspend,args.native,args.infer_allowances)
     except (KeyError,ValueError,OSError,subprocess.CalledProcessError) as error:
         p.exit(1,f'error: {error}\n')

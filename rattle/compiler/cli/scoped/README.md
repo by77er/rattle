@@ -105,3 +105,10 @@ The empty body of `permitted` illustrates the fourth row. Its contract allows a
 write and a confined caller can still use it. Adding `#[unconfined]` makes
 that same call fail. Inferring the attribute from the permission would
 therefore break an existing client. The scoped suite checks both versions.
+
+Use `--infer-allowances` for a direct program to try a primitive ceiling on
+simple helpers. The proposal covers every possible argument of every method
+on the required local handlers. This can lose precision. The pass preserves
+explicit ceilings and skips unsupported signatures. Inspect the generated
+`effects` clauses and check the proof before relying on a proposal. A missing
+proof still fails the build.
