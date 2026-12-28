@@ -46,14 +46,19 @@ run nesting bash "$dir/nesting/check.sh" --native
 run scoped bash "$dir/scoped/check.sh" --native
 run substitution bash "$dir/substitution/check.sh" --native
 run resumable bash "$dir/resumable/check.sh"
+run storage bash "$dir/resumable/storage.sh"
+run multishot bash "$dir/multishot/check.sh" --native
 run checkout bash "$dir/checkout/check.sh" --native
 run protocol bash "$dir/protocol/check.sh"
+run ledger bash "$dir/protocol/ledger.sh"
 run threaded bash "$dir/resumable/threaded.sh" --extended
 if [[ -n "$libraries" ]]; then
     run admissions python3 -B ../docs/effect-design/evidence/composable/measure.py \
         "$libraries" --output "$out/admissions.json" --timing
     run rewrites python3 -B ../docs/effect-design/evidence/composable/rewrites.py \
         "$libraries" --output "$out/rewrites.json"
+    run economy python3 -B ../docs/effect-design/evidence/composable/economy.py \
+        "$libraries" --output "$out/economy.json"
 fi
 snapshot >"$out/end"
 if [[ $(git rev-parse HEAD) != "$revision" ]] || ! cmp "$out/start" "$out/end"; then

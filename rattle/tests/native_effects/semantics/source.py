@@ -116,15 +116,16 @@ def extract(crates):
     }, locations
 
 
-def declarations(spec, order):
+def declarations(spec, order, exports):
     """One theorem per selector, independent of the summary calculation."""
     constructors = {op: f"event{i}" for i, op in enumerate(spec["operations"])}
     lines = [
         "from Prim.Native.Nat use ℕ, ◌≤◌",
         "from std.List use List",
+        "from std.Path use refl",
         "from effects.Trees use Tree, cost",
-        "from effects.Budget use count",
-        "from effects.Source use Code, Executes, certified, chain, either, perform, pure",
+        "from effects.Budget use Covers, count",
+        "from effects.Source use Code, Executes, certified, chain, either, exported, perform, pure",
         "",
         "pub data Event : Type 0 where",
         *(f"  {ctor} : Event" for ctor in constructors.values()),
@@ -154,6 +155,20 @@ def declarations(spec, order):
         lines.append(f"abbrev pub price{i} : Event → ℕ")
         for op, ctor in constructors.items():
             lines.append(f"price{i} {ctor} = {int(selector in (op, op.split('@')[0]))}")
+        for j, name in enumerate(order):
+            entry = exports[name][selector]
+            claim = f"({entry['cost']}, {entry['exits']})"
+            symbol = f"summary{i}_{j}"
+            entry['theorem'] = symbol
+            lines.extend([
+                "",
+                f"pub {symbol} : {{I : Type 0}} (label : I → Event) {{R : I → Type 0}} →",
+                "    (replies : (e : I) → List (R e)) →",
+                "    ((e : I) → count (replies e) ≤ 1) →",
+                f"    {{A : Type 0}} (t : Tree I R A) → Executes label R {ids[name]} A t →",
+                f"    Covers replies (λ e. price{i} (label e)) t {claim}",
+                f"{symbol} label replies once = exported price{i} (λ _. 1) label replies once {ids[name]} {claim} refl",
+            ])
         lines.extend([
             "",
             f"pub direct{i} : {{I : Type 0}} (label : I → Event) {{R : I → Type 0}} →",
@@ -167,16 +182,20 @@ def declarations(spec, order):
     return "\n".join(lines)
 
 
-def infer(crates):
+def infer(crates, *, exports=None):
+    if exports is None:
+        exports = {}
     spec, locations = extract(crates)
     ops = set(spec["operations"])
     for key in sorted({op.split("@")[0] for op in ops} | ops):
         model = Projection(spec, key)
         spec["limits"][key] = model.call(spec["root"]).fees
+        for name, node in model.functions.items():
+            exports.setdefault(name, {})[key] = dict(cost=node.fees, exits=node.exits)
     require(model.functions.keys() == spec["functions"].keys(), "unreachable function")
     policy = {"scope": spec["scope"], "root": spec["root"],
               "limits": {key: cap for key, cap in spec["limits"].items() if "@" not in key}}
-    return spec, locations, policy, declarations(spec, model.functions)
+    return spec, locations, policy, declarations(spec, model.functions, exports)
 
 
 def main():
@@ -191,13 +210,15 @@ def main():
             require(sep, "expected crate=source")
             crates.append((name, Path(path).read_text()))
         require(not args.output.exists() and not args.output.is_symlink(), "choose a fresh directory")
-        spec, locations, policy, certificate = infer(crates)
+        exports = {}
+        spec, locations, policy, certificate = infer(crates, exports=exports)
         verify(certificate)
         with tempfile.TemporaryDirectory(dir=args.output.parent) as tmp:
             stage = Path(tmp) / "out"
             stage.mkdir()
             (stage / "Policy.antt").write_text(certificate)
-            for name, value in [("plan", spec), ("policy", policy), ("sites", locations)]:
+            for name, value in [("plan", spec), ("policy", policy), ("sites", locations),
+                                ("summaries", exports)]:
                 (stage / (name + ".json")).write_text(json.dumps(value, indent=2) + "\n")
             stage.rename(args.output)
         print(json.dumps(policy))

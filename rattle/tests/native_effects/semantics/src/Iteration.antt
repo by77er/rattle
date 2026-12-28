@@ -1,0 +1,36 @@
+-- SPDX-License-Identifier: Apache-2.0
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌≤◌
+from effects.Budget use Covers, check, pure, sequence, seq, upper
+from effects.Trees use Tree, bind, cost, done
+from native.Nat use mul-suc, mul-zero
+from std.Bool use Bool, false, true
+from std.List use List
+
+-- A step can fail early, continue with different state, or stop resuming.
+-- Only its exported bound is visible to this client. Internal replay must
+-- have been discharged before control passes back to the caller.
+mod _ {I : Type 0} {R : I → Type 0} {S : Type 0}
+    (step : S → Tree I R (Bool × S)) where
+  abbrev pub repeat : ℕ → Bool × S → Tree I R S
+  repeat zero pair = done pair.1
+  repeat (suc fuel) (false, state) = done state
+  repeat (suc fuel) (true, state) = bind (step state) (repeat fuel)
+
+  mod _ (schedule : (i : I) → List (R i)) (price : I → ℕ)
+      (charge : ℕ) (contract : (s : S) → Covers schedule price (step s) (charge, 1)) where
+    pub bounded : (fuel : ℕ) (pair : Bool × S)
+        → Covers schedule price (repeat fuel pair) (charge * fuel, 1)
+    bounded zero pair = rw (mul-zero charge) (pure schedule price pair.1)
+    bounded (suc n) (false, s) =
+        upper schedule price (done s) (0, 1) (charge * suc n, 1) (pure schedule price s) λ tail. omega
+    bounded (suc n) (true, s) =
+        upper schedule price (repeat (suc n) (true, s)) (seq (charge, 1) (charge * n, 1))
+          (charge * suc n, 1)
+          (sequence schedule price (step s) (repeat n) (charge, 1) (charge * n, 1)
+            (contract s) (bounded n))
+          λ tail. omega (mul-suc charge n)
+
+    pub limit : (fuel : ℕ) (s : S)
+        → cost schedule price (λ _. 0) (repeat fuel (true, s)) ≤ charge * fuel
+    limit n s = check schedule price (repeat n (true, s)) (charge * n, 1)
+        (bounded n (true, s)) (charge * n) omega

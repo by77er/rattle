@@ -55,5 +55,5 @@ jobs:
         run: |
           bazel build --output_groups=default //compiler/cli/requests
           bazel build --//bazel:rattle=//:native_effects \
-            //tests/native_effects/app //tests/native_effects/bench:inputs
+            //effects //tests/native_effects/app //tests/native_effects/bench:inputs
           bash tests/native_effects/check-project.sh "$RUNNER_TEMP/effects-results"

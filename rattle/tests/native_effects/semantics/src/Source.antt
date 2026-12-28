@@ -1,10 +1,11 @@
 -- SPDX-License-Identifier: Apache-2.0
 from Prim.Native.Nat use ℕ, ◌≤◌
 from effects.Budget use
-    Models, Plan, alternative, append, count, dispatch, leaf, pay, select_left, select_right,
-    summary, through, transfer
+    Bound, Covers, Models, Plan, alternative, append, count, dispatch, leaf, pay, select_left, select_right,
+    sound, summary, through, transfer, upper
 from effects.Trees use Tree, ask, bind, cost, done
 from std.List use List
+from std.Path use ◌≡◌
 
 -- Call sites point to shared subterms. A source branch can observe the
 -- preceding reply and select either arm, independently on every resumption.
@@ -59,3 +60,17 @@ mod _ {Tag : Type 0} (fee uses : Tag → ℕ) where
         → cost schedule (λ i. fee (label i)) (λ _. 0) t ≤ cap
     certified x cap fits t witness =
         transfer schedule (λ i. fee (label i)) (lower x) t (corresponds witness) cap fits
+
+    -- Export the cost of the function and its coefficient on any caller
+    -- suffix. The client need not re-examine individual request sites.
+    pub exported : (x : Code Tag) (b : Bound)
+        → summary (lower x) ≡ b
+        → {A : Type 0} (t : Tree I R A) → Executes label R x A t
+        → Covers schedule (λ i. fee (label i)) t b
+    exported x b equality t witness =
+        upper schedule (λ i. fee (label i)) t (summary (lower x)) b
+          (λ end limit safe.
+            sound (lower x) (λ n. n ≤ limit) limit (λ n le. le)
+              (cost schedule (λ i. fee (label i)) end t)
+              (corresponds witness end (λ n. n ≤ limit) safe))
+          λ tail. rw (equality) omega

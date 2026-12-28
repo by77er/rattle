@@ -58,7 +58,27 @@ import sys
 out = Path(sys.argv[1])
 if json.loads((out/"policy.json").read_text()) != json.loads(Path("../scoped/observe.json").read_text()):
     sys.exit("inferred and native Tap limits differ")
+exports = json.loads((out/"summaries.json").read_text())
+assert set(exports) == {'provider::inspect', 'provider::relay', 'app::read', 'app::main'}
+for row in exports.values():
+    claim = row['provider::Tap::observe']
+    assert (claim['cost'], claim['exits']) == (1, 1)
 PY
+if python3 -B - "$tmp/provider/Policy.antt" >"$tmp/changed" 2>&1 <<'PY'
+from account import verify
+from pathlib import Path
+import sys
+text = Path(sys.argv[1]).read_text()
+before = 'body0 (1, 1) refl'
+assert text.count(before) == 1
+verify(text.replace(before, 'body0 (0, 1) refl'))
+PY
+then
+    echo "unexpected acceptance of a cheaper exported summary" >&2
+    exit 1
+fi
+grep -Fq 'in `summary0_0`' "$tmp/changed" || { head -c 1100 "$tmp/changed" >&2; exit 1; }
+echo "PASS rejected a cheaper provider summary"
 echo "PASS checked direct source skeleton and matched the native Tap policy"
 
 python3 -B - <<'PY'

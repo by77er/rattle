@@ -333,3 +333,27 @@ inferred budgets become two and one. Under the original limits the native
 checker rejects the first bound, even though the returned tuple is unchanged.
 Instance suffixes in the source plan refer to the requested labels. The
 native policy aggregates those labels by resolved trait and method slot.
+
+### Reusing a request bound
+
+The direct accounting command also writes `summaries.json`. Look up
+a function and an operation selector. A cost of 2 and an exit coefficient
+of 1 mean that a suffix costing at most *k* raises the combined bound to
+2 + *k*. The named declaration in `Policy.antt` proves this for every
+continuation budget. The checker refuses a modified summary that prices
+the provider's request at zero.
+
+The proof uses [exported](src/Source.antt) to turn a source-model witness
+into a reusable bound. The [iteration rule](src/Iteration.antt) consumes
+just such a bound. A step may decide to stop or return a new state for
+the next iteration. With at most one resumption crossing the step boundary
+and an input fuel of *n*, the recursive computation costs at most *n*
+times the step charge. No assumption of success or equal costs across
+states is needed. A step that forks its caller must first account for
+those branches.
+
+The theorem applies to the tree model. The direct extractor still rejects
+a source loop or recursive cycle without a checked measure. The native
+request checker separately verifies the supported aggregate selectors.
+The instance suffix denotes the requested name. It does not identify a
+particular runtime handler object or grant a per-object executable bound.

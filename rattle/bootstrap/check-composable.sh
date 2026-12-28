@@ -27,7 +27,7 @@ bazel build --jobs="$jobs" --output_groups=default \
     //compiler/cli/rattle:rattle.effects_dev //compiler/cli/requests
 install -m755 bazel-bin/compiler/cli/rattle/rattle.effects_dev build/effects
 bazel build --jobs="$jobs" --//bazel:rattle=//:native_effects \
-    //tests/native_effects/app //tests/native_effects/bench:inputs
+    //effects //tests/native_effects/app //tests/native_effects/bench:inputs
 git diff --exit-code HEAD
 bash tests/native_effects/check-project.sh "$out/project" "$repos"
 cmp "$out/revision" "$out/project/complete"
