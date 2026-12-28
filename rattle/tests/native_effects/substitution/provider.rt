@@ -1,0 +1,17 @@
+// SPDX-License-Identifier: Apache-2.0
+#![total]
+
+pub struct Ticket { pub value: u8 }
+
+pub effect Replace {
+    fn swap(&mut self, ticket: Ticket, slot: &mut u8) -> u8
+        ensures { slot.new ≡ ticket.value }
+        ensures { result ≡ slot.old };
+}
+
+pub fn redeem(ticket: Ticket, slot: &mut u8) -> u8
+    ensures { slot.new ≡ ticket.value }
+    ensures { result ≡ slot.old }
+{
+    perform Replace.swap(ticket, slot)
+}

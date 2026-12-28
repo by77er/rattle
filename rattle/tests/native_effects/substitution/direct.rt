@@ -1,0 +1,14 @@
+// SPDX-License-Identifier: Apache-2.0
+#![total]
+
+#[derive(Drop)]
+pub struct Direct;
+
+handler provider::Replace for Direct {
+    fn swap(&mut self, ticket: provider::Ticket, slot: &mut u8) -> u8 {
+        let provider::Ticket { value } = ticket;
+        let before = *slot;
+        *slot = value;
+        before
+    }
+}

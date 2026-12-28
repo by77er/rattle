@@ -1,0 +1,23 @@
+// SPDX-License-Identifier: Apache-2.0
+#![total]
+
+fn main() -> u8
+    ensures { result ≡ 0 }
+{
+    let mut slot = 7;
+    let mut first = direct::Direct;
+    let mut second = guarded::Guarded { skip_equal: true };
+    let a = handle {
+        provider::redeem(provider::Ticket { value: 42 }, &mut slot)
+    } with { provider::Replace => &mut first };
+    if a != 7 || slot != 42 { return 1; }
+    let b = handle {
+        provider::redeem(provider::Ticket { value: 42 }, &mut slot)
+    } with { provider::Replace => &mut second };
+    if b != 42 || slot != 42 { return 2; }
+    let c = handle {
+        provider::redeem(provider::Ticket { value: 11 }, &mut slot)
+    } with { provider::Replace => &mut second };
+    if c != 42 || slot != 11 { return 3; }
+    0
+}
