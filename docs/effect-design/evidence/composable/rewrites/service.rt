@@ -1,0 +1,32 @@
+// SPDX-License-Identifier: Apache-2.0
+effect Admission {
+    fn room(&self, used: u32, limit: u32) -> bool
+        ensures { result ≡ true → used < limit }
+        ensures { result ≡ false → limit ≤ used };
+}
+
+#[derive(Clone, Copy)]
+struct Capacity;
+
+handler Admission for Capacity {
+    #[total]
+    fn room(&self, used: u32, limit: u32) -> bool {
+        used < limit
+    }
+}
+
+#[total]
+fn open_slot(used: u32, limit: u32) -> bool
+    ensures { result ≡ true → used < limit }
+    ensures { result ≡ false → limit ≤ used }
+{
+    perform Admission.room(used, limit)
+}
+
+#[total]
+fn admits(used: u32, limit: u32) -> bool
+    ensures { result ≡ true → used < limit }
+    ensures { result ≡ false → limit ≤ used }
+{
+    handle { open_slot(used, limit) } with { Admission => Capacity }
+}

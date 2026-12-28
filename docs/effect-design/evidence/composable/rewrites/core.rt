@@ -1,0 +1,26 @@
+// SPDX-License-Identifier: Apache-2.0
+effect Quota {
+    fn charge(&self, poll: Budget) -> (Budget, bool)
+        ensures { Asked result.1 poll.left result.0.left };
+}
+
+#[derive(Clone, Copy)]
+struct RoundRobin;
+
+handler Quota for RoundRobin {
+    fn charge(&self, poll: Budget) -> (Budget, bool) {
+        if poll.left == 0 { (Budget::full(), false) } else { (Budget { left: poll.left - 1 }, true) }
+    }
+}
+
+fn charge(poll: Budget) -> (Budget, bool)
+    ensures { Asked result.1 poll.left result.0.left }
+{
+    perform Quota.charge(poll)
+}
+
+fn begin(poll: Budget) -> (Budget, bool)
+    ensures { Asked result.1 poll.left result.0.left }
+{
+    handle { charge(poll) } with { Quota => RoundRobin }
+}

@@ -1,0 +1,23 @@
+// SPDX-License-Identifier: Apache-2.0
+effect PollQuota {
+    fn request(&self) -> Result<(), Refused>;
+}
+
+#[derive(Clone, Copy)]
+struct Local;
+
+handler PollQuota for Local {
+    #[partial]
+    fn request(&self) -> Result<(), Refused> { ask() }
+}
+
+#[partial]
+fn schedule(context: &Context<'_>) -> Poll<()> {
+    match perform PollQuota.request() {
+        Ok(()) => Poll::Ready(()),
+        Err(refused) => {
+            refused.wake(context.waker());
+            Poll::Pending
+        }
+    }
+}

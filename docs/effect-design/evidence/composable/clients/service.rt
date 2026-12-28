@@ -1,0 +1,15 @@
+// SPDX-License-Identifier: Apache-2.0
+#![targets("x86_64-linux")]
+
+use rattle_service::Slots;
+
+#[unconfined]
+fn main() -> u8 {
+    let service = Slots::new(1);
+    let Some(slot) = service.try_take() else { return 1; };
+    if service.try_take().is_some() { return 2; }
+    drop(slot);
+    let Some(retry) = service.try_take() else { return 3; };
+    drop(retry);
+    if Slots::new(0).try_take().is_some() { 4 } else { 0 }
+}

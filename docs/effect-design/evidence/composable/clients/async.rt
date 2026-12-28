@@ -1,0 +1,36 @@
+// SPDX-License-Identifier: Apache-2.0
+#![targets("x86_64-linux")]
+
+use async_core::budget::Budget;
+use async_kit::semaphore::Semaphore;
+use async_kit::{select, wait, Either};
+use rattle_async::{yield_now, Runtime};
+use rattle_async::context::{current, scope};
+use std::future::ready;
+use std::time::Duration;
+
+#[partial]
+#[unconfined]
+fn main() -> u8 {
+    let mut budget = Budget::full();
+    for turn in 0u32..130 {
+        let (next, admitted) = budget.ask();
+        if admitted == (turn == 128) { return 1; }
+        budget = next;
+    }
+    let pool = Semaphore::new(1);
+    let Some(held) = pool.try_acquire() else { return 2; };
+    // The losing future gives up its place in the queue.
+    if let Either::First(_) = wait(select(pool.acquire(), ready(()))) { return 3; }
+    drop(held);
+    if pool.free() != 1 { return 4; }
+
+    let Ok(runtime) = Runtime::new(1) else { return 5; };
+    let handle = runtime.handle().clone();
+    let task = async move {
+        yield_now().await;
+        handle.sleep(Duration::from_millis(1)).await;
+        current::<u8>()
+    };
+    if runtime.run(scope(42u8, task)) == Ok(Some(42)) { 0 } else { 6 }
+}

@@ -1,0 +1,28 @@
+// SPDX-License-Identifier: Apache-2.0
+effect Wake {
+    fn notify(&self, waker: Waker);
+}
+
+#[derive(Clone, Copy)]
+struct Direct;
+
+handler Wake for Direct {
+    #[partial]
+    fn notify(&self, waker: Waker) { waker.wake(); }
+}
+
+#[partial]
+fn release(waiter: Option<Owed<Waker>>) {
+    if let Some(Owed(waker)) = waiter {
+        perform Wake.notify(waker);
+    }
+}
+
+#[partial]
+#[unconfined]
+fn release_all(givers: Givers<Waker>) {
+    let Givers(mut givers) = givers;
+    while let Some(waker) = givers.take_up_to(u128::MAX) {
+        perform Wake.notify(waker);
+    }
+}

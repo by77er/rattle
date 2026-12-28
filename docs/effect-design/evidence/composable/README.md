@@ -75,3 +75,78 @@ The files differ in their hashes. The two mappings requested 2,104 and
 timings show substantial variance. The samples do not establish a speed
 difference. At two call levels the scope costs two additional lines overall
 while removing both forwarded arguments and their generic bounds.
+
+## Changing library implementations
+
+`rewrites.py` starts with the same revisions and changes four library
+modules in a temporary source tree. It compares each with the upstream
+implementation, using the same caller source, contracts, tactics and
+compiler. The previous admissions experiment above keeps both dependencies
+unchanged. The two experiments answer different questions.
+
+```sh
+python3 -B docs/effect-design/evidence/composable/rewrites.py /workspace \
+  --output /tmp/libraries.json
+```
+
+This command also needs the standard library theorems and checked Linux
+logic in `bazel-bin`. It checks each library's interface, contracts, theorem
+and typing in dependency order, then checks two callers. It compares the
+public and code generation interfaces byte for byte. A changed interface,
+unexpectedly accepted mutation, extra axiom file, nonzero exit or missing
+test output stops the run.
+
+| Module | Existing code | Private interpretation |
+| --- | --- | --- |
+| Service `slots.rt` | Decide capacity inside the locked count | `Admission.room` must accept exactly when used slots are below the limit. The original code still lends and settles shares. |
+| Async core `budget.rt` | Charge the task directly | `Quota.charge` must prove the original `Asked` relation. A refusal must reset the budget to 128. |
+| Runtime `turns.rt` | Poll the thread-local cell and wake on refusal | `PollQuota.request` supplies a decision. A refusal transfers a linear value to the scheduling helper, which must consume it before returning pending. |
+| Kit `wakes.rt` | Call wakers in both single and batch paths | Both paths perform `Wake.notify` with an owned waker after the lock is released. |
+
+The client in `clients/service.rt` tests saturation, release, retry and
+zero capacity. The async client checks all 128 permitted turns, one refusal
+and the following admission. A failed semaphore acquisition loses a race to
+a ready future. The caller then releases the permit and checks that the
+pool recovered it. A task on a worker thread yields, sleeps and reads its
+context. The driver checks both consumers against both sets of dependencies.
+On the rewritten side it additionally links the checked theorems into
+Linux executables and runs them. Reusing either resource is a move error.
+Dropping the runtime's refusal without waking and consuming a waker twice
+are also rejected in the rewritten libraries.
+
+The separate `tests/layers` and `tests/context` programs are the pinned
+upstream test drivers. Their upstream build rules set `proved = False`.
+We keep those executions separate in `upstream_smoke`, using baseline
+codegen and a timeout. Layers covers authorization, timeouts, retries after
+a slot is released, cancellation and middleware stacks. Context covers
+migration, inherited task state, nested scopes, cancellation and worker
+reuse. Neither driver's test assertions are universal proof obligations.
+
+### Reading the comparison
+
+The edited modules grow from 289 to 391 authored lines in total. Five
+requests use five installation sites, with five handler arguments generated
+by the scoped front end. The public API stays fixed. No changes are made
+to the external AnTT specifications or proof files. The capacity and
+poll-budget helpers repeat their operation contracts to preserve the
+existing postconditions.
+
+| Edited module | Upstream lines | Scoped lines |
+| --- | ---: | ---: |
+| Service slots | 131 | 164 |
+| Poll budget | 36 | 63 |
+| Runtime turns | 101 | 119 |
+| Kit wakeups | 21 | 45 |
+
+The kit is the clearest reuse case. One notification handler implements
+both wake paths. For a single private predicate the original direct code
+is shorter. The public `Check<Request>` and `Service<Request>` traits
+still express request-specific laws and associated responses. Preserving
+those contracts made it useful to put the handler at the slot decision,
+leaving the rest of the authorization stack unchanged.
+
+These edits install local policies on each call. No handler is carried
+across a scheduler suspension here. Explicit context propagation in the
+runtime stays intact. The upstream context test exercises that mechanism.
+The wake tests check ownership and observed progress on the chosen runs.
+They cannot establish arbitrary scheduler liveness.
