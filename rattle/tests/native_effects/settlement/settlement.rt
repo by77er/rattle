@@ -1,0 +1,316 @@
+// SPDX-License-Identifier: Apache-2.0
+#![total]
+
+use effects::forward::{Cancel, Resume};
+use effects::quota::Quota;
+
+// A key is a permanent slot within one order. Amounts never change.
+struct Entry {
+    amount: u8,
+    held: u8,
+    paid: u8,
+    sent: u8,
+    stopped: bool,
+    fenced: bool,
+    ghost covered: { paid ≤ held },
+    ghost full: { held ≡ 0 ⊎ held ≡ amount },
+    ghost terminal: { fenced ≡ true → (paid ≡ 0) × (stopped ≡ true) },
+    ghost retained: { 0 < sent → held ≡ amount ⊎ fenced ≡ true },
+    ghost committed: { 0 < paid → (paid ≡ amount) × (0 < sent) },
+}
+
+pub struct Order {
+    original: u8,
+    approved: bool,
+    left: Entry,
+    right: Entry,
+    quota: Quota,
+    ghost solvent: { left.held + right.held ≤ original },
+    ghost charged: { left.sent + right.sent ≤ quota.spent },
+    ghost limit: { quota.limit ≡ 3 },
+    ghost cap: { quota.spent ≤ 3 },
+    ghost refused_left: { left.fenced ≡ true → left.paid ≡ 0 },
+    ghost refused_right: { right.fenced ≡ true → right.paid ≡ 0 },
+    ghost backed: { left.paid + right.paid ≤ left.held + right.held },
+    ghost gated: { 0 < left.held + right.held → approved ≡ true },
+    ghost authorized: { 0 < quota.spent → approved ≡ true },
+}
+
+fn empty(amount: u8) -> Entry
+    effects {}
+    ensures { result.amount ≡ amount × result.held ≡ 0 × result.sent ≡ 0 }
+    ensures { result.stopped ≡ false × result.fenced ≡ false }
+{
+    Entry { amount, held: 0, paid: 0, sent: 0, stopped: false, fenced: false }
+}
+
+pub fn open(original: u8, a: u8, b: u8) -> Order
+    effects {}
+    ensures { result.original ≡ original × result.left.amount ≡ a × result.right.amount ≡ b }
+    ensures { result.approved ≡ false × result.quota.spent ≡ 0 }
+    ensures { result.left.held ≡ 0 × result.right.held ≡ 0 × result.left.paid ≡ 0 × result.right.paid ≡ 0 }
+    ensures { result.left.sent ≡ 0 × result.right.sent ≡ 0 × result.left.fenced ≡ false × result.right.fenced ≡ false }
+    ensures { result.left.stopped ≡ false × result.right.stopped ≡ false }
+{
+    Order { original, approved: false, left: empty(a), right: empty(b), quota: Quota::new(3) }
+}
+
+impl Order {
+    pub fn approve(&mut self)
+        effects {}
+        ensures { self.new.approved ≡ true × self.new.original ≡ self.old.original }
+        ensures { self.new.left ≡ self.old.left × self.new.right ≡ self.old.right × self.new.quota ≡ self.old.quota }
+    {
+        self.approved = true;
+    }
+
+    // Symmetry permits the same transitions on the other key. Swap back
+    // before exposing the next order to preserve the caller's key names.
+    fn swap(&mut self)
+        effects {}
+        ensures { self.new.approved ≡ self.old.approved × self.new.original ≡ self.old.original }
+        ensures { self.new.left ≡ self.old.right × self.new.right ≡ self.old.left × self.new.quota ≡ self.old.quota }
+    {
+        core::mem::swap(&mut self.left, &mut self.right);
+    }
+
+    fn hold(&mut self) -> bool
+        effects {}
+        ensures { self.new.approved ≡ self.old.approved × self.new.original ≡ self.old.original }
+        ensures { self.new.right ≡ self.old.right × self.new.quota ≡ self.old.quota }
+        ensures { self.new.left.amount ≡ self.old.left.amount × self.new.left.paid ≡ self.old.left.paid }
+        ensures { self.new.left.sent ≡ self.old.left.sent × self.new.left.stopped ≡ self.old.left.stopped }
+        ensures { self.new.left.fenced ≡ self.old.left.fenced }
+        ensures { result ≡ true → self.new.left.held ≡ self.old.left.amount × 0 < self.new.left.held }
+        ensures { result ≡ false → self.new ≡ self.old }
+        ensures {
+            self.old.approved ≡ true → self.old.left.stopped ≡ false → self.old.left.held ≡ 0
+            → 0 < self.old.left.amount → self.old.left.amount + self.old.right.held ≤ self.old.original → result ≡ true
+        }
+    {
+        if !self.approved || self.left.stopped || self.left.held != 0 || self.left.amount == 0 {
+            return false;
+        }
+        if self.left.amount > self.original - self.right.held {
+            return false;
+        }
+        self.left.held = self.left.amount;
+        true
+    }
+
+    pub fn reserve(&mut self, second: bool) -> bool
+        effects {}
+        ensures { self.new.approved ≡ self.old.approved × self.new.original ≡ self.old.original }
+        ensures { self.new.quota ≡ self.old.quota }
+        ensures { result ≡ false → self.new ≡ self.old }
+        ensures { second ≡ false → self.new.right ≡ self.old.right }
+        ensures { second ≡ true → self.new.left ≡ self.old.left }
+        ensures { second ≡ true → result ≡ true → self.new.right.held ≡ self.old.right.amount }
+        ensures { second ≡ false → result ≡ true → self.new.left.held ≡ self.old.left.amount }
+        ensures { self.new.left.amount ≡ self.old.left.amount × self.new.right.amount ≡ self.old.right.amount }
+        ensures { self.new.left.paid ≡ self.old.left.paid × self.new.right.paid ≡ self.old.right.paid }
+        ensures { self.new.left.stopped ≡ self.old.left.stopped × self.new.right.stopped ≡ self.old.right.stopped }
+        ensures { self.new.left.sent ≡ self.old.left.sent × self.new.right.sent ≡ self.old.right.sent }
+        ensures { self.new.left.fenced ≡ self.old.left.fenced × self.new.right.fenced ≡ self.old.right.fenced }
+        ensures {
+            second ≡ false → self.old.approved ≡ true → self.old.left.stopped ≡ false → self.old.left.held ≡ 0
+            → 0 < self.old.left.amount → self.old.left.amount + self.old.right.held ≤ self.old.original → result ≡ true
+        }
+        ensures {
+            second ≡ true → self.old.approved ≡ true → self.old.right.stopped ≡ false → self.old.right.held ≡ 0
+            → 0 < self.old.right.amount → self.old.right.amount + self.old.left.held ≤ self.old.original → result ≡ true
+        }
+    {
+        if second {
+            self.swap();
+            let accepted = self.hold();
+            self.swap();
+            accepted
+        } else {
+            self.hold()
+        }
+    }
+}
+
+// A provider transition is an input to this model, not an IO guarantee.
+// A delivery can be delayed, duplicated, lost, or race the refusal.
+// The original amount is the only payload accepted for a slot.
+#[derive(Clone, Copy, Drop)]
+pub enum Event {
+    Submit,
+    Abandon,
+    Stop,
+    Absent,
+    Deliver(u8),
+    Fence,
+    Release,
+}
+
+use Event::{Submit, Abandon, Stop, Absent, Deliver, Fence, Release};
+ghost { from Rattle.settlement.types use Submit, Abandon, Stop, Absent, Deliver, Fence, Release };
+
+impl Entry {
+    fn attempt(&mut self, quota: &mut Quota, abandon: bool)
+        requires { self.old.sent ≤ quota.old.spent }
+        effects {}
+        ensures { quota.new.limit ≡ quota.old.limit }
+        ensures { quota.old.spent ≤ quota.new.spent }
+        ensures { self.new.sent + quota.old.spent ≤ self.old.sent + quota.new.spent }
+        ensures { self.new.amount ≡ self.old.amount × self.new.held ≡ self.old.held }
+        ensures { self.new.paid ≡ self.old.paid × self.new.fenced ≡ self.old.fenced × self.new.stopped ≡ self.old.stopped }
+        ensures { abandon ≡ true → self.new.sent ≡ self.old.sent }
+        ensures { self.old.held ≡ 0 → quota.new ≡ quota.old × self.new ≡ self.old }
+        ensures { self.old.stopped ≡ true → quota.new ≡ quota.old × self.new ≡ self.old }
+        ensures { 0 < self.old.paid → quota.new ≡ quota.old × self.new ≡ self.old }
+        ensures { quota.old.spent ≡ quota.old.limit → quota.new ≡ quota.old × self.new ≡ self.old }
+        ensures {
+            0 < self.old.held → self.old.stopped ≡ false → self.old.paid ≡ 0 → quota.old.spent < quota.old.limit
+            → (quota.new.spent ≡ quota.old.spent + 1) × (abandon ≡ false → self.new.sent ≡ self.old.sent + 1)
+        }
+    {
+        if self.held == 0 || self.stopped || self.paid != 0 {
+            return;
+        }
+        if let Some(permit) = quota.issue(&self.amount) {
+            if abandon {
+                permit.cancel();
+            } else {
+                let message = permit.resume(());
+                assert!(*message == self.amount);
+                self.sent += 1;
+            }
+        }
+    }
+
+    fn apply(&mut self, quota: &mut Quota, event: Event)
+        requires { self.old.sent ≤ quota.old.spent }
+        effects {}
+        ensures { self.new.amount ≡ self.old.amount × quota.new.limit ≡ quota.old.limit }
+        ensures { self.new.held ≤ self.old.held × self.old.paid ≤ self.new.paid }
+        ensures { quota.old.spent ≤ quota.new.spent × self.new.sent + quota.old.spent ≤ self.old.sent + quota.new.spent }
+        ensures { self.old.held ≡ 0 → quota.new ≡ quota.old }
+        ensures { self.old.fenced ≡ true → self.new.fenced ≡ true }
+        ensures { self.old.stopped ≡ true → self.new.stopped ≡ true }
+        ensures { self.new.held < self.old.held → self.old.fenced ≡ true }
+        ensures { event ≡ Absent → self.new ≡ self.old × quota.new ≡ quota.old }
+        ensures { event ≡ Stop → self.new.stopped ≡ true × self.new.held ≡ self.old.held }
+        ensures { event ≡ Fence → self.old.stopped ≡ true → self.old.paid ≡ 0 → self.new.fenced ≡ true }
+        ensures { event ≡ Release → self.old.fenced ≡ true → self.new.held ≡ 0 }
+        ensures { event ≡ Deliver self.old.amount → 0 < self.old.sent → self.old.fenced ≡ false → self.new.paid ≡ self.old.amount }
+        ensures { (v : ℕ) → event ≡ Deliver v → v ≢ self.old.amount → self.new ≡ self.old }
+        ensures {
+            event ≡ Submit → 0 < self.old.held → self.old.stopped ≡ false → self.old.paid ≡ 0
+            → quota.old.spent < quota.old.limit → self.new.sent ≡ self.old.sent + 1
+        }
+        ensures { self.old.sent ≤ self.new.sent }
+        ensures { event ≢ Submit → self.new.sent ≡ self.old.sent }
+        ensures { event ≢ Submit → event ≢ Abandon → quota.new ≡ quota.old }
+        ensures { event ≢ Release → self.new.held ≡ self.old.held }
+        ensures { event ≢ Fence → self.new.fenced ≡ self.old.fenced }
+        ensures { event ≢ Stop → self.new.stopped ≡ self.old.stopped }
+        ensures { event ≢ Deliver self.old.amount → self.new.paid ≡ self.old.paid }
+        ensures {
+            0 < self.old.held → self.old.stopped ≡ false → self.old.paid ≡ 0
+            → quota.old.spent < quota.old.limit → event ≡ Submit ⊎ event ≡ Abandon
+            → quota.new.spent ≡ quota.old.spent + 1
+        }
+    {
+        match event {
+            Submit => self.attempt(quota, false),
+            Abandon => self.attempt(quota, true),
+            Stop => self.stopped = true,
+            Absent => (),
+            Deliver(amount) => {
+                if self.sent > 0 && !self.fenced && amount == self.amount {
+                    self.paid = amount;
+                }
+            }
+            Fence => {
+                if self.stopped && self.paid == 0 {
+                    self.fenced = true;
+                }
+            }
+            Release => {
+                if self.fenced {
+                    self.held = 0;
+                }
+            }
+        }
+    }
+}
+
+impl Order {
+    pub fn step(&mut self, second: bool, event: Event)
+        effects {}
+        ensures { self.new.original ≡ self.old.original × self.new.approved ≡ self.old.approved }
+        ensures { self.old.quota.spent ≤ self.new.quota.spent }
+        ensures { self.new.left.held ≤ self.old.left.held × self.new.right.held ≤ self.old.right.held }
+        ensures { self.old.left.sent ≤ self.new.left.sent × self.old.right.sent ≤ self.new.right.sent }
+        ensures {
+            self.new.left.sent + self.new.right.sent + self.old.quota.spent
+            ≤ self.old.left.sent + self.old.right.sent + self.new.quota.spent
+        }
+        ensures { event ≢ Submit → event ≢ Abandon → self.new.quota ≡ self.old.quota }
+        ensures { event ≡ Absent → self.new ≡ self.old }
+        ensures { second ≡ true → self.new.left ≡ self.old.left }
+        ensures { second ≡ false → self.new.right ≡ self.old.right }
+        ensures { self.new.left.amount ≡ self.old.left.amount }
+        ensures { self.old.left.paid ≤ self.new.left.paid }
+        ensures { self.new.left.held < self.old.left.held → self.old.left.fenced ≡ true }
+        ensures { self.old.left.fenced ≡ true → self.new.left.fenced ≡ true }
+        ensures { event ≢ Deliver self.old.left.amount → self.new.left.paid ≡ self.old.left.paid }
+        ensures { event ≢ Stop → self.new.left.stopped ≡ self.old.left.stopped }
+        ensures { event ≢ Release → self.new.left.held ≡ self.old.left.held }
+        ensures { event ≢ Submit → self.new.left.sent ≡ self.old.left.sent }
+        ensures { event ≢ Fence → self.new.left.fenced ≡ self.old.left.fenced }
+        ensures { second ≡ false → event ≡ Stop → self.new.left.stopped ≡ true }
+        ensures { second ≡ false → event ≡ Fence → self.old.left.stopped ≡ true → self.old.left.paid ≡ 0 → self.new.left.fenced ≡ true }
+        ensures { second ≡ false → event ≡ Release → self.old.left.fenced ≡ true → self.new.left.held ≡ 0 }
+        ensures { second ≡ false → event ≡ Deliver self.old.left.amount → 0 < self.old.left.sent → self.old.left.fenced ≡ false → self.new.left.paid ≡ self.old.left.amount }
+        ensures {
+            second ≡ false → 0 < self.old.left.held → self.old.left.stopped ≡ false → self.old.left.paid ≡ 0
+            → self.old.quota.spent < 3 → (event ≡ Submit ⊎ event ≡ Abandon)
+            → (self.new.quota.spent ≡ self.old.quota.spent + 1)
+                × (event ≡ Submit → self.new.left.sent ≡ self.old.left.sent + 1)
+        }
+        ensures { self.new.right.amount ≡ self.old.right.amount }
+        ensures { self.old.right.paid ≤ self.new.right.paid }
+        ensures { self.new.right.held < self.old.right.held → self.old.right.fenced ≡ true }
+        ensures { self.old.right.fenced ≡ true → self.new.right.fenced ≡ true }
+        ensures { event ≢ Deliver self.old.right.amount → self.new.right.paid ≡ self.old.right.paid }
+        ensures { event ≢ Stop → self.new.right.stopped ≡ self.old.right.stopped }
+        ensures { event ≢ Release → self.new.right.held ≡ self.old.right.held }
+        ensures { event ≢ Submit → self.new.right.sent ≡ self.old.right.sent }
+        ensures { event ≢ Fence → self.new.right.fenced ≡ self.old.right.fenced }
+        ensures { second ≡ true → event ≡ Stop → self.new.right.stopped ≡ true }
+        ensures { second ≡ true → event ≡ Fence → self.old.right.stopped ≡ true → self.old.right.paid ≡ 0 → self.new.right.fenced ≡ true }
+        ensures { second ≡ true → event ≡ Release → self.old.right.fenced ≡ true → self.new.right.held ≡ 0 }
+        ensures { second ≡ true → event ≡ Deliver self.old.right.amount → 0 < self.old.right.sent → self.old.right.fenced ≡ false → self.new.right.paid ≡ self.old.right.amount }
+        ensures {
+            second ≡ true → 0 < self.old.right.held → self.old.right.stopped ≡ false → self.old.right.paid ≡ 0
+            → self.old.quota.spent < 3 → (event ≡ Submit ⊎ event ≡ Abandon)
+            → (self.new.quota.spent ≡ self.old.quota.spent + 1)
+                × (event ≡ Submit → self.new.right.sent ≡ self.old.right.sent + 1)
+        }
+
+    {
+        if second {
+            self.right.apply(&mut self.quota, event);
+        } else {
+            self.left.apply(&mut self.quota, event);
+        }
+    }
+
+    pub fn totals(&self) -> (u8, u8, u8, u8)
+        effects {}
+        ensures { result.0 ≡ self.now.left.paid + self.now.right.paid }
+        ensures { result.1 ≡ self.now.left.held + self.now.right.held }
+        ensures { result.2 ≡ self.now.left.sent + self.now.right.sent }
+        ensures { result.3 ≡ self.now.quota.spent }
+        ensures { result.0 ≤ result.1 × result.1 ≤ self.now.original }
+        ensures { result.2 ≤ result.3 × result.3 ≤ 3 }
+    {
+        (self.left.paid + self.right.paid, self.left.held + self.right.held,
+         self.left.sent + self.right.sent, self.quota.spent())
+    }
+}

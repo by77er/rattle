@@ -1,0 +1,76 @@
+// SPDX-License-Identifier: Apache-2.0
+#![total]
+
+use settlement::{Order, open};
+use settlement::Event::{Submit, Abandon, Stop, Absent, Deliver, Fence, Release};
+
+fn pending() -> Order
+    effects {}
+    ensures { result.original ≡ 3 × result.approved ≡ true }
+    ensures { result.left.amount ≡ 2 × result.right.amount ≡ 2 }
+    ensures { result.left.held ≡ 2 × result.left.sent ≡ 1 × result.left.stopped ≡ true }
+    ensures { result.left.fenced ≡ false × result.left.paid ≡ 0 × result.quota.spent ≡ 1 }
+    ensures { result.right.held ≡ 0 × result.right.stopped ≡ false × result.right.fenced ≡ false }
+    ensures { result.right.paid ≡ 0 × result.right.sent ≡ 0 }
+{
+    let mut order = open(3, 2, 2);
+    assert!(!order.reserve(false));
+    order.approve();
+    assert!(order.reserve(false));
+    order.step(false, Submit);
+    order.step(false, Stop);
+    order.step(false, Absent);
+    order.step(false, Release);
+    assert!(!order.reserve(true));
+    order
+}
+
+// A delayed request can win even after a truthful observation of absence.
+pub fn delayed() -> Order
+    effects {}
+    ensures { result.left.paid ≡ 2 × result.left.held ≡ 2 × result.right.held ≡ 0 }
+    ensures { result.left.fenced ≡ false × result.quota.spent ≡ 1 }
+{
+    let mut order = pending();
+    order.step(false, Deliver(2));
+    order.step(false, Fence);
+    order.step(false, Release);
+    order.step(false, Deliver(2));
+    assert!(!order.reserve(true));
+    order
+}
+
+// Permanent refusal wins. A different key may use the released money.
+pub fn refused() -> Order
+    effects {}
+    ensures { result.left.paid ≡ 0 × result.left.held ≡ 0 × result.left.fenced ≡ true }
+    ensures { result.right.paid ≡ 2 × result.right.held ≡ 2 × result.quota.spent ≡ 2 }
+{
+    let mut order = pending();
+    order.step(false, Fence);
+    order.step(false, Release);
+    assert!(order.reserve(true));
+    order.step(true, Submit);
+    order.step(false, Deliver(2));
+    order.step(true, Deliver(1));
+    assert!(order.totals().0 == 0);
+    order.step(true, Deliver(2));
+    order
+}
+
+// A permit lost before dispatch consumes a credit. Both keys share one cap.
+pub fn exhausted() -> Order
+    effects {}
+    ensures { result.left.sent ≡ 1 × result.right.sent ≡ 1 × result.quota.spent ≡ 3 }
+{
+    let mut order = open(3, 1, 2);
+    order.approve();
+    assert!(order.reserve(false));
+    assert!(order.reserve(true));
+    order.step(true, Abandon);
+    order.step(false, Submit);
+    order.step(true, Submit);
+    order.step(true, Submit);
+    order.step(false, Submit);
+    order
+}
