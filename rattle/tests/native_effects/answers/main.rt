@@ -1,0 +1,102 @@
+// SPDX-License-Identifier: Apache-2.0
+use core::cell::Cell;
+
+suspend effect Pick {
+    fn left() -> bool;
+}
+
+suspend effect Audit {
+    fn record(digit: u8);
+}
+
+struct Guard<'a> {
+    trace: &'a Cell<u8>,
+    digit: u8,
+}
+
+impl Drop for Guard<'_> {
+    fn drop(&mut self)
+        effects {}
+    {
+        self.trace.set(self.trace.get().saturating_mul(10).saturating_add(self.digit));
+    }
+}
+
+fn choose<'a>(a: &'a u8, b: &'a u8, trace: &Cell<u8>, resumed: &mut bool) -> &'a u8
+    ensures { (result.now ≡ a.now) ⊎ (result.now ≡ b.now) }
+    ensures { resumed.new ≡ true }
+    canceled { resumed.new ≡ resumed.old }
+{
+    let _leaf = Guard { trace, digit: 2 };
+    perform Audit.record(4);
+    let left = perform Pick.left();
+    *resumed = true;
+    if left { a } else { b }
+}
+
+fn select<'a>(a: &'a u8, b: &'a u8, trace: &Cell<u8>, resumed: &mut bool) -> &'a u8 {
+    let _caller = Guard { trace, digit: 1 };
+    choose(a, b, trace, resumed)
+}
+
+fn inspect<'a>(value: &'a u8) -> (&'a u8, u16)
+    ensures { result.0.now ≡ value.now }
+    ensures { result.1 ≡ value.now + 1 }
+{
+    (value, *value as u16 + 1)
+}
+
+fn run<'a>(a: &'a u8, b: &'a u8, pick: Option<bool>, stop: u8)
+    -> (Option<Result<(&'a u8, u16), u8>>, u16, u8, bool)
+{
+    let trace = Cell::new(0u8);
+    let mut resumed = false;
+    let mut digits = 0u16;
+    let outcome = handle {
+        handle { select(a, b, &trace, &mut resumed) } with {
+            Pick.left() => pick,
+            return value => { perform Audit.record(trace.get()); Ok(value) },
+            cancel => { perform Audit.record(trace.get()); Err(trace.get()) },
+        }
+    } with {
+        Audit.record(digit) => {
+            digits = digits.saturating_mul(100).saturating_add(digit as u16);
+            if stop == digit { None } else { Some(()) }
+        },
+        return result => match result {
+            Ok(value) => Some(Ok(inspect(value))),
+            Err(code) => Some(Err(code)),
+        },
+        cancel => None,
+    };
+    (outcome, digits, trace.get(), resumed)
+}
+
+fn main() -> u8 {
+    let a = 255;
+    let b = 0;
+    match run(&a, &b, Some(true), 0) {
+        (Some(Ok((value, 256))), 421, 21, true) if *value == 255 => (),
+        _ => return 1,
+    }
+    match run(&a, &b, Some(false), 0) {
+        (Some(Ok((value, 1))), 421, 21, true) if *value == 0 => (),
+        _ => return 2,
+    }
+    match run(&a, &b, None, 0) {
+        (Some(Err(21)), 421, 21, false) => (),
+        _ => return 3,
+    }
+    match run(&a, &b, Some(true), 4) {
+        (None, 4, 21, false) => (),
+        _ => return 4,
+    }
+    match run(&a, &b, Some(true), 21) {
+        (None, 421, 21, true) => (),
+        _ => return 5,
+    }
+    match run(&a, &b, None, 21) {
+        (None, 421, 21, false) => 0,
+        _ => 6,
+    }
+}

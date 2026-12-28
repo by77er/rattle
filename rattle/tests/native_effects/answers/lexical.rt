@@ -1,0 +1,29 @@
+// SPDX-License-Identifier: Apache-2.0
+use core::marker::Unconditional;
+use effects::handle;
+
+#[derive(Clone, Copy)]
+struct Pick;
+
+impl Pick {
+    fn left<'a, K: FnOnce(bool) -> &'a u8 + Unconditional>(&self, k: K) -> u16
+        ensures { (value : _) × K-FnOnce.post k true value × result ≡ value.now + 1 }
+    {
+        let value = k(true);
+        *value as u16 + 1
+    }
+}
+
+fn select(a: &u8, b: &u8) -> u16 {
+    let pick = Pick;
+    handle! {
+        let left: bool = perform pick.left();
+        if left { a } else { b }
+    }
+}
+
+fn main() -> u8 {
+    let a = 255;
+    let b = 0;
+    if select(&a, &b) == 256 && select(&b, &a) == 1 { 0 } else { 1 }
+}
