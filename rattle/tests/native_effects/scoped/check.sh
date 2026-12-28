@@ -24,6 +24,12 @@ reject() {
     fi
     echo "Rejected $name at $reason"
 }
+sed '/fn view(.*{ /d' "$dir/generic.rt" >"$out/incomplete.rt"
+reject incomplete 'this impl lacks `app::Lookup::view`' app="$out/incomplete.rt"
+sed 's/echo(\*inspect())/echo(false)/' "$dir/generic.rt" >"$out/argument.rt"
+reject argument 'expected `u8`, found `bool`' app="$out/argument.rt"
+sed 's/-> \&u8 { \&self.value }/-> bool { true }/' "$dir/generic.rt" >"$out/result.rt"
+reject result "this member's type isn't that of" app="$out/result.rt"
 cp "$dir/generic.rt" "$out/escape.rt"
 cat >>"$out/escape.rt" <<'RT'
 fn escape() -> &'static u8 {
@@ -43,8 +49,14 @@ reject alias 'mutably borrowed while it is already borrowed' app="$out/alias.rt"
 sed 's/{ value }/{ 0 }/' "$dir/client.rt" >"$out/bad.rt"
 reject bad 'impl-provider-Tap-for-Silent-observe` has goals' provider="$dir/provider.rt" app="$out/bad.rt"
 
+sed 's/) -> u8 {/) -> u8 requires { value ≡ 42 } {/' "$dir/alternate.rt" >"$out/strong.rt"
+reject strong 'clauses from its trait' provider="$dir/provider.rt" alternate="$out/strong.rt" app="$dir/substitute.rt"
+
+substitute=(provider="$dir/provider.rt" alternate="$dir/alternate.rt" app="$dir/substitute.rt")
 callbacks=(pair="$dir/pair.rt" app="$dir/compare.rt")
 if [[ ${1:-} == --native ]]; then
+    "${check[@]}" --native "${substitute[@]}" -o "$out/substitute"
+    "$out/substitute/checked/app"
     "${check[@]}" --native "${callbacks[@]}" -o "$out/callbacks"
     "$out/callbacks/checked/app"
     "${check[@]}" --native app="$dir/generic.rt" -o "$out/generic"
@@ -56,6 +68,7 @@ if [[ ${1:-} == --native ]]; then
     sed 's/observe": 1/observe": 0/' "$dir/observe.json" >"$out/zero.json"
     reject zero 'cost ≤ 0' "${pair[@]}" --policy "$out/zero.json"
 else
+    "${check[@]}" "${substitute[@]}" -o "$out/substitute"
     "${check[@]}" "${callbacks[@]}" -o "$out/callbacks"
     "${check[@]}" app="$dir/generic.rt" -o "$out/generic"
 fi

@@ -1,0 +1,8 @@
+// SPDX-License-Identifier: Apache-2.0
+fn main() -> u8
+    ensures { result ≡ 0 }
+{
+    let tap = alternate::Flagged { enabled: true };
+    let byte = handle { provider::relay(42) } with { provider::Tap => &tap };
+    if byte == 42 { 0 } else { 1 }
+}

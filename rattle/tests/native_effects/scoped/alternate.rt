@@ -1,0 +1,11 @@
+// SPDX-License-Identifier: Apache-2.0
+#[derive(Clone, Copy)]
+pub struct Flagged { pub enabled: bool }
+
+// A different implementation of the same public operation. Both
+// paths must satisfy Tap's law for every input.
+handler provider::Tap for Flagged {
+    fn observe(&self, value: u8) -> u8 {
+        if self.enabled && value == 0 { 0 } else { value }
+    }
+}
