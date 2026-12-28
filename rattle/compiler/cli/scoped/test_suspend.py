@@ -43,6 +43,31 @@ class SuspendTests(unittest.TestCase):
         self.assertIn("Err(rattle_scope_arg1.request(()).await)", generated)
         self.assertEqual(generated, program.emit())
 
+    def test_recursive_storage(self):
+        cycle = """
+            fn start() -> u8 { end() }
+            fn end() -> u8 { get(); start() }
+        """
+        for source in [cycle, "fn looped() -> u8 { get(); looped() }"]:
+            with self.assertRaisesRegex(Diagnostic, "needs indirection"):
+                Program(SOURCE + source)
+        generated = Program(SOURCE + cycle.replace("get(); start()", "get(); boxed start()")).emit()
+        self.assertIn("alloc::boxed::Box::pin(start(rattle_scope_arg0)).await", generated)
+        with self.assertRaisesRegex(Diagnostic, "boxed requires a suspension"):
+            Program(SOURCE + "fn plain() {} fn test() { boxed plain() }").emit()
+
+    def test_transparent_forwarder(self):
+        program = Program(SOURCE + """
+            pub fn exposed() -> u8 { get() }
+            fn checked() -> u8 ensures { result ≤ 255 } { get() }
+            fn owns(value: &mut u8) -> u8 { get() }
+            fn nested() -> u8 { get() }
+            fn extra() -> u8 { get() + 1 }
+        """)
+        self.assertEqual([name for name, fn in program.functions.items() if fn.elided],
+                         ["get", "nested"])
+        self.assertIn("pub async fn exposed", program.emit())
+
     def test_invalid_exit(self):
         for clause, message in [
             ("return x: => x, cancel => 0", "missing or unbalanced"),

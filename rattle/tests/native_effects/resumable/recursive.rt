@@ -1,0 +1,53 @@
+// SPDX-License-Identifier: Apache-2.0
+suspend effect Visit {
+    fn at(depth: u8) -> u8;
+}
+
+// The two forwarding functions return the same underlying request future.
+fn visit(depth: u8) -> u8 { perform Visit.at(depth) }
+fn lookup(depth: u8) -> u8 { visit(depth) }
+
+// Every recursive link owns its pinned child. Local state stays in the
+// caller's frame until the child returns or cancellation unwinds the chain.
+fn descend(depth: u8, balance: &mut u16) -> u16
+    ensures { balance.new ≡ result }
+    canceled { balance.new ≡ balance.old }
+{
+    let digit = lookup(depth);
+    let sum = if depth == 0 {
+        digit as u16
+    } else {
+        let mut pending = *balance;
+        let tail = boxed descend(depth - 1, &mut pending);
+        tail.saturating_add(digit as u16)
+    };
+    *balance = sum;
+    sum
+}
+
+fn test(count: u8, stop: bool) -> (Option<u16>, u16, u8) {
+    let mut balance = 7u16;
+    let mut calls = 0u8;
+    let result = handle { descend(count, &mut balance) } with {
+        Visit.at(depth) => {
+            calls = calls.saturating_add(1);
+            if stop && depth == 0 { None } else { Some(depth) }
+        },
+    };
+    (result, balance, calls)
+}
+
+fn main() -> u8 {
+    match test(0, false) {
+        (Some(0), 0, 1) => (),
+        _ => return 1,
+    }
+    match test(16, false) {
+        (Some(136), 136, 17) => (),
+        _ => return 2,
+    }
+    match test(16, true) {
+        (None, 7, 17) => 0,
+        _ => 3,
+    }
+}

@@ -3,21 +3,33 @@
 
 from collections import Counter, defaultdict
 import json
+from pathlib import Path
 
-from resolution import check_policy, qualified
+from resolution import check_policy, extract, qualified
 
 
-def expected_edges(program, plan):
-    for _, _, target in plan.calls:
-        if target in program.effects:
-            yield 'request'
-            yield 'poll request'
-            yield 'finish request'
-        elif program.needs(target):
-            name = qualified(program.crate, target)
-            yield name
-            yield 'poll ' + name
-            yield 'finish ' + name
+def terminal(program, target):
+    # A transparent constructor returns a child's future. The caller polls
+    # and finishes the concrete child, even through a chain of forwarders.
+    while target in program.functions and program.functions[target].elided:
+        target = program.functions[target].plan.calls[0][2]
+    return 'request' if target in program.effects else qualified(program.crate, target)
+
+
+def expected_edges(program, plan, *, elided=False):
+    for site, _, target in plan.calls:
+        if not program.needs(target):
+            continue
+        yield 'request' if target in program.effects else qualified(program.crate, target)
+        if elided:
+            continue
+        if site.start in program.boxed:
+            yield 'Box::pin'
+            name = 'PinBox'
+        else:
+            name = terminal(program, target)
+        yield 'poll ' + name
+        yield 'finish ' + name
     for scope in plan.scopes:
         for op in scope.arms:
             yield 'new'
@@ -96,19 +108,27 @@ def check_frames(program, file, targets, known):
     functions, arguments, implementations, slots, calls = read_mir(file)
     suspended, direct = program.suspended, program.direct
     crate = suspended.crate
-    frames = {}
+    frames, elided = {}, {}
     expected, observed = Counter(), Counter()
     for name, fn in suspended.functions.items():
         path = f'{crate}::{name}'
         if fn.plan.row:
-            frame = future(targets, functions, path, path)
+            if fn.elided:
+                if path not in functions or any(k.startswith(path + '::future::') for k in functions):
+                    raise ValueError(f'{path}: expected a forwarder without a coroutine frame')
+                register(targets, functions[path], path)
+                frame = dict(constructor=int(functions[path]),
+                             child=terminal(suspended, fn.plan.calls[0][2]))
+                elided[path] = frame
+            else:
+                frame = future(targets, functions, path, path)
+                frames[path] = frame
             parameters = arguments[functions[path]]
             labels = [f'rattle_scope_arg{i}' for i in range(len(fn.plan.row))]
             if sorted(parameters, key=parameters.get) != labels:
                 raise ValueError(f'{path}: suspended port ABI disagrees with MIR')
             frame['ports'] = {op:parameters[label] for op,label in zip(sorted(fn.plan.row), labels)}
-            frames[path] = frame
-        for edge in expected_edges(suspended, fn.plan):
+        for edge in expected_edges(suspended, fn.plan, elided=fn.elided):
             expected[path, edge] += 1
 
     operations = {}
@@ -141,12 +161,34 @@ def check_frames(program, file, targets, known):
     if expected != observed:
         raise ValueError(f'{crate}: suspension routes disagree with MIR; '
                          f'missing {dict(expected-observed)}, extra {dict(observed-expected)}')
-    return dict(crate=crate, frames=frames, direct_operations=operations,
+    return dict(crate=crate, frames=frames, elided=elided, direct_operations=operations,
                 edges=[dict(caller=f, target=t, sites=n) for (f,t),n in sorted(expected.items())])
+
+
+def allocation(stage, targets):
+    """Resolve the exact allocation shim and its Future impl from alloc MIR."""
+    root = Path(__file__).resolve().parents[3]
+    projection = stage / 'alloc-frames.ir'
+    args = ['--crate-name', 'alloc', '--threads', '1', '--library-crates', 'core,os,access,global,alloc']
+    for name in ('core', 'os', 'access', 'global'):
+        base = f'bazel-bin/library/{name}/{name}'
+        args.extend(['--interface', base+'.rti', '--codegen-interface', base+'.rtc'])
+    extract(root, args, root/'library/alloc/src/lib.rt', projection)
+    functions = read_mir(projection)[0]
+    projection.unlink()
+    for key, label in [('impl-Box-T::pin', 'Box::pin'),
+                       ('impl-Future-for-PinBox-F::poll', 'poll PinBox'),
+                       ('impl-Future-for-PinBox-F::finish', 'finish PinBox')]:
+        name = 'alloc::pin::' + key
+        if name not in functions:
+            raise ValueError(f'missing allocation target {name}')
+        register(targets, functions[name], label)
 
 
 def audit(stage, programs, projections, policy=None):
     targets = runtime(read_mir(projections[0])[0])
+    if any(program.suspended.boxed for program in programs):
+        allocation(stage, targets)
     known = {}
     for program, file in zip(programs, projections[1:], strict=True):
         report = check_frames(program, file, targets, known)

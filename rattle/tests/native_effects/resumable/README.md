@@ -56,13 +56,29 @@ The producer also exports `transfer<T: Drop, C: Consume<T>>`. The caller supplie
 
 [The cache](forward.rt) decides at each request whether to answer, cancel locally, or forward to the enclosing handler of the same operation. A clause marked `forward` returns `Route::Reply(value)`, `Route::Cancel`, or `Route::Forward(argument)`. It retains the operation in the function signature. While a forwarded request is outstanding the inner child remains pinned, and its relay holds the exclusive outer port loan. After the outer response the cache handles the next request again. The test distinguishes inner cancellation from outer cancellation by checking the two nested answer layers and both counters.
 
+## Where a suspended call lives
+
+An ordinary suspended caller stores its child future inline until the child returns or the caller is dropped. A recursive call would make the frame contain itself. In [the recursive example](recursive.rt) each caller retains a digit, lets its child borrow a local balance and commits the sum only after the child returns.
+
+```rust
+let mut pending = *balance;
+let tail = boxed descend(depth - 1, &mut pending);
+tail.saturating_add(digit as u16)
+```
+
+`boxed` selects an owned, pinned allocation for this call. It requires the allocator. Every cycle of local suspended calls must cross such a link. A fully handled block that runs to completion inside the caller does not need to store a child across an outer suspension. Pinning makes the recursive layout finite. Polling and dropping still take stack space proportional to the active depth.
+
+Some callers need no frame. In this example `lookup` calls `visit`, which just requests a digit. Both return the underlying future directly. This optimization applies to private, monomorphic scalar functions without contracts whose entire body forwards simple scalar arguments to a local suspending call or operation. Public functions, functions with contracts and functions with work after resumption keep their frames.
+
+Run `tests/native_effects/resumable/storage.sh` from `rattle/` with the standard library built. The native test checks one request at depth zero and 17 requests both on completion and on cancellation at the deepest call. The contract proves that success writes the result and cancellation preserves the caller's original balance. The negative test moves a write ahead of the recursive wait and requires the cancellation proof to fail. The MIR checks follow both forwarding constructors and check the pin, poll and finish targets. Mutations restore a redundant frame, bypass a constructor or omit a pin on a nonrecursive edge so the altered programs still type check.
+
 ## Verification boundaries
 
 The [AnTT proof](../../../effects/resumable/proofs/Lib.antt) transports a wrapped future's reachability through each poll. For every seed reaching the old child in a pending state, the new child is reachable with the matching output on success, or is still pending on cancellation. The proof also tracks the reachability invariant of the local polling loop. The compiler checks the typed source after elaboration, including the producer's postconditions, drops and cancellation obligations. Negative cases cover overlapping loans, a repeated move, writing a borrowed slot, a mismatched response, lost linear state and a false postcondition at each of three suspension points.
 
 The native verdicts cover generated Rattle code. The test checks exit status at runtime. No correspondence theorem connects the source pass to the effect calculus yet. The cell hides its contents from contracts, so the poll proof alone does not certify the identity of each response, the number of callbacks or eventual completion. Use fresh summaries with the corresponding producer source. Reading a stale standalone summary does not establish its authenticity.
 
-This is single-shot handling. The callback can answer or stop. It cannot duplicate, store or call the continuation directly. Captured values that survive a suspension must admit cancellation by drop. The supported source subset uses direct named calls, one simple payload or none, and simple response types. It excludes recursive async frames, operation law syntax, arbitrary control transfers through the boundary, general dynamic dispatch and general higher-order row inference. The normal Rattle verifier still checks contracts on the surrounding functions.
+This is single-shot handling. The callback can answer or stop. It cannot duplicate, store or call the continuation directly. Captured values that survive a suspension must admit cancellation by drop. The supported source subset uses direct named calls, one simple payload or none, and simple response types. It excludes unboxed recursive suspension cycles, operation law syntax, arbitrary control transfers through the boundary, general dynamic dispatch and general higher-order row inference. The normal Rattle verifier still checks contracts on the surrounding functions.
 
 ## Reusing a continuation after a choice
 

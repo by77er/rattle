@@ -14,7 +14,7 @@ import json
 from pathlib import Path
 import sys
 
-from lower import Diagnostic, NAME, Node, checked_imports, lex, path, signature, word
+from lower import Diagnostic, NAME, Node, PRIMITIVES, checked_imports, lex, path, signature, word
 
 
 @dataclass
@@ -54,7 +54,9 @@ class Function:
     keyword: Node
     parameters: Node
     body: Node
+    scalar_return: Node | None = None
     plan: Body = field(default_factory=Body)
+    elided: bool = False
 
 
 class Program:
@@ -65,6 +67,7 @@ class Program:
         self.functions = {}
         self.edits = []
         self.instances = {}
+        self.boxed = {}
         self.index = 0
         for dep in deps:
             if not isinstance(dep, dict) or dep.get("format") != "rattle-suspend-1":
@@ -110,9 +113,63 @@ class Program:
             for op in fn.plan.row:
                 if op not in self.effects:
                     self.fail(fn.keyword, f"missing operation declaration for {op}")
+        self.storage()
         if "main" in self.functions and self.functions["main"].plan.row:
             self.fail(self.functions["main"].keyword,
                       "unhandled suspension " + ", ".join(sorted(self.functions["main"].plan.row)))
+
+    def storage(self):
+        """Require finite inline futures. A boxed edge breaks a layout cycle."""
+        def inline(plan):
+            for site, _, target in plan.calls:
+                if site.start not in self.boxed and target in self.functions and self.needs(target):
+                    yield site, target
+            for scope in plan.scopes:
+                # A fully handled child is driven synchronously and the
+                # parent doesn't hold that child over an await.
+                if scope.residual():
+                    yield from inline(scope.inside)
+                for arm in scope.exits.values():
+                    yield from inline(arm.plan)
+
+        visiting, done = set(), set()
+
+        def visit(name):
+            if name in done:
+                return
+            visiting.add(name)
+            for site, target in inline(self.functions[name].plan):
+                if target in visiting:
+                    self.fail(site, f"recursive suspension through {target} needs indirection; "
+                              f"use boxed {target}(...) or an explicit work stack")
+                visit(target)
+            visiting.remove(name)
+            done.add(name)
+
+        for name, fn in self.functions.items():
+            if fn.plan.row:
+                visit(name)
+                fn.elided = self.forwarder(fn)
+
+    def forwarder(self, fn):
+        # Keep public ABI, contracts, generics, nontrivial arguments and
+        # owned resources in their original frames. Never move a computation
+        # with observable effects from the first poll into construction.
+        if fn.scalar_return is None or len(fn.plan.calls) != 1 or fn.plan.scopes:
+            return False
+        site, args, target = fn.plan.calls[0]
+        if site is not fn.body.kids[0] or args is not fn.body.kids[-1]:
+            return False
+        if target not in self.functions and target not in self.effects:
+            return False
+        params, names = fn.parameters.kids, set()
+        for i in range(0, len(params), 4):
+            if (not NAME.fullmatch(word(params, i)) or word(params, i+1) != ":"
+                    or word(params, i+2) not in PRIMITIVES or word(params, i+3) not in ("", ",")):
+                return False
+            names.add(params[i].text)
+        return all(arg.text in names or arg.text in (",", "true", "false")
+                   or arg.text.isdigit() for arg in args.kids)
 
     def fail(self, node, message):
         line = self.source.count("\n", 0, node.start) + 1
@@ -176,7 +233,10 @@ class Program:
                 p, b = signature(nodes, i)
                 if nodes[b].text != "{":
                     self.fail(n, "missing function body")
-                self.functions[name] = Function(n, nodes[p], nodes[b])
+                private = word(nodes, i-1) in ("", "{", ";")
+                simple = (private and p == i+2 and b == p+3 and word(nodes, p+1) == "->"
+                          and word(nodes, p+2) in PRIMITIVES)
+                self.functions[name] = Function(n, nodes[p], nodes[b], nodes[p+2] if simple else None)
                 i = b + 1
             else:
                 i += 1
@@ -290,6 +350,11 @@ class Program:
                 self.scan(scope.inside, scope.body.kids, True)
                 i += 4
                 continue
+            if n.text == "boxed" and NAME.fullmatch(word(nodes, i+1)):
+                target, j = path(nodes, i+1)
+                if target not in self.functions or word(nodes, j) != "(":
+                    self.fail(n, "boxed expects a local suspending call")
+                self.boxed[nodes[i+1].start] = n
             if n.text == "await":
                 self.fail(n, "external waits need an explicit asynchronous driver")
             if in_scope and n.text in ("return", "break", "continue", "?"):
@@ -374,8 +439,11 @@ class Program:
             return f"let rattle_scope_answer: {answer_type} = {match}; rattle_scope_answer"
         return match
 
-    def elaborate(self, plan, bindings, edits):
+    def elaborate(self, plan, bindings, edits, *, elided=False):
         for n, args, target in plan.calls:
+            boxed = self.boxed.get(n.start)
+            if boxed and not self.needs(target):
+                self.fail(boxed, "boxed requires a suspension")
             if target in self.effects:
                 edits.append((n.start, args.start + 1, bindings[target] + ".request("))
                 extra = "" if args.kids else "()"
@@ -385,7 +453,10 @@ class Program:
                 extra = comma + ", ".join(bindings[k] for k in order)
             else:
                 continue
-            edits.append((args.end - 1, args.end, extra + ").await"))
+            if boxed:
+                edits.append((boxed.start, n.start, "alloc::boxed::Box::pin("))
+            suffix = "))" if boxed else ")"
+            edits.append((args.end - 1, args.end, extra + suffix + ("" if elided else ".await")))
 
         for scope in plan.scopes:
             env = dict(bindings)
@@ -425,13 +496,18 @@ class Program:
         for fn in self.functions.values():
             env = {op: f"rattle_scope_arg{i}" for i, op in enumerate(sorted(fn.plan.row))}
             if env:
-                edits.append((fn.keyword.start, fn.keyword.start, "async "))
+                if fn.elided:
+                    typ = fn.scalar_return
+                    edits.append((typ.start, typ.end,
+                                  f"impl core::future::Future<Output = {typ.text}> + Drop"))
+                else:
+                    edits.append((fn.keyword.start, fn.keyword.start, "async "))
                 args = [f"{v}: &mut resumable::Port<'_, {self.effects[k][0]}, {self.effects[k][1]}>"
                         for k, v in env.items()]
                 sep = ", " if fn.parameters.kids and fn.parameters.kids[-1].text != "," else ""
                 end = fn.parameters.end-1
                 edits.append((end, end, sep + ", ".join(args)))
-            self.elaborate(fn.plan, env, edits)
+            self.elaborate(fn.plan, env, edits, elided=fn.elided)
         return self.render(edits, 0, len(self.source))
 
     def summary(self):
