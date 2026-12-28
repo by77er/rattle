@@ -1,0 +1,9 @@
+#![targets("x86_64-linux")]
+use std::future::Future;
+use rattle_async::context::{Scoped, detached};
+
+pub fn isolate<F: Future + Drop>(future: F) -> Scoped<F>
+    effects {}
+{
+    detached(future)
+}

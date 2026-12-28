@@ -1,5 +1,7 @@
 # Rattle effects study
 
+**Implementation update.** The [inference experiment](evidence/integration.md) now passes all six external clients. The decision record below describes the original study.
+
 **Decision record.** Keep direct traits and explicit public contracts as the control. Prioritize two compiler experiments independently. First recover precision lost in inference without accepting hidden calls or unaccounted destruction. Second bind a request proof to the exact proposition selected by the user. Neither change needs a new control construct. We have insufficient evidence to commit the language to general effect rows, an exported summary representation or a particular handler syntax.
 
 This review concerns the compiler. Baseline [22f14d214](https://github.com/by77er/rattle/tree/22f14d214) differs from cf1105324 by CI configuration only. No new compiler implementation is included. A, B and C in the notes refer to the [comparison plan](METHOD.md). A includes the optional research checker wherever it supports the actual policy. B keeps ordinary control but adds checked evidence. C adds scoped resumable operations and open rows. These are comparison points, not successive releases.

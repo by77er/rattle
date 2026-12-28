@@ -1,0 +1,11 @@
+load(":defs.bzl", "benchmark_inputs")
+
+# Only input contracts. Each benchmark checks its own theorem and typing.
+benchmark_inputs(
+    name = "inputs",
+    libraries = [
+        "//library/std",
+        "//tests/native_effects/requests",
+    ],
+    tags = ["manual"],
+)

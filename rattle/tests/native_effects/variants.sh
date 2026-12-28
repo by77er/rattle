@@ -60,6 +60,75 @@ mutate() {
     check "$1" "$2"
 }
 
+# A narrow caller must survive both whole-value construction and the
+# arithmetic helper, even though neither spells out an effects clause.
+baseline=$root/reservations/src/lib.rt
+cp "$baseline" "$source_file"
+check 'debit and cancel a linear reservation' ''
+mutate 'a cancelled ticket cannot be reused' 'may have been moved' \
+    '/let (original, spent) = ticket.cancel();/a\    let _again = ticket.cancel();'
+mutate 'silence cannot justify returning the wrong balance' 'remaining.*has goals|goal returns' \
+    's/left as u8/0/'
+mutate 'the balance still needs a range proof' 'overflow_sub-left' \
+    's/requires { spent ≤ 3 }/requires { spent ≤ 4 }/'
+
+# Returning just one field drops the other. Keep this helper admissible
+# under its original broad default and reject an empty caller.
+cat >"$tmp/partial" <<'RT'
+#[derive(Drop)]
+pub struct Pair<T> {
+    pub value: u8,
+    pub other: T,
+}
+
+pub struct ResultValue {
+    pub value: u8,
+}
+
+pub fn split<T: Drop>(pair: Pair<T>) -> ResultValue
+    ensures { result.value ≡ pair.value }
+{
+    ResultValue { value: pair.value }
+}
+RT
+baseline=$tmp/partial
+cp "$baseline" "$source_file"
+check 'a partial move keeps the implicit drop allowance' ''
+cat >>"$source_file" <<'RT'
+pub fn narrow<T: Drop>(pair: Pair<T>) -> ResultValue
+    effects {}
+{
+    split(pair)
+}
+RT
+check 'a caller cannot hide disposal of an unselected field' 'goal split-allowed'
+
+# A function can have a constructor's spelling. The candidate must still
+# be checked against the resolved callee's actual permission.
+cat >"$source_file" <<'RT'
+pub struct Stored<T> { item: T }
+
+pub fn Some<T>(value: T) -> T
+    effects { call_on "write" 2 }
+    ensures { result ≡ value }
+{
+    value
+}
+
+pub fn wrap<T>(item: T) -> Stored<T>
+    ensures { result.item ≡ item }
+{
+    Stored { item: Some(item) }
+}
+
+pub fn wrapped<T>(item: T) -> Stored<T>
+    effects {}
+{
+    wrap(item)
+}
+RT
+check 'a shadowed constructor cannot hide a write allowance' 'goal Some-allowed|goal wrap-allowed'
+
 baseline=$root/frames/src/lib.rt
 cp "$baseline" "$source_file"
 check 'linear frame' ''

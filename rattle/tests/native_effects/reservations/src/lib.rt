@@ -1,0 +1,57 @@
+// One already reserved request. The owner retains its reconciliation
+// obligation even when polling stops. Neither wrapper implements Drop.
+#![targets("x86_64-linux")]
+
+pub struct Pending<T> {
+    request: T,
+    spent: u8,
+}
+
+// Whole moves need no handwritten effects clause. This works for an
+// arbitrary request, including one whose destructor may perform IO.
+pub fn pending<T>(request: T, spent: u8) -> Pending<T>
+    ensures { result.request ≡ request × result.spent ≡ spent }
+{
+    Pending { request, spent }
+}
+
+// The client insists on a narrow allowance. Only the coordinator calls
+// this after debiting the next submission. This models local state only.
+pub fn debit<T>(request: T, previous: u8) -> Pending<T>
+    requires { previous < 3 }
+    effects {}
+    ensures { result.request ≡ request × result.spent ≡ previous + 1 }
+    ensures { result.spent ≤ 3 }
+{
+    pending(request, previous + 1)
+}
+
+impl<T> Pending<T> {
+    // Cancelling returns the obligation and keeps the charge.
+    pub fn cancel(self) -> (T, u8)
+        effects {}
+        ensures { result.0 ≡ self.request × result.1 ≡ self.spent }
+    {
+        let Pending { request, spent } = self;
+        (request, spent)
+    }
+}
+
+// Integer calculations use their existing arithmetic proof obligations.
+pub fn remaining(spent: u8) -> u8
+    requires { spent ≤ 3 }
+    ensures { result + spent ≡ 3 }
+{
+    let left = 3u64 - spent as u64;
+    left as u8
+}
+
+pub fn cancel_once<T>(request: T, previous: u8) -> (T, u8)
+    requires { previous < 3 }
+    effects {}
+    ensures { result.0 ≡ request × result.1 + previous + 1 ≡ 3 }
+{
+    let ticket = debit(request, previous);
+    let (original, spent) = ticket.cancel();
+    (original, remaining(spent))
+}

@@ -1,0 +1,22 @@
+#![targets("x86_64-linux")]
+use async_core::budget::Budget;
+use async_core::ticks::{deadline, next_tick};
+
+pub fn initial() -> Budget
+    effects {}
+{
+    Budget::full()
+}
+
+pub fn until(now: u64, duration: u128) -> u64
+    effects {}
+{
+    deadline(now, duration)
+}
+
+pub fn advance(last: u64, period: u64, now: u64) -> u64
+    requires { 0 < period }
+    effects {}
+{
+    next_tick(last, period, now)
+}

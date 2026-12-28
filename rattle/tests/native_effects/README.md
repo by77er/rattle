@@ -6,7 +6,7 @@ This experiment changes the Rattle parser, type-aware contract generation and pr
 bazel build //compiler/cli/rattle:rattle.effects_dev --jobs=4 --output_groups=default
 install -m755 bazel-bin/compiler/cli/rattle/rattle.effects_dev build/effects
 flag=--//bazel:rattle=//:native_effects
-bazel build "$flag" //tests/native_effects/app //tests/native_effects/rows:inferred_rows //tests/native_effects/callbacks //tests/native_effects/exclusions //tests/native_effects/frames //tests/native_effects/replay //tests/native_effects/retry //tests/native_effects/capture
+bazel build "$flag" //tests/native_effects/app //tests/native_effects/rows:inferred_rows //tests/native_effects/callbacks //tests/native_effects/exclusions //tests/native_effects/frames //tests/native_effects/reservations //tests/native_effects/replay //tests/native_effects/retry //tests/native_effects/capture
 tests/native_effects/capture/rejections.sh
 tests/native_effects/variants.sh "$flag"
 ```
@@ -37,7 +37,7 @@ The executable tests ownership, shared and exclusive re-entry, nested delimiters
 * Write `effects {}` to pin an empty allowance, `effects { call_on "write" 2 }` for a constant or an explicit lambda for a dependent allowance. Empty excludes chargeable operations. Ordinary state changes can still occur.
 * An explicit limit wins over the default. Keep one at a boundary where widening would break a security or compatibility promise. Inference alone can move with the implementation.
 
-The generator in compiler/types/src/effects.rt inspects a restricted fragment. It recognizes some direct calls through a unique generic bound, simple IO forwarding, quiet expressions and Boolean branches. It does not solve arbitrary call graphs or infer principal polymorphic rows. If any reachable expression is unsupported, the whole proposal is discarded and the existing default applies. A direct Boolean equality in requires can exclude one branch from the proposal. The body proof still checks the entire conditional. For local bindings and inferred empty limits the compiler limits this analysis to scalar and reference inputs. Moving an owned value to a local can invoke a destructor at scope exit. A failed proof never triggers fallback. A proposed bound for an operator, shadowed name or destructor still needs an ordinary proof. The frontend builds an AnTT limited_to term and follows the existing contract machinery. This design removes duplicated spelling while retaining a check on the generated candidate.
+The generator in compiler/types/src/effects.rt inspects a restricted fragment. It recognizes some direct calls through a unique generic bound, simple IO forwarding, quiet expressions and Boolean branches. It does not solve arbitrary call graphs or infer principal polymorphic rows. If any reachable expression is unsupported, the whole proposal is discarded and the existing default applies. A direct Boolean equality in requires can exclude one branch from the proposal. The body proof still checks the entire conditional. The ordinary empty-limit path requires scalar or reference inputs. For helpers with postconditions, two additional paths handle whole-value construction and integer calculations. Moving an owned value to a local can invoke a destructor at scope exit. A failed proof never triggers fallback. A proposed bound for an operator, shadowed name or destructor still needs an ordinary proof. The frontend builds an AnTT limited_to term and follows the existing contract machinery. This design removes duplicated spelling while retaining a check on the generated candidate.
 
 ## Automatic permission proofs
 
@@ -50,3 +50,13 @@ For a call through a generic bound the proof generator recognizes a method allow
 An abstract operation's result law and permission projection are independently useful. A client can prove its property once relative to both. Each implementation must meet the law and discharge its own concrete bound. At composition the caller must show the instantiated permission fits its budget. A concrete root limit keeps that last proof from becoming vacuous. A broader inferred limit can still pass if nobody pins the boundary.
 
 A source theorem, a checked executable verdict, and a proof of the modified compiler are different claims. The prototype leaves the machine model and runtime unchanged. Trust in the compiler's reading of the new syntax remains an additional assumption. A production implementation should prove the new parser productions and the correspondence between source bounds, generated statements and exported descriptions, then reproduce the compiler verification and bootstrap checks. OS behavior and foreign implementations remain subject to their existing assumptions.
+
+## Whole-value construction and integer calculations
+
+[Reservations](reservations/src/lib.rt) checks a linear generic request returned in a struct and a small arithmetic helper. Its clients pin the empty allowance. Cancellation returns the original request and preserves the spent count. The example models local state only. A caller can supply a new count, so this is no persistent retry guarantee.
+
+For the construction rule, the only statement must be a returned struct literal. Each input must appear once, directly or inside a single Some. None may initialize other fields. These names suggest a candidate. The verifier still checks the actual callee when a function shadows Some. All projections, updates and calls outside this fragment retain their existing rules.
+
+The integer rule tracks named integer parameters and new unannotated locals without shadowing. It visits both arms of a value conditional. Field accesses, calls, arbitrary constants and non-integer parameters are excluded. An explicit specification still wins. A failed proof of a candidate is an error.
+
+Run [the two-library comparison](../../../docs/effect-design/evidence/compare.sh) after building with the native compiler. It tests the explicit control and inferred variants, including separately compiled clients.

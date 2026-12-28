@@ -1,6 +1,6 @@
 #!/bin/bash
 set -euo pipefail
-[[ $# = 3 && $2 =~ ^(explicit|infer|seven)$ && $3 =~ ^(service|core|runtime)$ ]] || exit 2
+[[ $# = 3 && $2 =~ ^(current|explicit|infer|seven)$ && $3 =~ ^(service|core|runtime)$ ]] || exit 2
 root=$(realpath "$1")
 shift
 cd "${RATTLE_ROOT:?provide the absolute path to the rattle subdirectory}"
@@ -33,8 +33,27 @@ if [[ $2 = runtime ]]; then
     contracts+=(--contracts "$base.contracts")
 fi
 args=()
-for f in "$dir"/specs/*.antt; do args+=(--spec "${f##*/}=$f"); done
+if [[ -n ${EFFECT_CLIENT:-} ]]; then
+    # Check the producer against the very contracts handed to its client.
+    specs=()
+    for f in "$dir"/specs/*.antt; do specs+=(--antt "${f##*/}=$f"); done
+    base="$out/$name"
+    "$rattle" interface --crate-name "$name" --output "$base.rti" --codegen-output "$base.rtc" "${common[@]}" "${interfaces[@]}" "$dir/src/lib.rt"
+    "$rattle" contracts --crate-name "$name" --output "$base.contracts" "${common[@]}" "${logic[@]}" "${interfaces[@]}" "${contracts[@]}" "${specs[@]}" --untracked "$dir/src/lib.rt"
+    args+=(--contracts "$base.contracts")
+else
+    for f in "$dir"/specs/*.antt; do args+=(--spec "${f##*/}=$f"); done
+fi
 for f in "$dir"/proofs/*.antt; do args+=(--antt "${f##*/}=$f"); done
 "$rattle" theorem --sliced --crate-name "$name" --output "$out/$name.theorem" "${common[@]}" "${logic[@]}" "${interfaces[@]}" "${contracts[@]}" "${args[@]}" --untracked "$dir/src/lib.rt"
 "$rattle" typing --sliced --crate-name "$name" --output "$out/$name.typing" "${common[@]}" "${logic[@]}" "${contracts[@]}" "$out/$name.theorem"
 echo "$1/$2 passed theorem and typing"
+
+# Optionally prove a second crate against freshly exported contracts.
+if [[ -n ${EFFECT_CLIENT:-} ]]; then
+    interfaces+=(--interface "$base.rti" --codegen-interface "$base.rtc")
+    contracts+=(--contracts "$base.contracts")
+    "$rattle" theorem --sliced --crate-name consumer --output "$out/consumer.theorem" "${common[@]}" "${logic[@]}" "${interfaces[@]}" "${contracts[@]}" --antt Lib.antt=tests/native_effects/frames/proofs/Lib.antt --untracked "$EFFECT_CLIENT"
+    "$rattle" typing --sliced --crate-name consumer --output "$out/consumer.typing" "${common[@]}" "${logic[@]}" "${contracts[@]}" "$out/consumer.theorem"
+    echo "$1/$2 external client passed theorem and typing"
+fi

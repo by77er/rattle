@@ -376,12 +376,169 @@ fn collect(
     Some(rows)
 }
 
+/// Only a single tail expression. In particular, a discarded constructor
+/// followed by an unrelated return can run arbitrary cleanup.
+fn tail<'a>(block: Block<'a>) -> Option<Expr<'a>> {
+    let statements = block.statements();
+    if statements.len() != 1 {
+        return None;
+    }
+    match statements.get(0)?.kind() {
+        StatementKind::Expr { value, has_semicolon: false } => Some(value),
+        _ => None,
+    }
+}
+
+/// Every input must appear once as a whole value in the result. No
+/// projections, updates, local bindings or alternate exits. As in quiet,
+/// Some and None are only syntactic hints. Resolution, ownership and the
+/// ordinary body proof still check calls, conversions and implicit drops.
+fn transfers(names: &[&str], block: Block<'_>) -> Option<()> {
+    let ExprKind::Struct { fields, base: None, .. } = tail(block)?.kind() else {
+        return None;
+    };
+    let mut moved = Vec::new();
+    for i in 0..fields.len() {
+        let value = fields.element(i).value();
+        let name = match value.kind() {
+            ExprKind::Path(path) if path.as_ident()?.as_str() == "None"
+                && !names.contains(&"None") => continue,
+            ExprKind::Call { callee, arguments }
+                if arguments.len() == 1 && !names.contains(&"Some") => {
+                let ExprKind::Path(path) = callee.kind() else { return None };
+                if path.as_ident()?.as_str() != "Some" {
+                    return None;
+                }
+                parameter(arguments.get(0)?, names)?
+            }
+            _ => parameter(value, names)?,
+        };
+        if moved.contains(&name) {
+            return None;
+        }
+        moved.push(name);
+    }
+    (moved.len() == names.len()).then_some(())
+}
+
+fn integer_name(name: &str) -> bool {
+    matches!(name, "u8" | "u16" | "u32" | "u64" | "u128" | "usize"
+        | "i8" | "i16" | "i32" | "i64" | "i128" | "isize")
+}
+
+/// Track only straight-line scalar locals. Visit both arms of a value
+/// conditional, even if a precondition might rule one out. Leave every
+/// overflow, narrowing cast and division goal to the normal verifier.
+fn integer_value(value: Expr<'_>, known: &[&str]) -> Option<()> {
+    let mut work = vec![value];
+    while let Some(expr) = work.pop() {
+        match expr.kind() {
+            ExprKind::Literal(token) => {
+                let Literal::Integer { suffix, .. } = token.value().ok()? else { return None };
+                if !suffix.is_empty() && !integer_name(suffix) {
+                    return None;
+                }
+            }
+            ExprKind::Path(path) => {
+                if let Some(id) = path.as_ident() {
+                    if !known.contains(&id.as_str()) {
+                        return None;
+                    }
+                } else {
+                    let parts = path.segments();
+                    if path.qualifier().is_some() || parts.len() != 2
+                        || !matches!(parts.get(0)?.arguments(), syntax::SegmentArguments::None)
+                        || !matches!(parts.get(1)?.arguments(), syntax::SegmentArguments::None)
+                        || !integer_name(parts.get(0)?.name().as_str())
+                        || !matches!(parts.get(1)?.name().as_str(), "MIN" | "MAX")
+                    {
+                        return None;
+                    }
+                }
+            }
+            ExprKind::Cast { operand, ty } => {
+                let syntax::TypeKind::Path(path) = ty.kind() else { return None };
+                if !integer_name(path.as_ident()?.as_str()) {
+                    return None;
+                }
+                work.push(operand);
+            }
+            ExprKind::Binary { left, right, .. } => {
+                work.push(left);
+                work.push(right);
+            }
+            ExprKind::If { condition, body, otherwise: Some(other) } => {
+                let ExprKind::Block { block, .. } = other.kind() else { return None };
+                work.push(condition);
+                work.push(tail(body)?);
+                work.push(tail(block)?);
+            }
+            _ => return None,
+        }
+    }
+    Some(())
+}
+
+fn calculations(item: ItemRef<'_>, names: &[&str], block: Block<'_>) -> Option<()> {
+    let mut known = Vec::new();
+    for &name in names {
+        if !matches!(parameter_type(item, names, name)?.head(), Head::Scalar(Scalar::Int(_))) {
+            return None;
+        }
+        known.push(name);
+    }
+    let statements = block.statements();
+    for i in 0..statements.len() {
+        match statements.get(i)?.kind() {
+            StatementKind::Let { pattern, ty: None, value: Some(value), otherwise: None } => {
+                let PatternKind::Path(path) = pattern.kind() else { return None };
+                let name = path.as_ident()?;
+                if name.origin() != syntax::Origin::Source || known.contains(&name.as_str()) {
+                    return None;
+                }
+                integer_value(value, &known)?;
+                known.push(name.as_str());
+            }
+            StatementKind::Expr { value, has_semicolon: false } if i + 1 == statements.len() =>
+                return integer_value(value, &known),
+            _ => return None,
+        }
+    }
+    None
+}
+
 /// Returns a lambda, without its enclosing parentheses. The set normalizes
 /// permissions only. Every call in the original body still runs and is checked.
 pub fn infer(item: ItemRef<'_>, function: Function<'_>, arity: usize) -> Option<String> {
     let names = names(function, arity)?;
     let body = syntax::parse_body_text(function.body()?, &mut syntax::Scratch::new()).ok()?;
-    let rows = collect(item, &names, body.block(), function)?;
+    let rows = if let Some(rows) = collect(item, &names, body.block(), function) {
+        rows
+    } else {
+        // Keep the original proposal whenever it applies. Only extend
+        // contracted helpers whose callers already rely on a result law.
+        let clauses = function.clauses();
+        let mut post = false;
+        for i in 0..clauses.len() {
+            post = post || clauses.element(i).keyword().as_str() == "ensures";
+        }
+        if !post || names.is_empty() {
+            return None;
+        }
+        // A ref binding does not transfer its parameter, and the type of
+        // that local is different from the type in the signature.
+        let parameters = function.parameters();
+        for i in 0..parameters.len() {
+            let Parameter::Pattern { pattern, .. } = parameters.get(i)? else { return None };
+            if !matches!(pattern.kind(), PatternKind::Path(_)) {
+                return None;
+            }
+        }
+        if transfers(&names, body.block()).is_none() {
+            calculations(item, &names, body.block())?;
+        }
+        BTreeSet::new()
+    };
     let mut lambda = String::from("λ this-call");
     for name in names {
         lambda.push_str(" ");

@@ -117,7 +117,19 @@ pub fn offline<C: Clock>(clock: &C) -> u64
 
 AnTT checks that the call to `twice` is unreachable under the premise. The caller must establish that premise. Inference currently recognizes direct Boolean equalities of this form. More complex facts may require an explicit limit.
 
-Returning a field can also have effects. For example, [`Interner::finish`](rattle/compiler/types/src/interner.rt) moves out its table and drops the remaining hash map. The compiler only infers an empty permission list when its inputs are scalars or references. A function with owned inputs can still declare a limit and prove it.
+Returning a field can also have effects. For example, [`Interner::finish`](rattle/compiler/types/src/interner.rt) moves out its table and drops the remaining hash map. For an owned parameter, the compiler can propose an empty allowance when the result is a single struct literal containing every argument exactly once as a whole value. See the [linear reservation example](rattle/tests/native_effects/reservations/src/lib.rt).
+
+```rattle
+pub fn pending<T>(request: T, spent: u8) -> Pending<T>
+    ensures { result.request ≡ request × result.spent ≡ spent }
+{
+    Pending { request, spent }
+}
+```
+
+The construction transfers responsibility for the request. Its eventual disposal has a separate contract. Returning just one field, discarding a temporary, or calling an arbitrary conversion falls outside this rule. An explicit public limit still takes precedence.
+
+For integer helpers with postconditions, the compiler also recognizes simple local bindings, casts, nested binary operations and conditionals with single-expression arms. Both arms must fit the fragment. Existing proofs still have to establish the arithmetic bounds and the result.
 
 ### Effect polymorphism
 
@@ -165,7 +177,7 @@ We compared local copies of two libraries with the same eight permission guarant
 
 Inference removed six of the eight limits. We checked six downstream callers that required `effects {}` so we could tell whether callers could actually use the inferred guarantees. Two limits remained explicit. `Holding::cancel` permits the effects of both field destructors. `Budget::ask` promises an empty limit across a branch that calls `Budget::full`.
 
-The service, async core, async runtime and six callers passed theorem and typing checks on an earlier experimental build. The patches stayed local. We still need to repeat the comparison on the current compiler. Separate manual proof edits saved 29 lines of proof code across the two libraries. We count those savings separately from inference.
+The [current comparison](docs/effect-design/evidence/integration.md) also tests the latest library checkouts with six independently compiled callers. The previous compiler proved one of those six narrow permissions. This change proves all six. On the pinned study fixtures, the working seven-limit comparison falls to two written limits. Both the eight-limit control and the two-limit variant pass the producers’ and consumers’ theorem and typing checks. Proof refactoring in the study fixtures is held constant, so the change measured here is five fewer maintained permissions relative to the seven-limit baseline.
 
 ## Continuations
 

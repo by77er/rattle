@@ -1,0 +1,106 @@
+Development compiler SHA-256 (baseline, changed)
+47cb83afd3c59d0b3f2c9b02bbef3f535c5f13f096e49d6833020e3138b757aa  rattle/build/before
+2626d2d1aebcbbeeb119b4d62fa8c1b3eb40929fd13c54ed7ca2983bec14d111  rattle/build/effects
+
+Baseline library heads, separate clients (selected errors)
+current/service passed theorem and typing
+error: `hold` has goals that its tactic doesn't prove
+    goal new-allowed, line 7 : DoesNoMore (holding-impl-Holding-F-K-new-allows generics.F.Value generics.K.Value this-call args.future args.kept) (hold-allows generics.F.Value generics.K.Value this-call args.future args.kept)
+error: `chain` has goals that its tactic doesn't prove
+    goal new-allowed, line 13 : DoesNoMore (then-impl-Then-F-M-new-allows generics.F.Value generics.M.Value this-call args.future args.step) (chain-allows generics.F.Value generics.M.Value this-call args.future args.step)
+current/core passed theorem and typing
+error: `until` has goals that its tactic doesn't prove
+    goal deadline-allowed, line 14 : DoesNoMore (ticks-deadline-allows this-call args.now args.duration) (until-allows this-call args.now args.duration)
+error: `advance` has goals that its tactic doesn't prove
+    goal next_tick-allowed, line 21 : DoesNoMore (ticks-next_tick-allows this-call args.last args.period args.now) (advance-allows this-call args.last args.period args.now)
+current/runtime passed theorem and typing
+error: `isolate` has goals that its tactic doesn't prove
+    goal detached-allowed, line 8 : DoesNoMore (context-detached-allows generics.F.Value generics.F-Output.Value generics.F-Future generics.F-Drop this-call args.future) (isolate-allows generics.F.Value generics.F-Output.Value generics.F-Future generics.F-Drop this-call args.future)
+PASS isolated Budget::full on baseline
+
+Baseline pinned inference (selected errors)
+error: `holding-quiet_holding` has goals that its tactic doesn't prove
+    goal new-allowed, line 51 : DoesNoMore (holding-impl-Holding-F-K-new-allows generics.F.Value generics.K.Value this-call args.future args.kept) (holding-quiet_holding-allows generics.F.Value generics.K.Value this-call args.future args.kept)
+error: `then-quiet_then` has goals that its tactic doesn't prove
+    goal new-allowed, line 53 : DoesNoMore (then-impl-Then-F-M-new-allows generics.F.Value generics.M.Value this-call args.future args.step) (then-quiet_then-allows generics.F.Value generics.M.Value this-call args.future args.step)
+error: `ticks-quiet_deadline` has goals that its tactic doesn't prove
+    goal deadline-allowed, line 29 : DoesNoMore (ticks-deadline-allows this-call args.now args.duration) (ticks-quiet_deadline-allows this-call args.now args.duration)
+error: `ticks-quiet_tick` has goals that its tactic doesn't prove
+    goal next_tick-allowed, line 36 : DoesNoMore (ticks-next_tick-allows this-call args.last args.period args.now) (ticks-quiet_tick-allows this-call args.last args.period args.now)
+error: `context-quiet_detached` has goals that its tactic doesn't prove
+    goal detached-allowed, line 160 : DoesNoMore (context-detached-allows generics.F.Value generics.F-Output.Value generics.F-Future generics.F-Drop this-call args.future) (context-quiet_detached-allows generics.F.Value generics.F-Output.Value generics.F-Future generics.F-Drop this-call args.future)
+
+Changed compiler, current revisions and three comparisons
+789d9fb93e6ef798697026e61920ef11f444fd8e
+9760a3cc0c571c3e7591f9cf216fabe855634e33
+current/service passed theorem and typing
+current/service external client passed theorem and typing
+current/core passed theorem and typing
+current/core external client passed theorem and typing
+explicit/service passed theorem and typing
+explicit/service external client passed theorem and typing
+current/runtime passed theorem and typing
+current/runtime external client passed theorem and typing
+explicit/core passed theorem and typing
+explicit/core external client passed theorem and typing
+explicit/runtime passed theorem and typing
+explicit/runtime external client passed theorem and typing
+infer/service passed theorem and typing
+infer/service external client passed theorem and typing
+infer/core passed theorem and typing
+infer/core external client passed theorem and typing
+infer/runtime passed theorem and typing
+infer/runtime external client passed theorem and typing
+
+Compiler crate, reservation and mutation checks
+//compiler/types:types_test                                              PASSED in 0.2s
+Reservation theorem and typing passed
+PASS debit and cancel a linear reservation
+PASS a cancelled ticket cannot be reused
+PASS silence cannot justify returning the wrong balance
+PASS the balance still needs a range proof
+PASS a partial move keeps the implicit drop allowance
+PASS a caller cannot hide disposal of an unselected field
+PASS a shadowed constructor cannot hide a write allowance
+PASS linear frame
+PASS lost frame
+PASS double resume
+PASS cancel broke its postcondition
+PASS long form, empty effects, explicit lambda and IO
+PASS wrong descriptor
+PASS empty effects cannot write
+PASS duplicate limit
+PASS conflicting long form
+PASS conflicting mark
+PASS misordered binders
+PASS preserved postcondition
+PASS preserved precondition
+PASS inferred callee, total function and explicit caller
+PASS unsupported body retains default
+PASS implicit postcondition preserved
+PASS explicit handler implementations
+PASS trace exceeds production budget
+PASS silent breaks return law
+PASS Boolean premise excludes an unsupported branch
+PASS weakened premise loses the inferred empty limit
+PASS incorrect call violates the premise
+PASS a shadowed flag cannot hide a clock read
+PASS panic exclusion with conditional termination and permitted IO
+PASS a panic-free callback can still diverge
+PASS a terminating callback can still panic
+PASS a write needs more than an empty allowance
+PASS a bound proves addition fits the empty limit
+PASS weakening the bound leaves an overflow obligation
+PASS an owned local keeps the destructor allowance
+PASS an arbitrary destructor cannot promise silence
+PASS supply the receiver or final callback argument at the call site
+PASS a read still needs a positive budget
+PASS a read allowance does not cover reset
+PASS an enabled callback cannot promise silence
+PASS the existential argument cannot change the fixed callback
+PASS generic callback projections, union and guard
+PASS callback typing
+PASS client missing second callback
+PASS client missing first callback
+PASS enabled callback exceeds empty budget
+PASS unsupported callback argument

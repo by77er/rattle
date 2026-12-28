@@ -1,0 +1,14 @@
+#![targets("x86_64-linux")]
+use rattle_service::{Holding, Then};
+
+pub fn hold<F, K>(future: F, kept: K) -> Holding<F, K>
+    effects {}
+{
+    Holding::new(future, kept)
+}
+
+pub fn chain<F, M>(future: F, step: M) -> Then<F, M>
+    effects {}
+{
+    Then::new(future, step)
+}

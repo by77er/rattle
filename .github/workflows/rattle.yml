@@ -35,10 +35,12 @@ jobs:
           bazel build --//bazel:rattle=//:native_effects \
             //tests/native_effects/app //tests/native_effects/rows:inferred_rows \
             //tests/native_effects/callbacks //tests/native_effects/exclusions \
-            //tests/native_effects/frames //tests/native_effects/replay \
+            //tests/native_effects/frames //tests/native_effects/reservations //tests/native_effects/replay \
             //tests/native_effects/retry //tests/native_effects/capture
       - name: Run the capture example and check invalid variants
         working-directory: rattle
         run: |
           bazel-bin/tests/native_effects/capture/capture
           bash tests/native_effects/capture/rejections.sh
+          RATTLE=build/effects RATTLE_LOGIC_ARGS=compiler/cli/requests/tests/logic.args \
+            bash tests/native_effects/variants.sh
