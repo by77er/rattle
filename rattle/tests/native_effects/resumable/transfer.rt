@@ -1,0 +1,80 @@
+// SPDX-License-Identifier: Apache-2.0
+// transfer.py supplies an independently computed set of observations.
+use core::cell::Cell;
+
+suspend effect Read {
+    fn ask(key: u8) -> u8;
+}
+instance left: Read;
+instance right: Read;
+
+// Record an ordered stream of nibbles. IDs 8 and 9 introduce requests,
+// 10 through 12 identify the three kinds of guard. Data is in 0..8.
+fn note(log: &Cell<u64>, value: u8) {
+    if value < 16 {
+        log.set(log.get().saturating_mul(16).saturating_add(value as u64));
+    } else {
+        log.set(u64::MAX);
+    }
+}
+
+struct Guard<'a> {
+    log: &'a Cell<u64>,
+    id: u8,
+}
+
+impl Drop for Guard<'_> {
+    fn drop(&mut self) {
+        note(self.log, self.id);
+    }
+}
+
+fn fetch(log: &Cell<u64>, key: u8) -> u8 {
+    let _leaf = Guard { log, id: 11 };
+    let answer = perform left.ask(key);
+    note(log, answer);
+    answer
+}
+
+fn pair(log: &Cell<u64>, slot: &mut u8) -> u8 {
+    let _pair = Guard { log, id: 12 };
+    let first = fetch(log, *slot);
+    *slot = first;
+    let second = perform right.ask(first);
+    note(log, second);
+    first | second
+}
+
+fn flow(log: &Cell<u64>, slot: &mut u8, stop: u8) -> u8 {
+    let _outer = Guard { log, id: 10 };
+    let combined = handle { pair(log, slot) } with {
+        right.ask(key) => {
+            note(log, 9);
+            note(log, key);
+            if stop == 2 { None } else { Some(key ^ 2) }
+        },
+        return value => value ^ 1,
+        cancel => 7,
+    };
+    let last = fetch(log, combined);
+    *slot = last;
+    last ^ combined
+}
+
+fn observe(seed: u8, mask: u8, stop: u8) -> (u8, u8, u64) {
+    let log = Cell::new(0u64);
+    let mut slot = seed;
+    let mut site = 1u8;
+    let result = handle { flow(&log, &mut slot, stop) } with {
+        left.ask(key) => {
+            note(&log, 8);
+            note(&log, key);
+            let here = site;
+            site = 3;
+            if stop == here { None } else { Some(key ^ mask) }
+        },
+        return value => value ^ 2,
+        cancel => 255,
+    };
+    (result, slot, log.get())
+}

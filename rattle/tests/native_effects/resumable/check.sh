@@ -115,6 +115,12 @@ for name in nested generator instances forward search; do
     app "$name" "$out/$name.rt"
 done
 
+# Keep the reference observations outside the pass under test.
+lower transfer
+python3 -B "$root/transfer.py" >>"$out/transfer.rt"
+app transfer "$out/transfer.rt"
+python3 -B "$root/transfer.py" --mutants "$out/transfer.rt"
+
 lower cleanup
 app cleanup "$out/cleanup.rt"
 reject dangling "$out/cleanup.rt" '/let trace = Cell/i\    let local = 0u8;

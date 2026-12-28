@@ -85,3 +85,22 @@ The scope handles the request while letting the two unrelated waits pass through
 [The reservation](reservation.rt) writes an amount before asking for approval. Its guard clears that amount unless explicitly committed. The async contract proves the final balance for both replies and a zero balance on cancellation, including before the first poll. The generic cancellation operation consumes the pending task. It charges the destructor's permission, requires the destructor's termination condition for totality, and exposes its drop predicate on return. This makes cleanup that can block distinguishable from an unconditional release. The tests reject a wrong refund, an incorrect cancellation guarantee, hiding the destructor's effects, promising termination without evidence, double cancellation and reuse of a cancelled task.
 
 [The selector](cleanup.rt) returns a reference to one of its caller's two inputs. Its return clause wraps the reference in `Ok`. The cancellation clause reads the trace of two guards dropped in nested callers. The executable checks inner-before-outer cleanup on both exits, including that both guards have run before the cancellation clause inspects the trace. Changing the result to borrow a handler-local value fails lifetime checking. Giving the cancellation clause a different error type fails type checking. The guard trace is an execution check, separate from the proved reservation balance.
+
+## Checking the translation against the reference machine
+
+[The transfer probe](transfer.rt) asks two instances of the same operation for bytes. The first request crosses an inner handler before reaching the outer one. Its reply changes an exclusive slot. The second request reaches the inner handler. The final request runs after leaving that scope, with a key computed from the inner answer. Three kinds of guard record when each frame releases its resources.
+
+[The independent model](transfer.py) expresses the same computation using the reference machine's `Call`, `Resource`, `Handle`, `Resume` and `Cancel`. It imports no lowering code. The test appends the model's expected observations **after** lowering. For two seeds, two response masks and four stopping policies, the native executable compares its final answer, slot and ordered events. The event word records the operation instance and key on entry, the reply on resumption and each guard on release. For these inputs all data fit in three bits, distinct from the event markers. The longest trace uses 13 hexadecimal digits.
+
+With seed and mask both 1, these are the expected results. Inner cancellation produces a fallback key of 7. Outer cancellation immediately exits with 255.
+
+| Stop | Answer | Slot | Event word in hex |
+|---|---:|---:|---|
+| Never | 3 | 2 | `810b902c832ba` |
+| First left request | 255 | 1 | `81bca` |
+| Right request | 3 | 6 | `810b90c876ba` |
+| Second left request | 255 | 0 | `810b902c83ba` |
+
+The final left request relies on deep reinstatement of the outer handler, including its state. Shallow resumption would need a distinct rule governing who handles that request. These examples require only deep resumption.
+
+The unchanged probe must receive an unconditional native verdict. Nine deliberately corrupted copies of the generated code are compiled without proof and run against the unchanged observations. Each must fail at its predicted first case. They cover a same-typed port swap, wrong payload or reply, stale caller local, lost write, reset handler state, early cleanup, and incorrect cancellation transfers at both delimiters. These tests compare observable transitions on a bounded corpus. They do not inspect raw MIR layouts or prove a correspondence theorem for arbitrary source programs.
