@@ -41,3 +41,14 @@ done
 
 python3 -B account.py retries.json --emit "$tmp/Policy.antt" >"$tmp/report.json"
 echo "PASS checked the retry plan, worker, cancellation and per-instance limits"
+
+python3 -B source.py provider=../scoped/provider.rt app=../scoped/client.rt -o "$tmp/provider"
+python3 -B - "$tmp/provider" <<'PY'
+from pathlib import Path
+import json
+import sys
+out = Path(sys.argv[1])
+if json.loads((out/"policy.json").read_text()) != json.loads(Path("../scoped/observe.json").read_text()):
+    sys.exit("inferred and native Tap limits differ")
+PY
+echo "PASS checked direct source skeleton and matched the native Tap policy"

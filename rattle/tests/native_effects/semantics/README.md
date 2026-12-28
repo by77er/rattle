@@ -174,3 +174,50 @@ from JSON and selector projection are outside the proof. The model assumes
 finite acyclic summaries. It rejects unknown operations, missing callees,
 recursive summary dependencies, repeats above 1024 and counts wider than
 512 bits. It does not infer arbitrary loop invariants or model thread races.
+
+## From structured source to a candidate native policy
+
+From `rattle/`, the following commands analyze the same source twice. The
+first check proves a bound for the structured request skeleton. The second
+checks the inferred limit against the linked program using the native meter.
+The second command needs the development compiler, matching core and Linux
+logic, and the request extractor.
+
+```sh
+dir=tests/native_effects
+tmp=$(mktemp -d)
+python3 -B "$dir/semantics/source.py" provider="$dir/scoped/provider.rt" \
+    app="$dir/scoped/client.rt" -o "$tmp/source"
+python3 -B compiler/cli/scoped/check.py --core provider="$dir/scoped/provider.rt" \
+    app="$dir/scoped/client.rt" --policy "$tmp/source/policy.json" -o "$tmp/native"
+"$tmp/native/checked/app"
+```
+
+The inferred limit is one request to `provider::Tap::observe`. Changing
+`read(42)` to `read(read(42))` makes it two. The scanner tracks direct
+request identities, instances and call sites using the scoped frontend.
+It traverses arguments before their enclosing call, shares named summaries
+across calls, and treats adjacent if/else blocks as alternatives. It allows
+each site to be skipped, so early returns and short circuits can cause
+overestimation. The operation selectors in `policy.json` aggregate instances.
+`plan.json` additionally bounds individual instances. `sites.json` records
+the source lines. The order of `operations` in the plan gives the numbering
+of events in `Policy.antt`.
+
+The accepted source fragment is direct, acyclic, scoped free functions.
+The scanner rejects callbacks, unknown calls, loops, recursion, unrecognized
+requests and unsupported macros. It assumes ordinary direct-return handler
+methods, passive handler construction and no implicit calls back into
+effectful functions. The source skeleton excludes work inside handler
+methods, compiler-generated calls and destructors. These assumptions are
+why the independent native check matters.
+
+`src/Source.antt` defines the typed `Executes` relation between a skeleton and
+a computation tree. Call arguments and instance data can remain in the
+request index. A label projection picks the priced operation. The `call` rule
+lets the caller's suffix depend on each reply separately. The `corresponds`
+proof establishes a `Models` link by induction on that relation. The generated
+theorem covers every related tree with at most one reply per request.
+This checks the structured lowering from `Code` to `Plan`. The extraction
+from Rattle text into `Code` remains outside that theorem. A successful
+source check alone cannot certify an executable.

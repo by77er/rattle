@@ -166,7 +166,7 @@ def analyze(spec):
         natural(value)
     operations = spec["operations"]
     require(type(operations) is list and all(
-        type(s) is str and re.fullmatch(r"[\w:.]+(?:@\w+)?", s) for s in operations
+        type(s) is str and re.fullmatch(r"[\w:.]+(?:@[\w:]+)?", s) for s in operations
     ), "invalid operations")
     require(len(set(operations)) == len(operations), "duplicate operation")
     selectors = set(operations) | {s.split("@")[0] for s in operations}

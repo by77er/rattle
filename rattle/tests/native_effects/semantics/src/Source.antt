@@ -1,0 +1,61 @@
+-- SPDX-License-Identifier: Apache-2.0
+from Prim.Native.Nat use ℕ, ◌≤◌
+from effects.Budget use
+    Models, Plan, alternative, append, count, dispatch, leaf, pay, select_left, select_right,
+    summary, through, transfer
+from effects.Trees use Tree, ask, bind, cost, done
+from std.List use List
+
+-- Call sites point to shared subterms. A source branch can observe the
+-- preceding reply and select either arm, independently on every resumption.
+pub data Code (I : Type 0) : Type 0 where
+  pure : Code I
+  perform : I → Code I
+  chain : Code I → Code I → Code I
+  either : Code I → Code I → Code I
+
+pub data Executes {I Tag : Type 0} (label : I → Tag) (R : I → Type 0)
+    : Code Tag → (A : Type 0) → Tree I R A → Type 1 where
+  ret : {A : Type 0} (a : A) → Executes label R pure A (done a)
+  op : (i : I) → Executes label R (perform (label i)) (R i) (ask i done)
+  call : {A B : Type 0} (x y : Code Tag) (t : Tree I R A) (f : A → Tree I R B)
+      → Executes label R x A t
+      → ((a : A) → Executes label R y B (f a))
+      → Executes label R (chain x y) B (bind t f)
+  first : {A : Type 0} (x y : Code Tag) (t : Tree I R A)
+      → Executes label R x A t
+      → Executes label R (either x y) A t
+  second : {A : Type 0} (x y : Code Tag) (t : Tree I R A)
+      → Executes label R y A t
+      → Executes label R (either x y) A t
+
+mod _ {Tag : Type 0} (fee uses : Tag → ℕ) where
+  abbrev pub lower : Code Tag → Plan
+  lower pure = pay 0 1
+  lower (perform i) = pay (fee i) (uses i)
+  lower (chain x y) = append (lower x) (lower y)
+  lower (either x y) = alternative (lower x) (lower y)
+
+  mod _ {I : Type 0} (label : I → Tag) {R : I → Type 0} (schedule : (i : I) → List (R i))
+      (multiplicity : (i : I) → count (schedule i) ≤ uses (label i)) where
+    pub corresponds : {A : Type 0} {x : Code Tag} {t : Tree I R A}
+        → Executes label R x A t
+        → Models schedule (λ i. fee (label i)) (lower x) t
+    corresponds (ret a) = leaf schedule (λ i. fee (label i)) a
+    corresponds (op i) =
+        dispatch schedule (λ i. fee (label i)) i (fee (label i)) (uses (label i)) omega
+          (multiplicity i)
+    corresponds (call x y t f p q) =
+        through schedule (λ i. fee (label i)) t f (lower x) (lower y) (corresponds p)
+          λ a. corresponds (q a)
+    corresponds (first x y t p) =
+        select_left schedule (λ i. fee (label i)) (lower x) (lower y) t (corresponds p)
+    corresponds (second x y t p) =
+        select_right schedule (λ i. fee (label i)) (lower x) (lower y) t (corresponds p)
+
+    pub certified : (x : Code Tag) (cap : ℕ)
+        → (summary (lower x)).0 ≤ cap
+        → {A : Type 0} (t : Tree I R A) → Executes label R x A t
+        → cost schedule (λ i. fee (label i)) (λ _. 0) t ≤ cap
+    certified x cap fits t witness =
+        transfer schedule (λ i. fee (label i)) (lower x) t (corresponds witness) cap fits
