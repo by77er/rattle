@@ -131,7 +131,16 @@ class Function:
 
 
 class Program:
-    def __init__(self, source, crate='app', dependencies=()):
+    def __init__(self, source, crate='app', dependencies=(), *, suspending=None):
+        self.mixed = suspending is not None
+        self.prefix = 'rattle_scope_'
+        self.type_prefix = 'RattleScope'
+        self.suspending = set(suspending or ())
+        if self.mixed:
+            if 'rattle_direct_' in source or 'RattleDirect' in source:
+                raise Diagnostic('reserved direct handler prefix')
+            self.prefix = 'rattle_direct_'
+            self.type_prefix = 'RattleDirect'
         self.source = source
         self.crate = crate
         self.nodes = lex(source)
@@ -177,7 +186,14 @@ class Program:
                 # Sort BEFORE qualifying names. The generated ABI uses the
                 # supplying crate's order, which can differ from ours.
                 self.external[prefix + name] = {imported(k):row[k] for k in sorted(row)}
+        for i,n in enumerate(self.nodes):
+            if n.text == 'suspend' and word(self.nodes,i+1) == 'effect':
+                if not self.mixed:
+                    self.fail(n,'suspending declaration needs the suspension backend')
+                self.suspending.add(word(self.nodes,i+2))
         self.headers()
+        if set(self.effects) & self.suspending:
+            raise Diagnostic('conflicting suspension and direct effect declarations')
         for f in self.functions.values():
             self.scan(f, f.body.kids, {})
         self.solve()
@@ -256,6 +272,9 @@ class Program:
         while i < len(nodes):
             tok = nodes[i].text
             name = word(nodes, i+1)
+            if tok == 'effect' and word(nodes,i-1) == 'suspend':
+                i += 3
+                continue
             if tok == 'use' and name in self.dependencies:
                 imported, end = path(nodes,i+1)
                 if word(nodes,end) == 'as':
@@ -306,6 +325,9 @@ class Program:
                 i = b
             elif tok == 'instance' and NAME.fullmatch(name) and word(nodes,i+2) == ':':
                 typ, end = path(nodes,i+3)
+                if typ in self.suspending:
+                    i = end+1
+                    continue
                 if word(nodes,end) != ';' or name in self.instances:
                     self.fail(nodes[i], 'invalid effect instance')
                 self.instances[name] = typ
@@ -342,7 +364,7 @@ class Program:
             if end == j:
                 self.fail(nodes[i], 'missing handler expression')
             self.counter += 1
-            var = f'rattle_scope_{self.counter}'
+            var = f'{self.prefix}{self.counter}'
             expr = self.source[nodes[j].start:nodes[end-1].end]
             if any(n.text in ('perform','handle') for n in nodes[j:end]):
                 self.fail(nodes[j],'bind an effectful handler initializer before the block')
@@ -367,6 +389,15 @@ class Program:
                 if word(nodes,i+3) != '{':
                     self.fail(n,'expected handlers')
                 block, handlers = nodes[i+1], nodes[i+3]
+                if self.mixed and handlers.kids:
+                    head,j = path(handlers.kids,0)
+                    if word(handlers.kids,j) == '.' or head in ('return','cancel'):
+                        # Direct requests in a suspending scope and in its arms
+                        # reference the enclosing direct-handler environment.
+                        self.scan(f,block.kids,env)
+                        self.scan(f,handlers.kids,env)
+                        i += 4
+                        continue
                 child, intro = self.bind(f, handlers, env)
                 self.edit(n.start,block.start+1,'{ '+intro+'{')
                 self.edit(block.end-1,handlers.end,'} }')
@@ -447,12 +478,12 @@ class Program:
             env = {}
             types,params = [],[]
             for idx,key in enumerate(sorted(f.row)):
-                var = f'rattle_scope_arg{idx}'
+                var = f'{self.prefix}arg{idx}'
                 typ = self.instances.get(key,key)
-                types.append(f'RattleScope{idx}: {typ}')
+                types.append(f'{self.type_prefix}{idx}: {typ}')
                 env[key] = Binding(var,f.row[key])
                 borrow = '&mut ' if f.row[key] else '&'
-                params.append(f'{var}: {borrow}RattleScope{idx}')
+                params.append(f'{var}: {borrow}{self.type_prefix}{idx}')
             if types:
                 args = ', '.join(types)
                 if f.generic is None:
@@ -481,7 +512,7 @@ class Program:
                         edits[end] = (end,sep+', '.join(refs))
                     else:
                         parameters = self.callables[site.target]
-                        names = [f'rattle_scope_p{i}' for i in range(len(parameters))]
+                        names = [f'{self.prefix}p{i}' for i in range(len(parameters))]
                         params = ', '.join(f'{n}: {t}' for n,t in zip(names,parameters))
                         actual = ', '.join(names + refs)
                         target = self.source[site.node.start:site.callback_end]

@@ -33,8 +33,14 @@ A checked box means the named property has direct evidence in this repository. A
 | `1c618edf6` | `bash tests/native_effects/semantics/check.sh` | Fourteen reference machine cases, checked tree laws and two rejected mutations. The interpreter is a specification tool. |
 | `ab5da94df` | [Scoped client checks](rattle/tests/native_effects/scoped/check.sh) | Clock, independent stores and a two-crate client passed theorem and typing. Fast executable runs returned zero. The alias and false-reply mutations failed at the borrow and contract checks. |
 | `1b8a53636`, `ceaa0b06f`, `ab5da94df` | `python3 -B compiler/cli/scoped/check.py --core --suspend -o /tmp/checked-scopes input=tests/native_effects/resumable/input.rt handled=tests/native_effects/resumable/handled.rt` | Channel, producer and consumer passed theorem and typing. The fast run returned 42 inside the handler. Responses in this fragment are copyable. |
+| `021e897fb` | [Accounting](rattle/tests/native_effects/semantics/README.md) | AnTT checks compositional plan bounds under supplied models. These are separate from native verdicts. |
+| `af74bb18b` | `bash tests/native_effects/scoped/check.sh --native` | The two-crate client obtained a native bound of one observation and ran successfully. The zero budget failed at the cost goal. |
+| `1c7e6404b` | [Resumable tests](rattle/tests/native_effects/resumable/check.sh) | Four executable verdicts plus negative tests including wrong replies, overlapping loans, linear capture and false cancellation contracts. |
+| `abb62df3c` | [Middleware](rattle/tests/native_effects/scoped/higher.rt) | Theorem, typing and fast execution passed with local Log and a forwarded Clock. Closure creation fixes the captured handler. |
+| `cdd33d19b` | [Library measurements](docs/effect-design/evidence/composable/README.md) | Four unchanged crates and two clients passed theorem and typing. Forwarded gate arguments and bounds fell from two each to zero. Authored lines rose from 50 to 52. |
+| Mixed backend | [Native command](rattle/compiler/cli/scoped/README.md#a-direct-handler-across-a-suspension) | The clock borrow remains live across input suspension. The unconditional executable verdict passed and the binary exited zero. |
 
-Use a fresh output path on every check. The first two language prototypes use separate translation paths. Their combination and their refinement to MIR have not been established.
+Use a fresh output path on every check. The direct and suspension passes now compose in one invocation. Their refinement to MIR has not been established.
 
 ## M1 — Semantic foundation
 
@@ -116,6 +122,7 @@ Dependencies — E07.
 ### E10 · Open effect rows
 Dependencies — E08, E09.
 
+- [x] Propagate a named callback’s handler requirements through a generic callable parameter. Eliminate a locally supplied logger.
 - [ ] Infer and quantify over callback requirements. Unify multiple open tails and closed rows, including generic traits and separate compilation.
 - [ ] Define duplicate and instance constraints. Reject incompatible rows and unsafe generalization of mutable state.
 - [ ] Retain receiver- and argument-dependent permissions. Compare middleware and async combinators.
@@ -162,6 +169,7 @@ Dependencies — E14.
 Dependencies — E15.
 
 - [ ] Dispose of every captured value exactly as its type permits. Check nested cleanup order and cancellation postconditions.
+- [x] Reject a linear capture that could be abandoned, a duplicate move and assignment through a suspended loan.
 - [ ] Reject lost linear resources, double cancellation and use after cancellation. Release loans correctly.
 - [ ] Charge cleanup effects. Distinguish blocking cleanup from completed cleanup on guard, reservation and refund cases.
 
@@ -184,6 +192,7 @@ Dependencies — E11, E16, E17.
 ### E19 · Async and generators
 Dependencies — E13, E15, E16, E18.
 
+- [x] Check a generator with two operation types, retained mutation, early cancellation and a transformed result.
 - [ ] Demonstrate shared suspension machinery for nested await, a generator and an effectful task.
 - [ ] Preserve pinning, wake behavior, Pending/Ready/finish contracts, handler lifetimes and cancellation restrictions.
 - [ ] Reject unsafe cross-thread transfers. Run the async suite and explain remaining specialized machinery.
@@ -217,6 +226,7 @@ Dependencies — E11, E18, E20 multiplicity model, E21.
 ### E23 · Library integration
 Dependencies — E12, E18, E19, E20, E21, E22.
 
+- [x] Check the four original library crates and compare scoped and explicit admission clients on pinned sources.
 - [ ] Check unchanged and rewritten service, async core, runtime and kit with independent callers and matched negatives.
 - [ ] Exercise middleware, authorization, clocks, task context, scheduling, retries, cancellation and suspended resources without manual environmental threading.
 - [ ] Compare domain and supporting code, generic bounds, annotations, proof effort, build and verification times, sizes, allocations, throughput and latency.

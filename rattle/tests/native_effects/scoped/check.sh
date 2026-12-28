@@ -30,6 +30,8 @@ sed 's/{ value }/{ 0 }/' "$dir/client.rt" >"$out/bad.rt"
 reject bad 'impl-provider-Tap-for-Silent-observe` has goals' provider="$dir/provider.rt" app="$out/bad.rt"
 
 if [[ ${1:-} == --native ]]; then
+    "${check[@]}" --native --suspend app="$dir/mixed.rt" -o "$out/mixed"
+    "$out/mixed/checked/app"
     "${check[@]}" "${pair[@]}" --policy "$dir/observe.json" -o "$out/native"
     "$out/native/checked/app"
     sed 's/observe": 1/observe": 0/' "$dir/observe.json" >"$out/zero.json"

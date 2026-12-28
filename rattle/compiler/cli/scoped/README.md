@@ -62,3 +62,26 @@ at the argument site. A wrapper cannot rebind the closure's captured handlers.
 Use one qualified import per item when writing `use provider::inspect as go;`.
 The checked driver constructs metadata from the source on every invocation.
 Treat raw `--dep` files passed to the development printer as trusted source.
+
+## A direct handler across a suspension
+
+The `--suspend` backend accepts direct handlers as well. Install the two kinds
+in separate scopes. For example, [mixed.rt](../../../tests/native_effects/scoped/mixed.rt)
+requests a byte, then inspects a clock after the enclosing function resumes.
+
+```sh
+python3 -B compiler/cli/scoped/check.py --core --suspend --native \
+    -o checked-mixed app=tests/native_effects/scoped/mixed.rt
+checked-mixed/checked/app
+```
+
+The first pass supplies the clock as a borrowed parameter. The second makes
+the request and its callers suspend on a typed port. Rattle checks that the
+borrow remains valid across the await. Direct and suspended requirements
+have separate sections in the exported summary. Use one backend for all
+sources in an invocation. The driver reserves `resumable` for the channel
+library and rejects conflicting crate names.
+
+`--native` asks for a linked executable and rejects conditional verdicts.
+`--policy` additionally checks request costs. It always requires a native
+verdict. Neither option proves the Python translation correct.

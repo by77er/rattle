@@ -1,0 +1,31 @@
+// SPDX-License-Identifier: Apache-2.0
+effect Clock {
+    fn now() -> u8;
+}
+
+suspend effect Input {
+    fn read() -> u8;
+}
+
+#[derive(Clone, Copy)]
+struct Fixed;
+handler Clock for Fixed {
+    fn now() -> u8 { 1 }
+}
+
+fn sum() -> u16 {
+    let byte = perform Input.read();
+    byte as u16 + perform Clock.now() as u16
+}
+
+fn parse() -> u16 { sum() }
+
+fn main() -> u8 {
+    let result = handle {
+        handle { parse() } with { Input.read() => Some(41) }
+    } with { Clock => Fixed };
+    match result {
+        Some(42) => 0,
+        _ => 1,
+    }
+}

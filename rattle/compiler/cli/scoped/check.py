@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_PROOF = ROOT / 'tests/native_effects/frames/proofs/Lib.antt'
 
 
-def check(output, inputs, policy, core, suspend=False):
+def check(output, inputs, policy, core, suspend=False, native=False):
     output = output.absolute()
     if output.exists() or output.is_symlink():
         raise ValueError('choose a new output directory')
@@ -28,8 +28,8 @@ def check(output, inputs, policy, core, suspend=False):
         sources = []
         frontend = Program
         if suspend:
-            from suspend import Program as SuspendProgram
-            frontend = SuspendProgram
+            from combined import Program as CombinedProgram
+            frontend = CombinedProgram
             names.add('resumable')
             (stage/'resumable').mkdir()
             sources.append(('resumable', ROOT/'effects/resumable/src/lib.rt'))
@@ -65,7 +65,28 @@ def check(output, inputs, policy, core, suspend=False):
             subprocess.run(cmd+(['--core'] if core else []),cwd=ROOT,check=True)
         else:
             prove(stage,sources,libs)
+            if native:
+                verdict(stage,sources,libs)
         stage.rename(output)
+
+
+def verdict(stage, sources, libs):
+    compiler = os.environ.get('RATTLE','build/effects')
+    logic = (ROOT/'compiler/cli/requests/tests/logic.args').read_text().splitlines()
+    if logic[0] != '--logic-hashes' or logic[-2] != '--checked-logic':
+        raise ValueError("unexpected logic input layout")
+    logic[1] = 'bazel-bin/bazel/linux_logic.hashes'
+    host = logic[:-2] + ['--logic','RattleLinuxHost=logic/linux/host/src',
+                         '--checked-logic','bazel-bin/bazel/checked_linux_logic']
+    proofs = [ROOT/'bazel-bin/library'/lib/(lib+'.theorem') for lib in libs]
+    proofs.extend(stage/name/(name+'.theorem') for name,_ in sources)
+    folder = stage/'checked'
+    folder.mkdir()
+    subprocess.run([compiler,'verdict','--threads','1','--crate-name',sources[-1][0],
+                    '--output',folder/'app',*host,*proofs],cwd=ROOT,check=True)
+    if (folder/'app.axioms').exists() or not (folder/'app').is_file():
+        raise ValueError('no unconditional executable verdict')
+    print('native verdict passed',flush=True)
 
 
 def prove(stage,sources,libs):
@@ -112,8 +133,9 @@ if __name__ == '__main__':
     p.add_argument('--policy',type=Path,help='require a native request verdict')
     p.add_argument('--core',action='store_true')
     p.add_argument('--suspend',action='store_true',help='lower typed single-shot requests via Rattle futures')
+    p.add_argument('--native',action='store_true',help='require an unconditional executable verdict')
     args = p.parse_args()
     try:
-        check(args.output,args.crates,args.policy,args.core,args.suspend)
+        check(args.output,args.crates,args.policy,args.core,args.suspend,args.native)
     except (KeyError,ValueError,OSError,subprocess.CalledProcessError) as error:
         p.exit(1,f'error: {error}\n')
