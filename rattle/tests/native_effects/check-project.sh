@@ -40,6 +40,8 @@ run tracker python3 -B "$dir/progress.py"
 run semantics bash "$dir/semantics/check.sh" --native
 run allowances python3 -B compiler/cli/scoped/test_allowances.py
 run resolution python3 -B "$dir/scoped/mir.py"
+run frames python3 -B "$dir/scoped/frame_mir.py"
+run nesting bash "$dir/nesting/check.sh" --native
 run scoped bash "$dir/scoped/check.sh" --native
 run substitution bash "$dir/substitution/check.sh" --native
 run resumable bash "$dir/resumable/check.sh"

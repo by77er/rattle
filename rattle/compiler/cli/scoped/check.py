@@ -12,6 +12,7 @@ import tempfile
 
 from lower import Program, NAME
 import resolution
+import frames
 
 ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_PROOF = ROOT / 'tests/native_effects/frames/proofs/Lib.antt'
@@ -67,16 +68,15 @@ def check(output, inputs, policy, core, suspend=False, native=False, infer_allow
                    sources[-1][1],stage/'checked']
             for name,path in sources[:-1]:
                 cmd += ['--dep',f'{name}={path}']
-            if not suspend:
-                cmd.append('--emit-mir')
+            cmd.append('--emit-mir')
             subprocess.run(cmd+(['--core'] if core else []),cwd=ROOT,check=True)
-            if not suspend:
-                projections = stage/'checked/projections'
-                receipt = json.loads((stage/'checked/policy.json').read_text())
-                resolution.audit(stage, programs, [projections/f'{p.crate}.ir' for p in programs], receipt)
-                shutil.rmtree(projections)
+            folder = stage/'checked/projections'
+            projections = [folder/f'{name}.ir' for name,_ in sources]
+            receipt = json.loads((stage/'checked/policy.json').read_text())
+            (frames if suspend else resolution).audit(stage, programs, projections, receipt)
+            shutil.rmtree(folder)
         else:
-            prove(stage,sources,libs,programs if not suspend else [])
+            prove(stage,sources,libs,programs,suspend)
             if native:
                 verdict(stage,sources,libs)
         stage.rename(output)
@@ -101,7 +101,7 @@ def verdict(stage, sources, libs):
     print('native verdict passed',flush=True)
 
 
-def prove(stage,sources,libs,programs):
+def prove(stage,sources,libs,programs,suspend):
     compiler = os.environ.get('RATTLE','build/effects')
     logic = (ROOT/'compiler/cli/requests/tests/logic.args').read_text().splitlines()
     headers, contracts = [], []
@@ -136,13 +136,12 @@ def prove(stage,sources,libs,programs):
         run('typing','.typing',*logic,*contracts,base.with_suffix('.theorem'))
         if (name,src) != sources[-1]:
             include(base)
-        if programs:
-            projection = stage/f'{name}.ir'
-            resolution.extract(ROOT, common, src, projection)
-            projections.append(projection)
+        projection = stage/f'{name}.ir'
+        resolution.extract(ROOT, common, src, projection)
+        projections.append(projection)
         print(f'{name}: theorem and typing passed', flush=True)
 
-    resolution.audit(stage, programs, projections)
+    (frames if suspend else resolution).audit(stage, programs, projections)
     for file in projections:
         file.unlink()
 

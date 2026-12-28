@@ -173,6 +173,10 @@ def audit(stage, programs, projections, policy=None):
         with file.open() as lines:
             result = validate(program, lines, known, exports)
         (stage/program.crate/'resolved.json').write_text(json.dumps(result, indent=2, sort_keys=True)+'\n')
+    check_policy(policy, known)
+
+
+def check_policy(policy, known):
     if policy:
         for path, op in policy['operations'].items():
             if path in known and known[path] != (op['trait'], op['slot']):

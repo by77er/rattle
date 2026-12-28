@@ -290,3 +290,21 @@ Rattle borrow checking rejects the call before it can mutate either counter.
 The compiler checks the callable preconditions even when both residual maps
 are empty. Captures are lexical. A handler installed inside the middleware
 does not rebind a previously captured function.
+
+## Inspecting a suspended call
+
+Run the checker with `--suspend` and open the caller's `frames.json`.
+Each suspended function has a constructor, a poll method and a finish
+method. The report gives their native identifiers and the argument
+positions of the generated ports. For each enclosing function, the
+checker compares the expected calls with the compiler's MIR projection.
+In [mixed.rt](../../../tests/native_effects/scoped/mixed.rt), returning
+41 in place of the input request leaves the result unchanged. It removes
+the request future and its poll and finish calls, so the check fails.
+
+The comparison groups nested futures and closures under their enclosing
+function. It counts static sites. It cannot detect every permutation of
+same-typed ports or prove which path runs, how often it runs, or which
+values survive suspension. Keep manual uses of the channel operations
+outside translated functions. Extra calls to those runtime methods
+count as unexpected sites.
