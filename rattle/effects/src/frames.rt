@@ -1,0 +1,86 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! The compiler captures live values once for both exits. The frame
+//! remains linear even if the underlying closure can be copied.
+use core::marker::{PhantomData, Unconditional};
+use crate::forward::{Cancel, Resume};
+
+pub struct Suspended<R, F> {
+    body: F,
+    reply: PhantomData<R>,
+}
+
+/// Store both exits in one move closure. Some carries the reply and None
+/// selects cancellation. Captures can include exclusive loans and linear values.
+pub fn suspend<R, F: FnOnce<0, (Option<R>,)>>(body: F) -> Suspended<R, F>
+    effects {}
+    ensures { result.body ≡ body }
+{
+    Suspended { body, reply: PhantomData }
+}
+
+impl<R, F: FnOnce<0, (Option<R>,)> + Unconditional> Resume<R> for Suspended<R, F> {
+    type Answer = F::Output;
+    ghost resumes = { λ it reply answer. F-FnOnce.post it.body (Some reply) answer };
+
+    fn resume(self, reply: R) -> Self::Answer
+        effects { λ this-call self reply. F-FnOnce.call_once-allows this-call self.body (Some reply) }
+    {
+        self.resume_into(reply)
+    }
+}
+
+impl<R, F: FnOnce<0, (Option<R>,)>> Suspended<R, F> {
+    /// Terminate with a reply, proving the precondition of this branch.
+    pub fn resume_into(self, reply: R) -> F::Output
+        requires { F-FnOnce.pre self.body (Some reply) }
+        effects { λ this-call self reply. F-FnOnce.call_once-allows this-call self.body (Some reply) }
+        ensures { F-FnOnce.post self.body (Some reply) result }
+    {
+        let Suspended { body, reply: _ } = self;
+        body(Some(reply))
+    }
+
+    /// Return the cleanup result, including any resource that must survive.
+    pub fn cancel_into(self) -> F::Output
+        requires { F-FnOnce.pre self.body None }
+        effects { λ this-call self. F-FnOnce.call_once-allows this-call self.body None }
+        ensures { F-FnOnce.post self.body None result }
+    {
+        let Suspended { body, reply: _ } = self;
+        body(None)
+    }
+}
+
+// Forwarded cancellation returns unit. Restrict forgotten answers to Copy
+// so this adapter can never run an unaccounted destructor.
+impl<level m, R, F: FnOnce<0, (Option<R>,)> + Unconditional> Cancel<m> for Suspended<R, F>
+where F::Output: Copy {
+    ghost cancelled = { λ it. Lift {0, m} ((answer : _) × F-FnOnce.post it.body None answer) };
+
+    fn cancel(self)
+        effects { λ this-call self. F-FnOnce.call_once-allows this-call self.body None }
+    {
+        self.cancel_into();
+    }
+}
+
+/// Package a one-shot reply and cancellation at a lexical boundary.
+/// `after` retains the generated frame while the child is suspended.
+#[macro_export]
+macro_rules! suspend {
+    (resume ($name:ident: $ty:ty) $action:block cancel $cleanup:block) => {
+        $crate::frames::suspend(move |event: core::option::Option<$ty>| {
+            match event {
+                core::option::Option::Some($name) => $action,
+                core::option::Option::None => $cleanup,
+            }
+        })
+    };
+    (after $child:expr; resume ($name:ident: $ty:ty) $action:block cancel $cleanup:block) => {
+        $crate::forward::forward(
+            $child,
+            $crate::suspend! { resume ($name: $ty) $action cancel $cleanup },
+        )
+    };
+}
