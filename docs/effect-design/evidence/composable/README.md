@@ -330,3 +330,70 @@ hashes. Both independent callers passed theorem, typing and Linux verdict
 checks. Both executables exited successfully and matched the SHA-256
 digests of the forwarding builds. Reusing the moved slot, permit or waker,
 or losing the runtime refusal, still failed the ownership check.
+
+## Which receiver and which argument?
+
+A service checks a request against a gate. An executor polls a pinned
+future with a particular context. If the call is allowed for one gate or
+one future, may a helper substitute another? The independent caller in
+`clients/permissions.rt` gives each helper a second receiver and a second
+argument of the right types. The permission ceiling refers only to the
+first pair.
+
+| Call | Exact permission used by the caller | What fails under substitution |
+| --- | --- | --- |
+| Service middleware check | `C-Check.check-allows this-call left a` | Changing the gate or the request fails `check-allowed` |
+| Generic future poll | `F-Future.poll-allows this-call left ctx` | Changing the pinned future or the context fails `advance-allowed` |
+
+These are claims about the values seen by the contracts. They do not
+require distinct machine addresses or reject a substitution already
+proved equivalent.
+
+The same caller pairs these operations using `effects::rows`. Both
+members implement `Invoke`. The first borrows its gate through a shared
+reference, while the second holds an exclusive pinned loan of its future.
+The union in `observe` keeps the original gate, request, future and
+context. Removing either member's permission fails at `run-allowed`.
+A positive check still implies the gate's predicate. For a future whose
+initial state satisfies its pending relation, the returned poll and new
+state satisfy that future's reachability relation. This pair runs two
+independent observations. A failed check does not short-circuit the poll.
+
+### Where the public contracts stop
+
+The same source also calls the actual `Authorize` middleware and the
+async kit's `Select` combinator. Both calls go through the pinned
+interfaces.
+
+* `Authorize::call` requires the inner service to accept this request
+  whenever its check permits it. Changing just the request fails
+  `call-requires`. That behavioral condition alone cannot justify an
+  empty primitive permission ceiling. Trying it fails `call-allowed`.
+* `Select::poll` can poll either child first. The public implementation
+  is unconfined. A direct caller needs `#[unconfined]` and still fails
+  `poll-allowed` if it claims `effects {}`.
+
+The generic examples keep separate method permissions for the exact
+operands. The packaged calls do not give this client a corresponding
+decomposition into the permissions of the inner service or child futures.
+The empty-ceiling failures establish a limit on what the client can
+claim. They do not demonstrate that any particular invocation performs
+I/O. The row adapters are explicit. This comparison does not infer a
+general open row from either library implementation.
+
+### Reproduction
+
+From the repository root, run
+
+```sh
+python3 -B docs/effect-design/evidence/composable/permissions.py /workspace \
+  --output /tmp/permissions.json
+```
+
+The driver extracts both pinned snapshots, verifies service, async core,
+async kit and the local effects library, then checks a separate caller
+against the resulting interfaces and contracts. It requires each of
+nine single edits to fail in the expected function and proof obligation.
+The [recorded results](permissions.json) were collected in stages with
+those same inputs. This is a theorem and typing experiment. It has no
+runtime or timing component.

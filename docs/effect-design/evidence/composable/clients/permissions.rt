@@ -1,0 +1,96 @@
+// SPDX-License-Identifier: Apache-2.0
+#![targets("x86_64-linux")]
+use std::future::Future;
+use std::task::{Context, Poll};
+use rattle_service::{Authorize, Check, LayerError, Service, Unauthorized};
+use async_kit::select::{Select, Either};
+
+fn check<C: Check<u8>>(gate: &C, request: &u8) -> bool {
+    gate.check(request)
+}
+
+fn middleware<C: Check<u8>>(left: &C, right: &C, a: &u8, b: &u8) -> bool
+    effects { λ this-call left right a b. C-Check.check-allows this-call left a }
+{
+    check(left, a)
+}
+
+fn advance<F: Future>(task: &pin mut F, context: &mut Context<'_>) -> Poll<F::Output>
+    effects { λ this-call task context. F-Future.poll-allows this-call task context }
+{
+    F::poll(task, context)
+}
+
+fn poll_left<F: Future>(left: &pin mut F, right: &pin mut F, ctx: &mut Context<'_>, other: &mut Context<'_>)
+    -> Poll<F::Output>
+    effects { λ this-call left right ctx other. F-Future.poll-allows this-call left ctx }
+{
+    advance(left, ctx)
+}
+
+#[unconfined]
+fn combined<A: Future + Drop, B: Future + Drop>(pair: &pin mut Select<A, B>, ctx: &mut Context<'_>)
+    -> Poll<Either<A::Output, B::Output>>
+{
+    Future::poll(pair, ctx)
+}
+
+fn guarded<S: Service<u8>, C: Check<u8>>(gate: &Authorize<S, C>, request: u8, other: u8)
+    -> impl Future<Output = Result<S::Response, LayerError<Unauthorized, S::Error>>> + Drop + Send
+    requires { C-Check.allows gate.now.check request → S-Service.accepts gate.now.inner request }
+{
+    gate.call(request)
+}
+
+use effects::rows::{Invoke, pair, run};
+
+struct Decide<'a, C> {
+    gate: &'a C,
+}
+
+impl<'a, 'b, level m, C: Check<u8>> Invoke<m, &'b u8> for Decide<'a, C> {
+    type Output = bool;
+    ghost accepts = { λ _ _. Unit {m} };
+    ghost returns = { λ it arg out. Lift {0, m} (out ≡ true → C-Check.allows it.gate.now arg.now) };
+
+    fn invoke(self, arg: &'b u8) -> bool
+        effects { λ this-call self arg. C-Check.check-allows this-call self.gate arg }
+    {
+        let Decide { gate } = self;
+        gate.check(arg)
+    }
+}
+
+struct Advance<'a, F> {
+    task: &'a pin mut F,
+}
+
+impl<'a, 'b, 'c, level m, F: Future<m>> Invoke<m, &'b mut Context<'c>> for Advance<'a, F> {
+    type Output = Poll<F::Output>;
+    ghost accepts = { λ _ _. Unit {m} };
+    ghost returns = {
+        λ it _ out. (F-Future.reaches it.task.old it.task.old Poll.Pending
+            → F-Future.reaches it.task.old it.task.new out)
+    };
+
+    fn invoke(self, arg: &'b mut Context<'c>) -> Poll<F::Output>
+        effects { λ this-call self arg. F-Future.poll-allows this-call self.task arg }
+    {
+        let Advance { task } = self;
+        F::poll(task, arg)
+    }
+}
+
+// Two independent observations. The check does not guard the poll.
+fn observe<C: Check<u8>, F: Future>(
+    gate: &C, request: &u8, task: &pin mut F, ctx: &mut Context<'_>,
+) -> (bool, Poll<F::Output>)
+    effects {
+        λ this-call gate request task ctx.
+            (C-Check.check-allows this-call gate request) ∪ (F-Future.poll-allows this-call task ctx)
+    }
+    ensures { result.0 ≡ true → C-Check.allows gate.now request.now }
+    ensures { F-Future.reaches task.old task.old Poll.Pending → F-Future.reaches task.old task.new result.1 }
+{
+    run(pair(Decide { gate }, Advance { task }), (request, ctx))
+}

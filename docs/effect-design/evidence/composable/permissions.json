@@ -1,0 +1,56 @@
+{
+  "library_revisions": {
+    "rattle-service": "789d9fb93e6ef798697026e61920ef11f444fd8e",
+    "rattle-async": "9760a3cc0c571c3e7591f9cf216fabe855634e33"
+  },
+  "compiler_sha256": "7dc6c5ac38c66ef2ab1375c87dc6c7b1833734944ae881728f1d9ea022078783",
+  "packages": {
+    "service": "0e32ce03c1b158c69280ee8362c5ba4ebb0e077a2ba52d7a78fb566c9e5fef2c",
+    "core": "c1d704dc7cb4a298bd95afd26c1baadae7d54413e0ad8062dc7f5947fecc85ab",
+    "kit": "f7fb2e22e84f96836050f0e0a3732c2235472e75b51605f6f8a8e73671433cb5",
+    "effects": "a8ad65f588dad22ec43190c640caf0fb5bf95d4c3b34dd7bc64d43c27511d70d"
+  },
+  "result": {
+    "caller_sha256": "7ce454d080c048d8fc8ee144d77317f10d514dd92a34f176a9999fee03775f00",
+    "theorem": true,
+    "typing": true,
+    "rejected": {
+      "lost_left": {
+        "function": "observe",
+        "diagnostic": "run-allowed"
+      },
+      "lost_right": {
+        "function": "observe",
+        "diagnostic": "run-allowed"
+      },
+      "gate": {
+        "function": "middleware",
+        "diagnostic": "check-allowed"
+      },
+      "request": {
+        "function": "middleware",
+        "diagnostic": "check-allowed"
+      },
+      "task": {
+        "function": "poll_left",
+        "diagnostic": "advance-allowed"
+      },
+      "context": {
+        "function": "poll_left",
+        "diagnostic": "advance-allowed"
+      },
+      "guard": {
+        "function": "guarded",
+        "diagnostic": "call-requires"
+      },
+      "authorize": {
+        "function": "guarded",
+        "diagnostic": "call-allowed"
+      },
+      "select": {
+        "function": "combined",
+        "diagnostic": "poll-allowed"
+      }
+    }
+  }
+}
