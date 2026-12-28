@@ -1,0 +1,126 @@
+// SPDX-License-Identifier: Apache-2.0
+
+effect Admission {
+    fn tickets(&self) -> ((u32, u32), (u32, u32))
+        ensures { specs.Answer result };
+}
+
+#[derive(Drop)]
+struct Concurrent;
+
+handler Admission for Concurrent {
+    fn tickets(&self) -> ((u32, u32), (u32, u32)) { race() }
+}
+
+#[derive(Drop)]
+struct Fixed;
+
+handler Admission for Fixed {
+    fn tickets(&self) -> ((u32, u32), (u32, u32)) effects {} { ((1, 0), (2, 3)) }
+}
+
+effect Refund {
+    fn credit(&self, ticket: u32, amount: u8, paid: &mut u16) -> u8
+        requires { paid.old + amount ≤ 65535 }
+        ensures { ticket ≡ 0 → result ≡ 0 }
+        ensures { ticket ≢ 0 → result ≡ amount }
+        ensures { paid.new ≡ paid.old + result };
+}
+
+#[derive(Drop)]
+struct Local;
+
+handler Refund for Local {
+    fn credit(&self, ticket: u32, amount: u8, paid: &mut u16) -> u8 effects {} {
+        if ticket == 0 { return 0; }
+        *paid += amount as u16;
+        amount
+    }
+}
+
+// The accounting rule is checked once against Refund's contract. Callers
+// must prove fresh tickets and sufficient headroom before each step.
+#[derive(Drop)]
+struct Ledger {
+    paid: u16,
+    refused: bool,
+    one: bool,
+    two: bool,
+    three: bool,
+}
+
+fn step(ticket: u32, amount: u8, limit: u16, state: &mut Ledger) -> u8
+    requires { ticket ≤ 3 × state.old.paid ≤ limit × limit ≤ 765 }
+    requires { ticket ≢ 0 → state.old.paid + amount ≤ limit }
+    requires { ticket ≡ 0 → state.old.refused ≡ false }
+    requires { ticket ≡ 1 → state.old.one ≡ false }
+    requires { ticket ≡ 2 → state.old.two ≡ false }
+    requires { ticket ≡ 3 → state.old.three ≡ false }
+    ensures { state.new.paid ≡ state.old.paid + result × state.new.paid ≤ limit }
+    ensures { ticket ≡ 0 → result ≡ 0 }
+    ensures { ticket ≢ 0 → result ≡ amount }
+    ensures { ticket ≡ 0 → state.new.refused ≡ true }
+    ensures { ticket ≢ 0 → state.new.refused ≡ state.old.refused }
+    ensures { ticket ≡ 1 → state.new.one ≡ true }
+    ensures { ticket ≢ 1 → state.new.one ≡ state.old.one }
+    ensures { ticket ≡ 2 → state.new.two ≡ true }
+    ensures { ticket ≢ 2 → state.new.two ≡ state.old.two }
+    ensures { ticket ≡ 3 → state.new.three ≡ true }
+    ensures { ticket ≢ 3 → state.new.three ≡ state.old.three }
+{
+    if ticket == 0 { state.refused = true; }
+    if ticket == 1 { state.one = true; }
+    if ticket == 2 { state.two = true; }
+    if ticket == 3 { state.three = true; }
+    perform Refund.credit(ticket, amount, &mut state.paid)
+}
+
+// A prefix includes exactly the successful tickets through cut.
+fn included(ticket: u32, amount: u8, cut: u32) -> u16
+    effects {}
+    ensures { ticket ≡ 0 → result ≡ 0 }
+    ensures { ticket ≢ 0 × ticket ≤ cut → result ≡ amount }
+    ensures { cut < ticket → result ≡ 0 }
+    ensures { result ≤ amount }
+{
+    if ticket == 0 || ticket > cut { 0 } else { amount as u16 }
+}
+
+// Each worker asks for first then second. The two second requests compete
+// for one remaining credit. Settlement visits the left worker first.
+fn settle(first: u8, second: u8, cut: u32) -> (u16, u16)
+    ensures { result.0 ≡ first + first + second × result.1 ≤ result.0 }
+    ensures { cut ≡ 0 → result.1 ≡ 0 }
+    ensures { cut ≡ 1 → result.1 ≡ first }
+    ensures { cut ≡ 2 → (result.1 ≡ first + first ⊎ result.1 ≡ first + second) }
+    ensures { 3 ≤ cut → result.1 ≡ result.0 }
+{
+    let ((a, b), (c, d)) = perform Admission.tickets();
+    let limit = first as u16 + first as u16 + second as u16;
+    let mut state = Ledger { paid: 0, refused: false, one: false, two: false, three: false };
+    let x = step(a, first, limit, &mut state);
+    let y = step(b, second, limit, &mut state);
+    let z = step(c, first, limit, &mut state);
+    let w = step(d, second, limit, &mut state);
+    prove! { state.refused ≡ true × state.one ≡ true × state.two ≡ true × state.three ≡ true };
+    prove! { x ≡ first × z ≡ first × y + w ≡ second };
+    let prefix = included(a, x, cut) + included(b, y, cut)
+        + included(c, z, cut) + included(d, w, cut);
+    (state.paid, prefix)
+}
+
+fn concurrent(first: u8, second: u8, cut: u32) -> (u16, u16)
+    ensures { result.0 ≡ first + first + second × result.1 ≤ result.0 }
+{
+    handle {
+        handle { settle(first, second, cut) } with { Refund => Local, }
+    } with { Admission => Concurrent, }
+}
+
+fn main() -> u8
+    ensures { result ≡ 0 }
+{
+    let (a, p) = concurrent(13, 16, 2);
+    let (b, q) = handle { settle(13, 16, 2) } with { Refund => Local, Admission => Fixed, };
+    if a == 42 && b == 42 && p <= a && q <= b { 0 } else { 1 }
+}

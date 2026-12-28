@@ -56,3 +56,53 @@ decline, a changed persistence amount and a missing hold or approval at
 the handoff. Recording payment before the second reply violates the
 cancellation obligation at that await. Treating a definite refusal as
 uncertain violates the normal return obligation for `persist`.
+
+## Two workers sharing a refund ceiling
+
+A separate example in `ledger.rt` gives each worker two refund requests,
+for A then B. The shared budget is 2A + B. The first three admissions get
+tickets 1, 2 and 3. The fourth gets 0, recording refusal. Both workers must
+have made their first request by the third admission. Exactly one second
+request succeeds.
+
+The `Admission` contract returns two pairs of tickets. It requires four
+distinct values in 0 through 3 and strictly increasing rank within each
+pair, with 0 ranked last. A deterministic handler returns one legal
+interleaving. The concurrent handler calls `race` from the existing
+`history` fixture. The script includes that implementation and its
+separation proofs in the checked crate. The mutex serializes admissions,
+and each worker returns a linear history share. Joining the workers and
+recombining the shares proves the relation. The generic settlement code
+sees only the relation.
+
+An inner `Refund` handler credits the requested amount for a successful
+ticket and zero for refusal. Each call to `step` requires a fresh ticket
+and enough remaining budget. It proves that exactly that ticket is marked
+seen, the balance grows by the returned credit and the ceiling still holds.
+Starting from an empty ledger, `settle` proves these preconditions at every
+call and that all four entries are present at the end.
+
+The program credits the left pair and then the right pair after both
+threads join. It also computes a statement for an arbitrary cut in the
+original mutex acquisition order. These orders can differ. The theorem
+covers every pair of byte amounts and all six possible interleavings.
+
+| Admissions through the cut | Total credit for that prefix |
+| --- | --- |
+| 0 | 0 |
+| 1 | A |
+| 2 | 2A if both workers started, A + B if one finished |
+| 3 or more | 2A + B |
+
+Run `bash tests/native_effects/protocol/ledger.sh` from `rattle/` with
+matching std artifacts. It checks the scoped translation, theorem, typing
+and native verdict and runs twenty joined executions. The controls reject
+duplicate or reversed admissions, credit on refusal, a wrong prefix
+ticket, exclusion of an allowed interleaving and a reused ticket at the
+last step.
+
+The synchronization proof concerns admissions on normal return. It assumes
+the standard mutex and thread contracts and gives no progress guarantee.
+The amounts describe a local ledger. No remote financial service, concurrent
+money transfer or crash recovery is modeled. The two workers, two requests
+each and common amounts are explicit bounds of this protocol.
