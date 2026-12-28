@@ -41,7 +41,7 @@ clean bootstrap and kernel checks in E24 outstanding.
 
 ## Current work
 
-- **Semantics.** [AnTT model](rattle/tests/native_effects/semantics/README.md) landed in `eb3a67d36`. It checks laws about typed trees, protocols and costs. The bridge to executable MIR is open.
+- **Semantics.** [AnTT model](rattle/tests/native_effects/semantics/README.md) landed in `eb3a67d36`. It checks laws about typed trees, protocols and costs. E01 closed at the model level. The bridge to executable MIR is open.
 - **Language.** [Scoped elaborator](rattle/compiler/cli/scoped/lower.py) and [nested clock](rattle/tests/native_effects/scoped/clock.rt) landed in `8baadcc33`. This is an opt-in source translation prototype for direct calls. Rattle checks the output. Name resolution, translated proofs and source correspondence still need independent scrutiny.
 - **Control flow.** [Typed suspension](rattle/effects/resumable/src/lib.rt) and the [coroutine elaborator](rattle/compiler/cli/scoped/suspend.py) now support single-shot requests via pinned futures. Existing [lexical capture](rattle/tests/native_effects/capture/src/main.rt) and [explicit frames](rattle/tests/native_effects/generated_frames/README.md) are comparison points.
 - **Integration.** The pinned service, async core, runtime and kit passed in the admission comparison. Rewriting their internals remains open. Keep the checkout example independent of the timing harness.
@@ -66,6 +66,9 @@ clean bootstrap and kernel checks in E24 outstanding.
 | `b6c23569a` | [Checkout](rattle/tests/native_effects/checkout/README.md) | Two executable verdicts and 11 rejection controls passed. Both interpretations share the same computation. One writes order 42 on descriptor 2. Budgets apply to the helper expansion. Cancellation is a decision before settlement. |
 | `7030e6ee0` | [Route audit](rattle/tests/native_effects/semantics/README.md) | Checked nearest bindings for 20 direct edges and four cross-crate arguments. The extraction and scope of coverage remain explicit trust assumptions. |
 | `22dc98a5c` | [Borrowed lookup](rattle/tests/native_effects/scoped/generic.rt) | A two-operation generic effect returned a borrow through a caller. The verified executable exited zero. Returning the same reference from a locally owned handler failed the lifetime check. |
+| `1368c2515` | [Async task](rattle/tests/native_effects/resumable/task.rt) | A suspended task with a waker, nested waits, finish checks and cancellation passed. Pin and Send mutations failed. The upstream blocks, cancel and later programs passed. |
+| `d58b41543` | [Two callbacks](rattle/tests/native_effects/scoped/compare.rt) | Separate middleware and client passed a native verdict and execution with shared and distinct instances. A missing handler traces back to the request location. |
+| `8054cd119` | [Reference cases](rattle/tests/native_effects/semantics/corpus.py) | Seventeen model traces matched explicit expectations. Two native results matched predictions of 45 and 42. The probes compare answers only. |
 
 Use a fresh output path on every check. The direct and suspension passes now compose in one invocation. Their refinement to MIR has not been established.
 
@@ -78,13 +81,13 @@ Dependencies — none.
 - [x] Check direct interpretation, protocol preservation, effect discharge and request accounting laws for the model.
 - [x] Specify instances, shadowing, forwarding, reinstatement and the continuation extent across calls.
 - [x] Distinguish completion, finite suspended prefixes, divergence and cancellation with explicit ownership obligations.
-- [ ] Run a deterministic interpreter on the E02 cases and compare traces to their expected results.
+- [x] Run a deterministic interpreter on the E02 cases and compare traces to their expected results.
 
 ### E02 · Acceptance corpus and baselines
 Dependencies — none.
 
 - [x] Pin the compiler baseline above, service at `789d9fb93e6ef798697026e61920ef11f444fd8e` and async at `9760a3cc0c571c3e7591f9cf216fabe855634e33`.
-- [ ] Exercise clock, logging, storage, distinct instances, recovery, retries, choice, generator, async, guard, transaction and checkout.
+- [x] Exercise clock, logging, storage, distinct instances, recovery, retries, choice, generator, async, guard, transaction and checkout.
 - [ ] Pair each guarantee with a mutation rejected for the intended reason. Separate original code, refactored controls and effect variants.
 - [ ] Reproduce verification, annotations, handler arguments, bounds, proof work, build time, binary size, allocations and runtime measurements with one command.
 
@@ -126,7 +129,7 @@ Dependencies — E05, E06.
 - [x] Elaborate the clock request through two ordinary calls without visible handler parameters. Check its Rattle theorem.
 - [x] Propagate a shared operation through a separately compiled generic provider to a checked client.
 - [ ] Exercise recursion, mutual recursion, trait calls and multiple effects across crates.
-- [ ] Reject outstanding requirements at closed boundaries with a call path and original source span.
+- [x] Reject outstanding requirements at closed boundaries with a call path and original source span.
 - [ ] Compare generated behavior, contracts, lifetimes and code size with explicit passing.
 
 ### E08 · Nesting and instances
@@ -220,7 +223,7 @@ Dependencies — E11, E16, E17.
 Dependencies — E13, E15, E16, E18.
 
 - [x] Check a generator with two operation types, retained mutation, early cancellation and a transformed result.
-- [ ] Demonstrate shared suspension machinery for nested await, a generator and an effectful task.
+- [x] Demonstrate shared suspension machinery for nested await, a generator and an effectful task.
 - [ ] Preserve pinning, wake behavior, Pending/Ready/finish contracts, handler lifetimes and cancellation restrictions.
 - [ ] Reject unsafe cross-thread transfers. Run the async suite and explain remaining specialized machinery.
 
