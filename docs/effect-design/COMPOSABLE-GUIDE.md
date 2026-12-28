@@ -420,6 +420,34 @@ a `canceled` clause for the facts a caller can rely on, and prove it at
 the suspension points. A local reservation may need a guard whose
 destructor releases it. An external payment may need reconciliation.
 
+### Specify the work being handled
+
+Suppose `reserve` marks a free slot, increments an explicit request
+counter and asks for approval. It keeps the reply on success. A guard
+clears the slot if the handler refuses. A caller that owns the slot
+needs to know which state it will get back.
+
+```rattle
+handle
+    requires { slot.old ≡ 0 × count.old ≡ 0 }
+    ensures { slot.new ≡ result × count.new ≡ 1 }
+    canceled { slot.new ≡ 0 × count.new ≤ 1 }
+{
+    reserve(slot, count)
+} with {
+    Reserve.ask(_key) => answer,
+}
+```
+
+These clauses describe the block being handled. Inside `ensures`,
+`result` is the byte from `reserve`. The surrounding expression returns
+an `Option<u8>`. A reply of `Some(42)` leaves 42 in the slot. On refusal,
+the caller can use the cancellation guarantee once the pending work
+has been dropped. The bound allows zero because an unpolled future
+has yet to make a request. Rattle checks the body against the clauses.
+A caller still needs a proof connecting the handler's decision and
+the final drop to the state it observes.
+
 ### Choose the answer type
 
 The read operation replies with a `u8`. The parser produces a `u16`.

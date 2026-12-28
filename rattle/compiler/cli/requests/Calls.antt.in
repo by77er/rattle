@@ -36,3 +36,26 @@ abbrev pub linked_calls : Option Function → Option (List CallMark)
 linked_calls none = none
 linked_calls (some f) = some (call_sites f.body)
 
+-- Entry::Resume is quoted as a switch over suffixes. The original poll
+-- body begins at label zero. Recover that body from the zero arm, then
+-- check every other arm against the suffix computed by the denotation.
+
+abbrev pub arm_count : Arms → ℕ
+arm_count (otherwise _) = 0
+arm_count (arm _ _ rest) = suc (arm_count rest)
+
+abbrev pub initial_body : Arms → Body
+initial_body (arm (zero ∷ []) first _) = first
+initial_body (arm _ _ rest) = initial_body rest
+initial_body (otherwise _) = skip
+
+abbrev pub checked_poll : Body → List CallMark → Type 0
+checked_poll (assign d (load _) ⨾ switch (copy v) (arm keys body rest) ⨾ skip) trace =
+    let arms = arm keys body rest in
+    (d ≡ v) × ((arms ≡ resume_entries (label 0 ⨾ initial_body arms) (arm_count arms))
+                × (call_sites (initial_body arms) ≡ trace))
+checked_poll _ _ = ⊥
+
+abbrev pub linked_poll : Option Function → List CallMark → Type 0
+linked_poll (some f) = checked_poll f.body
+linked_poll none = λ _. ⊥

@@ -2,6 +2,8 @@
 -- Direct and linked invocation bounds on Rattle's own denotation.
 from RattleGenerated.Prelude use ThisTarget, ⊤
 mod TreeBudget ⦃this_target : ThisTarget⦄ where
+from RattleDenotation.Coroutine use entries as resume_entries
+from RattleLanguage.Syntax use label
 use Rattle.CRATENAME.crate.src
 from RattleGuarantees.Crates use CrateCode, with_id, link
 from RattleLanguage.Target use Target

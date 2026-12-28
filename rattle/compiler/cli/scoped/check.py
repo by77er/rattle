@@ -16,6 +16,10 @@ import resolution
 import frames
 
 ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(ROOT/'compiler/cli/requests'))
+from calls import standalone
+from tap import AUDIT
+
 DEFAULT_PROOF = ROOT / 'tests/native_effects/frames/proofs/Lib.antt'
 
 
@@ -82,8 +86,9 @@ def check(output, inputs, policy, core, suspend=False, native=False, infer_allow
                 (folder/'proofs').mkdir()
                 shutil.copyfile(DEFAULT_PROOF,folder/'proofs/Lib.antt')
             sources.append((name,dest))
+        projections = []
         if not policy or infer_branches:
-            prove(stage,sources,libs,programs,suspend,infer_branches)
+            projections = prove(stage,sources,libs,programs,suspend,infer_branches)
         if policy:
             if json.loads(policy.read_text())['root'] != sources[-1][0]+'::main':
                 raise ValueError('policy root must match the last crate')
@@ -94,16 +99,18 @@ def check(output, inputs, policy, core, suspend=False, native=False, infer_allow
             cmd.append('--emit-mir')
             subprocess.run(cmd+(['--core'] if core else []),cwd=ROOT,check=True)
             folder = stage/'checked/projections'
-            projections = [folder/f'{name}.ir' for name,_ in sources]
+            policy_files = [folder/f'{name}.ir' for name,_ in sources]
             receipt = json.loads((stage/'checked/policy.json').read_text())
-            (frames if suspend else resolution).audit(stage, programs, projections, receipt)
+            (frames if suspend else resolution).audit(stage, programs, policy_files, receipt)
             shutil.rmtree(folder)
         elif native:
-            verdict(stage,sources,libs)
+            verdict(stage,sources,libs,projections)
+        for file in projections:
+            file.unlink()
         stage.rename(output)
 
 
-def verdict(stage, sources, libs):
+def verdict(stage, sources, libs, projections=None):
     compiler = os.environ.get('RATTLE','build/effects')
     logic = (ROOT/'compiler/cli/requests/tests/logic.args').read_text().splitlines()
     if logic[0] != '--logic-hashes' or logic[-2] != '--checked-logic':
@@ -115,8 +122,19 @@ def verdict(stage, sources, libs):
     proofs.extend(stage/name/(name+'.theorem') for name,_ in sources)
     folder = stage/'checked'
     folder.mkdir()
-    subprocess.run([compiler,'verdict','--threads','1','--crate-name',sources[-1][0],
-                    '--output',folder/'app',*host,*proofs],cwd=ROOT,check=True)
+    companion = []
+    if projections is not None:
+        module = folder/'Lib.antt'
+        module.write_text(standalone(projections))
+        companion = ['--antt', f'Lib.antt={module}']
+    elif all(src is not None for _, src in sources):
+        raise ValueError('missing scoped call projections')
+    result = subprocess.run([compiler,'verdict','--threads','1','--crate-name',sources[-1][0],
+                    '--output',folder/'app',*companion,*host,*proofs],
+                    cwd=ROOT,stderr=subprocess.PIPE,text=True)
+    if result.returncode or (companion and AUDIT not in result.stderr.splitlines()):
+        raise ValueError(f'no audited linked call proof\n{result.stderr}')
+    (folder/'audit.log').write_text(result.stderr)
     if (folder/'app.axioms').exists() or not (folder/'app').is_file():
         raise ValueError('no unconditional executable verdict')
     print('native verdict passed',flush=True)
@@ -167,8 +185,7 @@ def prove(stage,sources,libs,programs,suspend,infer_branches=False):
         print(f'{name}: theorem and typing passed', flush=True)
 
     (frames if suspend else resolution).audit(stage, programs, projections)
-    for file in projections:
-        file.unlink()
+    return projections
 
 
 if __name__ == '__main__':

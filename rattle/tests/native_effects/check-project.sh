@@ -49,6 +49,7 @@ run scoped bash "$dir/scoped/check.sh" --native
 run substitution bash "$dir/substitution/check.sh" --native
 run resumable bash "$dir/resumable/check.sh"
 run correspondence bash "$dir/correspondence/check.sh"
+run refinement python3 -B "$dir/refinement/check.py" --native
 run disposal bash "$dir/disposal/check.sh"
 run answers bash "$dir/answers/check.sh" --native
 run storage bash "$dir/resumable/storage.sh"

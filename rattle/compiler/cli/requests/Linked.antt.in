@@ -1,0 +1,24 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Only the call projection is requested. No dynamic request quota is implied.
+mod TreeBudget where
+from RattleDenotation.Coroutine use entries as resume_entries
+from RattleLanguage.Syntax use label, assign, load
+from Prim.Native.Nat use suc, zero
+from Prim.Native.Nat use ℕ
+from std.Path use ◌≡◌, refl
+from std.List use List, [], ◌∷◌, ◌++◌
+from std.Option use Option, some, none
+from RattleLanguage.Syntax use Function, Statement, Body, Arms, Operand, copy, skip, ◌⨾◌, call, function, method, block, with_storage, switch, arm, otherwise
+from package.Program use theorem as compiled_program
+from RattleDenotation.Program use Program
+from RattleGuarantees.Guarantee use Claim
+from RattleGuarantees.Verified use IsCorrectForAllInputs
+from RattleLinuxInputs.Inputs use Inputs, linux_loader
+
+abbrev pub checked_program {κ μ} : {p : Program} {entry : ℕ} {claim : Inputs → Claim {κ, μ}}
+    → IsCorrectForAllInputs linux_loader p entry claim → Program
+checked_program {p = p} _ = p
+
+abbrev pub executable_program : Program
+executable_program = checked_program (compiled_program {0}).correct
+

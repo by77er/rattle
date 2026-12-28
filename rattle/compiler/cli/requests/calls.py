@@ -16,11 +16,14 @@ def chain(values):
 
 def checks(rows):
     functions = set()
+    polls = set()
     slots = {}
     bodies = defaultdict(dict)
     for tag, *fields in rows:
         if tag == 'fn':
             functions.add(number(fields[0]))
+            if fields[1].endswith("::impl-Future::poll"):
+                polls.add(number(fields[0]))
         elif tag == 'op':
             name, trait, slot = fields
             identity = number(trait), number(slot)
@@ -72,8 +75,21 @@ def checks(rows):
         trace = chain(walk(table, 0))
         if table:
             raise ValueError('unvisited body in call projection')
+        if owner in polls:
+            output.append(f'''pub sites_{owner} :
+    linked_poll (executable_program.functions {owner}) {trace}
+sites_{owner} = (refl, (refl, refl))
+''')
+            continue
         output.append(f'''pub sites_{owner} :
     linked_calls (executable_program.functions {owner}) ≡ some {trace}
 sites_{owner} = refl
 ''')
     return '\n'.join(output)
+
+
+def standalone(projections):
+    from certify import join_crates
+    rows = join_crates([[line.split('\t') for line in path.read_text().splitlines()]
+                        for path in projections])
+    return Path(__file__).with_name('Linked.antt.in').read_text() + checks(rows)

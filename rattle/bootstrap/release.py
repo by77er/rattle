@@ -22,7 +22,7 @@ from receipt import summarize
 
 REQUIRED = set("""
 tracker semantics allowances enforcement inference resolution frames nesting scoped substitution
-resumable correspondence disposal answers storage multishot checkout protocol ledger threaded
+resumable correspondence refinement disposal answers storage multishot checkout protocol ledger threaded
 admissions rewrites economy permissions workload steady
 """.split())
 PACKAGES = {"service", "core", "runtime", "kit"}

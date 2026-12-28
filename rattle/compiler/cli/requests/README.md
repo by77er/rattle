@@ -259,3 +259,11 @@ It does not prove reachability or that two uses of a local read the same
 value. The separate request bound applies to the execution tree. Paths,
 the choice of source functions and the mapping to numeric identities still
 depend on the frontend and extractor.
+
+The scoped driver's `--native` path uses the same checks without a quota.
+For a generated future's `poll`, the quoted body has an extra dispatch
+switch. The checker recovers the initial body from tag zero and rebuilds
+the complete switch with the denotation's `entries` function. It checks
+the tag local, all resume arms and the static call projection of the
+initial body. This does not establish which tag will be observed at
+runtime or prove an invariant on the contents of saved fields.
