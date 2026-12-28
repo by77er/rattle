@@ -1,0 +1,103 @@
+// SPDX-License-Identifier: Apache-2.0
+// A pending inner clause and the enclosing clause each retain one loan.
+// Their states record both a prior mutation and the order of disposition.
+#![targets("x86_64-linux")]
+
+ghost { from Rattle.std.specs.System.Io use Writes, Own };
+
+#[derive(Drop)]
+pub struct Slot {
+    pub value: u8,
+    pub released: u8,
+    pub cancelled: bool,
+}
+
+// Private, with neither Copy nor Drop. Only these methods can dispose of it.
+struct Guard<'a> {
+    slot: &'a mut Slot,
+    rank: u8,
+}
+
+impl<'a> Guard<'a> {
+    fn release(self, cursor: &mut u8, cancelled: bool)
+        requires { cursor.old ≡ self.rank }
+        requires { self.rank < 2 }
+        effects {}
+        ensures { cursor.new ≡ cursor.old + 1 }
+        ensures { self.slot.new.released ≡ cursor.new }
+        ensures { self.slot.new.value ≡ self.slot.old.value }
+        ensures { self.slot.new.cancelled ≡ cancelled }
+    {
+        let Guard { slot, rank: _ } = self;
+        *cursor += 1;
+        slot.released = *cursor;
+        slot.cancelled = cancelled;
+    }
+
+    // The write may fail. Release is recorded only after the attempt returns.
+    fn cancel(self, cursor: &mut u8)
+        requires { cursor.old ≡ self.rank }
+        requires { self.rank < 2 }
+        effects { call_on "write" 2 }
+        always io { Own (Writes 2 [ self.rank, self.slot.old.value ] io.old) io.log }
+        ensures io { Writes 2 [ self.rank, self.slot.old.value ] io.old io.new }
+        ensures { cursor.new ≡ cursor.old + 1 }
+        ensures { self.slot.new.released ≡ cursor.new }
+        ensures { self.slot.new.value ≡ self.slot.old.value }
+        ensures { self.slot.new.cancelled ≡ true }
+    {
+        let payload = [self.rank, self.slot.value];
+        match std::io::write(2, &payload) {
+            Ok(_) => (),
+            Err(_) => (),
+        };
+        self.release(cursor, true)
+    }
+}
+
+pub fn nested(inner: &mut Slot, outer: &mut Slot, reply: u8, stop: bool) -> u8
+    effects { λ _ inner outer reply stop. only_if (Lift (stop ≡ true)) (call_on "write" 2) }
+    ensures { inner.new.value ≡ reply }
+    ensures { outer.new.value ≡ outer.old.value }
+    ensures { inner.new.released ≡ 1 }
+    ensures { outer.new.released ≡ 2 }
+    always io {
+        Own (λ calls. (stop ≡ true) ×
+            (Writes 2 [ 0, reply ] io.old calls ⊎
+             ((mid : _) × Writes 2 [ 0, reply ] io.old mid × Writes 2 [ 1, outer.old.value ] mid calls))) io.log
+    }
+    ensures io {
+        (stop ≡ false → io.new ≡ io.old)
+        × (stop ≡ true → (mid : _) × Writes 2 [ 0, reply ] io.old mid × Writes 2 [ 1, outer.old.value ] mid io.new)
+    }
+    ensures { inner.new.cancelled ≡ stop }
+    ensures { outer.new.cancelled ≡ stop }
+    ensures { result ≡ 2 }
+{
+    inner.value = reply;
+    let first = Guard { slot: inner, rank: 0 };
+    let second = Guard { slot: outer, rank: 1 };
+    let mut cursor = 0;
+    if stop {
+        first.cancel(&mut cursor);
+        second.cancel(&mut cursor);
+    } else {
+        first.release(&mut cursor, false);
+        second.release(&mut cursor, false);
+    }
+    cursor
+}
+
+pub fn complete(inner: &mut Slot, outer: &mut Slot, reply: u8) -> u8
+    effects {}
+    ensures { inner.new.value ≡ reply }
+    ensures { inner.new.released ≡ 1 }
+    ensures { outer.new.released ≡ 2 }
+    always io { Own (λ _. ⊥) io.log }
+    ensures io { io.new ≡ io.old }
+    ensures { inner.new.cancelled ≡ false }
+    ensures { outer.new.cancelled ≡ false }
+    ensures { result ≡ 2 }
+{
+    nested(inner, outer, reply, false)
+}
