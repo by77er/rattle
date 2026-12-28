@@ -26,3 +26,7 @@ The controls reject using a permit twice, losing one, dispatching on the locked 
 ## When the owner knows the work up front
 
 [Preallocating three permits](../settlement/workers.rt) gives a stronger client result for a different scheduling policy. The owner refuses a fourth issue and retires the counter before calling `std::thread::join`. The workers receive disjoint permits and can share immutable payloads. The theorem fixes both workers' returned values and the total debit count. It leaves the order in which the workers execute free.
+
+## Verifying dynamic allocation across acquisitions
+
+[The shared history benchmark](../history/README.md) proves the exact result for an alternative implementation of the same three-credit policy. It uses two linear worker shares and retains the assignment history inside the mutex invariant. It also checks the ordering of each worker's two results. The generic queue above keeps its original weaker contract.
