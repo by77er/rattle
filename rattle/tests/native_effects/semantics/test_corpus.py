@@ -1,21 +1,28 @@
 # SPDX-License-Identifier: Apache-2.0
-from collections import Counter
+from dataclasses import replace
 import unittest
 
-from corpus import CASES
-from machine import Rejected
+import corpus as c
+from matrix import model, rejection, MUTATIONS
 
 
 class Corpus(unittest.TestCase):
-    def test_expected_results_and_events(self):
-        for name, build in CASES.items():
-            with self.subTest(name=name):
-                build().run()
+    def test_workload_matrix(self):
+        rows = model()
+        self.assertEqual(rows.keys(), c.CASES.keys())
+        self.assertEqual(sum(row["undercounts"] for row in rows.values()), 29)
 
-    def test_observable_undercounts(self):
-        for name, build in CASES.items():
-            counts = Counter(e[1] for e in build().trace if e[0] == "request")
-            self.assertTrue(counts, name)
-            for key, count in counts.items():
-                with self.subTest(name=name, key=key), self.assertRaisesRegex(Rejected, "over budget"):
-                    build().run({key: count - 1})
+    def test_wrong_failure_is_not_evidence(self):
+        mutation = replace(MUTATIONS["clock"], event=4)
+        with self.assertRaises(c.TraceMismatch):
+            rejection("clock", c.clock(), mutation)
+
+    def test_survivor_is_not_evidence(self):
+        mutation = replace(MUTATIONS["clock"], make=c.clock)
+        with self.assertRaisesRegex(ValueError, "mutation survived"):
+            rejection("clock", c.clock(), mutation)
+
+    def test_oracle_must_be_unchanged(self):
+        mutation = replace(MUTATIONS["clock"], make=lambda: replace(c.clock(), result=41))
+        with self.assertRaisesRegex(ValueError, "changed the oracle"):
+            rejection("clock", c.clock(), mutation)

@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Deterministic workloads. Expected observations are independent of the machine."""
 from dataclasses import dataclass
+from itertools import zip_longest
 from machine import (Call, Cancel, Done, Handle, Machine, Operation, Request, Resource,
                      Resume, Suspended, bind, direct, key)
 
@@ -12,6 +13,12 @@ def same(actual, expected):
     if type(expected) is tuple:
         return len(actual) == len(expected) and all(same(a, b) for a, b in zip(actual, expected))
     return actual == expected
+
+
+class TraceMismatch(ValueError):
+    def __init__(self, index, expected, observed):
+        self.divergence = index, expected, observed
+        super().__init__(f"event {index}: expected {expected}, got {observed}")
 
 
 @dataclass
@@ -29,9 +36,11 @@ class Case:
                 raise ValueError(f"expected suspension at {expected}, got {ticket}")
             machine.supply(ticket, reply)
         answer = machine.run()
-        if (not isinstance(answer, Done) or not same(answer.value, self.result)
-                or not same(tuple(machine.events), self.trace)):
-            raise ValueError(f"expected {self.result}, {self.trace}\ngot {answer}, {machine.events}")
+        for index, (expected, observed) in enumerate(zip_longest(self.trace, machine.events)):
+            if not same(expected, observed):
+                raise TraceMismatch(index, expected, observed)
+        if not isinstance(answer, Done) or not same(answer.value, self.result):
+            raise ValueError(f"expected {self.result}, got {answer}")
         return answer.value
 
 
@@ -51,13 +60,13 @@ def pending(name, arg, reply):
     return ("request", k, arg), ("suspend", k), ("supply", k, reply)
 
 
-def clock():
+def clock(shadow=True):
     now = Operation("Clock.now", int)
 
     def read():
         return Request(now)
 
-    inner = Handle(Call(read), {key(now): direct(lambda _: 5)})
+    inner = Handle(Call(read), {key(now): direct(lambda _: 5)}) if shadow else Call(read)
     body = Call(read, lambda a: bind(inner, lambda b: Call(read, lambda c: Done(a + b + c))))
     return Case(Handle(body, {key(now): direct(lambda _: 20)}), 45, (
         *exchange("Clock.now", None, 20),
@@ -66,7 +75,7 @@ def clock():
     ))
 
 
-def mixed():
+def mixed(clock_value=1):
     read = Operation("Input.read", int, "optional")
     now = Operation("Clock.now", int)
 
@@ -76,18 +85,18 @@ def mixed():
     parse = Call(lambda: Call(total))
     # Drive the suspended input from the harness, just as Some(41) does
     # at the handler boundary. The outer clock must still be available.
-    return Case(Handle(parse, {key(now): direct(lambda _: 1)}), 42, (
+    return Case(Handle(parse, {key(now): direct(lambda _: clock_value)}), 42, (
         *pending("Input.read", None, 41),
         *exchange("Clock.now", None, 1),
     ), ((key(read), 41),))
 
 
-def logging():
+def logging(increment=1):
     note = Operation("Log.note", type(None))
     log = []
 
     def forward(n, k):
-        return bind(Request(note, n + 1), lambda _: Resume(k, None))
+        return bind(Request(note, n + increment), lambda _: Resume(k, None))
 
     inner = Handle(Request(note, 4), {key(note): forward})
     outer = Handle(inner, {key(note): direct(log.append)})
@@ -98,22 +107,22 @@ def logging():
     ))
 
 
-def storage():
+def storage(write_value=9):
     write = Operation("Store.write", type(None))
     read = Operation("Store.read", int)
     store = {}
-    body = bind(Request(write, ("k", 9)), lambda _: Request(read, "k"))
+    body = bind(Request(write, ("k", write_value)), lambda _: Request(read, "k"))
     return Case(Handle(body, {
         key(write): direct(lambda pair: store.update([pair])),
         key(read): direct(store.__getitem__),
     }), 9, (*exchange("Store.write", ("k", 9)), *exchange("Store.read", "k", 9)))
 
 
-def instances():
+def instances(target="Destination"):
     read = Operation("Store.read", int)
     write = Operation("Store.put", type(None))
     destination = []
-    body = bind(Request(read, instance="Source"), lambda n: Request(write, n, "Destination"))
+    body = bind(Request(read, instance="Source"), lambda n: Request(write, n, target))
     h = Handle(Call(lambda: body), {
         key(read, "Source"): direct(lambda _: 42),
         key(write, "Destination"): direct(destination.append),
@@ -124,20 +133,24 @@ def instances():
     ))
 
 
-def recovery():
+def recovery(resume=False):
     fail = Operation("Recover.fail", int, "optional")
     body = bind(Call(lambda: Request(fail, 7)), lambda n: Done(n + 1))
-    return Case(Handle(body, {key(fail): lambda code, k: Cancel(k, ("err", code))},
-                       lambda n: Done(("ok", n))), ("err", 7), stop("Recover.fail", 7))
+
+    def recover(code, k):
+        return Resume(k, code) if resume else Cancel(k, ("err", code))
+
+    return Case(Handle(body, {key(fail): recover}, lambda n: Done(("ok", n))),
+                ("err", 7), stop("Recover.fail", 7))
 
 
-def retries():
+def retries(limit=3):
     attempt = Operation("Retry.attempt", bool)
     responses = iter((False, False, True))
 
     def retry(n):
         return bind(Request(attempt), lambda ok:
-                    Done((n, ok)) if ok or n == 3 else Call(lambda: retry(n + 1)))
+                    Done((n, ok)) if ok or n == limit else Call(lambda: retry(n + 1)))
 
     return Case(Handle(retry(1), {key(attempt): direct(lambda _: next(responses))}), (3, True), (
         *exchange("Retry.attempt", None, False),
@@ -146,12 +159,12 @@ def retries():
     ))
 
 
-def choice():
+def choice(second=True):
     choose = Operation("Choice.pick", bool, "sequential")
     mark = Operation("Mark.record", int)
 
     def explore(_, k):
-        return bind(Resume(k, False), lambda a: bind(Resume(k, True), lambda b: Done(a + b)))
+        return bind(Resume(k, False), lambda a: bind(Resume(k, second), lambda b: Done(a + b)))
 
     body = bind(Request(choose), lambda b: Request(mark, 2 if b else 1))
     return Case(Handle(body, {key(choose): explore, key(mark): direct(lambda n: n)}), 3, (
@@ -162,7 +175,7 @@ def choice():
     ))
 
 
-def generator(cancel=False):
+def generator(cancel=False, second=2, ignore_stop=False):
     offset = Operation("Stream.offset", int)
     emit = Operation("Stream.emit", type(None), "optional")
     values = []
@@ -170,11 +183,11 @@ def generator(cancel=False):
     def produce():
         return bind(Request(offset), lambda first:
                     bind(Request(emit, first), lambda _:
-                         bind(Request(emit, 2), lambda _: Done(first + 2))))
+                         bind(Request(emit, second), lambda _: Done(first + 2))))
 
     def output(value, k):
         values.append(value)
-        return Cancel(k, ("err", 1)) if cancel else Resume(k, None)
+        return Cancel(k, ("err", 1)) if cancel and not ignore_stop else Resume(k, None)
 
     h = Handle(Call(produce), {key(offset): direct(lambda _: 40), key(emit): output},
                lambda value: Done(("ok", value)))
@@ -190,15 +203,15 @@ def generator(cancel=False):
     ))
 
 
-def asynchronous():
+def asynchronous(second_index=1):
     wait = Operation("Async.wait", int)
     body = Call(lambda: Request(wait, 0), lambda first:
-                Call(lambda: Request(wait, 1), lambda second: Done(first + second)))
+                Call(lambda: Request(wait, second_index), lambda second: Done(first + second)))
     return Case(body, 42, (*pending("Async.wait", 0, 40), *pending("Async.wait", 1, 2)),
                 ((key(wait), 40), (key(wait), 2)))
 
 
-def guard():
+def guard(reverse=False):
     pause = Operation("Guard.pause", int, "optional")
     release = Operation("Guard.release", type(None))
 
@@ -206,7 +219,8 @@ def guard():
         return Resource(body, lambda: Request(release, (rank, False)),
                         lambda: Request(release, (rank, True)))
 
-    nested = hold(1, Call(lambda: hold(0, Request(pause))))
+    outer, inner = (0, 1) if reverse else (1, 0)
+    nested = hold(outer, Call(lambda: hold(inner, Request(pause))))
     h = Handle(nested, {key(pause): lambda _, k: Cancel(k, 0)})
     return Case(h, 0, (
         *stop("Guard.pause"),
@@ -215,11 +229,11 @@ def guard():
     ), ((key(release), None), (key(release), None)))
 
 
-def transaction(commit):
+def transaction(commit, invert=False):
     decide = Operation("Transaction.decide", bool, "optional")
     finish = Operation("Transaction.finish", type(None))
-    body = Resource(Request(decide), lambda: Request(finish, "commit"),
-                    lambda: Request(finish, "rollback"))
+    body = Resource(Request(decide), lambda: Request(finish, "rollback" if invert else "commit"),
+                    lambda: Request(finish, "commit" if invert else "rollback"))
     inner = Handle(body, {key(decide): lambda _, k:
                           Resume(k, True) if commit else Cancel(k, False)})
     term = Handle(inner, {key(finish): direct(lambda _: None)})
@@ -232,7 +246,7 @@ def transaction(commit):
     ))
 
 
-def checkout(tick=8, cancel=False):
+def checkout(tick=8, cancel=False, ignore_expiry=False, ignore_cancel=False, log_field=0):
     now = Operation("Clock.now", int)
     approve = Operation("Payment.authorize", tuple)
     log = Operation("Log.approved", int)
@@ -242,10 +256,15 @@ def checkout(tick=8, cancel=False):
         return bind(Request(approve, (42, 25)), lambda approval:
                     bind(Request(log, approval), lambda _: Request(save, approval)))
 
-    body = bind(Request(now, tick), lambda n: Done(None) if n > 8 or cancel else Call(settle))
+    def check(n):
+        if (n > 8 and not ignore_expiry) or (cancel and not ignore_cancel):
+            return Done(None)
+        return Call(settle)
+
+    body = bind(Request(now, tick), check)
     term = Handle(body, {
         key(now): direct(lambda n: n), key(approve): direct(lambda order: order),
-        key(log): direct(lambda approval: approval[0]), key(save): direct(lambda receipt: receipt),
+        key(log): direct(lambda approval: approval[log_field]), key(save): direct(lambda receipt: receipt),
     })
     if cancel or tick > 8:
         return Case(term, None, exchange("Clock.now", tick, tick))

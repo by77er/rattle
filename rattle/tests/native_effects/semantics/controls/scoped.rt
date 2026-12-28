@@ -1,0 +1,31 @@
+// SPDX-License-Identifier: Apache-2.0
+effect Clock {
+    fn now(&self) -> u8 ensures { result ≤ 20 };
+}
+
+#[derive(Clone, Copy)]
+struct Outer;
+handler Clock for Outer {
+    fn now(&self) -> u8 { 20 }
+}
+
+#[derive(Clone, Copy)]
+struct Inner;
+handler Clock for Inner {
+    fn now(&self) -> u8 { 5 }
+}
+
+fn read() -> u8
+    ensures { result ≤ 20 }
+{
+    perform Clock.now()
+}
+
+fn main() -> u8 {
+    handle {
+        let first = read();
+        let middle = handle { read() } with { Clock => Inner };
+        let last = read();
+        first + middle + last
+    } with { Clock => Outer }
+}

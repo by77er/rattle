@@ -130,6 +130,38 @@ and native verdict for each probe and compares the two executable
 results with the interpreter. The detailed event traces are expectations
 for the model alone. No event instrumentation is added to the executables.
 
+### Reading the coverage matrix
+
+Run `python3 -B matrix.py` in this directory to print the model results as
+JSON. Each row in `model` names a guarantee, a perturbation to the program
+or handler, and the precise rejection. For example, ignoring expiry causes
+an unexpected authorization request immediately after the clock replies.
+The check fails if the mutation changes the expected result, the event
+oracle or the supplied inputs. It also fails if the first divergence
+occurs at a different event or for a different reason. A missing handler
+must trigger the specific machine diagnostic. These are interpreter
+regressions. The `related_source_only` paths point to related Rattle
+examples under `tests/native_effects` and confer no compiled coverage.
+
+Run `python3 -B matrix.py --compiled` to also populate `compiled_clock`.
+The full `check.sh --native` run includes this comparison. All three
+controls implement the same reads of 20, 5 and 20, with an upper bound of
+20 on each read. They expose the sum as the executable's exit byte.
+
+| Control | Selection of the clock |
+| --- | --- |
+| `controls/original.rt` | Call the two concrete functions by name. |
+| `controls/explicit.rt` | Pass a clock reference through a trait bound. |
+| `controls/scoped.rt` | Install the outer clock and shadow it for one call. |
+
+The first two sources must survive elaboration unchanged. The third
+undergoes an independent routing audit and a kernel check of the four
+handler arguments. The suite compares each verified executable's result
+with the interpreter, then changes the outer clock to return 21. The
+compiler must reject the return bound on that implementation and leave
+no output bundle. The controls are local examples. The original control
+does not represent an upstream library revision.
+
 ## Counting requests
 
 The Python trace counts a fresh request on each dispatch. Passing through an

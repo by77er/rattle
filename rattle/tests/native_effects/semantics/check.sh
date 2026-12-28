@@ -99,4 +99,5 @@ if [[ ${1:-} == --native ]]; then
     fi
     echo "PASS rejected a second silent request under the original native bound"
     python3 -B native_cases.py
+    python3 -B matrix.py --compiled
 fi

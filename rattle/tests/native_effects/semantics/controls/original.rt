@@ -1,0 +1,15 @@
+// SPDX-License-Identifier: Apache-2.0
+fn outer() -> u8
+    ensures { result ≤ 20 }
+{ 20 }
+
+fn inner() -> u8
+    ensures { result ≤ 20 }
+{ 5 }
+
+fn main() -> u8 {
+    let first = outer();
+    let middle = inner();
+    let last = outer();
+    first + middle + last
+}
