@@ -29,3 +29,46 @@ The `rattle` executable normally checks proofs itself, so a buggy compiler could
 - The shell scripts that drive the build.
 
 The final `rattle` executable is not verified, since it statically links AnTT (written in Rust) and `bootstrap.sh` builds it without checking proofs. [BACKEND.md](BACKEND.md) has the precise theorem, the full trusted base and the backend's design.
+
+## Checking a composable effects release
+
+Use a trusted, committed checkout. Run from `rattle/` with the normal
+bootstrap prerequisites, Python 3, strace and taskset. Reserve enough
+space to keep the checkout and its build outputs. The independent
+two-kernel check alone requires about 41 GB of memory. The output path
+must be new, outside the repository and free of whitespace.
+
+```sh
+out=/var/tmp/rattle-candidate
+python3 -B bootstrap/release.py --check-inputs /workspace
+bash bootstrap/check-composable.sh "$out" /workspace
+python3 -B "$out/compiler/source/rattle/bootstrap/release.py" "$out"
+```
+
+Replace `/workspace` with a directory containing Git repositories named
+`rattle-service` and `rattle-async`. The preflight verifies the pinned
+commits and required subtrees. Local branch tips are irrelevant. The
+wrapper repeats the preflight before starting an isolated bootstrap.
+`JOBS` defaults to four.
+
+The wrapper retains the detached worktree under `compiler/source`.
+It compares stages 4 and 5, runs regression and compiler proof targets
+with prechecked proofs disabled, then rechecks the verified compiler's
+MIR with both AnTT kernels. The subsequent project checks use the
+development compiler and matching inputs built in that same tree.
+`project/start` records those inputs before the first suite. The library
+comparisons consume the current run's admission and rewrite reports.
+
+After validating these results, the wrapper writes `release.json` and
+finally `checks-passed`. Preserve the worktree and its Bazel outputs in
+place for the last command above. It revalidates the evidence against
+the recorded revision and checks the original logs, listings, tools and
+reports against the manifest. If the command fails, treat the directory
+as individual results only. A project receipt alone cannot stand in for
+the compiler and kernel checks.
+
+This is an integrity check within a trusted workspace. An adversary
+able to replace the entire directory could fabricate evidence. The
+validator does not rerun the proofs. The independent kernel checks
+cover the claim for `compiler/cli/verified`. They confer no theorem on
+the development compiler or on the scoped source translation.

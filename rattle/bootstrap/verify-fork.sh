@@ -7,25 +7,47 @@ set -euo pipefail
 repo=$(git rev-parse --show-toplevel)
 head=$(git rev-parse HEAD)
 out=$(realpath -m "$1")
+# The bootstrap uses space-separated crate listings.
+if [[ "$out/" == "$repo/"* || "$out" =~ [[:space:]] ]]; then
+    echo "choose an output path outside the repository without whitespace" >&2
+    exit 2
+fi
 mkdir -- "$out"
 printf '%s\n' "$head" >"$out/revision"
 git -C "$repo" worktree add --detach "$out/source" "$head"
 cd "$out/source/rattle"
-exec > >(tee "$out/check.log") 2>&1
-jobs=${JOBS:-4}
-export JOBS="$jobs"
+export JOBS=${JOBS:-4}
+# Use this bootstrap's tools and caches even in a provisioned CI shell.
+unset ANTT ANTT_CORE ANTT_HOME ANTT_CACHE_DIR MAX_TYPE_DEPTH WORK BIN
+phase() {
+    local name=$1
+    shift
+    printf '%q ' "$@" >>"$out/commands"
+    printf '\n' >>"$out/commands"
+    "$@" 2>&1 | tee -a "$out/check.log"
+    echo "$name" >>"$out/phases"
+}
 (cd ../antt && rustup target add x86_64-unknown-linux-musl)
-./bootstrap.sh
-diff --recursive --brief build/stage4 build/stage5
+phase bootstrap ./bootstrap.sh
+phase compare diff --recursive --brief build/stage4 build/stage5
+cmp build/stage5/rattle build/rattle
 sha256sum build/rattle >"$out/bootstrap.sha256"
-bazel test --jobs="$jobs" --define checked=off //...
-bazel test --jobs="$jobs" //compiler:proved //compiler:verdicts
-bazel build --jobs="$jobs" --define checked=off //compiler/cli/verified
-bootstrap/recheck/listing.sh build/listing
-bootstrap/recheck/mir.sh build/listing compiler/cli/verified >build/verified.mir
+# The manual proof suite and the verdict filegroup are separate targets.
+phase regression bazel test --jobs="$JOBS" --define=checked=off //...
+phase proofs bazel test --jobs="$JOBS" --define=checked=off //compiler:proved
+phase verdicts bazel build --jobs="$JOBS" --define=checked=off //compiler:verdicts
+phase verified bazel build --jobs="$JOBS" --define=checked=off //compiler/cli/verified
+phase listing bootstrap/recheck/listing.sh build/listing
+THREADS=1 bootstrap/recheck/mir.sh build/listing compiler/cli/verified >build/verified.mir
 bootstrap/recheck/caches.sh compiler/cli/verified >"$out/caches"
 mapfile -t caches <"$out/caches"
-KERNEL=both MIR=$PWD/build/verified.mir LISTING=$PWD/build/listing RUN_UNDER="${RUN_UNDER:-}" \
-    bootstrap/recheck/recheck.sh verified build/verified "${caches[@]}"
-sha256sum build/verified >"$out/recheck.sha256"
+test -s build/verified.mir
+test -s "$out/caches"
+# WORK must be fresh. recheck.sh clears generated sources and caches there.
+# Preserve the actual listings from both kernels for subsequent validation.
+KERNEL=both WORK="$out/recheck" MIR=$PWD/build/verified.mir LISTING=$PWD/build/listing RUN_UNDER="${RUN_UNDER:-}" \
+    phase recheck bootstrap/recheck/recheck.sh verified build/verified "${caches[@]}"
+sha256sum build/{verified,verified.mir,listing,cargo/release/antt,cargo/release/antt-core} >"$out/recheck.sha256"
+test "$(git rev-parse HEAD)" = "$head"
+git diff --exit-code HEAD
 printf '%s\n' "$head" >"$out/passed"
