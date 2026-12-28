@@ -1,0 +1,67 @@
+// SPDX-License-Identifier: Apache-2.0
+use core::future::Future;
+use core::sync::atomic::{AtomicU8, Ordering};
+use core::task::{Context, Poll, Waker};
+use resumable::{Channel, Port};
+use std::thread;
+
+async fn edit(port: &mut Port<'_, u8, u8>, state: &mut u8) -> u8
+    ensures { state.new ≡ result }
+    canceled { state.new ≡ state.old }
+{
+    let next = port.request(*state).await;
+    *state = next;
+    next
+}
+
+// Only the exclusive state loan and shared control word cross threads.
+// The worker constructs the channel, pins the scope and disposes of it.
+fn worker(state: &mut u8, command: &AtomicU8) -> u8 {
+    let mut channel = Channel::<u8, u8>::new();
+    let (mut port, supply) = channel.split();
+    let action = edit(&mut port, state);
+    let mut task = supply.handle(action, |old: u8| -> Option<u8> {
+        Some(old.saturating_add(1))
+    });
+    let mut context = Context::from_waker(Waker::noop());
+    let first = Future::poll(&pin mut task, &mut context);
+    // The reply is queued, but the child has not taken it yet.
+    command.store(1, Ordering::SeqCst);
+    while command.load(Ordering::SeqCst) == 1 {
+        thread::yield_now();
+    }
+    if first.is_ready() { return 10; }
+    if command.load(Ordering::SeqCst) == 3 {
+        return 0;
+    }
+    match Future::poll(&pin mut task, &mut context) {
+        Poll::Ready(Some(value)) => value,
+        _ => 11,
+    }
+}
+
+fn round(stop: bool) -> (u8, u8) {
+    let command = AtomicU8::new(0);
+    let mut state = 41;
+    let (reply, ()) = thread::join(
+        || worker(&mut state, &command),
+        || {
+            while command.load(Ordering::SeqCst) == 0 {
+                thread::yield_now();
+            }
+            command.store(if stop { 3 } else { 2 }, Ordering::SeqCst);
+        },
+    );
+    (reply, state)
+}
+
+fn main() -> u8 {
+    match round(false) {
+        (42, 42) => (),
+        _ => return 1,
+    }
+    match round(true) {
+        (0, 41) => 0,
+        _ => 2,
+    }
+}
