@@ -44,3 +44,11 @@ sed '/perform Audit.record/a\    perform Audit.reset();' "$provider" >"$out/rese
 reject extra_method "$out/reset.rt" "$client"
 sed 's/effects {}/effects { panics }/' "$provider" >"$out/drop.rt"
 reject hidden_destructor "$out/drop.rt" "$client" drop-_guard-allowed
+"${check[@]}" app="$dir/forward.rt" -o "$out/forward"
+sed 's/External => Silent/External => Fallible/' "$dir/forward.rt" >"$out/leak.rt"
+if "${check[@]}" app="$out/leak.rt" -o "$out/leak" >"$out/leak.log" 2>&1 ||
+    [[ -e "$out/leak" ]] || ! grep -Fq 'goal redirect-allowed,' "$out/leak.log"; then
+    head -c 1300 "$out/leak.log" >&2
+    exit 1
+fi
+echo 'PASS rejected lost outer permission'

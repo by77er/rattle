@@ -38,6 +38,10 @@ class AllowanceTests(unittest.TestCase):
 
 
 
+    def test_module_ceiling(self):
+        program = Program(CLOCK + 'mod nested { fn read() -> u8 effects {} { perform crate::Clock.now() } }')
+        self.assertEqual(program.emit(infer_allowances=True), program.emit())
+
     def test_actual_arguments_and_opaque_default(self):
         from allowances import explain
         program = Program('effect Audit { fn record(n: u8); fn reset(); }'

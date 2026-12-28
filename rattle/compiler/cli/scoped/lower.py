@@ -138,6 +138,7 @@ class Function:
     params: Node
     body: Node
     generic: int | None
+    explicit_limit: bool = False
     sites: list[Site] = field(default_factory=list)
     invokes: list[tuple[str, Node]] = field(default_factory=list)
     row: dict[str, bool] = field(default_factory=dict)
@@ -384,7 +385,8 @@ class Program:
                     self.fail(nodes[i], f'duplicate function {name}')
                 self.record_signature(name,nodes,i,p,b)
                 self.functions[name] = Function(name,nodes[p],nodes[b],
-                    nodes[p-1].start if p != i+2 else None)
+                    nodes[p-1].start if p != i+2 else None,
+                    any(n.text in ("effects", "spec") for n in nodes[p+1:b]))
                 i = b
             elif tok in ('effect','handler') and NAME.fullmatch(name):
                 b = i+2

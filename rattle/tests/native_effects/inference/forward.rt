@@ -1,0 +1,29 @@
+// SPDX-License-Identifier: Apache-2.0
+effect Notice { fn send(); }
+instance Internal: Notice;
+instance External: Notice;
+
+#[derive(Clone, Copy)]
+struct Silent;
+handler Notice for Silent {
+    fn send() effects {} {}
+}
+
+#[derive(Clone, Copy)]
+struct Fallible;
+handler Notice for Fallible {
+    fn send() effects { panics } {}
+}
+
+fn emit() { perform Internal.send(); }
+
+fn redirect() {
+    handle { emit() } with { Internal => forward External }
+}
+
+fn main() -> u8 effects {} {
+    handle {
+        handle { redirect() } with { Internal => Silent }
+    } with { External => Silent };
+    0
+}

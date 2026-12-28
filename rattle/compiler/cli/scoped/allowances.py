@@ -123,8 +123,7 @@ def add_candidates(program, edits):
         size = _arity(function.params)
         if not function.row or size is None:
             continue
-        if any(node.text in ("effects", "spec") and function.params.end <= node.start < function.body.start
-               for node in program.nodes):
+        if function.explicit_limit:
             continue
         traits = [program.instances.get(k, k) for k in sorted(function.row)]
         # External metadata describes mutability but lacks operation signatures.
@@ -164,8 +163,7 @@ def explain(program):
         line = program.source.count('\n', 0, position) + 1
         if position in edits:
             entry = dict(kind='candidate', clause=edits[position][1].strip())
-        elif any(node.text in ('effects', 'spec') and function.params.end <= node.start < position
-                 for node in program.nodes):
+        elif function.explicit_limit:
             entry = dict(kind='explicit')
         else:
             entry = dict(kind='unknown')
