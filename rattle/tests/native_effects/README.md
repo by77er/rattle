@@ -45,6 +45,19 @@ See [scoped callback inference](../../../docs/effect-design/evidence/scoped.md) 
 
 [R5 settlement](../../../docs/effect-design/evidence/settlement.md) applies consuming handoffs to order-wide quotas, cancellation and reconciliation. Run `bash tests/native_effects/settlement/variants.sh` for the order and worker proofs.
 
+## Composition checks
+
+Build the extractor with the development compiler before switching to native artifacts. Run the composition suite after the build has finished, since Bazel can refresh external logic links while direct checks are running.
+
+~~~sh
+bazel build --jobs=3 --output_groups=default //compiler/cli/rattle:rattle.effects_dev //compiler/cli/requests
+install -m755 bazel-bin/compiler/cli/rattle/rattle.effects_dev build/effects
+bazel build --jobs=4 --//bazel:rattle=//:native_effects //tests/native_effects/app //tests/native_effects/lifecycle
+bash tests/native_effects/check-composition.sh
+~~~
+
+The suite includes [reviewed source policies](../../compiler/cli/requests/README.md#build-from-a-policy), [generated frames](generated_frames), [open rows](polymorphic), [a mutex history](history) and [the lifecycle application](lifecycle/src/main.rt). Pass the log directory printed by [compare.sh](../../../docs/effect-design/evidence/compare.sh) to include the separately compiled service span consumer.
+
 ## Automatic permission proofs
 
 The retry target checks a changing mutable receiver with only the default tactic in Lib.antt. The last group in variants.sh checks shared receivers, a guarded read and a callback with a fixed receiver. The negative cases demand a failure at the specific call when the program changes the operation, reads at zero or enables a callback in a silent client.

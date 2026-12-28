@@ -16,7 +16,19 @@ The examples below follow three questions through the compiler. Which operations
 | Which restricted operations a function may perform | Use automatic inference or write an `effects` limit. |
 | What a function returns or how state changes | Write `ensures` clauses and prove them under the function's preconditions. |
 | Whether a function terminates | Use Rattle's totality checks, `total_if`, and decreasing measures where needed. |
-| How many times a function may request an operation | Generate an optional [request certificate](rattle/compiler/cli/requests/README.md). |
+| How many times a function may request an operation | Build with a [reviewed request policy](rattle/compiler/cli/requests/README.md#build-from-a-policy). |
+
+## Working with the research branch
+
+| Goal | Supported path | Boundary |
+|---|---|---|
+| Check several named request limits | [Build from source and a policy](rattle/compiler/cli/requests/README.md#build-from-a-policy) | One explicit thread scope per build. The compiler front end and source-name resolution remain trusted. |
+| Hold work across a suspension | [Generate a frame with suspend!](rattle/tests/native_effects/generated_frames) | The compiler captures live values at explicit suspension sites. A parent opts in with `after`. |
+| Share a finite budget | [Prove a history across mutex acquisitions](rattle/tests/native_effects/history) | Two workers each try twice. The four results form a permutation of 0, 1, 2 and 3 on normal return. |
+| Reuse a dispatcher across call modes | [Compose open rows](rattle/tests/native_effects/polymorphic) | Callers select consuming, exclusive or shared witnesses explicitly. |
+| Keep an outstanding resource across a decision | [Run the native lifecycle example](rattle/tests/native_effects/lifecycle/src/main.rt) | An arbitrary linear tail survives the head call. Both resume and cancel retain the debit. |
+
+The [settlement experiment](docs/effect-design/evidence/settlement.md) explains why cancellation can leave a financial obligation alive. The [compiler verification section](#verifying-the-compiler) distinguishes application results from compiler and bootstrap checks.
 
 ## Build and test
 
@@ -278,7 +290,7 @@ Our goal is to preserve those guarantees and identify any new assumptions the ef
 
 The compiler checks the ordinary program verdict first, then checks the optional request proof against the same program. The [prover](rattle/compiler/proving/prover/src/verdict.rt) keeps the original verdict specification.
 
-All nine production compiler crates changed by this experiment passed their individual theorem and typing checks against their dependencies’ contracts. Eight ran through Bazel. The build ran out of space before the command-line crate, so we ran its remaining actions directly using Bazel’s arguments and fresh proof caches. Those checks found two issues. Inference missed a destructor when returning a field, and the verdict reader needed an explicit error return for invalid UTF-8.
+In the earlier baseline, all nine production compiler crates changed by that experiment passed their individual theorem and typing checks against their dependencies’ contracts. Eight ran through Bazel. The build ran out of space before the command-line crate, so we ran its remaining actions directly using Bazel’s arguments and fresh proof caches. Those checks found two issues. Inference missed a destructor when returning a field, and the verdict reader needed an explicit error return for invalid UTF-8.
 
 To reproduce the crate checks from `rattle/`, build `build/effects` and run the first command. The second requests the separate whole-program verdict. It requires all compiler dependencies and considerably more disk space.
 
@@ -289,14 +301,16 @@ bazel test --jobs=4 --//bazel:rattle=//:native_effects //compiler/cli/rattle:rat
 
 The request checker passed 77 regression checks at [the revision assessed here](https://github.com/by77er/rattle/commit/20c49841bf6759be49762250b69049ba39a618f6), including deliberate violations. The fork still lacks a whole-compiler verdict and a reproduced bootstrap.
 
+For a fresh end-to-end attempt on a large Linux worker, run `bash bootstrap/verify-fork.sh /absolute/path/to/new-directory` from rattle/. It uses a detached worktree of the committed revision, keeps the build logs, compares stages 4 and 5, requests the aggregate tests and rechecks the verified backend with both kernels. The final `passed` file records successful completion of all commands. This driver uses the repository's trusted-build procedure and assumes a trusted checkout. Read the [resource estimates and trust assumptions](rattle/bootstrap/recheck/README.md) before starting it.
+
 ### What remains
 
 1. **Reproduce upstream’s verification process.** Run the aggregate compiler proofs and verdicts, verify the standard library and complete a clean bootstrap from AnTT. Check that the final optimized builds match, independently recheck the backend proofs and document the remaining trust assumptions. Measure clean and incremental build times against upstream.
 2. **Make inference predictable across library boundaries.** Extend coverage to recursion, dynamic dispatch, owned captures and implicit drops. Preserve checked summaries across crates and invalidate them when dependencies change. When inference falls back to a broad contract, show the programmer which call or destructor caused it.
-3. **Make the compiler specify the request theorem.** Today AnTT checks the statement supplied by a separate certificate generator. The compiler should independently resolve the user’s operation, entry point, thread scope and bound, then require a proof of precisely that statement against the linked program. A mistake in the generator should only be able to prevent a proof from succeeding. Users should be able to request the check in an ordinary build.
+3. **Make the compiler specify the request theorem.** The source-policy driver now constructs acceptance obligations separately from proof search. Move selector resolution into the compiler and prove that the chosen meter counts the intended source events.
 4. **Scale quantitative proofs to larger programs.** Prove summaries once per library and compose them at call sites. Infer relationships between multiple loop variables and discover recurring thread states. Distinguish an exhausted proof search from a demonstrated budget violation. The [two receiver examples](rattle/compiler/cli/requests/INVESTIGATION.md#native-proof-search) show why this matters. Finish the unsafe launcher’s source safety proof and repeat the library experiments on the current fork.
 5. **Specify resumable handlers beyond a single block.** Define how nested handlers propagate requests, what happens to captured resources on cancellation or panic, and which invariants each resumption must preserve. Extending capture across callers would also require a lowering strategy with verified ownership and resource behavior.
 
-The first priority is compiler verification. The existing examples already let us test whether fewer annotations preserve useful guarantees and whether abstract request bounds catch changes invisible in native code. We can evaluate both results against upstream’s standards while continuation support remains scoped to a block.
+The first priority is compiler verification. The new examples cover explicitly forwarded suspension sites and named policies. Automatic discovery of suspended callers and inference of general effect rows remain open.
 
 See the [verification investigation](rattle/compiler/cli/requests/INVESTIGATION.md), [upstream overview](UPSTREAM.md), [Rattle guide](rattle/README.md), [AnTT documentation](antt/README.md), [x86 model](x86-model/README.md), [license](LICENSE) and [notices](NOTICE).
