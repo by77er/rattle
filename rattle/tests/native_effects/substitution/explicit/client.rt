@@ -1,0 +1,29 @@
+// SPDX-License-Identifier: Apache-2.0
+#![total]
+
+fn main() -> u8
+    ensures { result ≡ 0 }
+{
+    let mut slot = core::hint::black_box(7u8);
+    let mut first = direct::Direct;
+    let mut second = guarded::Guarded { skip_equal: core::hint::black_box(true) };
+    let a = {
+        let handler = &mut first;
+        provider::redeem(provider::Ticket { value: core::hint::black_box(42u8) }, &mut slot, handler)
+    };
+    if a != 7 || slot != 42 { return 1; }
+    let b = {
+        let handler = &mut second;
+        provider::redeem(provider::Ticket { value: core::hint::black_box(42u8) }, &mut slot, handler)
+    };
+    if b != 42 || slot != 42 { return 2; }
+    let c = {
+        let handler = &mut second;
+        provider::redeem(provider::Ticket { value: 11 }, &mut slot, handler)
+    };
+    if c != 42 || slot != 11 { return 3; }
+    let seen = provider::observe(&slot, &second);
+    second.skip_equal = false;
+    if *seen != 11 { return 4; }
+    0
+}

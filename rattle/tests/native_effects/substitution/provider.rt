@@ -7,6 +7,9 @@ pub effect Replace {
     fn swap(&mut self, ticket: Ticket, slot: &mut u8) -> u8
         ensures { slot.new ≡ ticket.value }
         ensures { result ≡ slot.old };
+
+    fn view<'a>(&self, slot: &'a u8) -> &'a u8
+        ensures { result.now ≡ slot.now };
 }
 
 pub fn redeem(ticket: Ticket, slot: &mut u8) -> u8
@@ -14,4 +17,16 @@ pub fn redeem(ticket: Ticket, slot: &mut u8) -> u8
     ensures { result ≡ slot.old }
 {
     perform Replace.swap(ticket, slot)
+}
+
+fn view<'a>(slot: &'a u8) -> &'a u8
+    ensures { result.now ≡ slot.now }
+{
+    perform Replace.view(slot)
+}
+
+pub fn observe<'a>(slot: &'a u8) -> &'a u8
+    ensures { result.now ≡ slot.now }
+{
+    view(slot)
 }

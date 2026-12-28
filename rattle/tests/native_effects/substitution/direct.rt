@@ -11,4 +11,6 @@ handler provider::Replace for Direct {
         *slot = value;
         before
     }
+
+    fn view<'a>(&self, slot: &'a u8) -> &'a u8 { slot }
 }

@@ -14,11 +14,18 @@ ROOT = HERE.parents[2]
 SCOPED = ROOT / "compiler/cli/scoped"
 sys.path.insert(0, str(SCOPED))
 from lower import Program
+from compare import compare
 
 UNPACK = "let provider::Ticket { value } = ticket;"
 RETURN = "return value;"
 WRITE = "*slot = value;"
 BRANCH_GOAL = "goal returns-then-value-before,"
+PROVIDER = {
+    "silence": ("    ensures { result ≡ slot.old }\n{",
+                "    ensures { result ≡ slot.old }\n    effects {}\n{",
+                "`redeem` has goals", "goal swap-allowed,", "DoesNoMore (Replace-swap-allows"),
+}
+
 HANDLER = {
     "strong": ("-> u8 {", "-> u8 requires { ticket.value ≡ 42 } {",
                "takes its `ghost`, `requires` and `ensures` clauses from its trait"),
@@ -36,13 +43,32 @@ HANDLER = {
               "goal assert!abort-else-value-ne255-allowed,", "swap-panics_only_if"),
 }
 
-CALLER = {
+EXPLICIT = HERE / "explicit"
+SCOPED_CALLER = {
     "borrow": ("let b = handle {", "let b = handle { second.skip_equal = false;",
                "assigned while it is borrowed"),
     "reuse": ("provider::redeem(provider::Ticket { value: 11 }, &mut slot)",
               "let ticket = provider::Ticket { value: 11 }; "
               "let _old = provider::redeem(ticket, &mut slot); provider::redeem(ticket, &mut slot)",
               "value may have been moved"),
+}
+
+EXPLICIT_CALLER = {
+    "borrow": ("let b = {\n        let handler = &mut second;",
+               "let b = {\n        let handler = &mut second; second.skip_equal = false;",
+               "assigned while it is borrowed"),
+    "reuse": ("provider::redeem(provider::Ticket { value: 11 }, &mut slot, handler)",
+              "let ticket = provider::Ticket { value: 11 }; "
+              "let _old = provider::redeem(ticket, &mut slot, &mut *handler); "
+              "provider::redeem(ticket, &mut slot, &mut *handler)",
+              "value may have been moved"),
+}
+
+LIFETIMES = {
+    "live": ("second.skip_equal = false;", "second.skip_equal = false; slot = 12;",
+             "assigned while it is borrowed"),
+    "escape": ("provider::observe(&slot", "provider::observe({ let local = 7u8; &local }",
+               "a borrowed value doesn't live long enough"),
 }
 
 
@@ -52,12 +78,12 @@ def replace(source, before, after):
     return source.replace(before, after)
 
 
-def scoped(output, direct, guarded, native=False):
+def build(folder, output, direct, guarded, native=False):
     args = [sys.executable, "-B", SCOPED / "check.py", "--core", "-o", output]
     if native:
         args.append("--native")
-    args.extend([f"provider={HERE}/provider.rt", f"direct={direct}", f"guarded={guarded}",
-                 f"app={HERE}/client.rt"])
+    args.extend([f"provider={folder}/provider.rt", f"direct={direct}", f"guarded={guarded}",
+                 f"app={folder}/client.rt"])
     return subprocess.run(args, cwd=ROOT, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
 
 
@@ -84,12 +110,14 @@ def prove(bundle, work, crate, dependencies, name, text):
     return subprocess.run(args, cwd=ROOT, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
 
 
-def mutations(bundle, work):
+def mutations(folder, bundle, work):
+    caller = EXPLICIT_CALLER if folder == EXPLICIT else SCOPED_CALLER
     for crate, src, deps, variants in [
+        ("provider", "provider.rt", [], PROVIDER),
         ("guarded", "guarded.rt", ["provider"], HANDLER),
-        ("app", "client.rt", ["provider", "direct", "guarded"], CALLER),
+        ("app", "client.rt", ["provider", "direct", "guarded"], caller | LIFETIMES),
     ]:
-        text = (HERE / src).read_text()
+        text = (folder / src).read_text()
         if crate == "guarded":
             original = prove(bundle, work, crate, deps, "control", text)
             if original.returncode:
@@ -103,40 +131,71 @@ def mutations(bundle, work):
             print(f"PASS {crate}/{name} rejected at {expected[0]}", flush=True)
 
 
-def weaker(work):
+def weaker(folder, work):
     # Both weaker implementations satisfy their own specifications.
     # Only the total client has the missing obligations.
     direct = work / "direct.rt"
     guarded = work / "guarded.rt"
-    direct.write_text(replace((HERE / direct.name).read_text(), "#![total]", "#![never_panics]"))
-    guarded.write_text(replace((HERE / guarded.name).read_text(), "-> u8 {",
+    direct.write_text(replace((folder / direct.name).read_text(), "#![total]", "#![never_panics]"))
+    guarded.write_text(replace((folder / guarded.name).read_text(), "-> u8 {",
                                "-> u8 panics_only_if { ⊤ } {"))
     output = work / "weak"
-    check = scoped(output, direct, guarded)
-    goals = re.findall(r"^ +goal (redeem-[abc]-(?:ends|allowed)),", check.stdout, re.M)
+    check = build(folder, output, direct, guarded)
+    goals = re.findall(r"^ +goal ([^ ,]+), line ", check.stdout, re.M)
     if (check.returncode != 1 or output.exists() or "`main` has goals" not in check.stdout
             or any(f"{crate}: theorem and typing passed" not in check.stdout
                    for crate in ("provider", "direct", "guarded"))
-            or sorted(goals) != ["redeem-a-ends", "redeem-b-allowed", "redeem-c-allowed"]):
+            or sorted(goals) != ["observe-seen-allowed", "redeem-a-ends",
+                                 "redeem-b-allowed", "redeem-c-allowed"]):
         sys.exit("unexpected weakened-handler verdict\n" + check.stdout)
     print("PASS total client rejected precisely " + ", ".join(goals), flush=True)
 
 
+def check_sources():
+    for name in ["direct.rt", "guarded.rt"]:
+        implementation = (HERE / name).read_text().replace("handler provider::", "impl provider::")
+        if implementation != (EXPLICIT / name).read_text():
+            raise ValueError(f"implementation drift in {name}")
+
+    def contracts(folder):
+        return [line.strip() for name in ("provider.rt", "client.rt")
+                for line in (folder / name).read_text().splitlines()
+                if line.strip().startswith(("ensures", "requires", "effects", "#!["))]
+
+    if contracts(HERE) != contracts(EXPLICIT):
+        raise ValueError("the explicit and scoped clients must prove the same contracts")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--native", action="store_true", help="require a native verdict and run the client")
+    parser.add_argument("--native", action="store_true", help="run and compare both verified executables")
     args = parser.parse_args()
+    check_sources()
     with TemporaryDirectory() as tmp:
-        work = Path(tmp)
-        bundle = work / "baseline"
-        baseline = scoped(bundle, HERE / "direct.rt", HERE / "guarded.rt", args.native)
-        if baseline.returncode:
-            sys.exit(baseline.stdout)
-        print(baseline.stdout, end="", flush=True)
+        executables = {}
+        for label, folder in (("scoped", HERE), ("explicit", EXPLICIT)):
+            print(f"Checking {label}", flush=True)
+            work = Path(tmp) / label
+            work.mkdir()
+            bundle = work / "baseline"
+            baseline = build(folder, bundle, folder / "direct.rt", folder / "guarded.rt", args.native)
+            if baseline.returncode:
+                sys.exit(baseline.stdout)
+            print(baseline.stdout, end="", flush=True)
+            if folder == EXPLICIT:
+                for path in bundle.glob("*/src/*.rt"):
+                    if path.read_bytes() != (folder / path.name).read_bytes():
+                        raise ValueError(f"unexpected change to the explicit control {path.name}")
+            if args.native:
+                executables[label] = bundle / "checked/app"
+                subprocess.run([executables[label]], check=True, timeout=15)
+            mutations(folder, bundle, work)
+            weaker(folder, work)
         if args.native:
-            subprocess.run([bundle / "checked/app"], check=True, timeout=15)
-        mutations(bundle, work)
-        weaker(work)
+            report = compare(executables)
+            print(json.dumps(report, indent=2))
+            if not report["identical_bytes"]["app::main"]:
+                sys.exit("specialized client code differs")
 
 
 if __name__ == "__main__":

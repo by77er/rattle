@@ -1,0 +1,19 @@
+// SPDX-License-Identifier: Apache-2.0
+#![total]
+
+#[derive(Drop)]
+pub struct Guarded { pub skip_equal: bool }
+
+impl provider::Replace for Guarded {
+    fn swap(&mut self, ticket: provider::Ticket, slot: &mut u8) -> u8 {
+        let provider::Ticket { value } = ticket;
+        let before = *slot;
+        if self.skip_equal && value == before {
+            return value;
+        }
+        *slot = value;
+        before
+    }
+
+    fn view<'a>(&self, slot: &'a u8) -> &'a u8 { slot }
+}
