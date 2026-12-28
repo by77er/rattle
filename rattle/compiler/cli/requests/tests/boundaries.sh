@@ -122,6 +122,11 @@ verdict original_app two "$original"
 cmp "$tmp/checked/app" "$tmp/original_app"
 verdict too_many two "$extra" '.cost ≤ 2'
 verdict extra_app three "$extra"
+# Bypass the candidate comparison deliberately. The checker-owned prefix
+# obligation itself must reject the valid but weaker proof on the original app.
+cat "$tmp/three.antt" "$dir/Tap.antt.in" >"$tmp/weak.antt"
+verdict weak_proof weak "$original" '`2` (expected) and the other has `3` (found)'
+grep -Fq 'MachineBound tap_meter observe_bodies' "$tmp/weak_proof.log"
 # Change the trait slot without changing any implementation IDs.
 sed '/^    slot = slot_price /s/ 0;/ 1;/' "$tmp/two.antt" >"$tmp/wrong.antt"
 verdict wrong_slot wrong "$original" '.slot '
