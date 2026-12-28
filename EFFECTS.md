@@ -69,6 +69,9 @@ clean bootstrap and kernel checks in E24 outstanding.
 | `1368c2515` | [Async task](rattle/tests/native_effects/resumable/task.rt) | A suspended task with a waker, nested waits, finish checks and cancellation passed. Pin and Send mutations failed. The upstream blocks, cancel and later programs passed. |
 | `d58b41543` | [Two callbacks](rattle/tests/native_effects/scoped/compare.rt) | Separate middleware and client passed a native verdict and execution with shared and distinct instances. A missing handler traces back to the request location. |
 | `8054cd119` | [Reference cases](rattle/tests/native_effects/semantics/corpus.py) | Seventeen model traces matched explicit expectations. Two native results matched predictions of 45 and 42. The probes compare answers only. |
+| `bc107c532` | [Second implementation](rattle/tests/native_effects/scoped/alternate.rt) | The original generic provider checked with a separate implementation and client. Stronger preconditions, missing operations, wrong arguments and result types failed at their intended checks. |
+| `3174c3b69` | [Reservation](rattle/tests/native_effects/resumable/reservation.rt) and [guard cleanup](rattle/tests/native_effects/resumable/cleanup.rt) | Proved cancellation restores the slot. The executable observed nested cleanup order. The tests reject hidden destructor effects, unearned totality, double cancellation and escaping borrows. |
+| `bc7063767` | [Generic transfer](rattle/tests/native_effects/resumable/producer.rt) | The separately checked producer kept a partial move and exclusive trait receiver across two suspensions. The native consumer passed. Overlapping loans and duplicate moves failed. |
 
 Use a fresh output path on every check. The direct and suspension passes now compose in one invocation. Their refinement to MIR has not been established.
 
@@ -106,19 +109,19 @@ Dependencies — E03.
 
 - [x] Express a receiver-free clock declaration and `perform Clock.now()` in the scoped prototype.
 - [x] Check generic and multi-operation effects, borrowed arguments/results and operation pre/postconditions.
-- [ ] Check imports, exported requirements and compatibility with trait implementations. Reject invalid arguments, results and missing operations.
+- [x] Check imports, exported requirements and compatibility with trait implementations. Reject invalid arguments, results and missing operations.
 
 ### E05 · Direct-return handlers
 Dependencies — E04.
 
 - [ ] Install handlers over blocks with owned, shared, mutable and captured state. Evaluate each binding once.
-- [ ] Reject incomplete implementations, mismatched contracts, invalid lifetimes and escaping handler references.
+- [x] Reject incomplete implementations, mismatched contracts, invalid lifetimes and escaping handler references.
 - [ ] Retain handler permissions and compare specialized code and allocations with manually passed handlers.
 
 ### E06 · Operation contracts
 Dependencies — E04.
 
-- [ ] Prove a generic caller from an operation signature alone, then substitute two independently compiled conforming implementations.
+- [x] Prove a generic caller from an operation signature alone, then substitute two independently compiled conforming implementations.
 - [x] Reject a cross-crate handler that returns zero in violation of the operation’s identity law.
 - [ ] Reject stronger preconditions and alternate paths around obligations.
 - [ ] Preserve mutable loans, linear consumption, termination and panic guarantees across substitution.
@@ -177,14 +180,14 @@ Dependencies — E09, E10, E11.
 ### E13 · Typed suspension representation
 Dependencies — E01, E03.
 
-- [ ] Represent multiple suspension sites, typed responses, live locals, partial moves, loans, environments and cleanup obligations.
+- [x] Represent multiple suspension sites, typed responses, live locals, partial moves, loans, environments and cleanup obligations.
 - [ ] Reject invalid site/reply combinations. Lower a checked state machine into MIR with no mandatory heap allocation for bounded storage.
 - [ ] Compare with coroutine lowering and establish source-to-frame state correspondence.
 
 ### E14 · Single-shot continuations
 Dependencies — E07, E13.
 
-- [ ] Capture successive requests in a block. Verify typed replies, mutable and shared loans, and resumed postconditions.
+- [x] Capture successive requests in a block. Verify typed replies, mutable and shared loans, and resumed postconditions.
 - [ ] Require linear consumption on normal return, permit lawful disposal, reject loss and double resumption.
 - [ ] Reproduce lexical examples without requiring manual closure construction.
 
@@ -192,7 +195,7 @@ Dependencies — E07, E13.
 Dependencies — E14.
 
 - [x] Resume `read` with 41 under `parse` and observe 42 after unwinding the intervening frames.
-- [ ] Preserve live locals, moves and exclusive loans across multiple callers and suspension points, including generics, traits and separate crates.
+- [x] Preserve live locals, moves and exclusive loans across multiple callers and suspension points, including generics, traits and separate crates.
 - [ ] Define storage for recursion, reject escaping references and eliminate unnecessary frames for direct returns.
 
 ### E16 · Cancellation
@@ -200,7 +203,7 @@ Dependencies — E15.
 
 - [ ] Dispose of every captured value exactly as its type permits. Check nested cleanup order and cancellation postconditions.
 - [x] Reject a linear capture that could be abandoned, a duplicate move and assignment through a suspended loan.
-- [ ] Reject lost linear resources, double cancellation and use after cancellation. Release loans correctly.
+- [x] Reject lost linear resources, double cancellation and use after cancellation. Release loans correctly.
 - [ ] Charge cleanup effects. Distinguish blocking cleanup from completed cleanup on guard, reservation and refund cases.
 
 ### E17 · Answer types
