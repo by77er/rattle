@@ -1,0 +1,26 @@
+// SPDX-License-Identifier: Apache-2.0
+#![targets("x86_64-linux")]
+
+use async_core::budget::Budget;
+use rattle_service::Slots;
+
+pub fn initialized(limit: u32) -> Slots
+    ensures { result.count.first.limit ≡ limit }
+{
+    Slots::new(limit)
+}
+
+#[total]
+pub fn first_turn() -> bool
+    ensures { result ≡ true }
+{
+    let (_, admitted) = Budget::full().ask();
+    admitted
+}
+
+fn main() -> u8
+    ensures { result ≡ 0 }
+{
+    let _service = initialized(1);
+    if first_turn() { 0 } else { 1 }
+}

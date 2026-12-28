@@ -1,0 +1,19 @@
+// SPDX-License-Identifier: Apache-2.0
+#![targets("x86_64-linux")]
+
+use async_core::budget::Budget;
+use rattle_service::Slots;
+
+pub fn quiet_turn(budget: Budget) -> (Budget, bool)
+    effects {}
+{
+    budget.ask()
+}
+
+pub fn quiet_service(limit: u32) -> Slots
+    effects {}
+{
+    Slots::new(limit)
+}
+
+fn main() -> u8 { 0 }

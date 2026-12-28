@@ -259,3 +259,74 @@ byte-identical across the changes.
 The context driver reports one group per worker count, one and four.
 Other builds ran during the measurements. The recorded phase times are
 useful for planning a rerun, with no speedup claim.
+
+## Which annotations can go?
+
+A smaller comparison starts with the same four private interpretations.
+The public library entry points, their contracts, the AnTT proof files and
+the two independent application sources are fixed. Run it with
+
+```sh
+python3 -B docs/effect-design/evidence/composable/economy.py /workspace \
+  --output /tmp/economy.json
+```
+
+Two kinds of saving matter here. A forwarding helper that only performs
+one operation must repeat enough of the operation's postcondition for its
+own callers. In the slot and poll-budget modules we can install the handler
+directly around that operation. Removing the two helpers deletes three
+copies of postconditions and one termination mark. It also removes two
+opportunities to test propagation through calls. In a larger helper doing
+more than forwarding, the intermediate contract can still be valuable.
+
+The runtime and kit keep the calls through helpers. In these two crates
+a function without a termination mark can already be partial. Removing
+five private `#[partial]` marks relies on that crate default. No fact about
+the absence of effects implies termination. The driver refuses this edit
+if the crate switches to `#![total]`. We also remove the kit's added
+`#[unconfined]` from the private batch helper. The independent checks
+still use the upstream `call_all` signature and its original marks.
+
+| Cost across the four modules | Forwarding | Compact |
+| --- | ---: | ---: |
+| Authored module lines | 391 | 371 |
+| Added free functions | 7 | 5 |
+| Added postconditions | 9 | 6 |
+| Added total marks | 3 | 2 |
+| Added partial marks | 5 | 0 |
+| Added unconfined marks | 1 | 0 |
+| Generated handler parameters | 5 | 3 |
+| Requests and installations | 5 each | 5 each |
+
+The upstream modules occupy 289 lines. Even after these changes, introducing
+the four handlers costs 82 lines here. Keeping the simple operations as
+direct code remains a good choice when there is only one policy. Neither
+version adds a public handler argument. Neither removes a public permission
+ceiling. The pinned modules have no explicit `effects` clauses to remove.
+
+The [observed results](economy.json) use the same two independent caller
+sources as the [pinned run](run-55d488331.json). The driver checks their
+source hashes and compares all eight exported interfaces before verifying
+the callers. The separate `clients/laws.rt` proves that the chosen service
+limit survives initialization and that a fresh budget permits its first
+turn. Returning a different limit or reporting a refused first turn fails
+the corresponding caller proof.
+
+The negative controls show where to stop. Removing `#[total]` from
+`admits` loses the termination argument for `Count::take`. Erasing the
+postcondition of `begin` leaves `Budget::ask` unable to prove `Asked`.
+The driver uses focused trials for these two omissions. For all successful
+library and application checks it requests theorems and typing checks.
+
+The two functions in `clients/ceilings.fail.rt` try to call `Budget::ask`
+and `Slots::new` with `effects {}`. Those proofs fail at `ask-allowed`
+and `new-allowed`. Neither exported contract supports that stronger limit.
+A failed permission proof here says nothing about whether that particular
+run actually performs I/O.
+
+This comparison was run in stages while testing omissions. Repeating the
+lowering on fresh library snapshots reproduced all four checked module
+hashes. Both independent callers passed theorem, typing and Linux verdict
+checks. Both executables exited successfully and matched the SHA-256
+digests of the forwarding builds. Reusing the moved slot, permit or waker,
+or losing the runtime refusal, still failed the ownership check.
