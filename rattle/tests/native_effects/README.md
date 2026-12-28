@@ -41,6 +41,8 @@ The generator in compiler/types/src/effects.rt inspects a restricted fragment. I
 
 See [scoped callback inference](../../../docs/effect-design/evidence/scoped.md) for higher-ranked callbacks, consuming trait methods, private loans and library benchmarks. Run `bash tests/native_effects/scopes/variants.sh` with the same direct-mode environment as the callback tests.
 
+[Explicit suspension forwarding](../../../docs/effect-design/evidence/forwarding.md) composes consuming frames across crates. Run `bash tests/native_effects/forwarding/variants.sh` for the protocol and `bash tests/native_effects/guards/variants.sh` for ordered cancellation IO.
+
 ## Automatic permission proofs
 
 The retry target checks a changing mutable receiver with only the default tactic in Lib.antt. The last group in variants.sh checks shared receivers, a guarded read and a callback with a fixed receiver. The negative cases demand a failure at the specific call when the program changes the operation, reads at zero or enables a callback in a silent client.

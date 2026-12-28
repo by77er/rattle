@@ -1,0 +1,82 @@
+R4 suspension forwarding and cancellation
+Parent 55f199156 on feature/scoped-projections
+Development compiler SHA-256 07e992da8c80e5b4639ecb4bdaca66f10835416ebe00bba8438f88494c794063
+Service 789d9fb93e6ef798697026e61920ef11f444fd8e
+Async 9760a3cc0c571c3e7591f9cf216fabe855634e33
+Matched current exports from the R3 comparison. Sliced checks only.
+Paths omitted from PASS lines. Service client names distinguish the two input files.
+
+forwarding — 7 theorem and typing checks, 18 expected rejections
+PASS effects theorem and typing
+PASS leaf theorem and typing
+PASS middle theorem and typing
+PASS outer theorem and typing
+PASS client theorem and typing
+PASS rejected lost_leaf
+PASS rejected lost_middle
+PASS rejected lost_one
+PASS rejected lost_two
+PASS rejected lost_three
+PASS rejected twice
+PASS rejected after_cancel
+PASS rejected borrow_slot
+PASS rejected borrow_first
+PASS rejected borrow_second
+PASS rejected reenter
+PASS rejected rollback
+PASS rejected post_order
+PASS cleanup theorem and typing
+PASS rejected silent_cancel
+PASS rejected wrong_fd
+PASS lexical theorem and typing
+PASS rejected lexical_twice
+PASS rejected lexical_lost
+PASS rejected lexical_shared
+
+guards — 1 theorem and typing checks, 8 expected rejections
+PASS nested guard theorem and typing
+PASS rejected lost-guard
+PASS rejected premature-mutation
+PASS rejected missing-permission
+PASS rejected wrong-descriptor
+PASS rejected reversed-order
+PASS rejected skipped-cancellation
+PASS rejected missing-write
+PASS rejected wrong-prefix
+
+manual — 4 theorem and typing checks, 7 expected rejections
+PASS suspension theorem and typing
+PASS forwarding theorem and typing
+PASS client theorem and typing
+PASS async client theorem and typing
+PASS rejected lost
+PASS rejected twice
+PASS rejected child_loan
+PASS rejected caller_loan
+PASS rejected silent
+PASS rejected rollback
+PASS rejected across_await
+
+protocol — 5 theorem and typing checks, 7 expected rejections
+PASS suspension theorem and typing
+PASS effects theorem and typing
+PASS forwarding theorem and typing
+PASS client theorem and typing
+PASS async client theorem and typing
+PASS rejected lost
+PASS rejected twice
+PASS rejected child_loan
+PASS rejected caller_loan
+PASS rejected silent
+PASS rejected rollback
+PASS rejected across_await
+
+async — 1 theorem and typing checks, 5 expected rejections
+PASS async budget theorem and typing
+PASS early rejected at goal await-yield_now-canceled,
+PASS partial rejected at goal await-second-canceled,
+PASS swapped rejected at goal returns,
+PASS incompatible rejected at goal returns-clause-pending,
+PASS overlap rejected at error: this is mutably borrowed while it is already borrowed
+
+18 theorem and typing checks, 45 expected rejections. Counts include repeated controls.
