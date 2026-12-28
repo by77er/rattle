@@ -100,7 +100,26 @@ library input "$out/input.rt" "${base_proof[@]}"
 deps "$out/resumable" "$out/input"
 app handled "$out/handled.rt"
 deps "$out/resumable"
-for name in nested generator instances forward; do
+for name in nested generator instances forward search; do
     lower "$name"
     app "$name" "$out/$name.rt"
 done
+
+src=$root/branches.rt
+app branches "$src"
+reject alias "$src" 's/pending.sequential(\&mut resume)/pending.shared(\&resume)/' "changes what it captures"
+reject consume "$src" '/^fn parse/i struct Ticket(u8);
+    /let mut resume =/i\    let ticket = Ticket(1);
+    /let mut resume =/c\    let mut resume = move |reply: u8| -> u8 { let Ticket(_id) = ticket; leaf(slot, reply) };' 'only `FnOnce`'
+reject reenter "$src" '/pending.sequential/i\    let mut twin = |reply: u8| -> u8 { leaf(slot, reply) };\n    let _first = twin(40);' 'mutably borrowed while it is already borrowed'
+reject again "$src" '/pending.sequential/i\    let _early = pending.sequential(\&mut resume);' 'may have been moved'
+reject receipt "$src" 's/Receipt { amount: b }/_/; s/(a, b)/(a, a)/' "can't be dropped"
+sed 's/slot.old ≡ 40/slot.old ≡ 41/' "$src" >"$out/stale.rt"
+if "$compiler" theorem --crate-name stale "${common[@]}" "${logic[@]}" "${headers[@]}" \
+    "${contracts[@]}" --untracked --output "$out/stale.theorem" "${base_proof[@]}" \
+    "$out/stale.rt" >"$out/stale.log" 2>&1; then
+    echo "Accepted a stale precondition on the second branch" >&2
+    exit 1
+fi
+grep -Fq 'goal sequential-requires,' "$out/stale.log"
+echo "PASS rejected stale second-call precondition"

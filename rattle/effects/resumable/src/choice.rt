@@ -1,0 +1,38 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! One choice, two typed replies. The request itself is linear. Only
+//! the continuation is reusable. Each output is returned to the caller.
+pub struct Choice<R> {
+    pub first: R,
+    pub second: R,
+}
+
+impl<R> Choice<R> {
+    pub fn shared<A, F: Fn(R) -> A>(self, resume: &F) -> (A, A)
+        requires { F-Fn.pre resume.now self.first }
+        requires { F-Fn.pre resume.now self.second }
+        ensures { F-Fn.post resume.now self.first result.0 }
+        ensures { F-Fn.post resume.now self.second result.1 }
+        effects {
+            λ this-call self resume.
+                (F-Fn.call-allows this-call resume self.first) ∪
+                (F-Fn.call-allows this-call resume self.second)
+        }
+    {
+        (resume(self.first), resume(self.second))
+    }
+
+    pub fn sequential<A, F: FnMut(R) -> A>(self, resume: &mut F) -> (A, A)
+        requires { F-FnMut.pre resume.old self.first }
+        requires {
+            (middle : F) (out : A) (_ : F-FnMut.post resume.old self.first out middle)
+            → F-FnMut.pre middle self.second
+        }
+        ensures {
+            (middle : F) × (F-FnMut.post resume.old self.first result.0 middle)
+                         × (F-FnMut.post middle self.second result.1 resume.new)
+        }
+    {
+        (resume(self.first), resume(self.second))
+    }
+}

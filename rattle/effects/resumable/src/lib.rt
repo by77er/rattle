@@ -4,6 +4,8 @@
 //! Single-shot requests over pinned Rattle futures. A channel denotes one
 //! operation instance. Its exclusive split gives the computation the right
 //! to request and gives the enclosing handler the right to reply.
+pub mod choice;
+
 use core::cell::Cell;
 use core::future::Future;
 use core::marker::Unconditional;

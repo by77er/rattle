@@ -61,3 +61,13 @@ The [AnTT proof](../../../effects/resumable/proofs/Lib.antt) transports a wrappe
 The native verdicts cover generated Rattle code. The test checks exit status at runtime. No correspondence theorem connects the source pass to the effect calculus yet. The cell hides its contents from contracts, so the poll proof alone does not certify the identity of each response, the number of callbacks or eventual completion. Use fresh summaries with the corresponding producer source. Reading a stale standalone summary does not establish its authenticity.
 
 This is single-shot handling. The callback can answer or stop. It cannot duplicate, store or call the continuation directly. Captured values that survive a suspension must admit cancellation by drop. The supported source subset uses direct named calls, one simple payload or none, and simple response types. It excludes recursive async frames, operation law syntax, arbitrary control transfers through the boundary, general dynamic dispatch and general higher-order row inference. The normal Rattle verifier still checks contracts on the surrounding functions.
+
+## Reusing a continuation after a choice
+
+[Search](search.rt) asks one question through an intervening function. The reply contains two alternatives. The caller keeps the code following the choice in a reusable closure. It runs first with 40 and then with 2. The first branch replaces 1 with 40, the second sees 40 and replaces it with 2. The prefix and the handler each run once. Cancelling the request skips both branches.
+
+[`Choice<R>`](../../../effects/resumable/src/choice.rt) owns the two alternatives. Its methods consume the pair and return both answers. A shared continuation needs the preconditions for both calls. An exclusive continuation needs the first precondition and a proof that every state allowed by the first postcondition permits the second call. Its postcondition exposes this intermediate state.
+
+[The contract tests](branches.rt) prove the two state transitions with the second requiring exactly 40, and check independent shared reads producing two linear receipts. The verifier rejects changing the requirement to 41. It also rejects using an exclusive closure through shared access, moving out a captured ticket, concurrent reborrowing, consuming the same choice twice or losing one receipt.
+
+This is an explicit two-branch continuation. Only the supplied closure is reused. A shared borrow alone does not prove independence in the presence of interior mutation. The shared example uses an immutable byte and proves each answer. No pinned frame is cloned, and no arbitrary call stack is inferred to support replay.

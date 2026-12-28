@@ -1,0 +1,56 @@
+// SPDX-License-Identifier: Apache-2.0
+use resumable::choice::Choice;
+
+// The pending future accepts exactly one reply. That reply describes a
+// bounded fork in the continuation that follows.
+#[derive(Drop)]
+struct Replies {
+    left: u8,
+    right: u8,
+}
+
+suspend effect Search {
+    fn choose() -> Replies;
+}
+
+fn query() -> Replies {
+    perform Search.choose()
+}
+
+fn record(previous: &mut u8, next: u8) -> (u8, u8)
+    ensures { result ≡ (previous.old, next) × previous.new ≡ next }
+{
+    let old = *previous;
+    *previous = next;
+    (old, next)
+}
+
+fn explore(previous: &mut u8) -> ((u8, u8), (u8, u8)) {
+    let replies = query();
+    let fork = Choice { first: replies.left, second: replies.right };
+    let mut resume = |next: u8| -> (u8, u8) { record(previous, next) };
+    fork.sequential(&mut resume)
+}
+
+fn run(stop: bool) -> (Option<((u8, u8), (u8, u8))>, u8, u8) {
+    let mut issued = 0u8;
+    let mut state = 1u8;
+    let result = handle { explore(&mut state) } with {
+        Search.choose() => {
+            issued = issued.saturating_add(1);
+            if stop { None } else { Some(Replies { left: 40, right: 2 }) }
+        },
+    };
+    (result, issued, state)
+}
+
+fn main() -> u8 {
+    match run(false) {
+        (Some(((1, 40), (40, 2))), 1, 2) => (),
+        _ => return 1,
+    }
+    match run(true) {
+        (None, 1, 1) => 0,
+        _ => 2,
+    }
+}

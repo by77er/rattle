@@ -1,0 +1,62 @@
+// SPDX-License-Identifier: Apache-2.0
+use resumable::choice::Choice;
+
+// This frame issues one request after the prefix. Neither the prefix nor
+// the request gets duplicated when the handler chooses two responses.
+fn request(counter: &mut u8) -> Choice<u8>
+    requires { counter.old ≡ 0 }
+    ensures { result.first ≡ 40 × result.second ≡ 2 }
+    ensures { counter.new ≡ 1 }
+{
+    *counter += 1;
+    Choice { first: 40, second: 2 }
+}
+
+fn leaf(slot: &mut u8, value: u8) -> u8
+    requires { value ≡ 2 → slot.old ≡ 40 }
+    ensures { slot.new ≡ value × result ≡ slot.old }
+{
+    let before = *slot;
+    *slot = value;
+    before
+}
+
+fn parse(slot: &mut u8, counter: &mut u8) -> (u8, u8)
+    requires { counter.old ≡ 0 }
+    ensures { result ≡ (slot.old, 40) × slot.new ≡ 2 × counter.new ≡ 1 }
+{
+    let pending = request(counter);
+    let mut resume = |reply: u8| -> u8 { leaf(slot, reply) };
+    pending.sequential(&mut resume)
+}
+
+// A separate linear result must be consumed for each response.
+struct Receipt { amount: u16 }
+
+fn shared(base: &u8, counter: &mut u8) -> (u16, u16)
+    requires { counter.old ≡ 0 }
+    ensures { result ≡ (base.now + 40, base.now + 2) × counter.new ≡ 1 }
+{
+    let pending = request(counter);
+    let resume = |reply: u8| -> Receipt
+        ensures { result.amount ≡ base.now + reply }
+    {
+        Receipt { amount: *base as u16 + reply as u16 }
+    };
+    let (Receipt { amount: a }, Receipt { amount: b }) = pending.shared(&resume);
+    (a, b)
+}
+
+fn main() -> u8 {
+    let mut calls = 0;
+    let mut slot = 10;
+    match parse(&mut slot, &mut calls) {
+        (10, 40) if slot == 2 && calls == 1 => (),
+        _ => return 1,
+    }
+    calls = 0;
+    match shared(&slot, &mut calls) {
+        (42, 4) => 0,
+        _ => 2,
+    }
+}
