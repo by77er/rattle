@@ -4,6 +4,7 @@
 set -euo pipefail
 root=tests/native_effects/resumable
 cli=compiler/cli/scoped
+python3 -B "$cli/test_suspend.py"
 compiler=${RATTLE:-build/effects}
 out=$(mktemp -d)
 trap 'rm -rf -- "$out"' EXIT
@@ -99,7 +100,7 @@ library input "$out/input.rt" "${base_proof[@]}"
 deps "$out/resumable" "$out/input"
 app handled "$out/handled.rt"
 deps "$out/resumable"
-for name in nested generator; do
+for name in nested generator instances; do
     lower "$name"
     app "$name" "$out/$name.rt"
 done

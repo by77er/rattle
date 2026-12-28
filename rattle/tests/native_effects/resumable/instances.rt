@@ -1,0 +1,60 @@
+// SPDX-License-Identifier: Apache-2.0
+suspend effect Meter {
+    fn amount() -> u8;
+    fn enabled() -> bool;
+}
+
+instance debit: Meter;
+instance credit: Meter;
+
+fn collect() -> u16
+    ensures { result ≤ 510 }
+{
+    let a = perform debit.amount();
+    let b = perform credit.amount();
+    let show = perform debit.enabled();
+    if show { a as u16 + b as u16 } else { 0 }
+}
+
+// Handler-local state is retained over multiple polls. The inner boundary
+// overrides only debit.amount. debit.enabled and credit.amount cross it.
+fn scoped(stop: bool) -> (Option<u16>, u8, u8, u8) {
+    let mut local = 0u8;
+    let mut remote = 0u8;
+    let mut enabled = 0u8;
+    let result = handle {
+        let early = handle { collect() } with {
+            debit.amount() => {
+                local = local.saturating_add(1);
+                Some(40)
+            },
+            return value => value,
+            cancel => 0,
+        };
+        let late = perform debit.amount();
+        if late == 11 { early } else { 0 }
+    } with {
+        credit.amount() => {
+            remote = remote.saturating_add(1);
+            Some(2)
+        },
+        debit.enabled() => {
+            enabled = enabled.saturating_add(1);
+            if stop { None } else { Some(true) }
+        },
+        debit.amount() => Some(11),
+    };
+    (result, local, remote, enabled)
+}
+
+fn main() -> u8 {
+    match scoped(false) {
+        (Some(42), 1, 1, 1) => (),
+        _ => return 1,
+    }
+    match scoped(true) {
+        (None, 1, 1, 1) => (),
+        _ => return 2,
+    }
+    0
+}

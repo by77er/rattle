@@ -49,6 +49,7 @@ class Program:
         self.external = {}
         self.functions = {}
         self.edits = []
+        self.instances = {}
         self.index = 0
         for dep in deps:
             if not isinstance(dep, dict) or dep.get("format") != "rattle-suspend-1":
@@ -72,6 +73,17 @@ class Program:
                 self.external[prefix + fn] = tuple(name if "::" in name else prefix + name for name in row)
 
         self.headers(lex(source))
+        # A different slot per operation and per instance, even when their
+        # argument and return representations happen to be the same.
+        declared = dict(self.effects)
+        for name, (origin, node) in self.instances.items():
+            if any(k.startswith(name + ".") for k in declared):
+                self.fail(node, f"instance {name} conflicts with an effect")
+            members = {name + "." + k.split(".")[1]: v for k, v in declared.items()
+                       if k.startswith(origin + ".")}
+            if not members:
+                self.fail(node, f"unknown effect {origin} in instance {name}")
+            self.effects.update(members)
         for fn in self.functions.values():
             self.scan(fn.plan, fn.body.kids)
         changed = True
@@ -92,16 +104,19 @@ class Program:
         raise Diagnostic(f"{self.crate}:{line}: {message}")
 
     def declaration(self, name, group):
+        if not group.kids or any(k.startswith(name + ".") for k in self.effects):
+            self.fail(group, f"empty or duplicate effect {name}")
         methods = group.kids
         i = 0
         while i < len(methods):
-            if word(methods, i) != "fn" or word(methods, i + 2) != "(":
+            if (word(methods, i) != "fn" or word(methods, i + 2) != "("
+                    or not NAME.fullmatch(word(methods, i + 1))):
                 self.fail(methods[i], "expected an operation declaration")
             key = name + "." + word(methods, i + 1)
             if key in self.effects:
                 self.fail(methods[i], f"duplicate operation {key}")
             args = methods[i + 2].kids
-            if args and (len(args) != 3 or word(args, 1) != ":"):
+            if args and (len(args) != 3 or word(args, 1) != ":" or not NAME.fullmatch(args[0].text)):
                 self.fail(methods[i], "use one named payload or no arguments")
             payload = word(args, 2) if args else "()"
             i += 3
@@ -129,6 +144,14 @@ class Program:
                 self.declaration(name, nodes[i+3])
                 self.edits.append((n.start, nodes[i+3].end, ""))
                 i += 4
+            elif n.text == "instance" and word(nodes, i+2) == ":":
+                name = word(nodes, i+1)
+                typ, end = path(nodes, i+3)
+                if word(nodes, end) != ";" or not NAME.fullmatch(name) or name in self.instances:
+                    self.fail(n, "invalid or duplicate instance")
+                self.instances[name] = (typ, n)
+                self.edits.append((n.start, nodes[end].end, ""))
+                i = end + 1
             elif n.text == "fn" and NAME.fullmatch(word(nodes, i+1)):
                 name = nodes[i+1].text
                 if name in self.functions:
@@ -202,6 +225,8 @@ class Program:
                 self.scan(scope.inside, scope.body.kids, True)
                 i += 4
                 continue
+            if n.text == "await":
+                self.fail(n, "external waits need an explicit asynchronous driver")
             if in_scope and n.text in ("return", "break", "continue", "?"):
                 self.fail(n, "control flow across a suspension boundary is unsupported")
             if n.text == "perform":
