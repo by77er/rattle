@@ -66,6 +66,34 @@ class ScopeTests(unittest.TestCase):
         }'''
         self.assertEqual(Program(src).emit(),src)
 
+    def test_higher(self):
+        p = Program((CASES/'higher.rt').read_text())
+        self.assertEqual(p.summary()['callbacks']['traced'], {'0':'Fn'})
+        self.assertEqual(p.functions['run'].row,{'Clock':False})
+        self.assertEqual(p.functions['main'].row,{})
+        self.assertIn('traced(&(|| { read(rattle_scope_arg0) })',p.emit())
+
+    def test_import_alias(self):
+        lib = Program((CASES/'provider.rt').read_text(),'provider')
+        client = Program('use provider::inspect as go; fn relay(){ go(0); }','client',[lib.summary()])
+        self.assertEqual(client.functions['relay'].row,{'provider::Tap':False})
+
+    def test_abi_before_qualification(self):
+        lib = Program(CLOCK + READ, 'aaa')
+        provider = Program('effect B { fn touch(); } fn run(){ aaa::read(); perform B.touch(); }',
+                           'zzz',[lib.summary()])
+        client = Program('fn test(){ zzz::run(); }','app',[lib.summary(),provider.summary()])
+        # At the provider B sorts before aaa::Clock, but the consumer's
+        # aaa::Clock sorts before zzz::B. Both happen to be shared.
+        self.assertIn('zzz::run(rattle_scope_arg1, rattle_scope_arg0)',client.emit())
+
+    def test_reject_ambiguous_import(self):
+        dep = Program(CLOCK+READ,'clock').summary()
+        with self.assertRaisesRegex(Diagnostic,'ambiguous scoped name'):
+            Program('use clock::read; fn read() {}','app',[dep])
+        with self.assertRaisesRegex(Diagnostic,'duplicate dependency'):
+            Program('','app',[dep,dep])
+
     def test_collision(self):
         with self.assertRaisesRegex(Diagnostic, 'reserved token'):
             Program('fn a(rattle_scope_1: u8) {}')

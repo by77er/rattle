@@ -45,3 +45,20 @@ macros, modules, local aliases, or shadowed function names. The prototype
 does not infer arbitrary higher-order rows. Explicit Rattle permission clauses
 on functions that acquire extra parameters must account for those parameters.
 The development compiler itself has no release verification verdict.
+
+## Passing a function to middleware
+
+In [higher.rt](../../../tests/native_effects/scoped/higher.rt) the function
+`traced` calls a callback and logs an event. Its generic `F: Fn() -> u8` bound
+keeps the callback's permissions open. The caller writes `traced(&read)`.
+The elaborator supplies a closure capturing the clock required by `read`.
+The enclosing block handles logging, leaving just the clock to the caller.
+The type checker still has to approve the closure's captures and bounds.
+
+This rule covers statically named free functions with simple parameter types
+passed to explicit generic callable parameters. It captures the interpretation
+at the argument site. A wrapper cannot rebind the closure's captured handlers.
+`effects.json` lists callable parameters separately from direct requirements.
+Use one qualified import per item when writing `use provider::inspect as go;`.
+The checked driver constructs metadata from the source on every invocation.
+Treat raw `--dep` files passed to the development printer as trusted source.

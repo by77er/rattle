@@ -1,0 +1,32 @@
+// SPDX-License-Identifier: Apache-2.0
+effect Clock {
+    fn now() -> u8;
+}
+effect Log {
+    fn event();
+}
+#[derive(Clone, Copy)]
+struct Fixed;
+handler Clock for Fixed {
+    fn now() -> u8 { 42 }
+}
+handler Log for Fixed {
+    fn event() {}
+}
+
+fn read() -> u8 {
+    perform Clock.now()
+}
+fn traced<F: Fn() -> u8>(action: &F) -> u8
+    requires { F-Fn.pre action.now tt }
+{
+    perform Log.event();
+    action()
+}
+fn run() -> u8 {
+    handle { traced(&read) } with { Log => Fixed }
+}
+fn main() -> u8 {
+    let answer = handle { run() } with { Clock => Fixed };
+    if answer == 42 { 0 } else { 1 }
+}

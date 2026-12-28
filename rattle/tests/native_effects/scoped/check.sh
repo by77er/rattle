@@ -7,7 +7,7 @@ out=$(mktemp -d)
 trap 'rm -rf -- "$out"' EXIT
 check=(python3 -B compiler/cli/scoped/check.py --core)
 python3 -B compiler/cli/scoped/test_lower.py
-for test in clock instances; do
+for test in clock instances higher; do
     "${check[@]}" app="$dir/$test.rt" -o "$out/$test"
 done
 pair=(provider="$dir/provider.rt" app="$dir/client.rt")

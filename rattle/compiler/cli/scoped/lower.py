@@ -117,6 +117,7 @@ class Site:
     target: str
     env: dict[str, Binding]
     operation: str = ''
+    callback_end: int | None = None
 
 
 @dataclass
@@ -140,6 +141,8 @@ class Program:
         self.external = {}
         self.instances = {}
         self.counter = 0
+        self.callables = {}
+        self.tails = {}
         self.aliases = {}
         self.dependencies = set()
         if not NAME.fullmatch(crate):
@@ -164,6 +167,10 @@ class Program:
                 if not NAME.fullmatch(instance):
                     raise Diagnostic('invalid imported instance')
                 self.instances[prefix + instance] = imported(typ)
+            for name, tail in summary.get('callbacks',{}).items():
+                self.tails[prefix+name] = tail
+            for name, arglist in summary.get('callables',{}).items():
+                self.callables[prefix+name] = arglist
             for name, row in summary['rows'].items():
                 if not NAME.fullmatch(name) or any(type(m) is not bool for m in row.values()):
                     raise Diagnostic('invalid function row')
@@ -188,6 +195,61 @@ class Program:
             raise Diagnostic(f'overlapping elaboration at {a}')
         self.edits[a] = (b, text)
 
+    def record_signature(self,name,nodes,i,p,b):
+        # Functions used as callback arguments can be eta expanded without
+        # inventing types if their parameters are simple named values.
+        parameters = nodes[p].kids
+        args = []
+        start = 0
+        for j in range(len(parameters)+1):
+            if j != len(parameters) and word(parameters,j) != ',':
+                continue
+            if start < j:
+                args.append(parameters[start:j])
+            start = j+1
+        generics = {}
+        for j in range(i+2,p):
+            if word(nodes,j) in ('Fn','FnOnce','FnMut') and word(nodes,j-1) == ':':
+                generics[word(nodes,j-2)] = word(nodes,j)
+        tails = {}
+        types = []
+        for position,arg in enumerate(args):
+            if word(arg,1) != ':' or len(arg) < 3:
+                return
+            if arg[-1].text in generics:
+                tails[str(position)] = generics[arg[-1].text]
+            types.append(self.source[arg[2].start:arg[-1].end])
+        if tails:
+            self.tails[name] = tails
+        if p == i+2:
+            self.callables[name] = types
+
+    def callback_sites(self,f,name,args,env):
+        # Capture the current lexical interpretation in a closure. The regular
+        # Fn/FnMut/FnOnce contract still checks multiplicity and the precondition.
+        tails = self.tails.get(name,{})
+        if not tails:
+            return
+        pos = start = 0
+        for j in range(len(args)+1):
+            if j != len(args) and word(args,j) != ',':
+                continue
+            k = start
+            start = j+1
+            pos += 1
+            if str(pos-1) not in tails:
+                continue
+            if word(args,k) == '&':
+                k += 1
+                if word(args,k) == 'mut':
+                    k += 1
+            if k >= j or not NAME.fullmatch(word(args,k)):
+                continue
+            target,end = path(args,k)
+            target = self.aliases.get(target,target)
+            if end == j and target in self.callables:
+                f.sites.append(Site(args[k],args[k],target,env,callback_end=args[end-1].end))
+
     def headers(self):
         nodes = self.nodes
         i = 0
@@ -211,6 +273,7 @@ class Program:
                 p,b = signature(nodes,i)
                 if name in self.functions:
                     self.fail(nodes[i], f'duplicate function {name}')
+                self.record_signature(name,nodes,i,p,b)
                 self.functions[name] = Function(name,nodes[p],nodes[b],
                     nodes[p-1].start if p != i+2 else None)
                 i = b
@@ -327,6 +390,7 @@ class Program:
                 if name in self.functions or name in self.external:
                     if word(nodes,j) == '(':
                         f.sites.append(Site(n,nodes[j],name,env))
+                        self.callback_sites(f,name,nodes[j].kids,env)
                     elif word(nodes,j) == '::':
                         self.fail(n,'explicit generic arguments on scoped calls are unsupported')
             if n.kids:
@@ -370,6 +434,8 @@ class Program:
         return dict(format='rattle-scoped-1', crate=self.crate,
                     instances={n:v for n,v in self.instances.items() if '::' not in n},
                     effects={n:v for n,v in self.effects.items() if '::' not in n},
+                    callbacks={n:v for n,v in self.tails.items() if n in self.functions},
+                    callables={n:v for n,v in self.callables.items() if n in self.functions},
                     rows={n:f.row for n,f in self.functions.items()},
                     requests=[dict(function=f.name,instance=s.target,operation=s.operation,
                                     offset=s.node.start) for f in self.functions.values()
@@ -411,7 +477,16 @@ class Program:
                     row = self.needs(site)
                     order = row if site.target in self.external else sorted(row)
                     refs = [bindings[k].var for k in order]
-                    edits[end] = (end,sep+', '.join(refs))
+                    if site.callback_end is None:
+                        edits[end] = (end,sep+', '.join(refs))
+                    else:
+                        parameters = self.callables[site.target]
+                        names = [f'rattle_scope_p{i}' for i in range(len(parameters))]
+                        params = ', '.join(f'{n}: {t}' for n,t in zip(names,parameters))
+                        actual = ', '.join(names + refs)
+                        target = self.source[site.node.start:site.callback_end]
+                        edits[site.node.start] = (site.callback_end,
+                            f'(|{params}| {{ {target}({actual}) }})')
         output = []
         pos = 0
         for start,(end,text) in sorted(edits.items()):
