@@ -36,7 +36,7 @@ class Node:
     kids: list[Node] = field(default_factory=list)
 
 
-def lex(source):
+def lex(source, *, emitted=False):
     root = Node('', 0, len(source))
     stack = [root]
     i = 0
@@ -60,7 +60,7 @@ def lex(source):
                 raise Diagnostic(f'unbalanced {token} at offset {begin}')
             stack.pop().end = i
             continue
-        if token == '"' or token.startswith('RattleScope') or token.startswith('rattle_scope_'):
+        if token == '"' or (not emitted and token.startswith(("RattleScope", "rattle_scope_"))):
             raise Diagnostic(f'invalid or reserved token {token} at offset {begin}')
         node = Node(token, begin, i)
         stack[-1].kids.append(node)
@@ -769,7 +769,10 @@ class Program:
                 raise Diagnostic('overlapping scopes')
             output.extend((self.source[pos:start],text))
             pos = end
-        return ''.join(output)+self.source[pos:]
+        code = ''.join(output)+self.source[pos:]
+        from receivers import validate
+        validate(self, code)
+        return code
 
 
 def validate_export(current, export):
@@ -807,7 +810,7 @@ def main():
         if args.summary:
             args.summary.write_text(json.dumps(program.summary(),indent=2,sort_keys=True)+'\n')
         args.output.write_text(code)
-    except (Diagnostic,OSError,KeyError) as error:
+    except (ValueError,OSError,KeyError) as error:
         sys.exit(f'error: {error}')
 
 

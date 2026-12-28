@@ -7,6 +7,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / 'compiler/cli/scoped'))
 from lower import Program
+import receivers
 from resolution import extract, validate
 
 SOURCE = """
@@ -91,8 +92,48 @@ fn call() -> (u8, u8) { apply(&first, &second) }
     assert mutated != original
     reject(program, project(folder, mutated), 'wrong callback', 'callback routes disagree')
 
+    # Both closures still call their intended functions and type check, but
+    # the second captures the first port. The request projection loses this.
+    captured = original.replace('second(rattle_scope_arg1)', 'second(rattle_scope_arg0)')
+    reject_capture(folder, program, original, captured, 'wrong closure environment')
+
+
+def reject_capture(folder, program, original, changed, label):
+    assert changed != original
+    validate(program, project(folder, changed), {}, {})
+    try:
+        receivers.validate(program, changed)
+    except ValueError as error:
+        if 'receiver mismatch' not in str(error):
+            raise
+        print('PASS rejected', label)
+        return
+    raise AssertionError(f'accepted {label}')
+
+
+def shadowing(folder):
+    program = Program("""
+effect Clock { fn now() -> u8; }
+#[derive(Clone, Copy)]
+struct Fixed { tick: u8 }
+handler Clock for Fixed { fn now() -> u8 { self.tick } }
+fn read() -> u8 { perform Clock.now() }
+fn call() -> u8 {
+    let a = Fixed { tick: 1 };
+    let b = Fixed { tick: 2 };
+    handle { handle { read() } with { Clock => &b } } with { Clock => &a }
+}
+""")
+    original = program.emit()
+    for before, after, label in [
+        ('read(rattle_scope_2)', 'read(rattle_scope_1)', 'shadowed receiver'),
+        ('rattle_scope_2 = &b', 'rattle_scope_2 = &a', 'wrong initializer'),
+    ]:
+        reject_capture(folder, program, original, original.replace(before, after), label)
+
 
 if __name__ == '__main__':
     with tempfile.TemporaryDirectory() as tmp:
         run(Path(tmp))
         callbacks(Path(tmp))
+        shadowing(Path(tmp))
