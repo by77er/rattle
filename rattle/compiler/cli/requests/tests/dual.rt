@@ -1,0 +1,18 @@
+// SPDX-License-Identifier: Apache-2.0
+trait Probe {
+    fn read(&self) -> u8;
+    fn mark(&self) -> u8;
+}
+
+struct Port;
+
+impl Probe for Port {
+    fn read(&self) -> u8 { 0 }
+    fn mark(&self) -> u8 { 0 }
+}
+
+fn main() -> u8 {
+    let port = &Port;
+    port.read();
+    port.mark()
+}
