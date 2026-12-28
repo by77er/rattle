@@ -1,0 +1,79 @@
+// SPDX-License-Identifier: Apache-2.0
+#![targets("x86_64-linux")]
+
+use async_core::budget::Budget;
+use rattle_async::yield_now;
+use rattle_async::context::detached;
+use std::future::Future;
+use std::task::{Context, Poll, Waker};
+
+ghost { from Rattle.async_core.specs.Budgets use Asked };
+
+// Keep the new budget private until the suspension completes.
+#[partial]
+#[unconfined]
+pub async fn reserve(left: &mut Budget) -> bool
+    ensures { Asked result left.old.left left.new.left }
+    canceled { left.new ≡ left.old }
+{
+    let (next, allowed) = (*left).ask();
+    yield_now().await;
+    *left = next;
+    allowed
+}
+
+// Commit both answers together, including a refusal that refills the budget.
+#[partial]
+#[unconfined]
+pub async fn prepare_two(left: &mut Budget) -> (bool, bool)
+    ensures { (n : ℕ) × Asked result.0 left.old.left n × Asked result.1 n left.new.left }
+    canceled { left.new ≡ left.old }
+{
+    let mut staged = *left;
+    let first = reserve(&mut staged).await;
+    let second = reserve(&mut staged).await;
+    *left = staged;
+    (first, second)
+}
+
+// Cancel on exhaustion of the poll allowance. Dropping the scoped future
+// must release its loan without publishing either staged change.
+#[partial]
+#[unconfined]
+pub fn drive(left: &mut Budget, polls: u8) -> Option<(bool, bool)>
+    ensures pending { result ≡ None → left.new ≡ left.old }
+    ensures ready {
+        (pair : Bool × Bool) → result ≡ Some pair
+        → (n : ℕ) × Asked pair.0 left.old.left n × Asked pair.1 n left.new.left
+    }
+{
+    let mut context = Context::from_waker(Waker::noop());
+    let mut pending = detached(prepare_two(left));
+    if polls == 0 { return None; }
+    if let Poll::Ready(pair) = Future::poll(&pin mut pending, &mut context) {
+        return Some(pair);
+    }
+    if polls >= 2 {
+        if let Poll::Ready(pair) = Future::poll(&pin mut pending, &mut context) {
+            return Some(pair);
+        }
+    }
+    if polls >= 3 {
+        if let Poll::Ready(pair) = Future::poll(&pin mut pending, &mut context) {
+            return Some(pair);
+        }
+    }
+    None
+}
+
+// A different policy for work already published. Cancellation can preserve a first step.
+#[partial]
+#[unconfined]
+pub async fn publish_each(left: &mut Budget) -> (bool, bool)
+    ensures { (n : ℕ) × Asked result.0 left.old.left n × Asked result.1 n left.new.left }
+    canceled { (left.new ≡ left.old) ⊎ ((a : Bool) × Asked a left.old.left left.new.left) }
+{
+    let first = reserve(left).await;
+    let second = reserve(left).await;
+    (first, second)
+}
