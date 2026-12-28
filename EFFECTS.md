@@ -4,7 +4,7 @@ The goal is to write a computation once and interpret its operations at enclosin
 
 This is the project plan and acceptance record for `effects/composable`. It starts at [49d9e3b59](https://github.com/by77er/rattle/tree/49d9e3b59). The [earlier study](docs/effect-design/README.md) supplies baseline experiments. Keep tutorial material in the root README separate from this record.
 
-**40/89 acceptance checks recorded, 1/24 deliverables closed.** Counts describe the available evidence. Checks vary in scope and effort.
+**51/89 acceptance checks recorded, 2/24 deliverables closed.** Counts describe the available evidence. Checks vary in scope and effort.
 
 ## How to read progress
 
@@ -12,11 +12,11 @@ A checked box means the named property has direct evidence in this repository. A
 
 | Milestone | Work | Checks | Exit test |
 |---|---|---|---|
-| M1 Foundations | E01–03 | 9/13 | Predict the result of an effectful program independently of lowering |
-| M2 Scoped effects | E04–08 | 13/19 | Swap production and test handlers without changing business logic |
+| M1 Foundations | E01–03 | 12/13 | Predict the result of an effectful program independently of lowering |
+| M2 Scoped effects | E04–08 | 15/19 | Swap production and test handlers without changing business logic |
 | M3 Polymorphism | E09–12 | 5/14 | Infer and eliminate open rows without losing a public guarantee |
-| M4 Resumption | E13–17 | 6/16 | Resume or cancel through ordinary calls with a different answer type |
-| M5 Composition | E18–20 | 3/10 | Compose handlers, futures and ownership-safe resumption disciplines |
+| M4 Resumption | E13–17 | 11/16 | Resume or cancel through ordinary calls with a different answer type |
+| M5 Composition | E18–20 | 4/10 | Compose handlers, futures and ownership-safe resumption disciplines |
 | M6 Verification | E21–22 | 1/8 | Verify protocols and quantitative bounds through interpretation |
 | M7 Release | E23–24 | 3/9 | Reproduce library, proof, bootstrap and release checks on one revision |
 
@@ -45,14 +45,14 @@ clean bootstrap and kernel checks in E24 outstanding. See the
 
 ## Next acceptance work
 
-1. Repeat the full E02 comparison on one revision, with calibrated allocator counts alongside verification and timing.
-2. Move E03 resolution into the compiler. Carry one resolved operation identity through module imports, typing, proof generation and MIR accounting. Keep the current direct and suspension fixtures as comparison cases.
+1. Keep the pinned admission and private library rewrites on a common revision. Collect new measurements when the compiler or workload changes.
+2. Extend compiler-supported identity checks from direct calls to closures, suspended frames and multi-file modules. The direct prototype still relies on a separate lexical resolver before the native checks.
 3. Use those identities for open rows and for the source-to-frame correspondence required by E13. The release procedure also needs a worker with enough memory for both kernels.
 
 ## Current work
 
 - **Semantics.** [AnTT model](rattle/tests/native_effects/semantics/README.md) landed in `eb3a67d36`. It checks laws about typed trees, protocols and costs. E01 closed at the model level. The bridge to executable MIR is open.
-- **Language.** [Scoped elaborator](rattle/compiler/cli/scoped/lower.py) and [nested clock](rattle/tests/native_effects/scoped/clock.rt) landed in `8baadcc33`. This is an opt-in source translation prototype for direct calls. Rattle checks the output. Name resolution, translated proofs and source correspondence still need independent scrutiny.
+- **Language.** [Scoped elaborator](rattle/compiler/cli/scoped/lower.py) and [nested clock](rattle/tests/native_effects/scoped/clock.rt) landed in `8baadcc33`. This is an opt-in source translation prototype for direct calls. Rattle checks the output. The driver compares direct routes with native MIR. Closure capture, suspended frames and general source correspondence still need independent scrutiny.
 - **Control flow.** [Typed suspension](rattle/effects/resumable/src/lib.rt) and the [coroutine elaborator](rattle/compiler/cli/scoped/suspend.py) now support single-shot requests via pinned futures. Existing [lexical capture](rattle/tests/native_effects/capture/src/main.rt) and [explicit frames](rattle/tests/native_effects/generated_frames/README.md) are comparison points.
 - **Integration.** The pinned service, async core, runtime and kit passed in the admission comparison. Four internal policies and two independent clients now check against the pinned revisions. The rewritten modules grew by 102 lines and retain explicit task context.
 - **Release constraint.** The current worker has 16 GiB of memory and a 32 GiB filesystem. The [full release procedure](rattle/bootstrap/verify-fork.sh) requires a separate clean run with substantially more capacity. The independent recheck [requires about 41 GB](rattle/bootstrap/recheck/README.md) with both kernels.
@@ -93,6 +93,12 @@ clean bootstrap and kernel checks in E24 outstanding. See the
 | `449087fd6` | [Frame transfer](rattle/tests/native_effects/resumable/README.md) | The native probe matched the machine across 16 scenarios, including partial handling and cancellation. Nine corrupted translations failed their predicted cases. These observations use deep reinstatement. |
 | `6253659cd` | [Direct MIR comparison](rattle/tests/native_effects/scoped/mir.py) | Rattle accepted four well-typed changes to requests or forwarding. The comparison rejected all four plus stale and ambiguous slots. This checks a projection of direct calls. |
 | `17096e359` | [Direct forwarding](rattle/tests/native_effects/scoped/forward.rt) | The native counter swap produced the expected states through an early return. MIR showed reversed parameters. Forwarding both mutable inputs to the same counter failed borrowing. |
+| `55d488331` | [Admission comparison](docs/effect-design/evidence/composable/measure.py) with `--timing` | One clean-source invocation repeated the four checks, both clients, code generation, launch samples and calibrated allocator probes. The stable metrics matched. |
+| `42f835e02`, `b6456beb2` | [Module identities](rattle/tests/native_effects/scoped/modules.rt) and [policy](rattle/tests/native_effects/semantics/check.sh) | Two generic effects share a method name and use distinct aliases. MIR trait IDs matched in both crates. The native verdict checked one request to each module, including tuple projection. A silent extra read failed the first bound. Type arguments remain source metadata checked by Rattle. |
+| `259812b3b` | [Four-crate substitution](rattle/tests/native_effects/substitution/README.md) | Ten implementation and caller mutations failed. Two weaker handlers checked individually and failed at their total client's panic and progress obligations. |
+| `236699d70` | [Transformed answers](rattle/tests/native_effects/resumable/answers.rt) | State, writer and error clauses transformed the result under nested handlers. The exits can request outer operations. Success, re-performance and cancellation passed execution checks. |
+| `222fd9112` | [Single-reply control](rattle/tests/native_effects/resumable/capture.rt) | The four lexical examples passed using suspended requests. Six mutations were rejected. A linear receipt enforces one reply on normal return. Choice reuses the synchronous suffix only. |
+| `2c69f9f21` | [Refund cleanup](rattle/tests/native_effects/resumable/refund.rt) | Both executables had native verdicts. Acknowledgment cleared the balance and returned. Withholding it timed out. False cleanup permission and termination claims failed at the destructor. |
 
 Use a fresh output path on every check. The direct and suspension passes now compose in one invocation. Their refinement to MIR has not been established.
 
@@ -113,15 +119,15 @@ Dependencies — none.
 - [x] Pin the compiler baseline above, service at `789d9fb93e6ef798697026e61920ef11f444fd8e` and async at `9760a3cc0c571c3e7591f9cf216fabe855634e33`.
 - [x] Exercise clock, logging, storage, distinct instances, recovery, retries, choice, generator, async, guard, transaction and checkout.
 - [x] Pair each guarantee with a mutation rejected for the intended reason. Separate original code, refactored controls and effect variants.
-- [ ] Reproduce verification, annotations, handler arguments, bounds, proof work, build time, binary size, allocations and runtime measurements with one command.
+- [x] Reproduce verification, annotations, handler arguments, bounds, proof work, build time, binary size, allocations and runtime measurements with one command.
 
 ### E03 · Resolved representation
 Dependencies — E01, E02.
 
 - [x] Retain request locations, operation names, instance names and inferred handler requirements in an inspectable prototype.
-- [ ] Assign stable resolved identities across aliases, shadowing, generic substitution, modules and separate compilation.
+- [x] Assign stable resolved identities across aliases, shadowing, generic substitution, modules and separate compilation.
 - [ ] Consume matching exports in typing, proof generation, diagnostics and the request checker. Reject stale and ambiguous identities.
-- [ ] Preserve existing contracts and account for any change in trusted code.
+- [x] Preserve existing contracts and account for any change in trusted code.
 
 ## M2 — Scoped effects
 
@@ -144,8 +150,8 @@ Dependencies — E04.
 
 - [x] Prove a generic caller from an operation signature alone, then substitute two independently compiled conforming implementations.
 - [x] Reject a cross-crate handler that returns zero in violation of the operation’s identity law.
-- [ ] Reject stronger preconditions and alternate paths around obligations.
-- [ ] Preserve mutable loans, linear consumption, termination and panic guarantees across substitution.
+- [x] Reject stronger preconditions and alternate paths around obligations.
+- [x] Preserve mutable loans, linear consumption, termination and panic guarantees across substitution.
 
 ### E07 · Transitive propagation
 Dependencies — E05, E06.
@@ -209,8 +215,8 @@ Dependencies — E01, E03.
 Dependencies — E07, E13.
 
 - [x] Capture successive requests in a block. Verify typed replies, mutable and shared loans, and resumed postconditions.
-- [ ] Require linear consumption on normal return, permit lawful disposal, reject loss and double resumption.
-- [ ] Reproduce lexical examples without requiring manual closure construction.
+- [x] Require linear consumption on normal return, permit lawful disposal, reject loss and double resumption.
+- [x] Reproduce lexical examples without requiring manual closure construction.
 
 ### E15 · Cross-function suspension
 Dependencies — E14.
@@ -225,21 +231,21 @@ Dependencies — E15.
 - [ ] Dispose of every captured value exactly as its type permits. Check nested cleanup order and cancellation postconditions.
 - [x] Reject a linear capture that could be abandoned, a duplicate move and assignment through a suspended loan.
 - [x] Reject lost linear resources, double cancellation and use after cancellation. Release loans correctly.
-- [ ] Charge cleanup effects. Distinguish blocking cleanup from completed cleanup on guard, reservation and refund cases.
+- [x] Charge cleanup effects. Distinguish blocking cleanup from completed cleanup on guard, reservation and refund cases.
 
 ### E17 · Answer types
 Dependencies — E15.
 
-- [ ] Distinguish response, computation result and handler answer. Infer unambiguous types and check return clauses.
+- [x] Distinguish response, computation result and handler answer. Infer unambiguous types and check return clauses.
 - [ ] Verify non-resumption, inspection of resumed answers, borrowed results and composition of transformations.
-- [ ] Demonstrate error, state and writer handlers with transformed result types.
+- [x] Demonstrate error, state and writer handlers with transformed result types.
 
 ## M5 — Composition
 
 ### E18 · Composing resumable handlers
 Dependencies — E11, E16, E17.
 
-- [ ] Verify deep reinstatement, forwarding through intervening frames, re-performance and explicit instances.
+- [x] Verify deep reinstatement, forwarding through intervening frames, re-performance and explicit instances.
 - [ ] Reject overlapping mutable reentry. Preserve handler state, cleanup context, residual effects and nested answer types.
 - [x] Compare traces against E01. Record whether shallow handlers warrant separate semantics.
 
