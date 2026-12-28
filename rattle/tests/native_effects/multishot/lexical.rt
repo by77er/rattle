@@ -21,3 +21,20 @@ fn lexical(slot: &mut u8, count: &mut u8) -> (u8, u8) {
         before
     }
 }
+
+struct Release<'a> { count: &'a mut u8 }
+
+impl Drop for Release<'_> {
+    fn drop(&mut self) effects {} {
+        if *self.count < 255 { *self.count += 1; }
+    }
+}
+
+fn main() -> u8 {
+    let mut slot = 7;
+    let mut count = 0;
+    match lexical(&mut slot, &mut count) {
+        (7, 40) if slot == 2 && count == 2 => 0,
+        _ => 1,
+    }
+}

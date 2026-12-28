@@ -46,7 +46,7 @@ PROOF_ERRORS = {
 
 
 def negatives(app, original, selected):
-    from infer import infer
+    from replay import infer
     for name, edits in MIR.items():
         try:
             infer(change(original, edits), app.mir)

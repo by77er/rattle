@@ -26,10 +26,26 @@ The first call observes the initial log entry and leaves 40. The second
 observes 40 and leaves 2. The final log keeps that change. The contract
 on `logged` proves this relation for every initial entry.
 
-The `infer` marker belongs to this test driver. The driver replaces it
-with `shared` or `sequential` before the ordinary macro expands.
-`infer.py` first asks Rattle to type-check every inferred site as two
-sequential calls. This rejects a continuation that moves a captured
+## Enabling inference
+
+From `rattle/`, choose a fresh output directory and run the scoped driver.
+
+```sh
+python3 -B compiler/cli/scoped/check.py --core --suspend --infer-branches \
+    app=tests/native_effects/multishot/main.rt -o /tmp/checked-choice
+cat /tmp/checked-choice/app/branches.json
+```
+
+Add `--native` for an unconditional executable verdict. In the application,
+import `use resumable::branches;` or use the qualified macro path. The
+driver recognizes `branches! { infer let ... }` in flat crates without
+local macros. Keep inferred sites outside arguments of other macros.
+Explicit `shared` and `sequential` markers remain available.
+
+The driver's `replay.py` replaces `infer` with `shared` or `sequential`
+before the ordinary macro expands. It first asks Rattle to type-check
+every inferred site as two sequential calls. This rejects a continuation
+that moves a captured
 ticket. It then tries shared access at each site in turn. Only Rattle's
 specific diagnostic that a closure mutates its captures permits keeping
 sequential access. Other failures stop inference.
@@ -39,6 +55,13 @@ includes captures of other closures, handler references introduced by
 lowering and the loans of ordinary locals. The final program must pass
 the theorem, typing and suspension route checks. Selecting an invocation
 mode supplies no proof of a continuation's preconditions.
+
+Each crate with inferred sites receives `branches.json` with source
+offsets, lines and selected modes. Its `effects.json` remains tied to the
+authored source. A later `--dep` check rejects a changed marker even when
+the replacement would produce identical lowered code. The compiler
+publishes the selected source and report only after checking the entire
+bundle.
 
 ## What the checks establish
 
@@ -52,15 +75,15 @@ mode supplies no proof of a continuation's preconditions.
 
 The `Release` destructor increments a counter up to 255. Starting at zero,
 `sequence` proves two completed releases. A dropped cleanup or a false
-second-call assumption fails verification. The executable compares the
-same transitions with the existing lexical `handle!` control. The
+second-call assumption fails verification. A separate lexical `handle!`
+control checks the same observed transitions. The
 suspending example checks its issued, state and cleanup values by
 execution. It uses one pinned future and starts the repeated work only
 after that future receives the pair of alternatives.
 
 ## Limits
 
-The supported schedule has two ordered calls. The test driver rejects
+The supported schedule has two ordered calls. The scoped driver rejects
 `independent let`. The `Cell` example explains why an `Fn` bound alone
 cannot justify isolated state or parallel evaluation. A second suspension
 inside the captured suffix is rejected. No caller stack or pending future

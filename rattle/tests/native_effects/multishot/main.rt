@@ -131,12 +131,6 @@ fn main() -> u8 {
         (7, 40) if slot == 2 && count == 2 => (),
         _ => return 2,
     }
-    slot = 7;
-    count = 0;
-    match lexical(&mut slot, &mut count) {
-        (7, 40) if slot == 2 && count == 2 => (),
-        _ => return 6,
-    }
     let mut log = Log { written: 7 };
     match logged(&mut log) {
         (7, 40) if log.written == 2 => (),
