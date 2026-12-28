@@ -1,0 +1,193 @@
+-- SPDX-License-Identifier: Apache-2.0
+from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌
+from effects.Trees use Tree, done, ask
+from std.List use List, [], ◌∷◌
+from std.Path use refl, fun_ext, ◌≡◌
+
+-- G names a saved resource and its particular destructor. Different
+-- activations may save different values even at the same call site.
+mod _ {I : Type 0} (R D : I → Type 0) (G : Type 0) where
+  abbrev pub Env : Type 0
+  Env = (i : I) → D i
+
+  abbrev pub Op : Type 0
+  Op = (i : I) × D i
+
+  abbrev pub Reply : Op → Type 0
+  Reply op = R op.0
+
+  pub data Expr : Type 0 → Type 1 where
+    value : {A : Type 0} → A → Expr A
+    perform : (i : I) → Expr (R i)
+    scope : {A : Type 0} → (Env → Env) → Expr A → Expr A
+    frame : {A B : Type 0} → G → Expr B → (B → Expr A) → Expr A
+
+  -- The ordinary operation tree carries a saved stack at each suspension.
+  -- Returning normally transfers control and the resource to the caller.
+  abbrev pub Code : Type 0 → Type 0
+  Code A = Tree (Op × List G) (λ request. Reply request.0) A
+
+  abbrev pub lower : {A B : Type 0} → Expr B → Env → List G → (B → Code A) → Code A
+  lower (value x) env saved k = k x
+  lower (perform i) env saved k = ask ((i, env i), saved) k
+  lower (scope install body) env saved k = lower body (install env) saved k
+  lower (frame g body next) env saved k =
+      lower body env (g ∷ saved) λ x. lower (next x) env saved k
+
+  mod _ {S : Type 0} (fee : Op → ℕ) (drop : G → S → S × ℕ) where
+    -- The state can include the heap, outstanding loans and a trace.
+    -- Each destructor observes the state left by the inner destructor.
+    abbrev pub unwind : List G → S → ℕ → S × ℕ
+    unwind [] s n = (s, n)
+    unwind (g ∷ gs) s n = unwind gs (drop g s).0 (n + (drop g s).1)
+
+    mod _ (pre : Op → S → Type 0) (post : (op : Op) → S → Reply op → S → Type 0)
+        (owns : G → S → Type 0) (released : G → S → S → Type 0)
+        (cap : ℕ) where
+      -- Source obligations are expressed in terms of the two exits of
+      -- the current expression. There is no explicit stack at this level.
+      abbrev pub source : {B : Type 0} → Expr B → Env → (B → S → ℕ → Type 0)
+          → (S → ℕ → Type 0) → S → ℕ → Type 0
+      source (value x) env ok cancel s n = ok x s n
+      source (scope install body) env ok cancel s n = source body (install env) ok cancel s n
+      source (frame g body next) env ok cancel s n =
+          source body env (λ x. source (next x) env ok cancel)
+            (λ t m. owns g t × (released g t (drop g t).0 × cancel (drop g t).0 (m + (drop g t).1))) s n
+      source (perform i) env ok cancel s n =
+          let op : Op = (i, env i) in
+          let m = n + fee op in
+          pre op s × (m ≤ cap × (cancel s m ×
+            ((r : R i) (t : S) → post op s r t → ok r t m)))
+
+      mod _ {A : Type 0} (result : A → S → ℕ → Type 0) (canceled : S → ℕ → Type 0) where
+        abbrev pub ready : List G → S → ℕ → Type 0
+        ready [] s n = n ≤ cap × canceled s n
+        ready (g ∷ gs) s n =
+            owns g s × (released g s (drop g s).0 × ready gs (drop g s).0 (n + (drop g s).1))
+
+        abbrev pub target : Code A → S → ℕ → Type 0
+        target (done a) s n = n ≤ cap × result a s n
+        target (ask (op, saved) k) s n =
+            let m = n + fee op in
+            pre op s × (m ≤ cap × (ready saved s m ×
+              ((r : Reply op) (t : S) → post op s r t → target (k r) t m)))
+
+        -- Equality for arbitrary enclosing callers and cancellation stacks.
+        -- In particular no additional ownership obligation is introduced.
+        pub exact : {B : Type 0} (x : Expr B) (env : Env) (saved : List G)
+            (k : B → Code A) →
+            target (lower x env saved k) ≡ source x env (λ b. target (k b)) (ready saved)
+        exact (value x) env saved k = refl
+        exact (perform i) env saved k = refl
+        exact (scope install body) env saved k = exact body (install env) saved k
+        exact (frame g body next) env saved k =
+            rw (exact body env (g ∷ saved) (λ b. lower (next b) env saved k),
+                fun_ext (λ b. exact (next b) env saved k)) refl
+
+        -- A suspended request has already been paid for. Repeated polling
+        -- preserves that exact request, continuation, state and balance.
+        pub data Phase : Type 0 where
+          running : Code A → Phase
+          parked : (op : Op) → List G → (Reply op → Code A) → Phase
+          dropping : List G → Phase
+
+        pub data Step : Phase → S → ℕ → Phase → S → ℕ → Type 0 where
+          issue : (op : Op) (gs : List G) (k : Reply op → Code A) (s : S) (n : ℕ) →
+              Step (running (ask (op, gs) k)) s n (parked op gs k) s (n + fee op)
+          wait : (op : Op) (gs : List G) (k : Reply op → Code A) (s : S) (n : ℕ) →
+              Step (parked op gs k) s n (parked op gs k) s n
+          resume : (op : Op) (gs : List G) (k : Reply op → Code A) (s : S) (n : ℕ)
+              (r : Reply op) (t : S) → post op s r t →
+              Step (parked op gs k) s n (running (k r)) t n
+          cancel : (op : Op) (gs : List G) (k : Reply op → Code A) (s : S) (n : ℕ) →
+              Step (parked op gs k) s n (dropping gs) s n
+          release : (g : G) (gs : List G) (s : S) (n : ℕ) →
+              Step (dropping (g ∷ gs)) s n (dropping gs) (drop g s).0 (n + (drop g s).1)
+
+        abbrev pub safe : Phase → S → ℕ → Type 0
+        safe (running code) s n = target code s n
+        safe (parked op gs k) s n = pre op s × (n ≤ cap × (ready gs s n ×
+            ((r : Reply op) (t : S) → post op s r t → target (k r) t n)))
+        safe (dropping gs) s n = ready gs s n
+
+        pub preserve : {p q : Phase} {s t : S} {n m : ℕ} →
+            Step p s n q t m → safe p s n → safe q t m
+        preserve (issue op gs k s n) h = h
+        preserve (wait op gs k s n) h = h
+        preserve (resume op gs k s n r t ok) h = h.1.1.1 r t ok
+        preserve (cancel op gs k s n) h = h.1.1.0
+        preserve (release g gs s n) h = h.1.1
+
+        pub data Steps : Phase → S → ℕ → Phase → S → ℕ → Type 0 where
+          stop : (p : Phase) (s : S) (n : ℕ) → Steps p s n p s n
+          more : {p q u : Phase} {s t w : S} {n m l : ℕ} →
+              Step p s n q t m → Steps q t m u w l → Steps p s n u w l
+
+        pub many : {p q : Phase} {s t : S} {n m : ℕ} →
+            Steps p s n q t m → safe p s n → safe q t m
+        many (stop p s n) h = h
+        many (more step rest) h = many rest (preserve step h)
+
+        -- Cleanup is finite and consumes each frame once. Its result and
+        -- total price are determined by the saved stack, even when one
+        -- destructor's charge depends on a previous destructor's work.
+        pub drain : (gs : List G) (s : S) (n : ℕ) →
+            Steps (dropping gs) s n (dropping []) (unwind gs s n).0 (unwind gs s n).1
+        drain [] s n = stop (dropping []) s n
+        drain (g ∷ gs) s n =
+            more (release g gs s n) (drain gs (drop g s).0 (n + (drop g s).1))
+
+        pub cancel_all : (op : Op) (gs : List G) (k : Reply op → Code A) (s : S) (n : ℕ)
+            → safe (parked op gs k) s n
+            → (unwind gs s n).1 ≤ cap × canceled (unwind gs s n).0 (unwind gs s n).1
+        cancel_all op gs k s n =
+            many (more (cancel op gs k s n) (drain gs s n))
+
+        pub within : (p : Phase) (s : S) (n : ℕ) → safe p s n → n ≤ cap
+        within (running (done a)) s n h = h.0
+        within (running (ask (op, gs) k)) s n h = omega (h.1.0)
+        within (parked op gs k) s n h = h.1.0
+        within (dropping gs) s n h = refund gs s n h
+          where
+            refund : (saved : List G) (t : S) (m : ℕ) → ready saved t m → m ≤ cap
+            refund [] t m ok = ok.0
+            refund (g ∷ rest) t m ok = omega (refund rest (drop g t).0 (m + (drop g t).1) ok.1.1)
+
+        abbrev pub checked : Expr A → Env → S → Type 0
+        checked x env s = source x env
+            (λ a t n. n ≤ cap × result a t n) (λ t n. n ≤ cap × canceled t n) s 0
+
+        pub verified : (x : Expr A) (env : Env) (s : S) → checked x env s
+            → (p : Phase) (t : S) (m : ℕ) → Steps (running (lower x env [] done)) s 0 p t m
+            → m ≤ cap × safe p t m
+        verified x env s h p t m path =
+            let live = many path (rw (exact x env [] done) h) in
+            (within p t m live, live)
+
+-- A request costs one. Two saved guards own the top of a stack in turn.
+-- Each destructor consumes its own depth and charges that many units.
+abbrev pub NatFamily : ℕ → Type 0
+NatFamily _ = ℕ
+
+abbrev pub sample : Expr NatFamily NatFamily ℕ ℕ
+sample = frame 0 (frame 1 (scope (λ _ _. 7) (perform 0)) value) value
+
+pub nested : checked NatFamily NatFamily ℕ {S = ℕ}
+    (λ _. 1) (λ g s. (g, s))
+    (λ op s. op.1 ≡ 7 × s ≡ 2)
+    (λ _ _ r t. r ≡ 42 × t ≡ 2)
+    (λ g s. s ≡ g + 1) (λ g _ t. t ≡ g) 4
+    (λ a s n. a ≡ 42 × (s ≡ 2 × n ≡ 1))
+    (λ s n. s ≡ 0 × n ≡ 4)
+    sample (λ _. 3) 2
+nested = ((refl, refl), (omega,
+          ((refl, (refl, (refl, (refl, (omega, (refl, refl)))))),
+          λ r t h. (omega, (h.0, (h.1, refl))))))
+
+-- After the inner call returns, the next request uses the outer
+-- dictionary and carries only the surviving outer guard.
+pub restored : lower NatFamily NatFamily ℕ {A = ℕ}
+    (frame 0 (frame 1 (scope (λ _ _. 7) (perform 0)) (λ r. perform r)) value)
+    (λ _. 3) [] done ≡
+    ask ((0, 7), 1 ∷ 0 ∷ []) (λ r. ask ((r, 3), 0 ∷ []) done)
+restored = refl

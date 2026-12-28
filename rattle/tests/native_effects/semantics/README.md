@@ -392,3 +392,38 @@ result for the complete plan. Keep using `cost` and `exits` for the
 conservative summary with an arbitrary caller. The proof covers every
 run of the supplied plan. It does not infer which conditions on data
 in Rattle are satisfiable.
+
+### Suspending a caller
+
+Suppose a request costs one unit and two callers have saved resources.
+Canceling must release the inner resource before the outer one. If each
+release costs the current stack depth, cancellation needs 1 + 2 + 1
+units. An immediate reply needs just one. The `nested` proof in
+[Suspension.antt](src/Suspension.antt) checks both exits. The `restored`
+example issues a second request after the inner call returns. It sees the
+outer dictionary and only the outer guard.
+
+The source describes a call using its result type, its normal continuation
+and a guard for cancellation. Lowering puts a concrete dictionary entry
+and a stack of guards on each node of the existing operation tree. The
+`exact` theorem equates source and target obligations for every typed
+caller and saved stack. A reply has the type of the requested operation.
+Its continuation must work for every reply and state satisfying the
+operation's postcondition.
+
+The machine charges a request when it parks. Waiting again leaves the
+charge unchanged. A reply consumes the pending request and enters its
+continuation. Cancellation discards that continuation and unwinds the
+stack. Before each release, the ownership predicate must hold in the
+state left by the preceding release. Each destructor has its own state
+transition, cost and release guarantee. The `verified` theorem preserves
+these obligations and the budget through every finite execution prefix.
+From any reachable suspension `cancel_all` establishes the cancellation
+postcondition and the bound after cleanup.
+
+This model covers finite, one-shot computations. It takes operation
+contracts, ownership predicates and terminating destructor transitions
+as parameters. A source proof must establish the obligations, including
+the release guarantees. Relating those parameters to specific Rattle
+loans, generated future layouts and machine code remains a separate
+proof obligation. The waiting rule permits indefinite delay.
