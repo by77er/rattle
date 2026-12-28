@@ -4,25 +4,28 @@ The goal is to write a computation once and interpret its operations at enclosin
 
 This is the project plan and acceptance record for `effects/composable`. It starts at [49d9e3b59](https://github.com/by77er/rattle/tree/49d9e3b59). The [earlier study](docs/effect-design/README.md) supplies baseline experiments. Keep tutorial material in the root README separate from this record.
 
+**37/89 acceptance checks recorded, 1/24 deliverables closed.** Counts describe the available evidence. Checks vary in scope and effort.
+
 ## How to read progress
 
 A checked box means the named property has direct evidence in this repository. A passing example establishes only that example. A theorem about a model applies to compiled programs only after a correspondence proof. Each deliverable closes when **all** its checks and its dependencies close. On each change, update the affected boxes, link the evidence and record remaining limitations. Reopen checks on regression. Use `git log --oneline -- EFFECTS.md` for the history.
 
-| Milestone | Work | Exit test |
-|---|---|---|
-| M1 Foundations | E01–03 | Predict the result of an effectful program independently of lowering |
-| M2 Scoped effects | E04–08 | Swap production and test handlers without changing business logic |
-| M3 Polymorphism | E09–12 | Infer and eliminate open rows without losing a public guarantee |
-| M4 Resumption | E13–17 | Resume or cancel through ordinary calls with a different answer type |
-| M5 Composition | E18–20 | Compose handlers, futures and ownership-safe resumption disciplines |
-| M6 Verification | E21–22 | Verify protocols and quantitative bounds through interpretation |
-| M7 Release | E23–24 | Reproduce library, proof, bootstrap and release checks on one revision |
+| Milestone | Work | Checks | Exit test |
+|---|---|---|---|
+| M1 Foundations | E01–03 | 8/13 | Predict the result of an effectful program independently of lowering |
+| M2 Scoped effects | E04–08 | 12/19 | Swap production and test handlers without changing business logic |
+| M3 Polymorphism | E09–12 | 5/14 | Infer and eliminate open rows without losing a public guarantee |
+| M4 Resumption | E13–17 | 6/16 | Resume or cancel through ordinary calls with a different answer type |
+| M5 Composition | E18–20 | 2/10 | Compose handlers, futures and ownership-safe resumption disciplines |
+| M6 Verification | E21–22 | 1/8 | Verify protocols and quantitative bounds through interpretation |
+| M7 Release | E23–24 | 3/9 | Reproduce library, proof, bootstrap and release checks on one revision |
 
 ## Reproducing progress
 
 From `rattle/`, run `python3 tests/native_effects/progress.py` for the live
 checklist totals and open dependencies. The script reads this file and
-validates local links. It counts recorded evidence without rerunning proofs.
+validates local links. After changing boxes, run the same command with
+`--update` to refresh the totals before committing. It counts recorded evidence without rerunning proofs.
 
 For the in-tree regression suites, use the [workflow](.github/workflows/rattle.yml)
 build steps and run the following with a fresh output path outside the tree.
