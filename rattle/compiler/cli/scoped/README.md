@@ -85,3 +85,23 @@ library and rejects conflicting crate names.
 `--native` asks for a linked executable and rejects conditional verdicts.
 `--policy` additionally checks request costs. It always requires a native
 verdict. Neither option proves the Python translation correct.
+
+## Which annotations can go away?
+
+Consider [identity](../../../tests/native_effects/scoped/annotations.rt).
+Its empty permission ceiling lets a caller prove panic freedom. Change the
+caller to promise termination too and the call leaves a progress goal.
+A computation can loop forever without performing any operation.
+
+| Information available | What follows | What still needs evidence |
+|---|---|---|
+| Direct requests and calls | Which handlers to pass and how to borrow them | Contracts on each implementation |
+| A named callback | Which handlers its closure captures | The middleware's callable bound and permission ceiling |
+| An empty primitive ceiling | Panic exclusion | Progress and the returned value |
+| Permission to write | An upper bound on permitted writes | Whether the implementation needs unconfined access |
+| An operation signature | The response type | Domain invariants and request counts |
+
+The empty body of `permitted` illustrates the fourth row. Its contract allows a
+write and a confined caller can still use it. Adding `#[unconfined]` makes
+that same call fail. Inferring the attribute from the permission would
+therefore break an existing client. The scoped suite checks both versions.

@@ -7,7 +7,7 @@ out=$(mktemp -d)
 trap 'rm -rf -- "$out"' EXIT
 check=(python3 -B compiler/cli/scoped/check.py --core)
 python3 -B compiler/cli/scoped/test_lower.py
-for test in clock instances higher; do
+for test in clock instances higher annotations; do
     "${check[@]}" app="$dir/$test.rt" -o "$out/$test"
 done
 pair=(provider="$dir/provider.rt" app="$dir/client.rt")
@@ -24,6 +24,12 @@ reject() {
     fi
     echo "Rejected $name at $reason"
 }
+sed 's/never_panics/total/' "$dir/annotations.rt" >"$out/total.rt"
+reject total 'goal identity-ends,' app="$out/total.rt"
+sed 's/effects {}/effects { panics }/' "$dir/annotations.rt" >"$out/panic.rt"
+reject panic 'goal identity-allowed,' app="$out/panic.rt"
+sed '/^pub fn permitted/i #[unconfined]' "$dir/annotations.rt" >"$out/io.rt"
+reject io 'which may do any IO' app="$out/io.rt"
 sed 's/let source/let mut source/;s/\&mut destination }/\&mut source }/' "$dir/instances.rt" >"$out/alias.rt"
 reject alias 'mutably borrowed while it is already borrowed' app="$out/alias.rt"
 sed 's/{ value }/{ 0 }/' "$dir/client.rt" >"$out/bad.rt"

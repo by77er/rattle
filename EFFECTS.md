@@ -38,7 +38,9 @@ A checked box means the named property has direct evidence in this repository. A
 | `1c7e6404b` | [Resumable tests](rattle/tests/native_effects/resumable/check.sh) | Four executable verdicts plus negative tests including wrong replies, overlapping loans, linear capture and false cancellation contracts. |
 | `abb62df3c` | [Middleware](rattle/tests/native_effects/scoped/higher.rt) | Theorem, typing and fast execution passed with local Log and a forwarded Clock. Closure creation fixes the captured handler. |
 | `cdd33d19b` | [Library measurements](docs/effect-design/evidence/composable/README.md) | Four unchanged crates and two clients passed theorem and typing. Forwarded gate arguments and bounds fell from two each to zero. Authored lines rose from 50 to 52. |
-| Mixed backend | [Native command](rattle/compiler/cli/scoped/README.md#a-direct-handler-across-a-suspension) | The clock borrow remains live across input suspension. The unconditional executable verdict passed and the binary exited zero. |
+| `15da9184a` | [Native command](rattle/compiler/cli/scoped/README.md#a-direct-handler-across-a-suspension) | The clock borrow remains live across input suspension. The unconditional executable verdict passed and the binary exited zero. |
+| `736d12947` | `bash tests/native_effects/semantics/check.sh --native` | A computed cross-crate Tap bound passed native verification. Adding a second request failed against the original cap. |
+| E12 | [Annotation matrix](rattle/compiler/cli/scoped/README.md#which-annotations-can-go-away) | The confined caller and panic proof passed. Mutations failed at the I/O, panic and termination obligations respectively. |
 
 Use a fresh output path on every check. The direct and suspension passes now compose in one invocation. Their refinement to MIR has not been established.
 
@@ -137,8 +139,8 @@ Dependencies — E08, E10.
 ### E12 · Annotation economy
 Dependencies — E09, E10, E11.
 
-- [ ] Record implications for forwarding, generic bounds, callback permissions, panic, confinement, termination and domain guarantees.
-- [ ] Check that a silent function allowed to write retains its confinement. Verify panic exclusion without inferring termination from silence.
+- [x] Record implications for forwarding, generic bounds, callback permissions, panic, confinement, termination and domain guarantees.
+- [x] Check that a silent function allowed to write retains its confinement. Verify panic exclusion without inferring termination from silence.
 - [ ] Remove redundant annotations only after checking independent clients. Preserve explicit public ceilings and explain failures.
 - [ ] Measure changes on both libraries, including displaced annotations and helper code.
 

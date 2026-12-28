@@ -1,0 +1,29 @@
+// SPDX-License-Identifier: Apache-2.0
+// Silence discharges the panic obligation. It cannot establish progress.
+pub fn identity(value: u8) -> u8
+    effects {}
+    ensures { result ≡ value }
+{
+    value
+}
+
+#[never_panics]
+pub fn consumer(value: u8) -> u8
+    ensures { result ≡ value }
+{
+    identity(value)
+}
+
+// A permissive upper bound is compatible with a confined implementation.
+pub fn permitted()
+    effects { call_on "write" 2 }
+{}
+
+pub fn confined() {
+    permitted();
+}
+
+fn main() -> u8 {
+    confined();
+    if consumer(42) == 42 { 0 } else { 1 }
+}
