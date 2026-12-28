@@ -1,0 +1,195 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! One dispatch shape for owned, exclusive, and shared calls.
+//! Pairing rows combines their permissions while retaining both postconditions.
+
+use crate::forward::Cancel;
+
+pub trait Invoke<level m, A> {
+    type Output;
+    ghost accepts: { Self → A → Type m };
+    ghost returns: { Self → A → Self-Output → Type m };
+
+    fn invoke(self, arg: A) -> Self::Output
+        requires { accepts self arg }
+        ensures { returns self arg result };
+}
+
+pub fn run<level m, A, F: Invoke<m, A>>(task: F, arg: A) -> F::Output
+    requires { F-Invoke.accepts task arg }
+    ensures { F-Invoke.returns task arg result }
+    effects { λ this-call task arg. F-Invoke.invoke-allows this-call task arg }
+{
+    task.invoke(arg)
+}
+
+pub struct Once<F> {
+    task: F,
+}
+
+pub fn once<F>(task: F) -> Once<F>
+    ensures { result.task ≡ task }
+{
+    Once { task }
+}
+
+impl<level m, A, B, F: FnOnce<m, (A,), Output = B>> Invoke<m, A> for Once<F> {
+    type Output = B;
+    ghost accepts = { λ it. F-FnOnce.pre it.task };
+    ghost returns = { λ it. F-FnOnce.post it.task };
+
+    fn invoke(self, arg: A) -> Self::Output
+        effects { λ this-call self arg. F-FnOnce.call_once-allows this-call self.task arg }
+    {
+        let Once { task } = self;
+        task(arg)
+    }
+}
+
+// Separate simultaneous exclusive calls require disjoint loans. Reborrow
+// the original callback after run returns for a sequential call.
+pub struct Exclusive<'a, F> {
+    task: &'a mut F,
+}
+
+pub fn exclusive<F>(task: &mut F) -> Exclusive<'_, F>
+    effects {}
+    ensures { result.task ≡ task }
+{
+    Exclusive { task }
+}
+
+impl<'a, level m, A, B, F: FnMut<m, (A,), Output = B>> Invoke<m, A> for Exclusive<'a, F> {
+    type Output = B;
+    ghost accepts = { λ it. F-FnMut.pre it.task.old };
+    ghost returns = { λ it arg out. F-FnMut.post it.task.old arg out it.task.new };
+
+    fn invoke(self, arg: A) -> Self::Output
+        effects { λ this-call self arg. F-FnMut.call_mut-allows this-call self.task arg }
+    {
+        let Exclusive { task } = self;
+        task(arg)
+    }
+}
+
+pub struct Shared<'a, F> {
+    task: &'a F,
+}
+
+pub fn shared<F>(task: &F) -> Shared<'_, F>
+    effects {}
+    ensures { result.task ≡ task }
+{
+    Shared { task }
+}
+
+impl<'a, level m, A, B, F: Fn<m, (A,), Output = B>> Invoke<m, A> for Shared<'a, F> {
+    type Output = B;
+    ghost accepts = { λ it. F-Fn.pre it.task.now };
+    ghost returns = { λ it. F-Fn.post it.task.now };
+
+    // Project the actual call's termination and permission, including its
+    // panic condition, instead of assuming every possible invocation is total.
+    #[partial]
+    fn invoke(self, arg: A) -> Self::Output
+        effects { λ this-call self arg. F-Fn.call-allows this-call self.task arg }
+        total_if { F-Fn.call-total_if this-call self.task arg }
+    {
+        let Shared { task } = self;
+        task(arg)
+    }
+}
+
+pub struct Pair<L, R> {
+    left: L,
+    right: R,
+}
+
+pub fn pair<L, R>(left: L, right: R) -> Pair<L, R>
+    ensures { result.left ≡ left × result.right ≡ right }
+{
+    Pair { left, right }
+}
+
+impl<level m, A, B, L: Invoke<m, A>, R: Invoke<m, B>> Invoke<m, (A, B)> for Pair<L, R> {
+    type Output = (L::Output, R::Output);
+    ghost accepts = { λ it args. L-Invoke.accepts it.left args.0 × R-Invoke.accepts it.right args.1 };
+    ghost returns = { λ it args out. L-Invoke.returns it.left args.0 out.0 × R-Invoke.returns it.right args.1 out.1 };
+
+    fn invoke(self, arg: (A, B)) -> Self::Output
+        effects {
+            λ this-call self arg.
+            (L-Invoke.invoke-allows this-call self.left arg.0) ∪
+            (R-Invoke.invoke-allows this-call self.right arg.1)
+        }
+    {
+        let Pair { left, right } = self;
+        (left.invoke(arg.0), right.invoke(arg.1))
+    }
+}
+
+// Empty row. Its input and output are both the unit value.
+impl<level m> Invoke<m, ()> for () {
+    type Output = ();
+    ghost accepts = { λ _ _. Unit {m} };
+    ghost returns = { λ _ _ _. Unit {m} };
+
+    fn invoke(self, _arg: ()) -> ()
+        effects {}
+    {}
+}
+
+// The caller can cancel only rows whose members can all be cancelled.
+impl<level m, F: Drop<m>> Cancel<m> for Once<F> {
+    ghost cancelled = { λ it. F-Drop.dropped it.task };
+
+    fn cancel(self)
+        effects { λ this-call self. F-Drop.drop-allows this-call self.task }
+    {
+        let Once { task: _ } = self;
+    }
+}
+
+impl<level m, F> Cancel<m> for Shared<'_, F> {
+    ghost cancelled = { λ _. Unit {m} };
+
+    fn cancel(self)
+        effects {}
+    {
+        let Shared { task: _ } = self;
+    }
+}
+
+impl<level m, F> Cancel<m> for Exclusive<'_, F> {
+    ghost cancelled = { λ it. Lift {0, m} (it.task.old ≡ it.task.new) };
+
+    fn cancel(self)
+        effects {}
+    {
+        let Exclusive { task: _ } = self;
+    }
+}
+
+impl<level m> Cancel<m> for () {
+    ghost cancelled = { λ _. Unit {m} };
+
+    fn cancel(self)
+        effects {}
+    {}
+}
+
+impl<level m, L: Cancel<m>, R: Cancel<m>> Cancel<m> for Pair<L, R> {
+    ghost cancelled = { λ it. L-Cancel.cancelled it.left × R-Cancel.cancelled it.right };
+
+    fn cancel(self)
+        effects {
+            λ this-call self.
+                (L-Cancel.cancel-allows this-call self.left) ∪
+                (R-Cancel.cancel-allows this-call self.right)
+        }
+    {
+        let Pair { left, right } = self;
+        left.cancel();
+        right.cancel();
+    }
+}
