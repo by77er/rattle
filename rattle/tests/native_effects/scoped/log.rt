@@ -1,0 +1,44 @@
+// SPDX-License-Identifier: Apache-2.0
+effect Log {
+    #[unconfined]
+    fn record(&self);
+}
+
+#[derive(Clone, Copy)]
+struct Silent;
+
+handler Log for Silent {
+    fn record(&self) effects {} {}
+}
+
+#[derive(Clone, Copy)]
+struct Stderr;
+
+handler Log for Stderr {
+    #[unconfined]
+    fn record(&self)
+        effects { call_on "write" 2 }
+    {
+        match std::io::write(2, &[42]) {
+            Ok(_) => (),
+            Err(_) => (),
+        }
+    }
+}
+
+#[unconfined]
+fn event() { perform Log.record(); }
+
+#[unconfined]
+fn quiet() effects {} {
+    handle { event() } with { Log => Silent }
+}
+
+#[unconfined]
+fn main() -> u8
+    effects { call_on "write" 2 }
+{
+    quiet();
+    handle { event() } with { Log => Stderr };
+    0
+}

@@ -13,9 +13,9 @@ class AllowanceTests(unittest.TestCase):
         program = Program(CLOCK + READ + 'fn helper(t: u8) -> bool { read() == t }')
         self.assertNotIn('effects {', program.emit())
         lowered = program.emit(infer_allowances=True)
-        self.assertEqual(lowered.count('RattleScope0-Clock.now-allows this-call v0'), 2)
-        self.assertIn('effects { λ this-call _. (at_some', lowered)
-        self.assertIn('effects { λ this-call _ _. (at_some', lowered)
+        self.assertEqual(lowered.count('RattleScope0-Clock.now-allows this-call rattle_scope_arg0'), 2)
+        self.assertIn('effects { λ this-call rattle_scope_arg0. RattleScope0', lowered)
+        self.assertIn('effects { λ this-call _ rattle_scope_arg0. RattleScope0', lowered)
 
     def test_method_union_and_instances(self):
         program = Program('effect Store { fn put(&mut self, value: u8); fn get(&self) -> u8; }'

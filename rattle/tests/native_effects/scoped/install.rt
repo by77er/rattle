@@ -1,0 +1,36 @@
+// SPDX-License-Identifier: Apache-2.0
+effect Count {
+    fn next(&mut self) -> u8;
+}
+
+#[derive(Drop)]
+struct Meter<'a> {
+    value: &'a mut u8,
+}
+
+handler Count for Meter<'_> {
+    fn next(&mut self) -> u8 {
+        *self.value = (*self.value).saturating_add(1);
+        *self.value
+    }
+}
+
+fn install<'a>(calls: &mut u8, value: &'a mut u8) -> Meter<'a> {
+    *calls = (*calls).saturating_add(1);
+    Meter { value }
+}
+
+fn tick() -> u8 { perform Count.next() }
+
+fn main() -> u8 {
+    let mut calls = 0;
+    let mut value = 40;
+    let mut other = 0;
+    handle {
+        if tick() != 41 { return 1; }
+        let nested = handle { tick() } with { Count => mut install(&mut calls, &mut other) };
+        if nested != 1 { return 2; }
+        if tick() != 42 { return 3; }
+    } with { Count => mut install(&mut calls, &mut value) };
+    if calls == 2 && value == 42 && other == 1 { 0 } else { 4 }
+}

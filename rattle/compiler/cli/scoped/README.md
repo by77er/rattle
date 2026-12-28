@@ -108,7 +108,7 @@ therefore break an existing client. The scoped suite checks both versions.
 
 Use `--infer-allowances` for a direct program to try a primitive ceiling on
 simple helpers. The proposal covers every possible argument of every method
-on the required local handlers. This can lose precision. The pass preserves
+on the required local handlers. For effects consisting only of shared, zero-argument methods, the proposal uses the actual receiver. Other signatures can lose precision. The pass preserves
 explicit ceilings and skips unsupported signatures. Inspect the generated
 `effects` clauses and check the proof before relying on a proposal. A missing
 proof still fails the build.
@@ -136,3 +136,17 @@ witness path per requirement with offsets into the original source text.
 The callback translation specializes named function arguments at the point
 of use. Rattle checks their ordinary callable contracts. This leaves open
 general inference of row variables on arbitrary trait methods and closures.
+
+[Logging](../../../tests/native_effects/scoped/log.rt) illustrates how
+permission flows through a handler. Both boundaries call `event()`.
+Installing `Silent` permits the quiet boundary to prove `effects {}`.
+Installing `Stderr` adds a write on descriptor 2. Even an outer silent
+handler cannot hide that write when the inner handler services the request.
+The native test checks the byte and the descriptor. Changing the quiet
+boundary to use the writing handler fails its proof.
+
+[The counter](../../../tests/native_effects/scoped/install.rt) installs a
+mutable handler that borrows a local variable. The two calls to `tick` in
+the outer scope share the same counter. A nested handler temporarily uses
+another variable. The executable checks the final values and that each
+initializer ran exactly once.

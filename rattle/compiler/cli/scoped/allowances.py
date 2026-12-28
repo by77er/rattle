@@ -64,10 +64,16 @@ def add_candidates(program, edits):
         # External metadata describes mutability but lacks operation signatures.
         if any(trait not in operations for trait in traits):
             continue
-        limits = [_some(f"{program.type_prefix}{i}-{trait}.{op}-allows", count)
+        # With only shared, nullary methods the actual receiver is already
+        # in scope and has exactly the type each method expects. Preserve it.
+        exact = [not any(program.effects[t].values()) and set(operations[t].values()) == {1}
+                 for t in traits]
+        limits = [f"{program.type_prefix}{i}-{trait}.{op}-allows this-call {program.prefix}arg{i}" if exact[i]
+                  else _some(f"{program.type_prefix}{i}-{trait}.{op}-allows", count)
                   for i, trait in enumerate(traits)
                   for op, count in sorted(operations[trait].items())]
-        binders = " _" * (size + len(traits))
+        binders = " _" * size + "".join(f" {program.prefix}arg{i}" if direct else " _"
+                                        for i,direct in enumerate(exact))
         clause = "effects { λ this-call" + binders + ". " + " ∪ ".join(limits) + " }\n"
         pos = function.body.start
         edits[pos] = (pos, clause)

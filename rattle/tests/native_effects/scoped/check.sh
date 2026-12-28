@@ -54,21 +54,38 @@ reject strong 'clauses from its trait' provider="$dir/provider.rt" alternate="$o
 
 substitute=(provider="$dir/provider.rt" alternate="$dir/alternate.rt" app="$dir/substitute.rt")
 callbacks=(pair="$dir/pair.rt" app="$dir/compare.rt")
+example() {
+    local name=$1
+    shift
+    if [[ ${1:-} == --native ]]; then
+        "${check[@]}" "$@" -o "$out/$name"
+        "$out/$name/checked/app"
+    else
+        "${check[@]}" "$@" -o "$out/$name"
+    fi
+}
+native=()
+if [[ ${1:-} == --native ]]; then native=(--native); fi
+example substitute "${native[@]}" "${substitute[@]}"
+example callbacks "${native[@]}" "${callbacks[@]}"
+example generic "${native[@]}" app="$dir/generic.rt"
+example install "${native[@]}" app="$dir/install.rt"
+example mixed "${native[@]}" --suspend app="$dir/mixed.rt"
 if [[ ${1:-} == --native ]]; then
-    "${check[@]}" --native "${substitute[@]}" -o "$out/substitute"
-    "$out/substitute/checked/app"
-    "${check[@]}" --native "${callbacks[@]}" -o "$out/callbacks"
-    "$out/callbacks/checked/app"
-    "${check[@]}" --native app="$dir/generic.rt" -o "$out/generic"
-    "$out/generic/checked/app"
-    "${check[@]}" --native --suspend app="$dir/mixed.rt" -o "$out/mixed"
-    "$out/mixed/checked/app"
     "${check[@]}" "${pair[@]}" --policy "$dir/observe.json" -o "$out/native"
     "$out/native/checked/app"
     sed 's/observe": 1/observe": 0/' "$dir/observe.json" >"$out/zero.json"
     reject zero 'cost ≤ 0' "${pair[@]}" --policy "$out/zero.json"
-else
-    "${check[@]}" "${substitute[@]}" -o "$out/substitute"
-    "${check[@]}" "${callbacks[@]}" -o "$out/callbacks"
-    "${check[@]}" app="$dir/generic.rt" -o "$out/generic"
+
+    # The logging handler uses std. Keep --core for all earlier examples.
+    check=(python3 -B compiler/cli/scoped/check.py --infer-allowances)
+    "${check[@]}" --native app="$dir/log.rt" -o "$out/log"
+    "$out/log/checked/app" >"$out/stdout" 2>"$out/stderr"
+    [[ ! -s "$out/stdout" ]]
+    printf '*' | cmp - "$out/stderr"
+    sed 's/Log => Silent/Log => Stderr/' "$dir/log.rt" >"$out/leak.rt"
+    reject leak 'goal event-allowed,' app="$out/leak.rt"
+    sed 's/handle { event() } with { Log => Silent }/handle { handle { event() } with { Log => Stderr } } with { Log => Silent }/' \
+        "$dir/log.rt" >"$out/nested.rt"
+    reject nested 'goal event-allowed,' app="$out/nested.rt"
 fi
