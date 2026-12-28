@@ -72,10 +72,12 @@ def main():
     parser.add_argument("repos", type=Path, help="parent of rattle-service and rattle-async")
     parser.add_argument("--cpu", type=int, default=max(os.sched_getaffinity(0)))
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--baseline", type=Path, default=m.HERE / "baseline.json",
+                        help="completed measure.py report from this compiler")
     args = parser.parse_args()
     if args.cpu not in os.sched_getaffinity(0):
         parser.error("CPU outside this process's affinity mask")
-    baseline = m.HERE / "baseline.json"
+    baseline = args.baseline
     report = json.loads(baseline.read_text())
     compiler = digest(m.COMPILER)
     if not report["complete"] or report["library_revisions"] != m.PINS or report["compiler_sha256"] != compiler:

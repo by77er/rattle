@@ -176,8 +176,8 @@ def controls(root):
     return outcomes
 
 
-def report():
-    published = json.loads((m.HERE / "rewrites.json").read_text())
+def report(reference=m.HERE / "rewrites.json"):
+    published = json.loads(reference.read_text())
     compiler = sha(m.COMPILER)
     for name, digest in CLIENTS.items():
         if sha(m.HERE / f"clients/{name}.rt") != digest:
@@ -188,7 +188,7 @@ def report():
         "complete": False,
         "library_revisions": m.PINS,
         "compiler_sha256": compiler,
-        "reference_sha256": sha(m.HERE / "rewrites.json"),
+        "reference_sha256": sha(reference),
         "library": {},
         "clients": {},
     }, published
@@ -198,8 +198,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("repos", type=Path)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--reference", type=Path, default=m.HERE / "rewrites.json",
+                        help="completed rewrites.py report for the interface and binary comparison")
     args = parser.parse_args()
-    result, published = report()
+    result, published = report(args.reference)
 
     def save():
         args.output.write_text(json.dumps(result, indent=2) + "\n")

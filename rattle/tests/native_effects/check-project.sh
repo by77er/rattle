@@ -63,12 +63,12 @@ if [[ -n "$libraries" ]]; then
     run rewrites python3 -B ../docs/effect-design/evidence/composable/rewrites.py \
         "$libraries" --output "$out/rewrites.json"
     run economy python3 -B ../docs/effect-design/evidence/composable/economy.py \
-        "$libraries" --output "$out/economy.json"
+        "$libraries" --reference "$out/rewrites.json" --output "$out/economy.json"
     run permissions python3 -B ../docs/effect-design/evidence/composable/permissions.py \
         "$libraries" --output "$out/permissions.json"
     run workload python3 -B "$dir/workload/check.py" "$libraries" --native
     run steady python3 -B ../docs/effect-design/evidence/composable/steady.py \
-        "$libraries" --output "$out/steady.json"
+        "$libraries" --baseline "$out/admissions.json" --output "$out/steady.json"
 fi
 snapshot >"$out/end"
 if [[ $(git rev-parse HEAD) != "$revision" ]] || ! cmp "$out/start" "$out/end"; then

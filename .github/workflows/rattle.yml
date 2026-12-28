@@ -9,13 +9,13 @@ permissions:
   contents: read
 
 concurrency:
-  group: rattle-${{ github.workflow }}-${{ github.ref }}
+  group: rattle-${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
   cancel-in-progress: true
 
 jobs:
   check:
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: ${{ github.event_name == 'workflow_dispatch' && 360 || 90 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -49,11 +49,48 @@ jobs:
           bash tests/native_effects/capture/rejections.sh
           RATTLE=build/effects RATTLE_LOGIC_ARGS=compiler/cli/requests/tests/logic.args \
             bash tests/native_effects/variants.sh
-      - name: Check composable effects on manual runs
+      - name: Prepare manual comparison inputs
         if: github.event_name == 'workflow_dispatch'
         working-directory: rattle
+        shell: bash
         run: |
-          bazel build --output_groups=default //compiler/cli/requests
+          report="$RUNNER_TEMP/effects-report"
+          mkdir "$report"
+          test -x "$ANTT"
+          if ! command -v strace || ! command -v taskset; then
+            sudo apt-get update
+            sudo apt-get install -y strace util-linux
+          fi
+          python3 -B ../.github/scripts/effects-libraries.py "$RUNNER_TEMP/effects-libraries" \
+            | tee "$report/library-revisions"
+          bazel build --output_groups=default //compiler/cli/requests //tests/native_effects/correspondence \
+            2>&1 | tee "$report/tools.log"
           bazel build --//bazel:rattle=//:native_effects \
-            //effects //tests/native_effects/app //tests/native_effects/bench:inputs
-          bash tests/native_effects/check-project.sh "$RUNNER_TEMP/effects-results"
+            //effects //tests/native_effects/app //tests/native_effects/bench:inputs \
+            2>&1 | tee "$report/inputs.log"
+          test -x bazel-bin/compiler/cli/requests/requests
+          test -x bazel-bin/tests/native_effects/correspondence/correspondence
+          test -s bazel-bin/bazel/linux_logic.hashes
+          for lib in core os access global alloc heap std; do
+            for ext in rti rtc contracts theorem; do
+              test -s "bazel-bin/library/$lib/$lib.$ext"
+            done
+          done
+      - name: Check composable effects and both pinned libraries
+        if: github.event_name == 'workflow_dispatch'
+        working-directory: rattle
+        shell: bash
+        timeout-minutes: 300
+        run: |
+          report="$RUNNER_TEMP/effects-report"
+          bash tests/native_effects/check-project.sh "$report/results" "$RUNNER_TEMP/effects-libraries" \
+            2>&1 | tee "$report/run.log"
+          python3 -B tests/native_effects/receipt.py "$report/results" > "$report/receipt.json"
+      - name: Retain manual comparison logs and reports
+        if: always() && github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: effects-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/effects-report/
+          if-no-files-found: warn
+          retention-days: 14
