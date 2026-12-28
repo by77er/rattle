@@ -1,0 +1,42 @@
+// SPDX-License-Identifier: Apache-2.0
+#![targets("x86_64-linux")]
+use effects::rows::{Invoke, run, pair, shared};
+use rattle_service::Span;
+
+// An outside crate can add operations without changing the row dispatcher.
+struct End<P> {
+    span: P,
+}
+
+impl<'a, level m, O, P: Span<O>> Invoke<m, &'a O> for End<P> {
+    type Output = ();
+    ghost accepts = { λ _ _. Unit {m} };
+    ghost returns = { λ it arg _. Lift {0, m} (P-Span.ended it.span arg.now) };
+
+    fn invoke(self, arg: &'a O) -> ()
+        effects { λ this-call self arg. P-Span.end-allows this-call self.span arg }
+    {
+        let End { span } = self;
+        span.end(arg)
+    }
+}
+
+// Close two different, potentially linear spans and report the outcome to
+// an independent, reusable observer. All three see the original reference.
+pub fn finish<O, P: Span<O>, Q: Span<O>, F: Fn(&O) -> bool>(
+    first: P, second: Q, audit: &F, outcome: &O,
+) -> bool
+    requires { F-Fn.pre audit.now outcome }
+    ensures { P-Span.ended first outcome.now }
+    ensures { Q-Span.ended second outcome.now }
+    ensures { F-Fn.post audit.now outcome result }
+    effects {
+        λ this-call first second audit outcome.
+            (P-Span.end-allows this-call first outcome) ∪
+            ((Q-Span.end-allows this-call second outcome) ∪ (F-Fn.call-allows this-call audit outcome))
+    }
+{
+    let row = pair(End { span: first }, pair(End { span: second }, shared(audit)));
+    let ((), ((), observed)) = run(row, (outcome, (outcome, outcome)));
+    observed
+}

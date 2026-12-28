@@ -1,0 +1,107 @@
+// SPDX-License-Identifier: Apache-2.0
+#![total]
+use effects::forward::Cancel;
+use effects::rows::{Invoke, run, run_head, once, pair, shared, exclusive};
+
+// Left row elaborated at this boundary. The right row remains abstract.
+pub fn extend<A, B, F: FnOnce(A) -> B, T, R: Invoke<T>>(
+    first: F, rest: R, arg: A, remaining: T,
+) -> (B, R::Output)
+    requires { F-FnOnce.pre first arg }
+    requires { R-Invoke.accepts rest remaining }
+    ensures { F-FnOnce.post first arg result.0 }
+    ensures { R-Invoke.returns rest remaining result.1 }
+    effects {
+        λ this-call first rest arg remaining.
+            (F-FnOnce.call_once-allows this-call first arg) ∪
+            (R-Invoke.invoke-allows this-call rest remaining)
+    }
+{
+    run(pair(once(first), rest), (arg, remaining))
+}
+
+// The same dispatcher receives the three closure modes.
+pub fn mixed<F: FnOnce(u8) -> u8, G: FnMut(u16) -> u8, H: Fn(bool) -> bool>(
+    first: F, next: &mut G, last: &H, x: u8, y: u16, z: bool,
+) -> (u8, (u8, bool))
+    requires { F-FnOnce.pre first x }
+    requires { G-FnMut.pre next.old y }
+    requires { H-Fn.pre last.now z }
+    panics_only_if {
+        (F-FnOnce.call_once-allows this-call first x panic) ⊎
+        ((G-FnMut.call_mut-allows this-call next y panic) ⊎ (H-Fn.call-allows this-call last z panic))
+    }
+    ensures { F-FnOnce.post first x result.0 }
+    ensures { G-FnMut.post next.old y result.1.0 next.new }
+    ensures { H-Fn.post last.now z result.1.1 }
+    effects {
+        λ this-call first next last x y z.
+            (F-FnOnce.call_once-allows this-call first x) ∪
+            ((G-FnMut.call_mut-allows this-call next y) ∪ (H-Fn.call-allows this-call last z))
+    }
+{
+    extend(first, pair(exclusive(next), shared(last)), x, (y, z))
+}
+
+pub fn repeat<F: Fn(u8) -> u8>(observer: &F, value: u8) -> (u8, u8)
+    requires { F-Fn.pre observer.now value }
+    panics_only_if { F-Fn.call-allows this-call observer value panic }
+    ensures { F-Fn.post observer.now value result.0 }
+    ensures { F-Fn.post observer.now value result.1 }
+    effects { λ this-call observer value. F-Fn.call-allows this-call observer value }
+{
+    run(pair(shared(observer), shared(observer)), (value, value))
+}
+
+// A linear input and independently typed results survive recursive pairing.
+pub struct Ticket {
+    pub serial: u8,
+}
+
+pub fn concrete(ticket: Ticket, x: u8) -> (Ticket, (u8, u8))
+    effects {}
+    ensures { result.0 ≡ ticket × result.1 ≡ (x, x) }
+{
+    let id = |n: u8| -> u8
+        spec { λ run. total (λ _ _. no_effects) (λ _ _. ⊤) run (λ _ n result. result ≡ n) }
+    { n };
+    let take = move |_: bool| -> Ticket
+        spec { λ run. total (λ _ _. no_effects) (λ _ _. ⊤) run (λ _ _ result. result ≡ ticket) }
+    { ticket };
+    extend(take, pair(shared(&id), shared(&id)), true, (x, x))
+}
+
+// Explicit cancellation consumes all components and closes the exclusive loan.
+pub fn abandon<F: Drop, G, H>(first: F, next: &mut G, last: &H)
+    effects { λ this-call first next last. F-Drop.drop-allows this-call first }
+    ensures { F-Drop.dropped first }
+    ensures { next.new ≡ next.old }
+{
+    pair(once(first), pair(exclusive(next), pair(shared(last), ()))).cancel()
+}
+
+pub fn empty() -> ()
+    effects {}
+{
+    run((), ())
+}
+
+// No bounds on T. This contract grants the head's permission alone.
+pub fn prefix<A, B, F: FnOnce(A) -> B, T>(head: F, tail: T, arg: A) -> (B, T)
+    requires { F-FnOnce.pre head arg }
+    ensures { F-FnOnce.post head arg result.0 }
+    ensures { result.1 ≡ tail }
+    effects { λ this-call head tail arg. F-FnOnce.call_once-allows this-call head arg }
+{
+    run_head(pair(once(head), tail), arg)
+}
+
+pub fn defer(ticket: Ticket, x: u8) -> (u8, Ticket)
+    effects {}
+    ensures { result ≡ (x, ticket) }
+{
+    let id = |n: u8| -> u8
+        spec { λ run. total (λ _ _. no_effects) (λ _ _. ⊤) run (λ _ n result. result ≡ n) }
+    { n };
+    prefix(id, ticket, x)
+}

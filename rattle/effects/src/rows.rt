@@ -193,3 +193,15 @@ impl<level m, L: Cancel<m>, R: Cancel<m>> Cancel<m> for Pair<L, R> {
         right.cancel();
     }
 }
+
+/// Consume just the head, returning the entire residual row to its owner.
+/// No operation, cancellation, or drop bound is required of the tail.
+pub fn run_head<level m, A, H: Invoke<m, A>, T>(row: Pair<H, T>, arg: A) -> (H::Output, T)
+    requires { H-Invoke.accepts row.left arg }
+    ensures { H-Invoke.returns row.left arg result.0 }
+    ensures { result.1 ≡ row.right }
+    effects { λ this-call row arg. H-Invoke.invoke-allows this-call row.left arg }
+{
+    let Pair { left, right } = row;
+    (left.invoke(arg), right)
+}
