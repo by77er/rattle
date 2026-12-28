@@ -1,0 +1,67 @@
+// SPDX-License-Identifier: Apache-2.0
+// Instrumented baseline builds only. Keep heap traffic out of the counter path.
+use std::alloc::{AllocError, Allocator, Global, Heap};
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+
+struct Meter;
+
+#[global_allocator]
+static METER: Meter = Meter;
+
+const ZERO_COUNT: AtomicUsize = AtomicUsize::new(0);
+static COUNTS: [AtomicUsize; 16] = [ZERO_COUNT; 16];
+static PHASE: AtomicUsize = AtomicUsize::new(0);
+
+fn record_call(kind: usize) {
+    COUNTS[4 * PHASE.load(Relaxed) + kind].fetch_add(1, Relaxed);
+}
+
+unsafe impl Allocator for Meter {
+    fn allocate(&self, size: usize, align: usize) -> Result<*mut u8, AllocError> {
+        record_call(0);
+        Heap.allocate(size, align)
+    }
+
+    fn allocate_zeroed(&self, size: usize, align: usize) -> Result<*mut u8, AllocError> {
+        record_call(1);
+        Heap.allocate_zeroed(size, align)
+    }
+
+    unsafe fn reallocate(&self, p: *mut u8, old: usize, new: usize, align: usize) -> Result<*mut u8, AllocError> {
+        record_call(2);
+        unsafe { Heap.reallocate(p, old, new, align) }
+    }
+
+    unsafe fn deallocate(&self, p: *mut u8, size: usize, align: usize) {
+        record_call(3);
+        unsafe { Heap.deallocate(p, size, align) }
+    }
+}
+
+fn snapshot(i: usize) -> [usize; 4] {
+    [COUNTS[i].load(Relaxed), COUNTS[i+1].load(Relaxed),
+     COUNTS[i+2].load(Relaxed), COUNTS[i+3].load(Relaxed)]
+}
+
+#[unconfined]
+fn main() -> u8 {
+    let status = run_admissions();
+    if status != 0 { return status; }
+    PHASE.store(3, Relaxed);
+    // A separate calibration goes through the program's global allocator.
+    let Ok(block) = Global.allocate(8, 8) else { return 3; };
+    let Ok(grown) = (unsafe { Global.reallocate(block, 8, 16, 8) }) else {
+        unsafe { Global.deallocate(block, 8, 8); }
+        return 4;
+    };
+    unsafe { Global.deallocate(grown, 16, 8); }
+    let Ok(zeros) = Global.allocate_zeroed(8, 8) else { return 5; };
+    unsafe { Global.deallocate(zeros, 8, 8); }
+
+    let setup = snapshot(0);
+    let admissions = snapshot(4);
+    let finish = snapshot(8);
+    let calibration = snapshot(12);
+    std::println!("{:?}", [setup, admissions, finish, calibration]);
+    0
+}

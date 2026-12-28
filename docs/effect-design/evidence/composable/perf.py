@@ -19,15 +19,20 @@ STANDARD = [
 ]
 
 
-def sample(root, rattle, compiler, flags):
-    """Build only after both clients' proofs pass. The timings have no native verdict."""
-    common = [
+def dependencies(root):
+    return [
         *STANDARD,
         f"rattle_service={root}/service/src/lib.rt,core,std",
         f"async_core={root}/core/src/lib.rt,core,std",
         f"rattle_async={root}/runtime/src/lib.rt,core,std,async_core",
         f"async_kit={root}/kit/src/lib.rt,core,std,async_core",
     ]
+
+
+def sample(root, rattle, compiler, flags):
+    """Build only after both clients pass proof checks. Timings have no native verdict."""
+    from allocator import probe
+    common = dependencies(root)
     binaries = {}
     result = {}
     for name, file in (("explicit", "explicit.rt"), ("scoped", "generated.rt")):
@@ -68,4 +73,6 @@ def sample(root, rattle, compiler, flags):
     for data in result.values():
         data["median_process_us"] = statistics.median(data["process_us"])
         data["median_admissions_per_s"] = round(128_000_000 / data["median_process_us"])
+    for name, file in (("explicit", "explicit.rt"), ("scoped", "generated.rt")):
+        result[name]["allocator_calls"] = probe(root, root / file, compiler, flags, common, rattle)
     return result

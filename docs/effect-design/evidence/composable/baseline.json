@@ -163,7 +163,33 @@
         "mmap(NULL, 2097136, PROT_READ|PROT_WRITE, MAP_PRIVATE|MAP_ANONYMOUS, -1, 0) = <address>"
       ],
       "median_process_us": 1097.5,
-      "median_admissions_per_s": 116629
+      "median_admissions_per_s": 116629,
+      "allocator_calls": {
+        "setup": {
+          "allocate": 1,
+          "allocate_zeroed": 0,
+          "reallocate": 0,
+          "deallocate": 0
+        },
+        "admissions": {
+          "allocate": 0,
+          "allocate_zeroed": 0,
+          "reallocate": 0,
+          "deallocate": 0
+        },
+        "finish": {
+          "allocate": 0,
+          "allocate_zeroed": 0,
+          "reallocate": 0,
+          "deallocate": 1
+        },
+        "calibration": {
+          "allocate": 1,
+          "allocate_zeroed": 1,
+          "reallocate": 1,
+          "deallocate": 2
+        }
+      }
     },
     "scoped": {
       "build_s": 6.268,
@@ -196,7 +222,33 @@
         "mmap(NULL, 2097136, PROT_READ|PROT_WRITE, MAP_PRIVATE|MAP_ANONYMOUS, -1, 0) = <address>"
       ],
       "median_process_us": 1095.5,
-      "median_admissions_per_s": 116842
+      "median_admissions_per_s": 116842,
+      "allocator_calls": {
+        "setup": {
+          "allocate": 1,
+          "allocate_zeroed": 0,
+          "reallocate": 0,
+          "deallocate": 0
+        },
+        "admissions": {
+          "allocate": 0,
+          "allocate_zeroed": 0,
+          "reallocate": 0,
+          "deallocate": 0
+        },
+        "finish": {
+          "allocate": 0,
+          "allocate_zeroed": 0,
+          "reallocate": 0,
+          "deallocate": 1
+        },
+        "calibration": {
+          "allocate": 1,
+          "allocate_zeroed": 1,
+          "reallocate": 1,
+          "deallocate": 2
+        }
+      }
     }
   }
 }

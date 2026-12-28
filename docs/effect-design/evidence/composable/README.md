@@ -76,6 +76,41 @@ timings show substantial variance. The samples do not establish a speed
 difference. At two call levels the scope costs two additional lines overall
 while removing both forwarded arguments and their generic bounds.
 
+## Counting allocator calls
+
+The timing command also builds two separate instrumented binaries. To
+repeat only the counts against the published sources, run
+
+```sh
+python3 -B docs/effect-design/evidence/composable/allocator.py /workspace
+```
+
+The probe first checks the hash of each input to the code generator.
+It renames the entry point and installs a program-wide allocator that
+forwards to Rattle's `Heap`. Each call makes one relaxed atomic load and
+one atomic increment before forwarding. Phase changes delimit the server
+setup, all 128 admissions including handler installation, and the final
+permit check and server teardown. Startup calls count toward setup.
+After teardown the probe exercises all four entry points through `Global`
+and snapshots every counter before formatting output.
+
+| Global allocator calls per process | Explicit | Scoped |
+| --- | ---: | ---: |
+| Setup allocations | 1 | 1 |
+| All calls during 128 admissions | 0 | 0 |
+| Final deallocations | 1 | 1 |
+
+All three runs per variant agreed. The separate calibration saw one regular
+allocation, one zeroed allocation, one reallocation and two deallocations
+each time. The driver rejects a failed calibration or inconsistent results.
+The full counters are in `baseline.json`.
+
+The wrapper changes code generation and adds atomic operations. Its binaries
+use the unproved baseline build path and contribute no timing or executable
+size samples. The counts describe requests at the global allocator boundary
+for this single-threaded workload. They exclude the allocator's internal
+bookkeeping, direct page mappings and any work after the snapshot.
+
 ## Changing library implementations
 
 `rewrites.py` starts with the same revisions and changes four library
