@@ -49,6 +49,20 @@ from RattleDenotation.Context use Context, has_type, Action, performs, with_layo
 from RattleDenotation.Expressions use update, evaluate, read_as, offset_by, method_of, read_generic, read_known, Locals, holds_of, read, read_callee, callee_too_deep
 from RattleDenotation.Denotation use run_rvalue, after_block, after_iteration, context_of, check_result, goes_on, denotation, run_body, run_function, run_statement, Flow, or_fault, reserving, and_then, finish_with, normally, exiting, returning, aborting, run_action, write, returned_value, choose_nans
 
+from RattleLanguage.Syntax use with_storage, BinaryOp, strict, ne, gt, add, sub, unary, not
+from RattleLanguage.Operators use unary_value, binary_mode
+from RattleDenotation.Expressions use gives_in, with_place
+from RattleLanguage.Value use Pointer
+from RattleDenotation.Context use type_layout
+from RattleLanguage.MemoryOp use allocate_stack, free_stack
+
+from RattleLanguage.Syntax use variant_of, switch, unreachable, Arms, arm, otherwise, u32
+from RattleLanguage.Value use int as int_value
+from RattleIntegers.Integer use pos
+from RattleDenotation.Context use as_bits
+from RattleLanguage.Options use find
+from RattleDenotation.Denotation use run_arms
+
 abbrev pub T : Type 0 → Type 0
 T A = Tree (Op ⊕ Call) A
 
@@ -242,9 +256,9 @@ mod _ (rates : Rates) where
     abbrev pub Paid : T A → ℕ → Type 0
     Paid t a = (n c : ℕ) → n + a ≤ c → (d : ℕ) → budget d c n t
 
-    pub refund : (x : A) → Paid (pure x) (due x)
-    refund x n c h zero = record {}
-    refund x n c h (suc d) = rw (root-node (ret x)) h
+    pub refund_budget : (x : A) → Paid (pure x) (due x)
+    refund_budget x n c h zero = record {}
+    refund_budget x n c h (suc d) = rw (root-node (ret x)) h
 
     pub overpay : {t : T A} {a b : ℕ} → a ≤ b → Paid t a → Paid t b
     overpay le h n c room = h n c grind
@@ -458,21 +472,38 @@ mod _ (rates : Rates) where
   layout_step (some x) k h = h x
   layout_step none k h = builtin (abort type_overflow) absurd
 
-  -- Borrowing a field checks layout and computes an offset, without
-  -- dispatching to a user function. Failed checks may fault or abort.
+  -- Field access first checks the enclosing layout and obtains a field
+  -- pointer. A successful access continues with the field's own type.
+  pub field_access : (ctx : Context) (ls : Locals) (v : Operand) (ty : Ty) (variant index : ℕ)
+      (next : Pointer → Concrete → Option Action)
+      → ((p : Pointer) (t : Concrete) → Bound (run_action (next p t)) 0)
+      → Bound (run_action (with_place ctx ls (field_of (deref v ty) variant index) next)) 0
+  field_access ctx ls v ty variant index next safe =
+      via (bind (read ctx ls v) as_pointer) _ λ pointer.
+        via (concrete ctx ty) _ λ own.
+          layout_step (layout_of ctx.declarations own) _ λ _.
+            via (shape_of ctx.declarations own) _ λ shape.
+              via (bind (get_elem? shape.variants variant) λ fields. get_elem? fields index) _ λ field.
+                via (variants_of ctx.declarations own) _ λ variants.
+                  via (bind (get_elem? variants variant) λ types. get_elem? types index)
+                    (next (offset_by pointer field.offset))
+                    (safe (offset_by pointer field.offset))
+
   pub field_address : (d : ℕ) (v : Operand) (ty : Ty) (variant index : ℕ)
       → StepLimit (assign d (address_of (field_of (deref v ty) variant index))) 0
   field_address d v ty variant index ctx tys ls _ =
       combine 0 0 _ _
-        (via (bind (read ctx ls v) as_pointer) _ λ pointer.
-          via (concrete ctx ty) _ λ own.
-            layout_step (layout_of ctx.declarations own) _ λ _.
-              via (shape_of ctx.declarations own) _ λ shape.
-                via (bind (get_elem? shape.variants variant) λ fields. get_elem? fields index) _ λ field.
-                  via (variants_of ctx.declarations own) _ λ variants.
-                    via (bind (get_elem? variants variant) λ types. get_elem? types index)
-                      (λ _. gives (ptr (offset_by pointer field.offset)))
-                      (λ _. free (ptr (offset_by pointer field.offset))))
+        (field_access ctx ls v ty variant index (λ p _. gives (ptr p)) (λ p _. free (ptr p)))
+        (finish ctx tys ls d)
+
+  pub read_field : (d : ℕ) (v : Operand) (ty : Ty) (variant index : ℕ)
+      → StepLimit (assign d (load (field_of (deref v ty) variant index))) 0
+  read_field d v ty variant index ctx tys ls _ =
+      combine 0 0 _ _
+        (field_access ctx ls v ty variant index _ λ pointer own.
+          layout_step (layout_of ctx.declarations own)
+            (λ layout. performs (on_memory (mem_load pointer layout.size layout.align)) layout.decode)
+            (λ layout. builtin (on_memory (mem_load pointer layout.size layout.align)) layout.decode))
         (finish ctx tys ls d)
 
   pub reading : (d : ℕ) (v : Operand) (ty : Ty) → StepLimit (assign d (load (deref v ty))) 0
@@ -500,6 +531,118 @@ mod _ (rates : Rates) where
                 via (bind (read ctx ls x) (layout.encode nans)) _ λ bytes.
                   builtin (on_memory (mem_store pointer layout.size layout.align bytes)) (λ _. some unit))
           (λ _. free (normally ls))
+
+  pub write_field : (v : Operand) (ty : Ty) (variant index : ℕ) (x : Operand)
+      → StepLimit (store (field_of (deref v ty) variant index) x) 0
+  write_field v ty variant index x ctx tys ls _ =
+      combine 0 0 (choose_nans (read ctx ls x)) _ (bits (holds_of (read ctx ls x) has_nan)) λ nans.
+        combine 0 0 _ _
+          (field_access ctx ls v ty variant index
+            (λ pointer own. with_layout ctx own λ layout.
+              bind (bind (read ctx ls x) (layout.encode nans)) λ bytes.
+                performs (on_memory (mem_store pointer layout.size layout.align bytes)) (λ _. some unit))
+            λ pointer own.
+              layout_step (layout_of ctx.declarations own) _ λ layout.
+                via (bind (read ctx ls x) (layout.encode nans))
+                  (λ bytes. performs (on_memory (mem_store pointer layout.size layout.align bytes)) (λ _. some unit))
+                  λ bytes. builtin (on_memory (mem_store pointer layout.size layout.align bytes)) (λ _. some unit))
+          (λ _. free (normally ls))
+
+  -- Local stack storage charges every request in the inner body. Allocation,
+  -- writes, and deallocation produce no invocation, even on an early exit.
+  pub storage : (d : ℕ) (ty : Ty) (inner : Body) (a : ℕ)
+      → BodyLimit inner a → StepLimit (with_storage d ty inner) a
+  storage d ty inner a safe ctx tys ls agree =
+      widen {a = 0 + (0 + (a + 0))} omega
+        (combine 0 (0 + (a + 0)) _ _
+          (via (concrete ctx ty) _ λ own.
+            layout_step (layout_of ctx.declarations own) _ λ layout.
+              builtin (on_memory (allocate_stack layout.size layout.align)) (λ p. some (ptr p)))
+          λ pointer.
+          combine 0 (a + 0) _ _ (optional (write ctx tys ls d pointer)) λ changed.
+          combine a 0 _ _ (safe ctx tys changed agree) λ flow.
+          combine 0 0 _ _
+            (via (type_layout ctx ty) _ λ layout.
+              via (as_pointer pointer) _ λ p.
+                builtin (on_memory (free_stack p layout.size)) (λ _. some unit))
+            (λ _. free flow))
+
+  pub strict_binary : (d : ℕ) (operator : BinaryOp) (ty : Ty) (x y : Operand)
+      → binary_mode operator ≡ strict → StepLimit (assign d (binary operator ty x y)) 0
+  strict_binary d operator ty x y mode ctx tys ls _ =
+      combine 0 0 _ _
+        (via (read_as ctx ls ty x) _ λ a.
+          via (read ctx ls y) (λ b. bind (binary_value operator a b) (gives_in (binary_mode operator)))
+            λ b. rw (mode) (copied (binary_value operator a b)))
+        (finish ctx tys ls d)
+
+  pub negate_bool : (d : ℕ) (ty : Ty) (v : Operand) → StepLimit (assign d (unary not ty v)) 0
+  negate_bool d ty v ctx tys ls _ =
+      combine 0 0 _ _
+        (copied (bind (read_as ctx ls ty v) (unary_value not)))
+        (finish ctx tys ls d)
+
+  -- A discriminant read returns the tag of an aggregate. Failed operand
+  -- reads and values of other shapes fault without issuing a call.
+  pub discriminant : (d : ℕ) (source : Operand) → StepLimit (assign d (variant_of source)) 0
+  discriminant d source ctx tys ls _ =
+      combine 0 0 _ _
+        (via (read ctx ls source) (elim [
+            | aggregate _ variant _ ↦ gives (int_value u32 (pos variant))
+            | _ ↦ none
+          ]) (elim [
+            | aggregate _ variant _ ↦ free (int_value u32 (pos variant))
+            | _ ↦ optional none
+          ]))
+        (finish ctx tys ls d)
+
+  pub dead_end : StepLimit unreachable 0
+  dead_end ctx tys ls _ = optional none
+
+  abbrev pub ArmsLimit : Arms → ℕ → Type 0
+  ArmsLimit arms cost = (ctx : Context) (tys : List Ty) (ls : Locals) → Matches ctx.declarations →
+      (bits : ℕ) → Bound (run_arms ctx tys arms bits ls) cost
+
+  -- The first matching arm runs exactly one body. Bound both outcomes
+  -- of the key lookup, including the final default.
+  pub alternatives : (keys : List ℕ) (body : Body) (rest : Arms) (a b : ℕ)
+      → BodyLimit body a → ArmsLimit rest b → ArmsLimit (arm keys body rest) (max a b)
+  alternatives keys body rest a b here later ctx tys ls agree bits =
+      pick (is_some (find (eqb bits) keys))
+    where
+      pick : (hit : Bool) →
+          Bound (cond hit (run_body ctx tys body ls) (run_arms ctx tys rest bits ls)) (max a b)
+      pick true = widen (le-max_left a b) (here ctx tys ls agree)
+      pick false = widen (le-max_right a b) (later ctx tys ls agree bits)
+
+  pub select_arm : (source : Operand) (arms : Arms) (cost : ℕ) →
+      ArmsLimit arms cost → StepLimit (switch source arms) cost
+  select_arm source arms cost good ctx tys ls agree =
+      widen {a = 0 + cost} grind
+        (combine 0 cost _ _ (optional (bind (read ctx ls source) as_bits)) (good ctx tys ls agree))
+
+  pub record ArmsReport (arms : Arms) : Type 1 where
+    pub cost : ℕ
+    pub supported : Type 0
+    pub sound : supported → ArmsLimit arms cost
+
+  abbrev pub inspect_arms : ((b : Body) → Report b) → (arms : Arms) → ArmsReport arms
+  inspect_arms scan (otherwise body) =
+      let part = scan body in
+      record {
+        cost = part.cost;
+        supported = part.supported;
+        sound = λ h ctx tys ls agree _. part.sound h ctx tys ls agree;
+      }
+  inspect_arms scan (arm keys body more) =
+      let part = scan body in
+      let rest = inspect_arms scan more in
+      record {
+        cost = max part.cost rest.cost;
+        supported = part.supported × rest.supported;
+        sound = λ h. alternatives keys body more part.cost rest.cost (part.sound h.0) (rest.sound h.1);
+      }
+
 
   -- Track the two possible values of one Boolean local. A constant
   -- potential is the special case that reserves the same amount for both.
@@ -536,9 +679,9 @@ mod _ (rates : Rates) where
         → Path rest next cost → Matches ctx.declarations → (x : Flow)
         → Paid (need next) (and_then (run_body ctx tys rest) x) (need cost x)
     resume_path ctx tys rest next cost h agree (normally ls) = h ctx tys ls agree
-    resume_path ctx tys rest next cost h agree (returning v) = refund (need next) (returning v)
-    resume_path ctx tys rest next cost h agree (exiting zero ls) = refund (need next) (exiting zero ls)
-    resume_path ctx tys rest next cost h agree (exiting (suc d) ls) = refund (need next) (exiting (suc d) ls)
+    resume_path ctx tys rest next cost h agree (returning v) = refund_budget (need next) (returning v)
+    resume_path ctx tys rest next cost h agree (exiting zero ls) = refund_budget (need next) (exiting zero ls)
+    resume_path ctx tys rest next cost h agree (exiting (suc d) ls) = refund_budget (need next) (exiting (suc d) ls)
 
     pub connect : (st : Statement) (b : Body) (next a r : CreditByFlag)
         → Work st r a → Path b next r → Path (st ⨾ b) next a
@@ -559,7 +702,7 @@ mod _ (rates : Rates) where
         by_check : (ok : Bool) → Paid (need next)
             (or_fault (bind (only_if ok (update ls d v)) λ s. some (normally s)))
             (next (bit_at (update ls d v)))
-        by_check true n c h k = refund (need next) (normally (update ls d v)) n c h k
+        by_check true n c h k = refund_budget (need next) (normally (update ls d v)) n c h k
         by_check false n c h zero = record {}
         by_check false n c h (suc k) = rw (root-node fault) record {}
 
@@ -647,7 +790,7 @@ mod _ (rates : Rates) where
 
     pub return_path : (next : CreditByFlag) (x : Option Value)
         → Paid (need next) (or_fault (bind x λ v. some (returning v))) 0
-    return_path next (some x) n c h d = refund (need next) (returning x) n c h d
+    return_path next (some x) n c h d = refund_budget (need next) (returning x) n c h d
     return_path next none n c h zero = record {}
     return_path next none n c h (suc d) = rw (root-node fault) record {}
 
@@ -714,7 +857,7 @@ mod _ (rates : Rates) where
     estimate zero b next = record { required = λ _. 0; valid = ⊥; proof = absurd }
     estimate (suc f) skip next = record {
         required = next; valid = ⊤;
-        proof = λ _ _ _ ls _. refund (need next) (normally ls);
+        proof = λ _ _ _ ls _. refund_budget (need next) (normally ls);
     }
     estimate (suc f) (return x ⨾ b) next =
         let rest = estimate f b next in
@@ -733,8 +876,8 @@ mod _ (rates : Rates) where
       where
         jump : (i : ℕ) (r : CreditByFlag) (ls : Locals)
             → Paid (need r) (pure (exiting i ls)) (jump_cost i (bit_at ls))
-        jump zero r ls = refund (need r) (exiting zero ls)
-        jump (suc i) r ls = refund (need r) (exiting (suc i) ls)
+        jump zero r ls = refund_budget (need r) (exiting zero ls)
+        jump (suc i) r ls = refund_budget (need r) (exiting (suc i) ls)
     estimate (suc f) (assign d (operand (constant bool_ty zero)) ⨾ b) next =
         extend_path (assign d (operand (constant bool_ty zero))) b next (λ k. literal_cost false k d)
           (λ k ctx tys ls _. literal false k d ctx tys ls) (estimate f b next)
@@ -776,10 +919,10 @@ mod _ (rates : Rates) where
 
     pub exit_paid : (x : Flow)
         → Paid (remaining (λ ls. bank (bit_at ls))) (pure (after_iteration x)) (need bank x)
-    exit_paid (normally ls) = refund (remaining (λ ls. bank (bit_at ls))) (after_iteration (normally ls))
-    exit_paid (exiting zero ls) = refund (remaining (λ ls. bank (bit_at ls))) (after_iteration (exiting zero ls))
-    exit_paid (exiting (suc i) ls) = refund (remaining (λ ls. bank (bit_at ls))) (after_iteration (exiting (suc i) ls))
-    exit_paid (returning v) = refund (remaining (λ ls. bank (bit_at ls))) (after_iteration (returning v))
+    exit_paid (normally ls) = refund_budget (remaining (λ ls. bank (bit_at ls))) (after_iteration (normally ls))
+    exit_paid (exiting zero ls) = refund_budget (remaining (λ ls. bank (bit_at ls))) (after_iteration (exiting zero ls))
+    exit_paid (exiting (suc i) ls) = refund_budget (remaining (λ ls. bank (bit_at ls))) (after_iteration (exiting (suc i) ls))
+    exit_paid (returning v) = refund_budget (remaining (λ ls. bank (bit_at ls))) (after_iteration (returning v))
 
     abbrev pub Sufficient : ℕ → CreditByFlag → Bool → Type 0
     Sufficient cap cost x = (cost x ≤ bank x) × (bank x ≤ cap)
@@ -893,6 +1036,45 @@ mod _ (rates : Rates) where
         sound = λ h. sequence (loop inner) b (loop_cost f inner part.cost) rest.cost
           (infer_loop f inner part.cost (part.sound h.0) h.1.0) (rest.sound h.1.1);
       }
+  inspect (suc f) (assign d (load (field_of (deref v ty) variant index)) ⨾ b) =
+      prepend (assign d (load (field_of (deref v ty) variant index))) b 0
+        (read_field d v ty variant index) (inspect f b)
+  inspect (suc f) (store (field_of (deref v ty) variant index) x ⨾ b) =
+      prepend (store (field_of (deref v ty) variant index) x) b 0
+        (write_field v ty variant index x) (inspect f b)
+  inspect (suc f) (with_storage d ty inner ⨾ b) =
+      let part = inspect f inner in
+      let rest = inspect f b in
+      record {
+        cost = part.cost + rest.cost;
+        supported = part.supported × rest.supported;
+        sound = λ h. sequence (with_storage d ty inner) b part.cost rest.cost
+          (storage d ty inner part.cost (part.sound h.0)) (rest.sound h.1);
+      }
+  inspect (suc f) (assign d (unary not ty v) ⨾ b) =
+      prepend (assign d (unary not ty v)) b 0 (negate_bool d ty v) (inspect f b)
+  inspect (suc f) (assign d (binary ne ty x y) ⨾ b) =
+      prepend (assign d (binary ne ty x y)) b 0 (strict_binary d ne ty x y refl) (inspect f b)
+  inspect (suc f) (assign d (binary gt ty x y) ⨾ b) =
+      prepend (assign d (binary gt ty x y)) b 0 (strict_binary d gt ty x y refl) (inspect f b)
+  inspect (suc f) (assign d (binary (add strict) ty x y) ⨾ b) =
+      prepend (assign d (binary (add strict) ty x y)) b 0 (strict_binary d (add strict) ty x y refl) (inspect f b)
+  inspect (suc f) (assign d (binary (sub strict) ty x y) ⨾ b) =
+      prepend (assign d (binary (sub strict) ty x y)) b 0 (strict_binary d (sub strict) ty x y refl) (inspect f b)
+  inspect (suc f) (assign d (variant_of source) ⨾ b) =
+      prepend (assign d (variant_of source)) b 0 (discriminant d source) (inspect f b)
+  inspect (suc f) (unreachable ⨾ b) =
+      prepend unreachable b 0 dead_end (inspect f b)
+  inspect (suc f) (switch source arms ⨾ b) =
+      let part = inspect_arms (inspect f) arms in
+      let rest = inspect f b in
+      record {
+        cost = part.cost + rest.cost;
+        supported = part.supported × rest.supported;
+        sound = λ h. sequence (switch source arms) b part.cost rest.cost
+          (select_arm source arms part.cost (part.sound h.0)) (rest.sound h.1);
+      }
+
   inspect (suc f) (return x ⨾ b) =
       prepend (return x) b 0 (λ ctx tys ls _. optional (bind (read ctx ls x) λ value. some (returning value))) (inspect f b)
   inspect (suc f) (Statement.cond test taken other ⨾ b) =
@@ -911,14 +1093,14 @@ mod _ (rates : Rates) where
   Checked fn cap = (ctx : Context) (args : List Value) → Matches ctx.declarations → Bound (run_function ctx fn args) cap
 
   pub certify_tree : (fn : Function) (cap : ℕ)
-      → (inspect 40 fn.body).supported × ((inspect 40 fn.body).cost ≤ cap)
+      → (inspect 64 fn.body).supported × ((inspect 64 fn.body).cost ≤ cap)
       → Checked fn cap
   certify_tree fn cap h ctx args agree =
-      widen {a = 0 + ((inspect 40 fn.body).cost + 0)} grind
-        (combine 0 ((inspect 40 fn.body).cost + 0) _ _
+      widen {a = 0 + ((inspect 64 fn.body).cost + 0)} grind
+        (combine 0 ((inspect 64 fn.body).cost + 0) _ _
           (optional (only_if (have_types ctx args fn.parameters) (get_elem? args))) λ ls.
-          combine (inspect 40 fn.body).cost 0 _ _
-            ((inspect 40 fn.body).sound h.0 ctx (local_types fn) ls agree)
+          combine (inspect 64 fn.body).cost 0 _ _
+            ((inspect 64 fn.body).sound h.0 ctx (local_types fn) ls agree)
             (λ flow. optional (returned_value ctx fn.result flow)))
 
 -- A sufficient link condition stated on raw implementation entries.
@@ -1108,7 +1290,7 @@ abbrev pub FunctionLimit : Function → ℕ → Type 0
 FunctionLimit fn cap = (ctx : Context) (args : List Value) → Bound every (run_function ctx fn args) cap
 
 pub prove_function : (fn : Function) (cap : ℕ)
-    → (inspect every 40 fn.body).supported × ((inspect every 40 fn.body).cost ≤ cap)
+    → (inspect every 64 fn.body).supported × ((inspect every 64 fn.body).cost ≤ cap)
     → FunctionLimit fn cap
 prove_function fn cap h ctx args = certify_tree every fn cap h ctx args
     (λ w t i more. unit_price (method_of ctx.declarations w t i more))
