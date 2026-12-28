@@ -1,0 +1,44 @@
+name: Rattle
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rattle-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: by77er/rattle-ci@055bb22fd995a7c4e0bbb23ca00652c174390b9e
+        with:
+          mode: prove
+      - name: Build the development compiler from this fork
+        working-directory: rattle
+        run: |
+          install -Dm755 "$RATTLE/build/rattle" build/rattle
+          bazel build --output_groups=default //compiler/cli/rattle:rattle.effects_dev
+          install -m755 bazel-bin/compiler/cli/rattle/rattle.effects_dev build/effects
+      - name: Prove the native effects examples
+        working-directory: rattle
+        run: |
+          bazel build --//bazel:rattle=//:native_effects \
+            //tests/native_effects/app //tests/native_effects/rows:inferred_rows \
+            //tests/native_effects/callbacks //tests/native_effects/exclusions \
+            //tests/native_effects/frames //tests/native_effects/replay \
+            //tests/native_effects/retry //tests/native_effects/capture
+      - name: Run the capture example and check invalid variants
+        working-directory: rattle
+        run: |
+          bazel-bin/tests/native_effects/capture/capture
+          bash tests/native_effects/capture/rejections.sh
