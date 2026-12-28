@@ -1,0 +1,37 @@
+// SPDX-License-Identifier: Apache-2.0
+#![total]
+
+use effects::frames::suspend;
+use effects::forward::{Cancel, Resume};
+
+pub fn run(slot: &mut u8, value: u8, mark: u8, stop: bool) -> u8
+    effects {}
+    ensures { result ≡ slot.old }
+    ensures { slot.new ≡ cond stop mark value }
+{
+    let pending = suspend(move |event: Option<u8>| -> u8
+        spec {
+            λ run. total (λ _ _. no_effects) (λ _ _. ⊤) run
+                (λ _ event result. (result ≡ slot.old) × (event ≡ None → slot.new ≡ mark)
+                  × ((r : ℕ) → event ≡ Some r → slot.new ≡ r))
+        }
+    {
+        let ptr = slot;
+        let old = *ptr;
+        *ptr = match event { Some(r) => r, None => mark };
+        old
+    });
+    if stop { pending.cancel_into() } else { pending.resume_into(value) }
+}
+
+pub fn finish<K: Resume<u8, Answer = u8> + Cancel<0>>(pending: K, reply: u8, stop: bool) -> u8
+    ensures { stop ≡ false → K-Resume.resumes pending reply result }
+    ensures { stop ≡ true → K-Cancel.cancelled pending × (result ≡ 0) }
+{
+    if stop {
+        pending.cancel();
+        0
+    } else {
+        pending.resume(reply)
+    }
+}

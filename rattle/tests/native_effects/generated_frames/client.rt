@@ -1,0 +1,75 @@
+// SPDX-License-Identifier: Apache-2.0
+#![total]
+
+use effects::suspend;
+use effects::forward::{Cancel, Resume};
+use producer::finish;
+
+pub fn chain(slot: &mut u8, first: &mut u8, second: &mut u8, x: u8, stop: bool) -> u8 {
+    let child = suspend! {
+        resume (a: u8) { let old = *slot; *slot = a; old }
+        cancel { 0 }
+    };
+    let middle = suspend! {
+        after child;
+        resume (b: u8) { let old = *first; *first = b; old }
+        cancel { *first = 1; 0 }
+    };
+    let pending = suspend! {
+        after middle;
+        resume (c: u8) { let old = *second; *second = c; old }
+        cancel { *second = 2; 0 }
+    };
+    finish(pending, x, stop)
+}
+
+// The explicit closure form adds behavioral clauses to the same lowering.
+pub fn checked(slot: &mut u8, first: &mut u8, x: u8, stop: bool) -> u8
+    ensures { stop ≡ true → slot.new ≡ slot.old × first.new ≡ 1 × result ≡ 0 }
+    ensures { stop ≡ false → slot.new ≡ x × first.new ≡ slot.old × result ≡ first.old }
+{
+    let leaf = effects::frames::suspend(move |event: Option<u8>| -> u8
+        ensures { event ≡ None → slot.new ≡ slot.old × result ≡ 0 }
+        ensures { (r : ℕ) → event ≡ Some r → slot.new ≡ r × result ≡ slot.old }
+    {
+        let ptr = slot;
+        let old = *ptr;
+        match event {
+            Some(r) => { *ptr = r; old }
+            None => 0,
+        }
+    });
+    let parent = effects::frames::suspend(move |event: Option<u8>| -> u8
+        ensures { event ≡ None → first.new ≡ 1 × result ≡ 0 }
+        ensures { (r : ℕ) → event ≡ Some r → first.new ≡ r × result ≡ first.old }
+    {
+        let ptr = first;
+        let old = *ptr;
+        match event {
+            Some(r) => { *ptr = r; old }
+            None => { *ptr = 1; 0 }
+        }
+    });
+    finish(effects::forward::forward(leaf, parent), x, stop)
+}
+
+// Both exits handle one and the same linear permit. The closure capture
+// owns it, so a caller cannot also send it outside the frame.
+pub fn metered(request: &u8, stop: bool) -> u8
+    ensures { result ≡ 1 }
+{
+    let mut quota = effects::quota::Quota::new(1);
+    let permit = quota.issue(request).unwrap();
+    let pending = suspend! {
+        resume (reply: u8) { let _sent = permit.resume(()); reply }
+        cancel { permit.cancel(); 0 }
+    };
+    finish(pending, 7, stop);
+    quota.finish()
+}
+
+// Even a capture-free closure is linear once suspended.
+pub fn identity(x: u8) -> u8 {
+    let single = suspend! { resume (reply: u8) { reply } cancel { 0 } };
+    single.resume(x)
+}
