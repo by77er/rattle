@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 from dataclasses import dataclass, field
+import hashlib
 import json
 from pathlib import Path
 import re
@@ -524,6 +525,7 @@ class Program:
 
     def summary(self):
         return dict(format='rattle-scoped-1', crate=self.crate,
+                    source_sha256=hashlib.sha256(self.source.encode()).hexdigest(),
                     instances={n:v for n,v in self.instances.items() if '::' not in n},
                     arguments={n:v for n,v in self.arguments.items() if '::' not in n},
                     effects={n:v for n,v in self.effects.items() if '::' not in n},
@@ -596,18 +598,33 @@ class Program:
         return ''.join(output)+self.source[pos:]
 
 
+def checked_imports(entries):
+    """Recompute direct rows in order. Never emit code from a raw JSON type."""
+    dependencies = []
+    for crate, source, export in entries:
+        current = Program(Path(source).read_text(), crate, dependencies).summary()
+        # Compare canonical serialization to distinguish booleans from numbers
+        # and reject duplicate keys in edited exports.
+        expected = json.dumps(current, indent=2, sort_keys=True) + '\n'
+        if Path(export).read_text() != expected:
+            raise Diagnostic(f'stale or altered scoped export for {crate}')
+        dependencies.append(current)
+    return dependencies
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('input',type=Path)
     parser.add_argument('-o','--output',type=Path,required=True)
     parser.add_argument('--crate',default='app')
     parser.add_argument('--summary',type=Path)
-    parser.add_argument('--dep',action='append',type=Path,default=[])
+    parser.add_argument('--dep',action='append',nargs=3,default=[],
+                        metavar=('CRATE','SOURCE','SUMMARY'))
     parser.add_argument('--infer-allowances', action='store_true',
                         help='emit proof obligations for candidate operation limits')
     args = parser.parse_args()
     try:
-        program = Program(args.input.read_text(),args.crate,[json.loads(x.read_text()) for x in args.dep])
+        program = Program(args.input.read_text(),args.crate,checked_imports(args.dep))
         code = program.emit(infer_allowances=args.infer_allowances)
         if args.summary:
             args.summary.write_text(json.dumps(program.summary(),indent=2,sort_keys=True)+'\n')

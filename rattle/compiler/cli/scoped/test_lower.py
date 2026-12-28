@@ -1,8 +1,10 @@
 # SPDX-License-Identifier: Apache-2.0
+import json
+import tempfile
 import unittest
 from pathlib import Path
 
-from lower import Diagnostic, Program
+from lower import Diagnostic, Program, checked_imports
 
 
 CASES = Path(__file__).resolve().parents[3]/'tests/native_effects/scoped'
@@ -22,6 +24,26 @@ class ScopeTests(unittest.TestCase):
         summary['arguments']['Octet'] = ['u8> {}']
         with self.assertRaisesRegex(Diagnostic, 'invalid imported effect arguments'):
             Program('', 'client', [summary])
+
+    def test_dependency_snapshot(self):
+        with tempfile.TemporaryDirectory() as root:
+            src = Path(root)/'provider.rt'
+            export = Path(root)/'effects.json'
+            src.write_text((CASES/'provider.rt').read_text())
+            summary = Program(src.read_text(),'provider').summary()
+            export.write_text(json.dumps(summary,indent=2,sort_keys=True)+'\n')
+            args = [('provider',src,export)]
+            self.assertEqual(checked_imports(args),[summary])
+            # Same operations and arities, different contract.
+            original = src.read_text()
+            src.write_text(original.replace('result ≡ value','result ≡ 0',1))
+            with self.assertRaisesRegex(Diagnostic, 'stale or altered'):
+                checked_imports(args)
+            src.write_text(original)
+            summary['rows']['relay']['Tap'] = 0
+            export.write_text(json.dumps(summary,indent=2,sort_keys=True)+'\n')
+            with self.assertRaisesRegex(Diagnostic, 'stale or altered'):
+                checked_imports(args)
 
     def test_shadow(self):
         p = Program((CASES/'clock.rt').read_text())

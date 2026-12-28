@@ -165,3 +165,27 @@ independently of whether the user program terminates.
 [The shadowing case](../../../tests/native_effects/scoped/shadow.rt) defines
 a top-level `read` that needs input. The local closure and the callable
 argument named `read` refer to different values. Neither asks for input.
+
+## Inspecting a separate export
+
+The proof driver always starts with fresh summaries. To inspect the direct
+translation alone, supply the dependency name, its source and the exact
+summary file in dependency order. Use an empty working directory for output.
+
+```sh
+dir=tests/native_effects/scoped
+cli=compiler/cli/scoped/lower.py
+out=$(mktemp -d)
+python3 -B "$cli" --crate provider "$dir/provider.rt" \
+    --summary "$out/provider.json" -o "$out/provider.rt"
+python3 -B "$cli" --dep provider "$dir/provider.rt" "$out/provider.json" \
+    "$dir/client.rt" -o "$out/client.rt"
+```
+
+The direct CLI recomputes the canonical summary and compares it with the
+file. The source digest includes operation contracts, so a contract edit
+invalidates the file even when all names and types are unchanged. This
+checks consistency with the supplied source. It does not authenticate
+the source, the external proof tree or compiled objects. The in-process
+Python constructor accepts trusted summaries. Use the proof driver for
+program checks.

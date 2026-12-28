@@ -66,6 +66,8 @@ example() {
 }
 native=()
 if [[ ${1:-} == --native ]]; then native=(--native); fi
+example shadow "${native[@]}" app="$dir/shadow.rt"
+example recurse "${native[@]}" recur="$dir/recur.rt" app="$dir/recur_client.rt"
 example substitute "${native[@]}" "${substitute[@]}"
 example callbacks "${native[@]}" "${callbacks[@]}"
 example generic "${native[@]}" app="$dir/generic.rt"
