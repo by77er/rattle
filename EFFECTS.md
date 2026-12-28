@@ -43,13 +43,19 @@ for a reproducible result. These checks use prebuilt inputs and leave the
 clean bootstrap and kernel checks in E24 outstanding. See the
 [verification boundaries and release procedure](docs/effect-design/COMPOSABLE-VERIFICATION.md).
 
+## Next acceptance work
+
+1. Finish E02 by pairing the remaining guarantees with explicit negative controls and distinguishing allocator calls from OS mappings. Repeat the full comparison on one revision.
+2. Move E03 resolution into the compiler. Carry one resolved operation identity through module imports, typing, proof generation and MIR accounting. Keep the current direct and suspension fixtures as comparison cases.
+3. Use those identities for open rows and for the source-to-frame correspondence required by E13. The release procedure also needs a worker with enough memory for both kernels.
+
 ## Current work
 
 - **Semantics.** [AnTT model](rattle/tests/native_effects/semantics/README.md) landed in `eb3a67d36`. It checks laws about typed trees, protocols and costs. E01 closed at the model level. The bridge to executable MIR is open.
 - **Language.** [Scoped elaborator](rattle/compiler/cli/scoped/lower.py) and [nested clock](rattle/tests/native_effects/scoped/clock.rt) landed in `8baadcc33`. This is an opt-in source translation prototype for direct calls. Rattle checks the output. Name resolution, translated proofs and source correspondence still need independent scrutiny.
 - **Control flow.** [Typed suspension](rattle/effects/resumable/src/lib.rt) and the [coroutine elaborator](rattle/compiler/cli/scoped/suspend.py) now support single-shot requests via pinned futures. Existing [lexical capture](rattle/tests/native_effects/capture/src/main.rt) and [explicit frames](rattle/tests/native_effects/generated_frames/README.md) are comparison points.
 - **Integration.** The pinned service, async core, runtime and kit passed in the admission comparison. Four internal policies and two independent clients now check against the pinned revisions. The rewritten modules grew by 102 lines and retain explicit task context.
-- **Release constraint.** The current worker has 16 GiB of memory and a 32 GiB filesystem. The [full release procedure](rattle/bootstrap/verify-fork.sh) requires a separate clean run with substantially more capacity. Earlier permission to skip verification for a main push does not count as release evidence.
+- **Release constraint.** The current worker has 16 GiB of memory and a 32 GiB filesystem. The [full release procedure](rattle/bootstrap/verify-fork.sh) requires a separate clean run with substantially more capacity. The independent recheck [requires about 41 GB](rattle/bootstrap/recheck/README.md) with both kernels.
 
 ## Evidence log
 
@@ -80,6 +86,8 @@ clean bootstrap and kernel checks in E24 outstanding. See the
 | `d0cd13695`, `91c26a779` | [Library rewrites](docs/effect-design/evidence/composable/rewrites.json) | Four changed modules grew from 289 to 391 lines. All eight interface files matched. Two clients checked on both variants. Both rewritten binaries passed unconditional verdicts and ran. Six ownership mutations failed. Measurements came from separate runs. |
 | `3d2197802` | [Mutual recursion](rattle/tests/native_effects/scoped/recur.rt) and [shadowing](rattle/tests/native_effects/scoped/shadow.rt) | Two native clients passed. A separate provider carries both shared and exclusive requirements around a cycle. Local callable names mask free functions. |
 | E03 | [Separate exports](rattle/compiler/cli/scoped/README.md#inspecting-a-separate-export) | Both source CLIs check matching source and summary. Changed contracts and modified rows fail. The in-process constructors still trust their inputs. |
+| `1dec46b91` | [Combined run](docs/effect-design/evidence/composable/run-1dec46b91.json) | Seven suites passed on a clean detached source tree using prebuilt tools. This version included the admission comparison. The later library rewrites, added fixtures and summary validation were checked separately. |
+| `d758e73b9` scoped suite | `bash tests/native_effects/scoped/check.sh --native` | Expanded run passed, including both quiet-boundary mutations, independent substitution, the counter and cross-crate middleware. The later recursion and shadowing cases ran separately. |
 
 Use a fresh output path on every check. The direct and suspension passes now compose in one invocation. Their refinement to MIR has not been established.
 

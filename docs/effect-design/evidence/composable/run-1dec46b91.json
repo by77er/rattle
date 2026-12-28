@@ -1,0 +1,293 @@
+{
+  "revision": "1dec46b91be13effe1520fa8b36a791cc78c9199",
+  "clean_sources": true,
+  "prebuilt_inputs": true,
+  "tool_sha256": {
+    "effects": "7dc6c5ac38c66ef2ab1375c87dc6c7b1833734944ae881728f1d9ea022078783",
+    "antt": "d0c5009a2caf3a12c0257a93821281ee17e197efe77560d6b2658cbfbcccb6fe",
+    "requests": "250aac010aa63c48eb4d0d14d6ef10bb78e72dc47a71bb4f90c9f95e32651fdf"
+  },
+  "passed": [
+    "tracker",
+    "semantics",
+    "allowances",
+    "scoped",
+    "resumable",
+    "checkout",
+    "admissions"
+  ],
+  "observations": {
+    "semantics": [
+      "PASS rejected wrong_count",
+      "PASS rejected wrong_response",
+      "PASS rejected wrong_route",
+      "PASS checked the retry plan, worker, cancellation and per-instance limits",
+      "PASS checked direct source skeleton and matched the native Tap policy",
+      "PASS checked 20 handler arguments in clock, instances and checkout",
+      "PASS native verdict from inferred policy",
+      "PASS rejected a second silent request under the original native bound"
+    ],
+    "scoped": [
+      "Rejected escape at a borrowed value doesn't live long enough",
+      "Rejected total at goal identity-ends,",
+      "Rejected panic at goal identity-allowed,",
+      "Rejected io at which may do any IO",
+      "Rejected alias at mutably borrowed while it is already borrowed",
+      "Rejected bad at impl-provider-Tap-for-Silent-observe` has goals",
+      "native verdict passed",
+      "native verdict passed",
+      "Rejected zero at cost \u2264 0"
+    ],
+    "resumable": [
+      "PASS resumable theorem and typing",
+      "PASS producer theorem and typing",
+      "PASS rejected linear",
+      "PASS rejected false cancellation postcondition at every await",
+      "PASS client native verdict and execution",
+      "PASS rejected double",
+      "PASS rejected overwrite",
+      "PASS rejected overlap",
+      "PASS rejected reply",
+      "PASS input theorem and typing",
+      "PASS handled native verdict and execution",
+      "PASS nested native verdict and execution",
+      "PASS generator native verdict and execution",
+      "PASS instances native verdict and execution",
+      "PASS forward native verdict and execution",
+      "PASS search native verdict and execution",
+      "PASS branches native verdict and execution",
+      "PASS rejected alias",
+      "PASS rejected consume",
+      "PASS rejected reenter",
+      "PASS rejected again",
+      "PASS rejected receipt",
+      "PASS rejected stale second-call precondition",
+      "PASS task native verdict and execution",
+      "PASS rejected send",
+      "PASS rejected pin",
+      "PASS blocks native verdict and execution",
+      "PASS cancel native verdict and execution",
+      "PASS delays theorem and typing",
+      "PASS app native verdict and execution"
+    ],
+    "checkout": [
+      "PASS checkout theorem, four composed request bounds and typing",
+      "PASS checkout executable",
+      "PASS rejected refund_against_original",
+      "PASS rejected wrong_amount",
+      "PASS rejected double_authorize",
+      "PASS rejected duplicate_journal",
+      "PASS rejected double_save",
+      "PASS rejected bypass_deadline",
+      "PASS rejected bypass_cancel",
+      "PASS rejected missing_release",
+      "PASS rejected early_save",
+      "PASS rejected repeated_audit",
+      "PASS Linux adapter, nested audit handler and typing",
+      "PASS Linux executable emitted order 42 on descriptor 2",
+      "PASS rejected wrong_descriptor"
+    ]
+  },
+  "admissions": {
+    "library_revisions": {
+      "rattle-service": "789d9fb93e6ef798697026e61920ef11f444fd8e",
+      "rattle-async": "9760a3cc0c571c3e7591f9cf216fabe855634e33"
+    },
+    "compiler_sha256": "7dc6c5ac38c66ef2ab1375c87dc6c7b1833734944ae881728f1d9ea022078783",
+    "library": {
+      "service": {
+        "counts": {
+          "source_lines": 1432,
+          "proof_lines": 762,
+          "spec_lines": 263,
+          "unconfined": 0,
+          "never_panics": 0,
+          "total": 8,
+          "partial": 0,
+          "effects": 0,
+          "total_if": 0,
+          "panics_only_if": 0,
+          "requires": 8,
+          "ensures": 48,
+          "canceled": 0
+        },
+        "seconds": {
+          "interface": 0.058,
+          "contracts": 7.194,
+          "theorem": 21.827,
+          "typing": 6.135
+        }
+      },
+      "core": {
+        "counts": {
+          "source_lines": 2831,
+          "proof_lines": 2881,
+          "spec_lines": 1265,
+          "unconfined": 2,
+          "never_panics": 2,
+          "total": 1,
+          "partial": 3,
+          "effects": 0,
+          "total_if": 0,
+          "panics_only_if": 1,
+          "requires": 25,
+          "ensures": 222,
+          "canceled": 0
+        },
+        "seconds": {
+          "interface": 0.062,
+          "contracts": 8.613,
+          "theorem": 40.178,
+          "typing": 2.562
+        }
+      },
+      "runtime": {
+        "counts": {
+          "source_lines": 3153,
+          "proof_lines": 135,
+          "spec_lines": 27,
+          "unconfined": 141,
+          "never_panics": 38,
+          "total": 0,
+          "partial": 184,
+          "effects": 0,
+          "total_if": 51,
+          "panics_only_if": 51,
+          "requires": 15,
+          "ensures": 54,
+          "canceled": 0
+        },
+        "seconds": {
+          "interface": 0.041,
+          "contracts": 8.059,
+          "theorem": 51.476,
+          "typing": 3.833
+        }
+      },
+      "kit": {
+        "counts": {
+          "source_lines": 1388,
+          "proof_lines": 185,
+          "spec_lines": 45,
+          "unconfined": 68,
+          "never_panics": 0,
+          "total": 0,
+          "partial": 80,
+          "effects": 0,
+          "total_if": 35,
+          "panics_only_if": 35,
+          "requires": 0,
+          "ensures": 5,
+          "canceled": 0
+        },
+        "seconds": {
+          "interface": 0.06,
+          "contracts": 7.236,
+          "theorem": 28.229,
+          "typing": 2.995
+        }
+      }
+    },
+    "consumer": {
+      "explicit": {
+        "seconds": {
+          "theorem": 5.399,
+          "typing": 1.27
+        },
+        "counts": {
+          "rejected_permit_reuse": true,
+          "author_lines": 50,
+          "unconfined": 3,
+          "gate_bounds": 2,
+          "gate_parameters": 2,
+          "gate_bindings": 0,
+          "checked_source_sha256": "a785da296cb25fca2beaac5528a701a8fb6bdcd14c8b940d9f1b78b27170aaf4"
+        }
+      },
+      "scoped": {
+        "seconds": {
+          "theorem": 4.554,
+          "typing": 1.425
+        },
+        "counts": {
+          "rejected_permit_reuse": true,
+          "author_lines": 52,
+          "unconfined": 3,
+          "gate_bounds": 0,
+          "gate_parameters": 0,
+          "gate_bindings": 1,
+          "checked_source_sha256": "1232ec1ffa0f787b62852e2b0d360743b8510e420dd4febba0cabedc4e74d156"
+        }
+      }
+    },
+    "complete": true,
+    "performance_only": {
+      "explicit": {
+        "build_s": 3.249,
+        "elf_bytes": 396264,
+        "elf_sha256": "a2a7acc98ef3768639e1a8afa044d4f7e9ad4b953488b167ca03d808caf7a5eb",
+        "process_us": [
+          1074,
+          589,
+          543,
+          653,
+          679,
+          520,
+          487,
+          1049,
+          627,
+          538,
+          474,
+          765,
+          573,
+          2094,
+          1910,
+          692,
+          752,
+          569,
+          604,
+          504
+        ],
+        "os_allocation_calls": [
+          "mmap(NULL, 2104, PROT_READ|PROT_WRITE, MAP_PRIVATE|MAP_ANONYMOUS, -1, 0) = <address>",
+          "mmap(NULL, 2097136, PROT_READ|PROT_WRITE, MAP_PRIVATE|MAP_ANONYMOUS, -1, 0) = <address>"
+        ],
+        "median_process_us": 615.5,
+        "median_admissions_per_s": 207961
+      },
+      "scoped": {
+        "build_s": 3.138,
+        "elf_bytes": 396264,
+        "elf_sha256": "0a32f72733e1fc1a0b682bccd711cb177034f3793fb5df20b2bcee79a261ea70",
+        "process_us": [
+          1009,
+          537,
+          643,
+          627,
+          885,
+          579,
+          594,
+          524,
+          602,
+          469,
+          664,
+          811,
+          881,
+          857,
+          712,
+          759,
+          1126,
+          536,
+          566,
+          516
+        ],
+        "os_allocation_calls": [
+          "mmap(NULL, 2104, PROT_READ|PROT_WRITE, MAP_PRIVATE|MAP_ANONYMOUS, -1, 0) = <address>",
+          "mmap(NULL, 2097136, PROT_READ|PROT_WRITE, MAP_PRIVATE|MAP_ANONYMOUS, -1, 0) = <address>"
+        ],
+        "median_process_us": 635.0,
+        "median_admissions_per_s": 201575
+      }
+    }
+  }
+}
