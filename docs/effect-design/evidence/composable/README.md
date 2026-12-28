@@ -52,10 +52,61 @@ times twenty process launches per binary, alternating which goes first.
 Throughput is 128 divided by median process time, including startup and exit.
 User-space allocator calls within a mapping are invisible to strace.
 
+## Source and build inputs
+
+The [run manifest](run-55d488331.json) pins the two commands and their
+reports to a clean detached checkout. It lists the sparse checkout paths,
+the compiler and logic manifest hashes, and the digest of each output.
+The checkout used these Git revisions.
+
+| Repository | Revision |
+| --- | --- |
+| Rattle | `55d4883318e89ea546a2c2c523c212a301c8cfe4` |
+| rattle-service | `789d9fb93e6ef798697026e61920ef11f444fd8e` |
+| rattle-async | `9760a3cc0c571c3e7591f9cf216fabe855634e33` |
+
+To repeat the pair from this checkout with the same prepared build inputs,
+start at the repository root. Replace `/workspace` with the directory
+containing the two library clones. Results stay outside the worktree.
+
+```bash
+set -euo pipefail
+repo=$(git rev-parse --show-toplevel)
+out=$(mktemp -d)
+suite=docs/effect-design/evidence/composable
+manifest="$repo/$suite/run-55d488331.json"
+git worktree add --detach --no-checkout "$out/repo" 55d488331
+(
+    cd "$out/repo"
+    python3 -c 'import json,sys; print(*json.load(open(sys.argv[1]))["sparse_checkout_patterns"], sep="\n")' "$manifest" |
+        git sparse-checkout set --no-cone --stdin
+    git checkout --detach 55d488331
+    for input in build bazel-bin bazel-rattle; do
+        ln -s "$repo/rattle/$input" "rattle/$input"
+    done
+    test -z "$(git status --porcelain)"
+    sha256sum rattle/build/effects rattle/bazel-bin/bazel/{logic,linux_logic}.hashes >"$out/checksums"
+    python3 -B "$suite/measure.py" /workspace --output "$out/measure.json" --timing
+    test -z "$(git status --porcelain)"
+    python3 -B "$suite/rewrites.py" /workspace --output "$out/rewrites.json"
+    test -z "$(git status --porcelain)"
+    sha256sum -c "$out/checksums"
+)
+git worktree remove "$out/repo"
+echo "$out"
+```
+
+The compiler, checked logic and standard library inputs were reused from
+a prepared build. These commands check the library sources, consumers and
+the two rewritten executables in this report. They leave the compiler
+bootstrap and independent kernel checks outside the measurement.
+Timing fields vary by run, so the report digests identify the recorded
+files only.
+
 ## Observed run
 
-The checked-in `baseline.json` combines measurements from separate passes
-over the same pinned snapshots. All four packages passed all four steps.
+The checked-in `baseline.json` comes from a single end-to-end invocation
+of `measure.py --timing` at `55d488331`. All four packages passed all four steps.
 Both consumer theorems and typing checks passed without handwritten AnTT
 beyond the default tactic import.
 
@@ -68,7 +119,7 @@ beyond the default tactic import.
 | Unconfined attributes | 3 | 3 |
 | Baseline ELF bytes | 396,264 | 396,264 |
 | OS mapping requests per process | 2 | 2 |
-| Median process time, µs | 1,097.5 | 1,095.5 |
+| Median process time, µs | 736 | 768 |
 
 The files differ in their hashes. The two mappings requested 2,104 and
 2,097,136 bytes in both cases. Other builds shared the machine and the
@@ -188,9 +239,11 @@ They cannot establish arbitrary scheduler liveness.
 
 ### Observed library run
 
-`rewrites.json` combines the original measurements in `baseline.json`
-with separate runs of the rewrite, consumer and upstream checks on the
-same pins and compiler binary. Library theorems use slicing. Application
+`rewrites.json` comes from a single invocation of `rewrites.py` on the same
+clean checkout as the admissions benchmark. It rebuilt the unchanged
+libraries from their pinned sources before repeating the four phases with
+the source rewrites. The admissions command took 255 seconds and the
+library comparison took 521 seconds. Library theorems use slicing. Application
 theorems and verdicts use ordinary whole-program entry points. Both
 callers passed theorem and typing checks on each set of libraries.
 The rewritten service and async executables exited successfully, with

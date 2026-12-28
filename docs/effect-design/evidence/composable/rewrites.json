@@ -8,6 +8,12 @@
   "original": {
     "library": {
       "service": {
+        "seconds": {
+          "interface": 0.117,
+          "contracts": 7.085,
+          "theorem": 16.366,
+          "typing": 2.153
+        },
         "counts": {
           "source_lines": 1432,
           "proof_lines": 762,
@@ -22,15 +28,15 @@
           "requires": 8,
           "ensures": 48,
           "canceled": 0
-        },
-        "seconds": {
-          "interface": 0.114,
-          "contracts": 15.073,
-          "theorem": 54.212,
-          "typing": 14.331
         }
       },
       "core": {
+        "seconds": {
+          "interface": 0.036,
+          "contracts": 6.861,
+          "theorem": 49.736,
+          "typing": 2.703
+        },
         "counts": {
           "source_lines": 2831,
           "proof_lines": 2881,
@@ -45,15 +51,15 @@
           "requires": 25,
           "ensures": 222,
           "canceled": 0
-        },
-        "seconds": {
-          "interface": 0.215,
-          "contracts": 31.841,
-          "theorem": 121.739,
-          "typing": 22.141
         }
       },
       "runtime": {
+        "seconds": {
+          "interface": 0.043,
+          "contracts": 9.964,
+          "theorem": 61.769,
+          "typing": 3.859
+        },
         "counts": {
           "source_lines": 3153,
           "proof_lines": 135,
@@ -68,15 +74,15 @@
           "requires": 15,
           "ensures": 54,
           "canceled": 0
-        },
-        "seconds": {
-          "interface": 0.399,
-          "contracts": 26.541,
-          "theorem": 83.052,
-          "typing": 5.41
         }
       },
       "kit": {
+        "seconds": {
+          "interface": 0.033,
+          "contracts": 7.257,
+          "theorem": 26.05,
+          "typing": 2.772
+        },
         "counts": {
           "source_lines": 1388,
           "proof_lines": 185,
@@ -91,27 +97,21 @@
           "requires": 0,
           "ensures": 5,
           "canceled": 0
-        },
-        "seconds": {
-          "interface": 0.034,
-          "contracts": 6.535,
-          "theorem": 30.199,
-          "typing": 2.929
         }
       }
     },
     "clients": {
       "service": {
         "seconds": {
-          "theorem": 5.919,
-          "typing": 2.09
+          "theorem": 3.984,
+          "typing": 1.487
         },
         "rejected_reuse": true
       },
       "async": {
         "seconds": {
-          "theorem": 5.228,
-          "typing": 4.211
+          "theorem": 7.66,
+          "typing": 1.763
         },
         "rejected_reuse": true
       }
@@ -131,10 +131,10 @@
     "library": {
       "service": {
         "seconds": {
-          "interface": 0.052,
-          "contracts": 6.712,
-          "theorem": 24.656,
-          "typing": 3.163
+          "interface": 0.043,
+          "contracts": 7.333,
+          "theorem": 20.393,
+          "typing": 2.54
         },
         "counts": {
           "source_lines": 1465,
@@ -155,9 +155,9 @@
       "core": {
         "seconds": {
           "interface": 0.034,
-          "contracts": 8.613,
-          "theorem": 70.099,
-          "typing": 3.846
+          "contracts": 8.279,
+          "theorem": 57.649,
+          "typing": 3.408
         },
         "counts": {
           "source_lines": 2858,
@@ -177,10 +177,10 @@
       },
       "runtime": {
         "seconds": {
-          "interface": 0.345,
-          "contracts": 11.516,
-          "theorem": 79.811,
-          "typing": 5.518
+          "interface": 0.094,
+          "contracts": 8.328,
+          "theorem": 64.288,
+          "typing": 8.343
         },
         "counts": {
           "source_lines": 3171,
@@ -200,10 +200,10 @@
       },
       "kit": {
         "seconds": {
-          "interface": 0.054,
-          "contracts": 7.627,
-          "theorem": 30.199,
-          "typing": 4.002
+          "interface": 0.028,
+          "contracts": 9.492,
+          "theorem": 45.73,
+          "typing": 6.297
         },
         "counts": {
           "source_lines": 1412,
@@ -225,12 +225,12 @@
     "clients": {
       "service": {
         "seconds": {
-          "theorem": 5.952,
-          "typing": 1.787
+          "theorem": 7.787,
+          "typing": 1.99
         },
         "rejected_reuse": true,
         "native": {
-          "verdict_seconds": 8.814,
+          "verdict_seconds": 10.366,
           "elf_bytes": 84328,
           "elf_sha256": "6c82bdf21eac338e2e66ad695e6a84b7434bbcf1564f9cfed554ba83d453515c",
           "exit": 0
@@ -238,12 +238,12 @@
       },
       "async": {
         "seconds": {
-          "theorem": 5.396,
-          "typing": 1.74
+          "theorem": 5.099,
+          "typing": 2.448
         },
         "rejected_reuse": true,
         "native": {
-          "verdict_seconds": 22.071,
+          "verdict_seconds": 19.802,
           "elf_bytes": 315960,
           "elf_sha256": "e20d6c1d62a8e13176d9d764081602b35ab26f4d1417e53bf8e4f7dd81c73392",
           "exit": 0

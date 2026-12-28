@@ -22,10 +22,10 @@
         "canceled": 0
       },
       "seconds": {
-        "interface": 0.114,
-        "contracts": 15.073,
-        "theorem": 54.212,
-        "typing": 14.331
+        "interface": 0.107,
+        "contracts": 6.782,
+        "theorem": 20.169,
+        "typing": 3.781
       }
     },
     "core": {
@@ -45,10 +45,10 @@
         "canceled": 0
       },
       "seconds": {
-        "interface": 0.215,
-        "contracts": 31.841,
-        "theorem": 121.739,
-        "typing": 22.141
+        "interface": 0.029,
+        "contracts": 7.717,
+        "theorem": 54.11,
+        "typing": 3.383
       }
     },
     "runtime": {
@@ -68,10 +68,10 @@
         "canceled": 0
       },
       "seconds": {
-        "interface": 0.399,
-        "contracts": 26.541,
-        "theorem": 83.052,
-        "typing": 5.41
+        "interface": 0.062,
+        "contracts": 11.022,
+        "theorem": 64.931,
+        "typing": 5.157
       }
     },
     "kit": {
@@ -91,18 +91,18 @@
         "canceled": 0
       },
       "seconds": {
-        "interface": 0.034,
-        "contracts": 6.535,
-        "theorem": 30.199,
-        "typing": 2.929
+        "interface": 0.036,
+        "contracts": 7.243,
+        "theorem": 36.431,
+        "typing": 3.294
       }
     }
   },
   "consumer": {
     "explicit": {
       "seconds": {
-        "theorem": 4.961,
-        "typing": 1.415
+        "theorem": 5.458,
+        "typing": 1.731
       },
       "counts": {
         "rejected_permit_reuse": true,
@@ -116,8 +116,8 @@
     },
     "scoped": {
       "seconds": {
-        "theorem": 4.573,
-        "typing": 1.521
+        "theorem": 5.868,
+        "typing": 2.413
       },
       "counts": {
         "rejected_permit_reuse": true,
@@ -133,37 +133,37 @@
   "complete": true,
   "performance_only": {
     "explicit": {
-      "build_s": 7.962,
+      "build_s": 4.715,
       "elf_bytes": 396264,
       "elf_sha256": "a2a7acc98ef3768639e1a8afa044d4f7e9ad4b953488b167ca03d808caf7a5eb",
       "process_us": [
-        860,
-        1252,
-        1202,
-        1029,
-        712,
-        900,
-        986,
-        1027,
-        1289,
-        1002,
-        1709,
-        2877,
-        1069,
-        1395,
-        1126,
-        1037,
-        996,
-        1320,
-        1176,
-        1626
+        756,
+        522,
+        579,
+        610,
+        730,
+        594,
+        844,
+        763,
+        735,
+        881,
+        737,
+        1067,
+        568,
+        702,
+        644,
+        919,
+        887,
+        564,
+        1141,
+        983
       ],
       "os_allocation_calls": [
         "mmap(NULL, 2104, PROT_READ|PROT_WRITE, MAP_PRIVATE|MAP_ANONYMOUS, -1, 0) = <address>",
         "mmap(NULL, 2097136, PROT_READ|PROT_WRITE, MAP_PRIVATE|MAP_ANONYMOUS, -1, 0) = <address>"
       ],
-      "median_process_us": 1097.5,
-      "median_admissions_per_s": 116629,
+      "median_process_us": 736.0,
+      "median_admissions_per_s": 173913,
       "allocator_calls": {
         "setup": {
           "allocate": 1,
@@ -192,37 +192,37 @@
       }
     },
     "scoped": {
-      "build_s": 6.268,
+      "build_s": 3.104,
       "elf_bytes": 396264,
       "elf_sha256": "0a32f72733e1fc1a0b682bccd711cb177034f3793fb5df20b2bcee79a261ea70",
       "process_us": [
-        975,
-        927,
-        1169,
-        1416,
-        819,
-        1047,
-        1092,
-        1142,
-        1126,
-        1391,
-        2896,
-        929,
-        1079,
-        1167,
-        967,
-        1099,
-        1247,
-        983,
-        1072,
-        1190
+        585,
+        712,
+        530,
+        574,
+        767,
+        769,
+        730,
+        817,
+        753,
+        701,
+        778,
+        1262,
+        1134,
+        810,
+        793,
+        609,
+        965,
+        704,
+        935,
+        1032
       ],
       "os_allocation_calls": [
         "mmap(NULL, 2104, PROT_READ|PROT_WRITE, MAP_PRIVATE|MAP_ANONYMOUS, -1, 0) = <address>",
         "mmap(NULL, 2097136, PROT_READ|PROT_WRITE, MAP_PRIVATE|MAP_ANONYMOUS, -1, 0) = <address>"
       ],
-      "median_process_us": 1095.5,
-      "median_admissions_per_s": 116842,
+      "median_process_us": 768.0,
+      "median_admissions_per_s": 166667,
       "allocator_calls": {
         "setup": {
           "allocate": 1,

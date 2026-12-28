@@ -1,0 +1,77 @@
+{
+  "revision": "55d4883318e89ea546a2c2c523c212a301c8cfe4",
+  "clean_sources": true,
+  "prebuilt_inputs": true,
+  "tool_sha256": {
+    "effects": "7dc6c5ac38c66ef2ab1375c87dc6c7b1833734944ae881728f1d9ea022078783"
+  },
+  "logic_manifest_sha256": {
+    "rattle/bazel-bin/bazel/logic.hashes": "594b7a278027d0b69d339ed250c1ccbd0c09dc88aaf6ab6019e3d89fc8e5963f",
+    "rattle/bazel-bin/bazel/linux_logic.hashes": "7687711a4d6877d1e9086934145c6e92cda9b10fcd5c7fcdbdb13c5b9ca1f985"
+  },
+  "host": {
+    "architecture": "x86_64-linux",
+    "python": "3.12.14",
+    "git": "2.56.1",
+    "strace": "6.13"
+  },
+  "library_revisions": {
+    "rattle-service": "789d9fb93e6ef798697026e61920ef11f444fd8e",
+    "rattle-async": "9760a3cc0c571c3e7591f9cf216fabe855634e33"
+  },
+  "sparse_checkout_patterns": [
+    "/.gitignore",
+    "/rattle/.gitignore",
+    "/rattle/compiler/cli/requests/tests/logic.args",
+    "/rattle/compiler/cli/scoped/",
+    "/rattle/tests/native_effects/frames/proofs/",
+    "/rattle/library/",
+    "/rattle/logic/",
+    "/rattle/antt/lib/",
+    "/rattle/antt/port/",
+    "/docs/effect-design/evidence/composable/",
+    "/rattle/antt/",
+    "/antt/lib/",
+    "/antt/port/",
+    "/antt/third_party/",
+    "/rattle/third_party/"
+  ],
+  "linked_paths": [
+    "rattle/build",
+    "rattle/bazel-bin",
+    "rattle/bazel-rattle"
+  ],
+  "passed": [
+    "admissions",
+    "rewrites"
+  ],
+  "runs": {
+    "admissions": {
+      "command": [
+        "python3",
+        "-B",
+        "docs/effect-design/evidence/composable/measure.py",
+        "/workspace",
+        "--output",
+        "<temporary directory>/measure.json",
+        "--timing"
+      ],
+      "wall_seconds": 255,
+      "report": "docs/effect-design/evidence/composable/baseline.json",
+      "sha256": "71a546d81c433d93c34907d55f0beece26787c91f24a63a7e750ef2c1c5fb092"
+    },
+    "rewrites": {
+      "command": [
+        "python3",
+        "-B",
+        "docs/effect-design/evidence/composable/rewrites.py",
+        "/workspace",
+        "--output",
+        "<temporary directory>/rewrites.json"
+      ],
+      "wall_seconds": 521,
+      "report": "docs/effect-design/evidence/composable/rewrites.json",
+      "sha256": "3db76c6105dcd30b21d5bd93c0584da828d5e3fac63522a211c0a9fce7385149"
+    }
+  }
+}
