@@ -1,0 +1,179 @@
+// SPDX-License-Identifier: Apache-2.0
+#![targets("x86_64-linux")]
+
+use std::sync::{Mutex, MutexGuard};
+
+// The generic queue has no way to mint, copy, or discard a T.
+struct Queue<T> {
+    first: Option<T>,
+    second: Option<T>,
+    third: Option<T>,
+}
+
+impl<T> Queue<T> {
+    fn debit(&mut self) -> Option<T>
+        ensures { result ≡ self.old.first }
+        ensures { self.new.first ≡ self.old.second }
+        ensures { self.new.second ≡ self.old.third }
+        ensures { self.new.third ≡ None }
+    {
+        let old = self.first.take();
+        std::mem::swap(&mut self.first, &mut self.second);
+        std::mem::swap(&mut self.second, &mut self.third);
+        old
+    }
+}
+
+struct Credit {
+    serial: u8,
+    ghost valid: { 1 ≤ serial × serial ≤ 3 },
+}
+
+fn fresh() -> Queue<Credit>
+    ensures {
+        (a : _) × (b : _) × (c : _) × (result.first ≡ Some a) × (result.second ≡ Some b) ×
+        (result.third ≡ Some c) × (a.serial ≡ 1) × (b.serial ≡ 2) × (c.serial ≡ 3)
+    }
+{
+    Queue {
+        first: Some(Credit { serial: 1 }),
+        second: Some(Credit { serial: 2 }),
+        third: Some(Credit { serial: 3 }),
+    }
+}
+
+pub struct Pool {
+    lock: Mutex<Queue<Credit>>,
+}
+
+// Only the unlocked type supports dispatch.
+struct Locked<'a> {
+    guard: MutexGuard<'a, Queue<Credit>>,
+    debit: Option<Credit>,
+}
+
+pub struct Permit {
+    credit: Credit,
+}
+
+impl<'a> Locked<'a> {
+    fn reserve(mut guard: MutexGuard<'a, Queue<Credit>>) -> Locked<'a>
+        ensures { result.debit ≡ guard.value.first }
+        ensures { result.guard.value.first ≡ guard.value.second }
+        ensures { result.guard.value.second ≡ guard.value.third }
+        ensures { result.guard.value.third ≡ None }
+    {
+        let debit = guard.debit();
+        Locked { guard, debit }
+    }
+
+    fn unlock(self) -> Option<Permit>
+        requires { self.guard.value.third ≡ None }
+        ensures { result ≡ None ↔ self.debit ≡ None }
+        ensures { (p : _) → result ≡ Some p → self.debit ≡ Some p.credit }
+    {
+        let Locked { guard, debit } = self;
+        guard.unlock();
+        match debit {
+            Some(credit) => Some(Permit { credit }),
+            None => None,
+        }
+    }
+}
+
+impl Pool {
+    pub fn new() -> Pool {
+        Pool { lock: Mutex::new(fresh()) }
+    }
+
+    pub fn claim(&self) -> Option<Permit> {
+        let held = Locked::reserve(self.lock.lock());
+        held.unlock()
+    }
+
+    pub fn close(self) {
+        let Pool { lock } = self;
+        let Queue { first, second, third } = lock.into_inner();
+        retire(first);
+        retire(second);
+        retire(third);
+    }
+}
+
+fn retire(credit: Option<Credit>) -> u8
+    ensures { result ≡ elim credit [ Some it ↦ it.serial | None ↦ 0 ] }
+{
+    match credit {
+        Some(Credit { serial }) => serial,
+        None => 0,
+    }
+}
+
+impl Permit {
+    pub fn dispatch<F: FnOnce(u8) -> u8>(self, send: F) -> u8
+        requires { F-FnOnce.pre send self.credit.serial }
+        effects { λ this-call self send. F-FnOnce.call_once-allows this-call send self.credit.serial }
+        ensures { F-FnOnce.post send self.credit.serial result }
+    {
+        let Permit { credit: Credit { serial } } = self;
+        send(serial)
+    }
+}
+
+fn echo(serial: u8) -> u8
+    effects {}
+    ensures { result ≡ serial }
+{
+    serial
+}
+
+fn attempt(pool: &Pool) -> u8
+    ensures { result ≤ 3 }
+{
+    match pool.claim() {
+        Some(permit) => permit.dispatch(echo),
+        None => 0,
+    }
+}
+
+// Four consecutive applications of the very same debit used under lock.
+// Retire the extracted credits locally so the result exposes their serials.
+pub fn serialized() -> (u8, u8, u8, u8)
+    ensures { result ≡ (1, 2, 3, 0) }
+{
+    let mut queue = fresh();
+    let a = retire(queue.debit());
+    let b = retire(queue.debit());
+    let c = retire(queue.debit());
+    let d = retire(queue.debit());
+    let Queue { first, second, third } = queue;
+    retire(first);
+    retire(second);
+    retire(third);
+    (a, b, c, d)
+}
+
+fn worker(pool: &Pool) -> (u8, u8)
+    ensures { result.0 ≤ 3 × result.1 ≤ 3 }
+{
+    (attempt(pool), attempt(pool))
+}
+
+// The standard mutex hides its contents between acquisitions. This
+// contract bounds each outcome separately and makes no scheduling claim.
+pub fn race() -> ((u8, u8), (u8, u8))
+    ensures { result.0.0 ≤ 3 × result.0.1 ≤ 3 }
+    ensures { result.1.0 ≤ 3 × result.1.1 ≤ 3 }
+{
+    let pool = Pool::new();
+    let answers = std::thread::join(
+        || -> (u8, u8)
+            ensures { result.0 ≤ 3 × result.1 ≤ 3 }
+        { worker(&pool) },
+        || -> (u8, u8)
+            ensures { result.0 ≤ 3 × result.1 ≤ 3 }
+        { worker(&pool) },
+    );
+    pool.close();
+    answers
+}
