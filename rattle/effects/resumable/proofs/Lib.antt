@@ -80,7 +80,7 @@ run generics =
       loop-future-init = λ known. known.requires;
       returns-in-Ready = λ known. (known.borrow-poll.new,
           subst (reaches known.args.future known.borrow-poll.new) known.in-Ready.is
-            (known.poll.ensures.advances known.args.future known.loop-future.invariant));
+            (known.poll.ensures.advances known.args.future known.loop-future.invariant), known.drop-future);
       loop-future-preserved = λ known.
           subst (reaches known.args.future known.borrow-poll.new) known.in-Pending.is
             (known.poll.ensures.advances known.args.future known.loop-future.invariant);

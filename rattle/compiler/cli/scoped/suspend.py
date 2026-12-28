@@ -14,7 +14,7 @@ import json
 from pathlib import Path
 import sys
 
-from lower import Diagnostic, NAME, Node, PRIMITIVES, checked_imports, lex, path, signature, word
+from lower import CONTRACT, Diagnostic, NAME, Node, PRIMITIVES, checked_imports, lex, path, signature, word
 
 
 @dataclass
@@ -43,6 +43,7 @@ class Scope:
     arms: dict[str, tuple[str, str]]
     exits: dict[str, Exit]
     forwarded: set[str]
+    clauses: str
     inside: Body = field(default_factory=Body)
 
     def residual(self):
@@ -342,13 +343,27 @@ class Program:
         i = 0
         while i < len(nodes):
             n = nodes[i]
-            if n.text == "handle" and word(nodes, i+1) == "{":
-                if word(nodes, i+2) != "with" or word(nodes, i+3) != "{":
+            if n.text == "handle" and (word(nodes, i+1) == "{" or word(nodes, i+1) in CONTRACT):
+                # Clauses belong to the generated async block. Keep their
+                # original text and let Rattle check names, types and proofs.
+                j = i + 1
+                while word(nodes, j) in CONTRACT:
+                    clause = nodes[j]
+                    j += 1
+                    if NAME.fullmatch(word(nodes, j)) and word(nodes, j) not in CONTRACT:
+                        j += 1  # optional clause name
+                    if word(nodes, j) != "{":
+                        self.fail(clause, "expected a braced handler body clause")
+                    j += 1
+                if word(nodes, j) != "{":
+                    self.fail(n, "missing handled block after clauses")
+                if word(nodes, j+1) != "with" or word(nodes, j+2) != "{":
                     self.fail(n, "missing with block")
-                scope = Scope(n, nodes[i+1], nodes[i+3], *self.arms(nodes[i+3]))
+                clauses = self.source[n.end:nodes[j].start] if j > i + 1 else " "
+                scope = Scope(n, nodes[j], nodes[j+2], *self.arms(nodes[j+2]), clauses)
                 body.scopes.append(scope)
                 self.scan(scope.inside, scope.body.kids, True)
-                i += 4
+                i = j + 3
                 continue
             if n.text == "boxed" and NAME.fullmatch(word(nodes, i+1)):
                 target, j = path(nodes, i+1)
@@ -486,7 +501,7 @@ class Program:
             end.append(self.answer(scope, bindings, result) + " }")
             edits.extend([
                 (scope.start.start, scope.body.start + 1,
-                 "{ " + "".join(pre) + "let rattle_scope_body = async {"),
+                 "{ " + "".join(pre) + "let rattle_scope_body = async" + scope.clauses + "{"),
                 (scope.body.end - 1, scope.end.end, "".join(end)),
             ])
 

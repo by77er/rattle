@@ -1,0 +1,83 @@
+-- SPDX-License-Identifier: Apache-2.0
+from Prim.Native.Nat use ℕ, ◌≤◌
+from Rattle.refinement.crate.proofs.Suspension use
+    Expr, NatFamily, Op, frame, perform, value, checked, lower, Phase, running,
+    dropping, Steps, stop, more, issue, resume, cancel, release, verified
+from Rattle.refinement.crate.proofs.Trees use done
+from std.List use [], ◌∷◌
+from std.Option use Option, none, some
+from std.Path use refl, ◌≡◌
+
+-- The observable store is the exclusive byte lent to reserve. The
+-- request count starts after the guard has reserved one unit.
+abbrev pub action : Expr NatFamily NatFamily ℕ ℕ
+action = frame 1 (perform 1) value
+
+abbrev policy : ℕ → ℕ
+policy _ = 0
+
+abbrev fee : Op NatFamily NatFamily ℕ → ℕ
+fee _ = 1
+
+abbrev drop : ℕ → ℕ → ℕ × ℕ
+drop _ _ = (0, 0)
+
+abbrev pre : Op NatFamily NatFamily ℕ → ℕ → Type 0
+pre op s = op.0 ≡ 1 × s ≡ 1
+
+abbrev post : Op NatFamily NatFamily ℕ → ℕ → ℕ → ℕ → Type 0
+post _ _ r t = t ≡ r
+
+abbrev owns : ℕ → ℕ → Type 0
+owns g t = t ≡ g
+
+abbrev released : ℕ → ℕ → ℕ → Type 0
+released _ _ t = t ≡ 0
+
+abbrev success : ℕ → ℕ → ℕ → Type 0
+success r t n = t ≡ r × n ≡ 1
+
+abbrev canceled : ℕ → ℕ → Type 0
+canceled t n = t ≡ 0 × n ≡ 1
+
+pub well_typed : checked NatFamily NatFamily ℕ fee drop pre post owns released 1 success canceled action policy 1
+well_typed = ((refl, refl), (omega,
+    ((refl, (refl, (omega, (refl, refl)))), λ r t h. (omega, (h, refl)))))
+
+abbrev pub Machine : Type 0
+Machine = Phase NatFamily NatFamily ℕ fee drop pre post owns released 1 success canceled
+
+abbrev pub initial : Machine
+initial = running (lower NatFamily NatFamily ℕ action policy [] done)
+
+abbrev pub final : Option ℕ → Machine
+final none = dropping []
+final (some x) = running (done x)
+
+abbrev pub Matches : Option ℕ → ℕ → ℕ → Type 0
+Matches answer new count =
+    (charge : ℕ) × (count ≤ charge ×
+    Steps NatFamily NatFamily ℕ fee drop pre post owns released 1 success canceled initial 1 0 (final answer) new charge)
+
+pub refusal : (count : ℕ) → count ≤ 1 → Matches none 0 count
+refusal count h = (1, (h, more (issue (1, 0) [ 1 ] done 1 0)
+    (more (cancel (1, 0) [ 1 ] done 1 1)
+       (more (release 1 [] 1 1) (stop (dropping []) 0 1)))))
+
+pub approval : (x : ℕ) → Matches (some x) x 1
+approval x = (1, (omega, more (issue (1, 0) [ 1 ] done 1 0)
+    (more (resume (1, 0) [ 1 ] done 1 1 x x refl) (stop (running (done x)) x 1))))
+
+abbrev pub visible : Option ℕ → ℕ
+visible none = 0
+visible (some x) = x
+
+pub project : (a : Option ℕ) (s count : ℕ) → Matches a s count → s ≡ visible a × count ≤ 1
+project none s count (m, (le, path)) =
+    let good = verified NatFamily NatFamily ℕ fee drop pre post owns released 1 success canceled
+          action policy 1 well_typed (final none) s m path in
+    (good.1.1.0, omega (le, good.0))
+project (some x) s count (m, (le, path)) =
+    let good = verified NatFamily NatFamily ℕ fee drop pre post owns released 1 success canceled
+          action policy 1 well_typed (final (some x)) s m path in
+    (good.1.1.0, omega (le, good.0))

@@ -1,0 +1,62 @@
+// SPDX-License-Identifier: Apache-2.0
+suspend effect Reserve {
+    fn ask(key: u8) -> u8;
+}
+
+struct Guard<'a> {
+    slot: &'a mut u8,
+    keep: bool,
+}
+
+impl<level m> Drop<m> for Guard<'_> {
+    ghost dropped = { λ it. Lift {0, m} (it.slot.new ≡ cond it.keep it.slot.old 0) };
+
+    fn drop(&mut self)
+        effects {}
+    {
+        if !self.keep { *self.slot = 0; }
+    }
+}
+
+fn reserve(slot: &mut u8, count: &mut u8) -> u8
+    requires { slot.old ≡ 0 × count.old ≡ 0 }
+    ensures { slot.new ≡ result × count.new ≡ 1 }
+    canceled { slot.new ≡ 0 × count.new ≤ 1 }
+{
+    *slot = 1;
+    let mut guard = Guard { slot, keep: false };
+    *count += 1;
+    let reply = perform Reserve.ask(1);
+    *guard.slot = reply;
+    guard.keep = true;
+    reply
+}
+
+fn transaction(slot: &mut u8, count: &mut u8, answer: Option<u8>) -> Option<u8>
+    requires { slot.old ≡ 0 × count.old ≡ 0 }
+    ensures { (slot.new ≡ elim result [ None ↦ 0 | Some value ↦ value ]) × count.new ≤ 1 }
+{
+    handle
+        requires { slot.old ≡ 0 × count.old ≡ 0 }
+        ensures { slot.new ≡ result × count.new ≡ 1 }
+        canceled { slot.new ≡ 0 × count.new ≤ 1 }
+    {
+        reserve(slot, count)
+    } with {
+        Reserve.ask(_key) => answer,
+    }
+}
+
+fn main() -> u8 {
+    let mut slot = 0;
+    let mut first = 0;
+    match transaction(&mut slot, &mut first, None) {
+        None if slot == 0 && first == 1 => (),
+        _ => return 1,
+    }
+    let mut second = 0;
+    match transaction(&mut slot, &mut second, Some(42)) {
+        Some(42) if slot == 42 && second == 1 => 0,
+        _ => 2,
+    }
+}

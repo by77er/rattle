@@ -239,7 +239,7 @@ impl<Q: Drop, R: Drop, F: Future + Drop, H: FnMut(Q) -> Route<Q, R> + Unconditio
 /// requests another poll. External events require an actual executor instead.
 pub fn run<F: Future + Drop>(mut future: F) -> F::Output
     requires { F-Future.reaches future future Poll.Pending }
-    ensures { (last : F) × F-Future.reaches future last (Poll.Ready result) }
+    ensures { (last : F) × F-Future.reaches future last (Poll.Ready result) × F-Drop.dropped last }
 {
     let mut context = Context::from_waker(core::task::Waker::noop());
     loop {
