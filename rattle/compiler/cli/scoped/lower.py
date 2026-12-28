@@ -152,6 +152,7 @@ class Program:
         self.functions = {}
         self.effects = {}
         self.external = {}
+        self.reasons = {}
         self.instances = {}
         self.arguments = {}
         self.counter = 0
@@ -196,6 +197,10 @@ class Program:
                 # Sort BEFORE qualifying names. The generated ABI uses the
                 # supplying crate's order, which can differ from ours.
                 self.external[prefix + name] = {imported(k):row[k] for k in sorted(row)}
+                for key, reason in summary.get('reasons', {}).get(name, {}).items():
+                    if key not in row or not isinstance(reason, list):
+                        raise Diagnostic('invalid requirement origin')
+                    self.reasons[prefix + name, imported(key)] = reason
         for i,n in enumerate(self.nodes):
             if n.text == 'suspend' and word(self.nodes,i+1) == 'effect':
                 if not self.mixed:
@@ -439,6 +444,8 @@ class Program:
                     f.sites.append(Site(n,nodes[j+2],name,env,op))
                     i = j+2
                     continue
+                if not self.mixed:
+                    self.fail(n, f'unknown effect {name}')
             if NAME.fullmatch(n.text) and word(nodes,i-1) not in ('.','::'):
                 name,j = path(nodes,i)
                 name = self.aliases.get(name,name)
@@ -464,7 +471,6 @@ class Program:
         # Positive equations over a finite lattice: absent < shared < exclusive.
         # Scopes subtract a constant set. Cycles therefore reach a least fixed point.
         changed = True
-        why = {}
         while changed:
             changed = False
             for f in self.functions.values():
@@ -475,15 +481,23 @@ class Program:
                                 self.fail(site.node,f'{key} needs an exclusive handler')
                         elif key not in f.row or (mut and not f.row[key]):
                             if key not in f.row:
-                                why[f.name,key] = site.target if not site.operation else f'{key}.{site.operation}'
+                                node = site.node
+                                line = self.source.count('\n', 0, node.start) + 1
+                                column = node.start - self.source.rfind('\n', 0, node.start)
+                                edge = dict(crate=self.crate, function=f.name,
+                                            target=f'{key}.{site.operation}' if site.operation else site.target,
+                                            line=line, column=column, start=node.start, end=site.args.end)
+                                tail = [] if site.operation else self.reasons.get((site.target,key),[])
+                                self.reasons[f.name,key] = [edge, *tail]
                             f.row[key] = mut
                             changed = True
         if 'main' in self.functions and self.functions['main'].row:
             key = sorted(self.functions['main'].row)[0]
-            chain = ['main']
-            while (chain[-1],key) in why:
-                chain.append(why[chain[-1],key])
-            self.fail(self.functions['main'].body, f'unhandled {key} via ' + ' -> '.join(chain))
+            path = self.reasons['main',key]
+            chain = ['main', *(edge['target'] for edge in path)]
+            origin = path[-1]
+            location = f"{origin['crate']}:{origin['line']}:{origin['column']}"
+            raise Diagnostic(f"{location}: unhandled {key} via " + ' -> '.join(chain))
 
     def summary(self):
         return dict(format='rattle-scoped-1', crate=self.crate,
@@ -492,6 +506,7 @@ class Program:
                     effects={n:v for n,v in self.effects.items() if '::' not in n},
                     callbacks={n:v for n,v in self.tails.items() if n in self.functions},
                     callables={n:v for n,v in self.callables.items() if n in self.functions},
+                    reasons={n:{k:self.reasons[n,k] for k in f.row} for n,f in self.functions.items()},
                     rows={n:f.row for n,f in self.functions.items()},
                     requests=[dict(function=f.name,instance=s.target,operation=s.operation,
                                     offset=s.node.start) for f in self.functions.values()

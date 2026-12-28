@@ -1,0 +1,36 @@
+// SPDX-License-Identifier: Apache-2.0
+use pair::equal as compare;
+
+effect Source {
+    fn read() -> u8;
+}
+instance Primary: Source;
+instance Replica: Source;
+
+#[derive(Clone, Copy)]
+struct Value { byte: u8 }
+
+handler Source for Value {
+    fn read(&self) -> u8 { self.byte }
+}
+handler pair::Trace for Value {
+    fn mark() {}
+}
+
+fn first() -> u8 { perform Primary.read() }
+fn second() -> u8 { perform Replica.read() }
+
+fn agrees() -> bool {
+    handle { compare(&first, &second) } with { pair::Trace => Value { byte: 0 } }
+}
+
+fn main() -> u8 {
+    let a = Value { byte: 42 };
+    let b = Value { byte: 7 };
+    handle {
+        if agrees() { return 1; }
+        if !compare(&first, &first) { return 2; }
+        if !handle { agrees() } with { Replica => &a } { return 3; }
+        if agrees() { 4 } else { 0 }
+    } with { Primary => &a, Replica => &b, pair::Trace => &a }
+}

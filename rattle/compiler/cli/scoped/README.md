@@ -123,3 +123,16 @@ prototype accepts primitive type arguments whose names are stable across
 crates. `inspect` borrows from the sole input added by elaboration. Rattle
 checks how long that borrow may live. A function that constructs the table
 locally cannot return a static reference to its entry.
+
+In [pair.rt](../../../tests/native_effects/scoped/pair.rt) the middleware
+compares two callback results. A [separate client](../../../tests/native_effects/scoped/compare.rt)
+uses the same function to compare two different sources and to compare one
+source with itself. A local handler supplies tracing. The two shared reads
+of the same source need only one binding. A missing binding reports the
+source line and column of the original request, including when the request
+is inside another crate. The `reasons` table in `effects.json` records one
+witness path per requirement with offsets into the original source text.
+
+The callback translation specializes named function arguments at the point
+of use. Rattle checks their ordinary callable contracts. This leaves open
+general inference of row variables on arbitrary trait methods and closures.

@@ -46,6 +46,24 @@ class ScopeTests(unittest.TestCase):
         self.assertEqual(p.functions['a'].row,{'Clock':False})
         self.assertEqual(p.functions['b'].row,{'Clock':False})
 
+    def test_diagnostic_crosses_crates(self):
+        dep = Program((CASES/'provider.rt').read_text(),'provider')
+        with self.assertRaisesRegex(Diagnostic, 'provider:10:5: unhandled provider::Tap via '
+                                    'main -> provider::relay -> inspect -> Tap.observe'):
+            Program('fn main(){provider::relay(0);}', 'app', [dep.summary()])
+        with self.assertRaisesRegex(Diagnostic, 'unknown effect Missing'):
+            Program('fn main(){ perform Missing.read() }')
+
+    def test_two_open_callbacks(self):
+        dep = Program((CASES/'pair.rt').read_text(),'pair')
+        src = (CASES/'compare.rt').read_text()
+        app = Program(src, 'app', [dep.summary()])
+        self.assertEqual(dep.summary()['callbacks']['equal'], {'0':'Fn','1':'Fn'})
+        self.assertEqual(app.functions['agrees'].row, {'Primary':False, 'Replica':False})
+        self.assertFalse(app.functions['main'].row)
+        with self.assertRaisesRegex(Diagnostic, 'unhandled Replica'):
+            Program(src.replace('Replica => &b,', ''), 'app', [dep.summary()])
+
     def test_mutable(self):
         src = (CASES/'instances.rt').read_text()
         p = Program(src)

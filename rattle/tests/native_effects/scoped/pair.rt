@@ -1,0 +1,14 @@
+// SPDX-License-Identifier: Apache-2.0
+pub effect Trace {
+    fn mark();
+}
+
+// Both callbacks may require different handlers. The middleware sees
+// neither callback's concrete row.
+pub fn equal<F: Fn() -> u8, G: Fn() -> u8>(left: &F, right: &G) -> bool
+    requires { F-Fn.pre left.now tt }
+    requires { G-Fn.pre right.now tt }
+{
+    perform Trace.mark();
+    left() == right()
+}
