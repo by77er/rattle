@@ -22,3 +22,7 @@ The script checks the library's sliced theorem and typing and expects eight muta
 [Mutex](../../../library/std/src/sync/mutex.rt) protects exclusive access, but its contract exposes no history of the contents between acquisitions. The exact sequential result and the critical-section transition give the serialization argument for one pool with no replenishment. The concurrent function's contract does **not** establish that its four results form a permutation of 0 through 3. Proving that statement would require connecting worker observations to the same protected history, for example using branded ghost shares as in [counter](../../programs/counter/src/counters.rt). The order of dispatch after unlocking can differ from debit order. No deadlock freedom, restart safety, cross-process coordination, or remote settlement guarantee is claimed.
 
 The controls reject using a permit twice, losing one, dispatching on the locked carrier, calling the generic callback twice, hiding its permission, omitting a shift, promising a fourth credit and taking two debits per reservation.
+
+## When the owner knows the work up front
+
+[Preallocating three permits](../settlement/workers.rt) gives a stronger client result for a different scheduling policy. The owner refuses a fourth issue and retires the counter before calling `std::thread::join`. The workers receive disjoint permits and can share immutable payloads. The theorem fixes both workers' returned values and the total debit count. It leaves the order in which the workers execute free.

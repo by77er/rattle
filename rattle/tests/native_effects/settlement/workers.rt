@@ -1,0 +1,30 @@
+// SPDX-License-Identifier: Apache-2.0
+#![targets("x86_64-linux")]
+
+use effects::forward::{Cancel, Resume};
+use effects::quota::Quota;
+
+// The owner admits the work before either worker runs. Neither worker
+// receives a counter. The two permits for x are different debits.
+pub fn workers(x: &u8, y: &u8) -> (u8, (u8, u8), u8)
+    ensures { result ≡ (x.now, (y.now, x.now), 3) }
+{
+    let mut quota = Quota::new(3);
+    let a = quota.issue(x).unwrap();
+    let b = quota.issue(y).unwrap();
+    let c = quota.issue(x).unwrap();
+    if let Some(extra) = quota.issue(y) {
+        extra.cancel();
+        assert!(false);
+    }
+    let spent = quota.finish();
+    let (left, right) = std::thread::join(
+        move || -> u8
+            ensures { result ≡ a.payload.now }
+        { *a.resume(()) },
+        move || -> (u8, u8)
+            ensures { result ≡ (b.payload.now, c.payload.now) }
+        { (*b.resume(()), *c.resume(())) },
+    );
+    (left, right, spent)
+}
