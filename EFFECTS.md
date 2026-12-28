@@ -33,18 +33,19 @@ bash tests/native_effects/check-project.sh /tmp/effects-results
 ```
 
 Append the directory containing the two [pinned library repositories](docs/effect-design/evidence/composable/README.md)
-to include the admission comparison. Inspect `commands`, individual logs,
+to include the admission comparison and library rewrites. Inspect `commands`, individual logs,
 `passed`, and the starting and ending working tree state and binary hashes.
 The runner withholds `complete` if the revision changes. Use a clean tree
 for a reproducible result. These checks use prebuilt inputs and leave the
-clean bootstrap and kernel checks in E24 outstanding.
+clean bootstrap and kernel checks in E24 outstanding. See the
+[verification boundaries and release procedure](docs/effect-design/COMPOSABLE-VERIFICATION.md).
 
 ## Current work
 
 - **Semantics.** [AnTT model](rattle/tests/native_effects/semantics/README.md) landed in `eb3a67d36`. It checks laws about typed trees, protocols and costs. E01 closed at the model level. The bridge to executable MIR is open.
 - **Language.** [Scoped elaborator](rattle/compiler/cli/scoped/lower.py) and [nested clock](rattle/tests/native_effects/scoped/clock.rt) landed in `8baadcc33`. This is an opt-in source translation prototype for direct calls. Rattle checks the output. Name resolution, translated proofs and source correspondence still need independent scrutiny.
 - **Control flow.** [Typed suspension](rattle/effects/resumable/src/lib.rt) and the [coroutine elaborator](rattle/compiler/cli/scoped/suspend.py) now support single-shot requests via pinned futures. Existing [lexical capture](rattle/tests/native_effects/capture/src/main.rt) and [explicit frames](rattle/tests/native_effects/generated_frames/README.md) are comparison points.
-- **Integration.** The pinned service, async core, runtime and kit passed in the admission comparison. Rewriting their internals remains open. Keep the checkout example independent of the timing harness.
+- **Integration.** The pinned service, async core, runtime and kit passed in the admission comparison. Four internal policies and two independent clients now check against the pinned revisions. The rewritten modules grew by 102 lines and retain explicit task context.
 - **Release constraint.** The current worker has 16 GiB of memory and a 32 GiB filesystem. The [full release procedure](rattle/bootstrap/verify-fork.sh) requires a separate clean run with substantially more capacity. Earlier permission to skip verification for a main push does not count as release evidence.
 
 ## Evidence log
@@ -72,6 +73,8 @@ clean bootstrap and kernel checks in E24 outstanding.
 | `bc107c532` | [Second implementation](rattle/tests/native_effects/scoped/alternate.rt) | The original generic provider checked with a separate implementation and client. Stronger preconditions, missing operations, wrong arguments and result types failed at their intended checks. |
 | `3174c3b69` | [Reservation](rattle/tests/native_effects/resumable/reservation.rt) and [guard cleanup](rattle/tests/native_effects/resumable/cleanup.rt) | Proved cancellation restores the slot. The executable observed nested cleanup order. The tests reject hidden destructor effects, unearned totality, double cancellation and escaping borrows. |
 | `bc7063767` | [Generic transfer](rattle/tests/native_effects/resumable/producer.rt) | The separately checked producer kept a partial move and exclusive trait receiver across two suspensions. The native consumer passed. Overlapping loans and duplicate moves failed. |
+| `d758e73b9` | [Logging](rattle/tests/native_effects/scoped/log.rt) and [installation](rattle/tests/native_effects/scoped/install.rt) | Observed one initialization per binding, restored outer state and a single byte on descriptor 2. Direct and nested hidden writes failed the quiet boundary's proof. |
+| `d0cd13695`, `91c26a779` | [Library rewrites](docs/effect-design/evidence/composable/rewrites.json) | Four changed modules grew from 289 to 391 lines. All eight interface files matched. Two clients checked on both variants. Both rewritten binaries passed unconditional verdicts and ran. Six ownership mutations failed. Measurements came from separate runs. |
 
 Use a fresh output path on every check. The direct and suspension passes now compose in one invocation. Their refinement to MIR has not been established.
 
@@ -114,7 +117,7 @@ Dependencies — E03.
 ### E05 · Direct-return handlers
 Dependencies — E04.
 
-- [ ] Install handlers over blocks with owned, shared, mutable and captured state. Evaluate each binding once.
+- [x] Install handlers over blocks with owned, shared, mutable and captured state. Evaluate each binding once.
 - [x] Reject incomplete implementations, mismatched contracts, invalid lifetimes and escaping handler references.
 - [ ] Retain handler permissions and compare specialized code and allocations with manually passed handlers.
 
@@ -164,7 +167,7 @@ Dependencies — E08, E09.
 Dependencies — E08, E10.
 
 - [ ] Check partial and full interpretation, preserving unrelated requirements and open tails across crates.
-- [ ] Verify handlers can introduce effects. In particular, file logging must retain the write requirement.
+- [x] Verify handlers can introduce effects. In particular, file logging must retain the write requirement.
 - [ ] Reject lost permissions through unification, forwarding or nested interpretation.
 
 ### E12 · Annotation economy
@@ -261,10 +264,10 @@ Dependencies — E11, E18, E20 multiplicity model, E21.
 Dependencies — E12, E18, E19, E20, E21, E22.
 
 - [x] Check the four original library crates and compare scoped and explicit admission clients on pinned sources.
-- [ ] Check unchanged and rewritten service, async core, runtime and kit with independent callers and matched negatives.
+- [x] Check unchanged and rewritten service, async core, runtime and kit with independent callers and matched negatives.
 - [ ] Exercise middleware, authorization, clocks, task context, scheduling, retries, cancellation and suspended resources without manual environmental threading.
 - [ ] Compare domain and supporting code, generic bounds, annotations, proof effort, build and verification times, sizes, allocations, throughput and latency.
-- [ ] Explain differences and identify where ordinary traits remain preferable.
+- [x] Explain differences and identify where ordinary traits remain preferable.
 
 ### E24 · Soundness and release
 Dependencies — E01 through E23.

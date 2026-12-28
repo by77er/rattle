@@ -45,6 +45,8 @@ run checkout bash "$dir/checkout/check.sh" --native
 if [[ -n "$libraries" ]]; then
     run admissions python3 -B ../docs/effect-design/evidence/composable/measure.py \
         "$libraries" --output "$out/admissions.json" --timing
+    run rewrites python3 -B ../docs/effect-design/evidence/composable/rewrites.py \
+        "$libraries" --output "$out/rewrites.json"
 fi
 snapshot >"$out/end"
 if [[ $(git rev-parse HEAD) != "$revision" ]] || ! cmp "$out/start" "$out/end"; then
