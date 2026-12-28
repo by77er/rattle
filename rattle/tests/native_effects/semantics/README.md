@@ -357,3 +357,22 @@ a source loop or recursive cycle without a checked measure. The native
 request checker separately verifies the supported aggregate selectors.
 The instance suffix denotes the requested name. It does not identify a
 particular runtime handler object or grant a per-object executable bound.
+
+### What lowering preserves
+
+[Lower.antt](src/Lower.antt) defines a direct language with values, calls,
+operations and nested handler installations. Its source interpreter threads
+state through calls. Its translator produces an operation tree with an
+explicit handler in every request. The result type indexes both sides.
+`correct` proves equality of both the answer and final state for arbitrary
+typed environments and state transitions. `verified` carries an operation
+protocol and its final state guarantee back to the source interpreter.
+Removing the installed dictionary leaves a type-correct transformation
+that fails `correct`.
+
+This language begins after operation resolution. Its representation of
+a handler installation is an environment transformation. Rattle separately
+checks actual borrowing and evaluation of initializer expressions. The
+theorem does not verify the Python parser or identify arbitrary Rattle MIR
+with a tree. For the cross-crate Tap example the suite also checks the
+initial and all-thread native policies against the same executable.

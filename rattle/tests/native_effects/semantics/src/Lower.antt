@@ -1,0 +1,66 @@
+-- SPDX-License-Identifier: Apache-2.0
+from effects.Trees use Tree, ask, bind, done, stateful, protocol, preserves
+from std.Path use refl, sym, ◌≡◌
+
+-- A request includes its instance, method and arguments. D i is the type
+-- of a dictionary entry implementing that particular request. A scope
+-- may replace several entries, all relative to the same outer environment.
+mod _ {I : Type 0} (R D : I → Type 0) where
+  abbrev pub Env : Type 0
+  Env = (i : I) → D i
+
+  pub data Expr : Type 0 → Type 1 where
+    value : {A : Type 0} → A → Expr A
+    perform : (i : I) → Expr (R i)
+    call : {A B : Type 0} → Expr B → (B → Expr A) → Expr A
+    scope : {A : Type 0} → (Env → Env) → Expr A → Expr A
+
+  abbrev pub Op : Type 0
+  Op = (i : I) × D i
+
+  abbrev pub Answer : Op → Type 0
+  Answer op = R op.0
+
+  -- No scope operations remain. Each call has a concrete dictionary entry
+  -- and the target has exactly the result type of its source.
+  abbrev pub lower : {A : Type 0} → Expr A → Env → Tree Op Answer A
+  lower (value a) env = done a
+  lower (perform i) env = ask (i, env i) done
+  lower (call body k) env = bind (lower body env) λ b. lower (k b) env
+  lower (scope install body) env = lower body (install env)
+
+  mod _ {S : Type 0} (step : (op : Op) → S → Answer op × S) where
+    abbrev pub run : {A : Type 0} → Expr A → Env → S → A × S
+    run (value a) env s = (a, s)
+    run (perform i) env s = step (i, env i) s
+    run (call body k) env s =
+        let result = run body env s in run (k result.0) env result.1
+    run (scope install body) env s = run body (install env) s
+
+    pub through : {A B : Type 0} (body : Tree Op Answer B)
+        (k : B → Tree Op Answer A) (s : S) →
+        stateful step (bind body k) s ≡
+          stateful step (k (stateful step body s).0) (stateful step body s).1
+    through (done b) k s = refl
+    through (ask op resume) k s = through (resume (step op s).0) k (step op s).1
+
+    -- Mutation flows out of the callee, while the caller regains its own
+    -- lexical environment. This holds for every choice of implementation.
+    pub correct : {A : Type 0} (expr : Expr A) (env : Env) (s : S) →
+        stateful step (lower expr env) s ≡ run expr env s
+    correct (value a) env s = refl
+    correct (perform i) env s = refl
+    correct (scope install body) env s = correct body (install env) s
+    correct (call body k) env s =
+        rw (through (lower body env) (λ b. lower (k b) env) s, correct body env s)
+          (correct (k (run body env s).0) env (run body env s).1)
+
+    pub verified : {A : Type 0} (pre : Op → S → Type 0)
+        (post : (op : Op) → S → Answer op → S → Type 0) (result : A → S → Type 0)
+        → ((op : Op) (s : S) → pre op s → post op s (step op s).0 (step op s).1)
+        → (expr : Expr A) (env : Env) (s : S)
+        → protocol pre post result (lower expr env) s
+        → result (run expr env s).0 (run expr env s).1
+    verified pre post result law expr env s safe =
+        rw (sym (correct expr env s))
+          (preserves pre post result step law (lower expr env) s safe)

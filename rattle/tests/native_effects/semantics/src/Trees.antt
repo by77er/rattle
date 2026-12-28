@@ -143,6 +143,11 @@ mod _ {I : Type 0} {R : I → Type 0} (law : (i : I) → R i → Type 0) {A : Ty
   substitution h ok (done a) holds = holds
   substitution h ok (ask i k) holds = substitution h ok (k (h i)) (holds (h i) (ok i))
 
+mod _ {I : Type 0} {R : I → Type 0} {S A : Type 0} (step : (i : I) → S → R i × S) where
+  abbrev pub stateful : Tree I R A → S → A × S
+  stateful (done a) s = (a, s)
+  stateful (ask i k) s = stateful (k (step i s).0) (step i s).1
+
 -- Operation preconditions and postconditions may refer to handler state.
 mod _ {I : Type 0} {R : I → Type 0} {S A : Type 0} (pre : I → S → Type 0)
     (post : (i : I) → S → R i → S → Type 0) (result : A → S → Type 0) where
@@ -151,14 +156,10 @@ mod _ {I : Type 0} {R : I → Type 0} {S A : Type 0} (pre : I → S → Type 0)
   protocol (ask i k) s = pre i s × ((r : R i) (next : S) → post i s r next → protocol (k r) next)
 
   mod _ (step : (i : I) → S → R i × S) where
-    abbrev pub stateful : Tree I R A → S → A × S
-    stateful (done a) s = (a, s)
-    stateful (ask i k) s = stateful (k (step i s).0) (step i s).1
-
     pub preserves :
         ((i : I) (s : S) → pre i s → post i s (step i s).0 (step i s).1)
         → (t : Tree I R A) (s : S) → protocol t s
-        → result (stateful t s).0 (stateful t s).1
+        → result (stateful step t s).0 (stateful step t s).1
     preserves ok (done a) s safe = safe
     preserves ok (ask i k) s safe =
         preserves ok (k (step i s).0) (step i s).1

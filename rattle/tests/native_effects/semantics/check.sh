@@ -47,6 +47,20 @@ for goal in wrong_count wrong_response wrong_route; do
     echo "PASS rejected $goal"
 done
 
+# Erasing a local handler still gives a well-typed target, but changes
+# its behavior for an arbitrary caller environment.
+cp -r src "$tmp/shadow"
+sed -i 's/= lower body (install env)/= lower body env/' "$tmp/shadow/Lower.antt"
+mkdir "$tmp/check-lowering"
+cp "$tmp/antt-project.json" "$tmp/check-lowering/"
+mv "$tmp/shadow" "$tmp/check-lowering/src"
+if "$antt" check -j 2 --no-cache "$tmp/check-lowering/src" >"$tmp/lowering.log" 2>&1 ||
+    ! grep -Fq 'TypeMismatch: in `correct`' "$tmp/lowering.log"; then
+    head -c 1100 "$tmp/lowering.log" >&2
+    exit 1
+fi
+echo "PASS rejected erasure of an installed dictionary"
+
 python3 -B account.py retries.json --emit "$tmp/Policy.antt" >"$tmp/report.json"
 echo "PASS checked the retry plan, worker, cancellation and per-instance limits"
 
@@ -105,6 +119,12 @@ if [[ ${1:-} == --native ]]; then
     "${check[@]}" --dep provider ../scoped/provider.rt "$tmp/provider.json" app=../scoped/client.rt --policy "$tmp/provider/policy.json" -o "$tmp/native"
     python3 -B route.py "$tmp/native" "${pair[@]}" --emit "$tmp/Routes.antt"
     "$tmp/native/checked/app"
+    sed 's/"initial"/"all"/' "$tmp/provider/policy.json" >"$tmp/global.json"
+    "${check[@]}" "${pair[@]}" --policy "$tmp/global.json" -o "$tmp/global"
+    grep -Fq 'pub survey0' "$tmp/global/checked/Lib.antt"
+    "$tmp/global/checked/app"
+    cmp "$tmp/global/checked/app" "$tmp/native/checked/app"
+    echo "PASS matched global and initial verdicts across both crates"
     echo "PASS native verdict from inferred policy"
     # The result is unchanged. A silent second request still costs one.
     sed 's/read(42)/read(read(42))/' ../scoped/client.rt >"$tmp/extra.rt"
