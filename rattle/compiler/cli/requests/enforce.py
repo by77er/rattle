@@ -168,6 +168,9 @@ def enforce(output, policy, source, dependencies, core, emit_mir=False):
         bundle = work / "published"
         bundle.mkdir()
         module = bundle / "Lib.antt"
+        if emit_mir:
+            from calls import checks
+            proof += "\n" + checks(rows)
         module.write_text(proof + guard)
         binary = bundle / "app"
         result = subprocess.run(["bash", HERE / "verdict.sh", binary, module, "--threads", "2",

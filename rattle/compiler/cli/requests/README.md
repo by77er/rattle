@@ -236,3 +236,26 @@ This mode checks the actual executable entry and the method prices against the l
 The generated symbolic proof starts at the executable entry and inspects 48 transitions per path. A path still running at that point must return to the entry state with its original budget. Other cycles can be handled in AnTT with `surveyed_prefix` and a separate recurrence proof. Long paths or large case splits can still exceed proof-search limits. The [three-crate test](tests/boundaries.sh) checks [two calls](tests/shared.rt) to `requests::inspect` against the full standard library and rejects a budget of one. Its separate initial-thread test also exercises the handler that writes to standard error.
 
 The [worked example](INVESTIGATION.md) describes the result and trust assumptions.
+
+## Checking the call projection
+
+The scoped policy driver passes `--emit-mir` to `enforce.py`. This asks
+for a static cross-check as part of the same executable verdict. For each
+projected function, [the generator](calls.py) proposes an ordered sequence
+of calls. [AnTT](Calls.antt.in) reads the body from
+`executable_program.functions` and checks equality by reduction. The
+sequence retains destinations, function IDs or trait and slot, argument
+local numbers and boundaries for blocks, storage, branches and switch arms.
+A missing function cannot pass as an empty sequence.
+
+The [negative check](../../../tests/native_effects/semantics/check_link.py)
+uses the original theorem and changes only the projected positions of a
+handler and its argument. The budget stays the same. The verdict must fail
+on the equality for that function.
+
+This is a static projection. It ignores nonlocal operand values, generic
+witnesses, indirect calls, loop and witness bodies and individual assignments.
+It does not prove reachability or that two uses of a local read the same
+value. The separate request bound applies to the execution tree. Paths,
+the choice of source functions and the mapping to numeric identities still
+depend on the frontend and extractor.

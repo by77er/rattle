@@ -119,6 +119,7 @@ if [[ ${1:-} == --native ]]; then
         -o "$tmp/provider.rt" --summary "$tmp/provider.json"
     "${check[@]}" --dep provider ../scoped/provider.rt "$tmp/provider.json" app=../scoped/client.rt --policy "$tmp/provider/policy.json" -o "$tmp/native"
     python3 -B route.py "$tmp/native" "${pair[@]}" --emit "$tmp/Routes.antt"
+    (cd ../../.. && python3 -B tests/native_effects/semantics/check_link.py "$tmp/native")
     "$tmp/native/checked/app"
     sed 's/"initial"/"all"/' "$tmp/provider/policy.json" >"$tmp/global.json"
     "${check[@]}" "${pair[@]}" --policy "$tmp/global.json" -o "$tmp/global"

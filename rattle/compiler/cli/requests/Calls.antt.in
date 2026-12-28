@@ -1,0 +1,38 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Observe static calls on the exact linked program of this verdict.
+-- Non-local arguments are opaque. Keep the branch and block boundaries
+-- so a request moved across a conditional does not have the same trace.
+pub data CallMark : Type 0 where
+  named_call : ℕ → ℕ → List (Option ℕ) → CallMark
+  trait_call : ℕ → ℕ → ℕ → List (Option ℕ) → CallMark
+  entering leaving : CallMark
+
+abbrev pub argument_locals : List Operand → List (Option ℕ)
+argument_locals [] = []
+argument_locals (copy i ∷ args) = some i ∷ argument_locals args
+argument_locals (_ ∷ args) = none ∷ argument_locals args
+
+abbrev mutual
+  pub call_sites : Body → List CallMark
+  call_sites skip = []
+  call_sites (call d (function id _) args ⨾ rest) =
+      named_call d id (argument_locals args) ∷ call_sites rest
+  call_sites (call d (method _ trait slot _) args ⨾ rest) =
+      trait_call d trait slot (argument_locals args) ∷ call_sites rest
+  call_sites (block inner ⨾ rest) =
+      entering ∷ (call_sites inner ++ (leaving ∷ call_sites rest))
+  call_sites (with_storage _ _ inner ⨾ rest) =
+      entering ∷ (call_sites inner ++ (leaving ∷ call_sites rest))
+  call_sites (Statement.cond _ taken alternative ⨾ rest) =
+      entering ∷ (call_sites taken ++ (leaving ∷ entering ∷ (call_sites alternative ++ (leaving ∷ call_sites rest))))
+  call_sites (switch _ arms ⨾ rest) = arm_sites arms ++ call_sites rest
+  call_sites (_ ⨾ rest) = call_sites rest
+
+  pub arm_sites : Arms → List CallMark
+  arm_sites (otherwise body) = entering ∷ (call_sites body ++ (leaving ∷ []))
+  arm_sites (arm _ body rest) = entering ∷ (call_sites body ++ (leaving ∷ arm_sites rest))
+
+abbrev pub linked_calls : Option Function → Option (List CallMark)
+linked_calls none = none
+linked_calls (some f) = some (call_sites f.body)
+
