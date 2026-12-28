@@ -80,7 +80,9 @@ PY
 if [[ ${1:-} == --native ]]; then
     check=(python3 -B ../../../compiler/cli/scoped/check.py --core)
     pair=(provider=../scoped/provider.rt app=../scoped/client.rt)
-    "${check[@]}" "${pair[@]}" --policy "$tmp/provider/policy.json" -o "$tmp/native"
+    python3 -B ../../../compiler/cli/scoped/lower.py ../scoped/provider.rt --crate provider \
+        -o "$tmp/provider.rt" --summary "$tmp/provider.json"
+    "${check[@]}" --dep provider ../scoped/provider.rt "$tmp/provider.json" app=../scoped/client.rt --policy "$tmp/provider/policy.json" -o "$tmp/native"
     python3 -B route.py "$tmp/native" "${pair[@]}" --emit "$tmp/Routes.antt"
     "$tmp/native/checked/app"
     echo "PASS native verdict from inferred policy"

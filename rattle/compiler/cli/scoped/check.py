@@ -10,7 +10,7 @@ import shutil
 import subprocess
 import tempfile
 
-from lower import Program, NAME
+from lower import Diagnostic, Program, NAME, validate_export
 import resolution
 import frames
 
@@ -18,7 +18,7 @@ ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_PROOF = ROOT / 'tests/native_effects/frames/proofs/Lib.antt'
 
 
-def check(output, inputs, policy, core, suspend=False, native=False, infer_allowances=False):
+def check(output, inputs, policy, core, suspend=False, native=False, infer_allowances=False, deps=()):
     if suspend and infer_allowances:
         raise ValueError('allowance candidates support direct handlers only')
     output = output.absolute()
@@ -38,16 +38,26 @@ def check(output, inputs, policy, core, suspend=False, native=False, infer_allow
             names.add('resumable')
             (stage/'resumable').mkdir()
             sources.append(('resumable', ROOT/'effects/resumable/src/lib.rt'))
-        for spec in inputs:
+        origins = {}
+        entries = [(f'{name}={src}', export) for name, src, export in deps]
+        entries.extend((spec, None) for spec in inputs)
+        for spec, export in entries:
             name, eq, path = spec.partition('=')
             if not eq or not NAME.fullmatch(name) or name in names:
                 raise ValueError(f'expected unique crate=source, got {spec}')
             names.add(name)
             src = Path(path).resolve(strict=True)
+            origins[name] = src
             folder = stage / name
             (folder/'src').mkdir(parents=True)
-            program = frontend(src.read_text(), name, summaries)
-            summary = program.summary()
+            try:
+                program = frontend(src.read_text(), name, summaries)
+                summary = program.summary()
+                if export is not None:
+                    summary = validate_export(summary, export)
+            except Diagnostic as error:
+                owner = str(error).partition(':')[0]
+                raise Diagnostic(f'{origins.get(owner, src)}: {error}') from error
             summaries.append(summary)
             programs.append(program)
             (folder/'effects.json').write_text(json.dumps(summary, indent=2, sort_keys=True)+'\n')
@@ -150,6 +160,9 @@ if __name__ == '__main__':
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('crates',nargs='+',help='crate=source, dependencies first, application last')
     p.add_argument('-o','--output',type=Path,required=True)
+    p.add_argument('--dep', action='append', nargs=3, default=[],
+                   metavar=('CRATE', 'SOURCE', 'EXPORT'),
+                   help='check a previously exported dependency against its source before use')
     p.add_argument('--policy',type=Path,help='require a native request verdict')
     p.add_argument('--core',action='store_true')
     p.add_argument('--suspend',action='store_true',help='lower typed single-shot requests via Rattle futures')
@@ -157,6 +170,6 @@ if __name__ == '__main__':
     p.add_argument('--infer-allowances',action='store_true',help='check inferred direct handler limits')
     args = p.parse_args()
     try:
-        check(args.output,args.crates,args.policy,args.core,args.suspend,args.native,args.infer_allowances)
+        check(args.output,args.crates,args.policy,args.core,args.suspend,args.native,args.infer_allowances,args.dep)
     except (KeyError,ValueError,OSError,subprocess.CalledProcessError) as error:
         p.exit(1,f'error: {error}\n')

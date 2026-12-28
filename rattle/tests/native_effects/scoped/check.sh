@@ -24,6 +24,14 @@ reject() {
     fi
     echo "Rejected $name at $reason"
 }
+exported="$out/pair/provider/effects.json"
+sed 's/"Tap": false/"Tap": 0/' "$exported" >"$out/edited.json"
+reject edited 'stale or altered scoped export for provider' \
+    --dep provider "$dir/provider.rt" "$out/edited.json" app="$dir/client.rt"
+sed 's/handle { read(42) } with { provider::Tap => Silent }/read(42)/' "$dir/client.rt" >"$out/open.rt"
+reject open 'provider.rt: provider:10:5: unhandled provider::Tap via main -> read -> provider::relay -> inspect -> Tap.observe' \
+    --dep provider "$dir/provider.rt" "$exported" app="$out/open.rt"
+reject duplicate 'expected unique crate=source' --dep provider "$dir/provider.rt" "$exported" "${pair[@]}"
 sed '/fn view(.*{ /d' "$dir/generic.rt" >"$out/incomplete.rt"
 reject incomplete 'this impl lacks `app::Lookup::view`' app="$out/incomplete.rt"
 sed 's/echo(\*inspect())/echo(false)/' "$dir/generic.rt" >"$out/argument.rt"

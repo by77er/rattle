@@ -722,17 +722,21 @@ class Program:
         return ''.join(output)+self.source[pos:]
 
 
+def validate_export(current, export):
+    # Canonical serialization distinguishes booleans from integers and
+    # rejects duplicate keys, including in nested callback requirements.
+    raw = Path(export).read_text()
+    if raw != json.dumps(current, indent=2, sort_keys=True) + '\n':
+        raise Diagnostic(f"stale or altered scoped export for {current['crate']}: {export}")
+    return json.loads(raw)
+
+
 def checked_imports(entries, frontend=Program):
     """Recompute scoped rows in order. Never emit code from a raw JSON type."""
     dependencies = []
     for crate, source, export in entries:
         current = frontend(Path(source).read_text(), crate, dependencies).summary()
-        # Compare canonical serialization to distinguish booleans from numbers
-        # and reject duplicate keys in edited exports.
-        expected = json.dumps(current, indent=2, sort_keys=True) + '\n'
-        if Path(export).read_text() != expected:
-            raise Diagnostic(f'stale or altered scoped export for {crate}')
-        dependencies.append(current)
+        dependencies.append(validate_export(current, export))
     return dependencies
 
 

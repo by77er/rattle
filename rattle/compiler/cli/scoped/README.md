@@ -308,3 +308,29 @@ same-typed ports or prove which path runs, how often it runs, or which
 values survive suspension. Keep manual uses of the channel operations
 outside translated functions. Extra calls to those runtime methods
 count as unexpected sites.
+
+## Checking an exported dependency
+
+A provider can ship its source and the `effects.json` from an earlier
+check. To check a client against that exact export, run from `rattle/`
+
+```sh
+dir=tests/native_effects/scoped
+python3 -B compiler/cli/scoped/check.py --core \
+    provider="$dir/provider.rt" -o /tmp/provider
+python3 -B compiler/cli/scoped/check.py --core \
+    --dep provider "$dir/provider.rt" /tmp/provider/provider/effects.json \
+    app="$dir/client.rt" --policy "$dir/observe.json" -o /tmp/client
+```
+
+Use fresh output paths. Repeat `--dep` in dependency order. The checker
+recomputes the canonical export from each source before it uses the
+export to resolve calls in the next crate. An unhandled requirement
+reports the provider location and the path from the client. An edited
+export stops the build before native checking.
+
+The generated handler arguments carry those requirements into Rattle's
+interfaces, typing, proofs and the request checker. The driver compares
+the resulting MIR and policy selectors before publishing. Native Rattle
+still reads ordinary Rattle interfaces. It never trusts a supplied JSON
+file as a proof or accepts it in place of dependency source.
