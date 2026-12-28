@@ -103,6 +103,33 @@ transition function up to the next suspension, cancellation or completion.
 ticket accrues no extra charges. This abstract machine and the Python stack
 implementation have no mechanized refinement proof between them.
 
+## Comparing traces and executable results
+
+Each workload in `corpus.py` builds a fresh computation and records an
+independent expected answer and sequence of events. For example, when a
+generator stops at its first yield, its trace ends with cancellation of
+`Stream.emit(40)`. Finishing the generator resumes that request and emits
+2 as well. The guard example suspends during inner cleanup. Outer cleanup
+starts only after the harness supplies the inner response.
+
+The cases cover clock shadowing, logging with forwarding, storage,
+separate instances, recovery, retries, choice, generator completion and
+early stop, async waits, guards, transaction commit and rollback, checkout
+success, expiry and cancellation, and mixed direct and suspended effects.
+The checkout model observes requests and receipts. It omits the internal
+journal and refund protocol. Each case also runs with each observed
+operation's budget reduced by one, expecting rejection at dispatch.
+
+With `--native`, two adapters in `native_cases.py` expose computed bytes
+as exit codes. The clock adapter replaces the test driver with three
+reads under two nested handlers. The direct result is 20 + 5 + 20.
+The mixed adapter returns the answer from a suspended input under a
+direct clock. The interpreter waits for 41, resumes through the helper
+and reads 1 from the clock. The suite checks Rattle's theorem, typing
+and native verdict for each probe and compares the two executable
+results with the interpreter. The detailed event traces are expectations
+for the model alone. No event instrumentation is added to the executables.
+
 ## Counting requests
 
 The Python trace counts a fresh request on each dispatch. Passing through an

@@ -98,4 +98,5 @@ if [[ ${1:-} == --native ]]; then
         exit 1
     fi
     echo "PASS rejected a second silent request under the original native bound"
+    python3 -B native_cases.py
 fi

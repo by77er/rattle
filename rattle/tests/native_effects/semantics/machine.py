@@ -135,6 +135,7 @@ class Machine:
         if not isinstance(ticket, Suspended) or self.term is not ticket:
             raise Rejected("stale suspension")
         ticket.request.validate(reply)
+        self.events.append(("supply", ticket.request.key, reply))
         self.term = Done(reply)
 
     def step(self):
@@ -201,6 +202,7 @@ class Machine:
                 return
         if key not in self.expose:
             raise Rejected(f"unhandled {key}")
+        self.events.append(("suspend", key))
         self.term = Suspended(request)
 
     def _use(self, term):
