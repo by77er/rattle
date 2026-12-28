@@ -1,0 +1,70 @@
+R1 native policy on x86_64-linux
+
+{
+  "root": "app::main",
+  "operation": "requests::Tap::observe",
+  "maximum": 2,
+  "scope": "initial thread, excluding handler internals",
+  "meter": "Tree.measured",
+  "entry_id": 12930405624297993497,
+  "trait_id": 8876894317772602466,
+  "slot": 0,
+  "sha256": {
+    "app": "a9aeaebcff324f5947bd601428bc0cbee26821a364cd360071f71c69aab83a36",
+    "Lib.antt": "0a2718f9cc865bc22cc7e56f29c0ce777a680a520f0e6d70ba3ad0d30c4b4a85",
+    "effects": "7dc6c5ac38c66ef2ab1375c87dc6c7b1833734944ae881728f1d9ea022078783"
+  }
+}
+note: request proof checked without additional axioms
+
+Native controls
+PASS global_app verdict
+PASS global_too_many rejected at 1 ≤ 0
+PASS reviewed Tap verdict
+PASS rejected raised
+PASS rejected stale_program
+PASS unauthorized rejected at Prim.Axiom.lem
+PASS opt-in axiom reported
+PASS original_app verdict
+PASS too_many rejected at .cost ≤ 2
+PASS extra_app verdict
+PASS weak_proof rejected at `2` (expected) and the other has `3` (found)
+PASS wrong_slot rejected at .slot
+PASS wrong_entry rejected at executable_program executable_entry 2
+PASS rejected stale_helper
+PASS changed_helper rejected at .cost ≤ 1
+Identical executables
+Both programs wrote R to stderr and returned zero. The pinned binary matched the ordinary app.
+
+Independent library checks
+789d9fb93e6ef798697026e61920ef11f444fd8e
+9760a3cc0c571c3e7591f9cf216fabe855634e33
+current/core passed theorem and typing
+current/core external client passed theorem and typing
+current/runtime passed theorem and typing
+current/runtime external client passed theorem and typing
+wrong_socket rejected at attempt-allowed
+current/service passed theorem and typing
+current/service external client passed theorem and typing
+missing_second_span rejected at finish_two-allowed
+explicit/core passed theorem and typing
+explicit/core external client passed theorem and typing
+explicit/runtime passed theorem and typing
+explicit/runtime external client passed theorem and typing
+explicit/service passed theorem and typing
+explicit/service external client passed theorem and typing
+infer/core passed theorem and typing
+infer/core external client passed theorem and typing
+infer/runtime passed theorem and typing
+infer/runtime external client passed theorem and typing
+infer/service passed theorem and typing
+infer/service external client passed theorem and typing
+
+R5 regression, 10 theorem and typing checks, 37 expected rejections
+PASS graph
+PASS storage
+PASS credits
+PASS service
+PASS async
+PASS metered
+PASS settlement
