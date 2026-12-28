@@ -9,6 +9,9 @@ from threading import Barrier
 
 from durable import Request, Stores, transaction
 
+if not __debug__:
+    raise SystemExit("Run with Python assertions enabled")
+
 A = Request("a", "north", "42", 1, "USD", 2)
 B = replace(A, key="b", amount=1)
 C = replace(A, key="c")
