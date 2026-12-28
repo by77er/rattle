@@ -1,0 +1,232 @@
+-- SPDX-License-Identifier: Apache-2.0
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌≤◌
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, fun_ext, refl, ◌≡◌
+
+-- I includes the resolved operation, instance and arguments.
+-- R indexes the reply by this entire request.
+pub data Tree (I : Type 0) (R : I → Type 0) (A : Type 0) : Type 0 where
+  done : A → Tree I R A
+  ask : (i : I) → (R i → Tree I R A) → Tree I R A
+
+mod _ {I : Type 0} {R : I → Type 0} where
+  abbrev pub bind : {A B : Type 0} → Tree I R A → (A → Tree I R B) → Tree I R B
+  bind (done a) f = f a
+  bind (ask i k) f = ask i λ r. bind (k r) f
+
+  abbrev pub handle : {A B : Type 0} → (A → B) → ((i : I) → (R i → B) → B) → Tree I R A → B
+  handle ret op (done a) = ret a
+  handle ret op (ask i k) = op i λ r. handle ret op (k r)
+
+  pub identity : {A : Type 0} (t : Tree I R A) → bind t done ≡ t
+  identity (done a) = refl
+  identity (ask i k) = ap (ask i) (fun_ext λ r. identity (k r))
+
+  pub associate : {A B C : Type 0} (t : Tree I R A) (f : A → Tree I R B) (g : B → Tree I R C)
+      → bind (bind t f) g ≡ bind t λ a. bind (f a) g
+  associate (done a) f g = refl
+  associate (ask i k) f g = ap (ask i) (fun_ext λ r. associate (k r) f g)
+
+  -- A handler that forwards everything to an outer interpreter is transparent.
+  pub forward : {A : Type 0} (t : Tree I R A) → handle done ask t ≡ t
+  forward (done a) = refl
+  forward (ask i k) = ap (ask i) (fun_ext λ r. forward (k r))
+
+  -- Each operation case can use its continuation's guarantee on every
+  -- possible reply. This includes interpretations changing the answer type.
+  pub invariant : {A B : Type 0} (ret : A → B) (op : (i : I) → (R i → B) → B) (P : B → Type 0)
+      → ((a : A) → P (ret a))
+      → ((i : I) (k : R i → B) → ((r : R i) → P (k r)) → P (op i k))
+      → (t : Tree I R A) → P (handle ret op t)
+  invariant ret op P post step (done a) = post a
+  invariant ret op P post step (ask i k) =
+      step i (λ r. handle ret op (k r)) λ r. invariant ret op P post step (k r)
+
+  -- Direct-return handlers interpreted by explicitly passing a dictionary.
+  abbrev pub direct : {A : Type 0} → ((i : I) → R i) → Tree I R A → A
+  direct h (done a) = a
+  direct h (ask i k) = direct h (k (h i))
+
+  pub direct_is_deep : {A : Type 0} (h : (i : I) → R i) (t : Tree I R A)
+      → direct h t ≡ handle (λ a. a) (λ i k. k (h i)) t
+  direct_is_deep h (done a) = refl
+  direct_is_deep h (ask i k) = direct_is_deep h (k (h i))
+
+  pub direct_bind : {A B : Type 0} (h : (i : I) → R i) (t : Tree I R A) (f : A → Tree I R B)
+      → direct h (bind t f) ≡ direct h (f (direct h t))
+  direct_bind h (done a) f = refl
+  direct_bind h (ask i k) f = direct_bind h (k (h i)) f
+
+  -- Two handlers agreeing at every requested instance agree on a whole program.
+  pub deterministic : {A : Type 0} (h g : (i : I) → R i)
+      → ((i : I) → h i ≡ g i)
+      → (t : Tree I R A) → direct h t ≡ direct g t
+  deterministic h g eq t = ap (λ d. direct d t) (fun_ext eq)
+
+-- A reply schedule can be empty (cancel), singleton (direct), or longer
+-- (resumptions of a replayable computation).
+abbrev pub sum_by : {X : Type 0} → List X → (X → ℕ) → ℕ
+sum_by [] f = 0
+sum_by (x ∷ xs) f = f x + sum_by xs f
+
+pub sum_mono :
+    {X : Type 0} (xs : List X) (f g : X → ℕ) → ((x : X) → f x ≤ g x) → sum_by xs f ≤ sum_by xs g
+sum_mono [] f g le = omega
+sum_mono (x ∷ xs) f g le = omega (le x, sum_mono xs f g le)
+
+mod _ {I : Type 0} {R : I → Type 0} (schedule : (i : I) → List (R i)) (price : I → ℕ) where
+  -- Charge the operation before any continuation, even on cancellation.
+  -- An ending can itself cost an arbitrary amount depending on its value.
+  abbrev pub cost : {A : Type 0} → (A → ℕ) → Tree I R A → ℕ
+  cost end = handle end λ i k. price i + sum_by (schedule i) k
+
+  pub cost_bind : {A B : Type 0} (end : B → ℕ) (t : Tree I R A) (f : A → Tree I R B)
+      → cost end (bind t f) ≡ cost (λ a. cost end (f a)) t
+  cost_bind end (done a) f = refl
+  cost_bind end (ask i k) f =
+      ap (λ g. price i + sum_by (schedule i) g) (fun_ext λ r. cost_bind end (k r) f)
+
+  pub cost_mono : {A : Type 0} (low high : A → ℕ)
+      → ((a : A) → low a ≤ high a)
+      → (t : Tree I R A) → cost low t ≤ cost high t
+  cost_mono low high le (done a) = le a
+  cost_mono low high le (ask i k) = omega (
+      sum_mono (schedule i) (λ r. cost low (k r)) (λ r. cost high (k r))
+        λ r. cost_mono low high le (k r))
+
+  -- Replace the callee's actual cost with an independently supplied upper bound.
+  pub budget : {A B : Type 0} (t : Tree I R A) (f : A → Tree I R B) (bound : A → ℕ)
+      → ((a : A) → cost (λ _. 0) (f a) ≤ bound a)
+      → (limit : ℕ) → cost bound t ≤ limit
+      → cost (λ _. 0) (bind t f) ≤ limit
+  budget t f bound safe limit enough =
+      rw (cost_bind (λ _. 0) t f) (omega (cost_mono (λ a. cost (λ _. 0) (f a)) bound safe t))
+
+-- The two sides can represent different instances of the same signature.
+mod _ {I J : Type 0} (R : I → Type 0) (S : J → Type 0) where
+  abbrev pub reply : I ⊎ J → Type 0
+  reply (inl i) = R i
+  reply (inr j) = S j
+
+  -- The handler itself may ask for J. It can also discard, transform or
+  -- reuse the continuation, subject to the separate ownership discipline.
+  abbrev pub eliminate : {A B : Type 0}
+      → (A → Tree J S B)
+      → ((i : I) → (R i → Tree J S B) → Tree J S B)
+      → Tree (I ⊎ J) reply A
+      → Tree J S B
+  eliminate ret op (done a) = ret a
+  eliminate ret op (ask (inl i) k) = op i λ r. eliminate ret op (k r)
+  eliminate ret op (ask (inr j) k) = ask j λ r. eliminate ret op (k r)
+
+  abbrev pub both : ((i : I) → R i) → ((j : J) → S j) → (x : I ⊎ J) → reply x
+  both h g (inl i) = h i
+  both h g (inr j) = g j
+
+  pub discharge : {A : Type 0} (h : (i : I) → R i) (g : (j : J) → S j) (t : Tree (I ⊎ J) reply A)
+      → direct g (eliminate done (λ i k. k (h i)) t) ≡ direct (both h g) t
+  discharge h g (done a) = refl
+  discharge h g (ask (inl i) k) = discharge h g (k (h i))
+  discharge h g (ask (inr j) k) = discharge h g (k (g j))
+
+-- Only replies satisfying the operation contract must be considered.
+mod _ {I : Type 0} {R : I → Type 0} (law : (i : I) → R i → Type 0) {A : Type 0}
+    (P : A → Type 0) where
+  abbrev pub valid : Tree I R A → Type 0
+  valid (done a) = P a
+  valid (ask i k) = (r : R i) → law i r → valid (k r)
+
+  pub substitution :
+      (h : (i : I) → R i) → ((i : I) → law i (h i)) → (t : Tree I R A) → valid t → P (direct h t)
+  substitution h ok (done a) holds = holds
+  substitution h ok (ask i k) holds = substitution h ok (k (h i)) (holds (h i) (ok i))
+
+-- Operation preconditions and postconditions may refer to handler state.
+mod _ {I : Type 0} {R : I → Type 0} {S A : Type 0} (pre : I → S → Type 0)
+    (post : (i : I) → S → R i → S → Type 0) (result : A → S → Type 0) where
+  abbrev pub protocol : Tree I R A → S → Type 0
+  protocol (done a) s = result a s
+  protocol (ask i k) s = pre i s × ((r : R i) (next : S) → post i s r next → protocol (k r) next)
+
+  mod _ (step : (i : I) → S → R i × S) where
+    abbrev pub stateful : Tree I R A → S → A × S
+    stateful (done a) s = (a, s)
+    stateful (ask i k) s = stateful (k (step i s).0) (step i s).1
+
+    pub preserves :
+        ((i : I) (s : S) → pre i s → post i s (step i s).0 (step i s).1)
+        → (t : Tree I R A) (s : S) → protocol t s
+        → result (stateful t s).0 (stateful t s).1
+    preserves ok (done a) s safe = safe
+    preserves ok (ask i k) s safe =
+        preserves ok (k (step i s).0) (step i s).1
+          (safe.1 (step i s).0 (step i s).1 (ok i s safe.0))
+
+-- Finite observations of a machine that may take infinitely many steps.
+-- A pending request retains the type of its response.
+pub data Step (I : Type 0) (R : I → Type 0) (X A : Type 0) : Type 0 where
+  progress : X → Step I R X A
+  perform : (i : I) → (R i → X) → Step I R X A
+  finish : A → Step I R X A
+  cancel : Step I R X A
+
+pub data View (I : Type 0) (R : I → Type 0) (X A : Type 0) : Type 0 where
+  more : X → View I R X A
+  pending : (i : I) → (R i → X) → View I R X A
+  complete : A → View I R X A
+  cancelled : View I R X A
+
+mod _ {I : Type 0} {R : I → Type 0} {X A : Type 0} (next : X → Step I R X A) (price : I → ℕ) where
+  abbrev pub tick : View I R X A → View I R X A × ℕ
+  tick (more x) = elim (next x) [
+    | progress y ↦ (more y, 0)
+    | perform i k ↦ (pending i k, price i)
+    | finish a ↦ (complete a, 0)
+    | cancel ↦ (cancelled, 0)
+  ]
+  tick (pending i k) = (pending i k, 0)
+  tick (complete a) = (complete a, 0)
+  tick cancelled = (cancelled, 0)
+
+  abbrev pub prefix : ℕ → View I R X A → View I R X A × ℕ
+  prefix zero v = (v, 0)
+  prefix (suc n) v = let p = prefix n v in let t = tick p.0 in (t.0, p.1 + t.1)
+
+  pub monotone : (n : ℕ) (v : View I R X A) → (prefix n v).1 ≤ (prefix (suc n) v).1
+  monotone n v = omega
+
+  -- Once suspended, merely waiting cannot issue a duplicate request.
+  pub waiting : (n : ℕ) (i : I) (k : R i → X) → prefix n (pending i k) ≡ (pending i k, 0)
+  waiting zero i k = refl
+  waiting (suc n) i k = rw (waiting n i k) refl
+
+-- Closed reduction checks. One choose resumes through the caller twice.
+pub data Demo : Type 0 where
+  choose : Demo
+  read : Demo
+
+abbrev pub Response : Demo → Type 0
+Response choose = Bool
+Response read = ℕ
+
+abbrev pub program : Tree Demo Response ℕ
+program = bind (ask choose λ b. done b) λ b. ask read λ n. done (cond b (n + 1) n)
+
+abbrev pub interpret : (i : Demo) → (Response i → ℕ) → ℕ
+interpret choose k = k false + k true
+interpret read k = k 41
+
+abbrev pub replay : (i : Demo) → List (Response i)
+replay choose = [ false, true ]
+replay read = [ 41 ]
+
+pub resumed_twice : handle (λ n. n) interpret program ≡ 83
+resumed_twice = refl
+
+pub three_requests : cost replay (λ _. 1) (λ _. 0) program ≡ 3
+three_requests = refl
+
+pub cancelled_before_read : cost (λ _. []) (λ _. 1) (λ _. 0) program ≡ 1
+cancelled_before_read = refl
