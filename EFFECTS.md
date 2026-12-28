@@ -4,7 +4,7 @@ The goal is to write a computation once and interpret its operations at enclosin
 
 This is the project plan and acceptance record for `effects/composable`. It starts at [49d9e3b59](https://github.com/by77er/rattle/tree/49d9e3b59). The [earlier study](docs/effect-design/README.md) supplies baseline experiments. The [guide](docs/effect-design/COMPOSABLE-GUIDE.md) covers use, migration and diagnostics. The scoped frontend remains opt-in.
 
-**85/89 acceptance checks recorded, 23/24 deliverables closed.** Counts describe the available evidence. Checks vary in scope and effort.
+**86/89 acceptance checks recorded, 23/24 deliverables closed.** Counts describe the available evidence. Checks vary in scope and effort.
 
 ## How to read progress
 
@@ -18,7 +18,7 @@ A checked box means the named property has direct evidence in this repository. A
 | M4 Resumption | E13–17 | 16/16 | Resume or cancel through ordinary calls with a different answer type |
 | M5 Composition | E18–20 | 10/10 | Compose handlers, futures and ownership-safe resumption disciplines |
 | M6 Verification | E21–22 | 8/8 | Verify protocols and quantitative bounds through interpretation |
-| M7 Release | E23–24 | 5/9 | Reproduce library, proof, bootstrap and release checks on one revision |
+| M7 Release | E23–24 | 6/9 | Reproduce library, proof, bootstrap and release checks on one revision |
 
 ## Reproducing progress
 
@@ -51,7 +51,7 @@ clean bootstrap and kernel checks in E24 outstanding. See the
 
 ## Scope of the checks
 
-E09–12 cover finite unions of named handler requirements, shared and exclusive instances and polymorphism through Rattle callable bounds. Opaque expressions remain unknown. Arbitrary principal effect rows, general multiplicity inference and multi-file name resolution are open. E13 checks the bounded three-site program against explicit coroutine MIR. E20 checks two ordered invocations of synchronous suffixes, including hidden captures. It refuses independent replay. E21 uses a bounded concurrent protocol.
+E09–12 cover finite unions of named handler requirements, shared and exclusive instances and polymorphism through Rattle callable bounds. Opaque expressions remain unknown. Arbitrary principal effect rows, general multiplicity inference and multi-file name resolution are open. E13 checks the bounded three-site program against explicit coroutine MIR. E24 records this concrete comparison and the direct MIR audits separately from the open general preservation proof. E20 checks two ordered invocations of synchronous suffixes, including hidden captures. It refuses independent replay. E21 uses a bounded concurrent protocol.
 
 E22 distinguishes model results from executable policies. Input-dependent repetition, branch correlation, cancellation and replay are verified in the model. Source extraction covers the direct fragment. The executable verdicts cover named operations using the selected native meter. Instance labels in the model count requests by name. No check here establishes a native per-object bound or arbitrary suspended workload accounting. These boundaries also apply when a dependency is marked closed.
 
@@ -120,6 +120,10 @@ E22 distinguishes model results from executable policies. Input-dependent repeti
 | `5511601e8`, `a1c7f4150` | [Ordered replay](rattle/tests/native_effects/multishot/README.md) | Five sites resolve to shared or sequential access. Fourteen controls check captures, repeated calls and cleanup. A shared Cell demonstrates why this cannot justify independent replay. Only synchronous suffixes are replayed. |
 | `35a5d1e07` | [Reservation across two awaits](rattle/tests/native_effects/protocol/README.md) | The journal distinguishes refusal from an unknown outcome after approval. Native poll-boundary checks cover nine transitions. Loan, token, order, cleanup and cancellation mutations fail. |
 | `541652017`, `d401b85ba` | [Callback captures](rattle/tests/native_effects/scoped/aliases.rt) and [library permissions](docs/effect-design/evidence/composable/permissions.json) | Open positions and closed rows combine across generic calls. Binding a function before shadowing a handler preserves its original receiver. The independent service and async caller passed both checks and nine negative controls. |
+| `7357be153` | [Manual workflow](.github/workflows/rattle.yml) | Fetch both library revisions by digest and compare reports within the run. Actionlint and both fetches passed locally. |
+| `cfaa0c0e2`, `813b5dd64` | [Receiver audit](rattle/compiler/cli/scoped/receivers.py) and [checkout](rattle/tests/native_effects/checkout/README.md) | Three substitutions pass projected MIR but fail the lexical check. AnTT checked eleven and twelve handler arguments in the two native checkout bundles. |
+| `70ea311b1` | [Capture comparison](rattle/tests/native_effects/correspondence/README.md) | Eight fields in four environments, wrapper cleanup and sixteen negative controls. The [trust audit](docs/effect-design/COMPOSABLE-VERIFICATION.md) covers kernel, logic, compiler and axiom changes. |
+| `28d79f765` | [Suspended lowering](rattle/tests/native_effects/semantics/src/Suspension.antt) | AnTT checked 26 declarations including cancellation from every parked phase, ownership across releases and prefix cost. The model assumes a relation on resources and terminating destructor transitions. |
 | `a348a535c` | [Nested disposal](rattle/tests/native_effects/disposal/README.md) | Two native verdicts, six completion and cancellation runs, four unpolled cleanup counts and nine rejected obligations. Exact counters require enclosing guards borrowed by callbacks. A moved closure may expose a weaker drop contract. |
 | `1f83ba1f8` | [Packed MIR comparison](rattle/tests/native_effects/correspondence/README.md) | Eighteen functions and sixteen declarations matched handwritten Rattle. Three pending states, inline storage, resume and cleanup targets checked. Nine negative controls passed. The comparator was built directly, outside Bazel. |
 | `635abde8f` | `bash tests/native_effects/resumable/storage.sh` | Explicitly pinned recursive links checked on return and cancellation at depth 16. The MIR checks detect a missing pin and two unnecessary wrapper frames. Boxing leaves stack depth during poll and disposal unbounded. |
@@ -327,7 +331,7 @@ Dependencies — E12, E18, E19, E20, E21, E22.
 Dependencies — E01 through E23.
 
 - [ ] Establish type preservation, handler resolution, elimination, behavioral substitution, suspended ownership, cancellation and cost soundness for the implemented fragment.
-- [ ] Check correspondence to MIR. Audit trusted components and every axiom change.
+- [x] Check correspondence to MIR. Audit trusted components and every axiom change.
 - [ ] Run clean compiler verification, bootstrap, optimized byte comparison, both independent kernel checks, regressions and both library suites on one revision.
 - [ ] Reproduce the checks in CI. Publish stable syntax, inference rules, diagnostics, tutorial, reference, migration guide and limitations.
 
