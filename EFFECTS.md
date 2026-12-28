@@ -4,7 +4,7 @@ The goal is to write a computation once and interpret its operations at enclosin
 
 This is the project plan and acceptance record for `effects/composable`. It starts at [49d9e3b59](https://github.com/by77er/rattle/tree/49d9e3b59). The [earlier study](docs/effect-design/README.md) supplies baseline experiments. Keep tutorial material in the root README separate from this record.
 
-**58/89 acceptance checks recorded, 8/24 deliverables closed.** Counts describe the available evidence. Checks vary in scope and effort.
+**68/89 acceptance checks recorded, 9/24 deliverables closed.** Counts describe the available evidence. Checks vary in scope and effort.
 
 ## How to read progress
 
@@ -14,10 +14,10 @@ A checked box means the named property has direct evidence in this repository. A
 |---|---|---|---|
 | M1 Foundations | E01–03 | 13/13 | Predict the result of an effectful program independently of lowering |
 | M2 Scoped effects | E04–08 | 19/19 | Swap production and test handlers without changing business logic |
-| M3 Polymorphism | E09–12 | 7/14 | Infer and eliminate open rows without losing a public guarantee |
+| M3 Polymorphism | E09–12 | 12/14 | Infer and eliminate open rows without losing a public guarantee |
 | M4 Resumption | E13–17 | 11/16 | Resume or cancel through ordinary calls with a different answer type |
-| M5 Composition | E18–20 | 4/10 | Compose handlers, futures and ownership-safe resumption disciplines |
-| M6 Verification | E21–22 | 1/8 | Verify protocols and quantitative bounds through interpretation |
+| M5 Composition | E18–20 | 8/10 | Compose handlers, futures and ownership-safe resumption disciplines |
+| M6 Verification | E21–22 | 2/8 | Verify protocols and quantitative bounds through interpretation |
 | M7 Release | E23–24 | 3/9 | Reproduce library, proof, bootstrap and release checks on one revision |
 
 ## Reproducing progress
@@ -38,7 +38,8 @@ bash tests/native_effects/check-project.sh /tmp/effects-results
 Append the directory containing the two [pinned library repositories](docs/effect-design/evidence/composable/README.md)
 to include the admission comparison and library rewrites. Inspect `commands`, individual logs,
 `passed`, and the starting and ending working tree state and binary hashes.
-The runner withholds `complete` if the revision changes. Use a clean tree
+The runner withholds `complete` if the revision changes.
+Run `python3 tests/native_effects/receipt.py /tmp/effects-results` to summarize a clean run. Log digests identify that invocation and can change with temporary paths and timing. Use a clean tree
 for a reproducible result. These checks use prebuilt inputs and leave the
 clean bootstrap and kernel checks in E24 outstanding. See the
 [verification boundaries and release procedure](docs/effect-design/COMPOSABLE-VERIFICATION.md).
@@ -106,6 +107,13 @@ clean bootstrap and kernel checks in E24 outstanding. See the
 | `d7e5e0a57` | `bash tests/native_effects/nesting/check.sh --native` | Both orders verified for arbitrary inputs. Return, labeled break and fallthrough preserve the specified slot and journal state. Eleven direct sites, native execution and nine rejection tests passed. |
 | `847937312` | `python3 -B tests/native_effects/scoped/frame_mir.py` | Ten compiler projections agreed with the static suspension plans. Three well-typed replacements with constants failed the audit. No frame layout or trace equivalence claim. |
 | `89e513209` | [Export and policy checks](rattle/tests/native_effects/semantics/check.sh) and [diagnostics](rattle/tests/native_effects/scoped/check.sh) | A revalidated provider export drives client elaboration, proof, typing and a native request verdict. Changed row flags and duplicate providers fail. A missing handler reports the provider location and cross-crate call path. Native consumers see ordinary Rattle interfaces. |
+| `19b5ead35` | [Clean project run](docs/effect-design/evidence/composable/run-746b88561.json) | All eight suites at `746b88561` passed with the same prebuilt tools and unchanged sources. Later suites need a fresh combined run. |
+| `f1f58cd90`, `964bdb9e1` | [Inference](rattle/tests/native_effects/inference/check.sh) | A producer projects the actual audit receiver and argument with two generic callback permissions. Both callers' ceilings and the implicit guard destructor are checked. Omitting either callback, changing an argument, calling reset, widening Drop or forwarding to a fallible outer handler fails. Inference is conservative and scoped to the supported signatures. Recursive handler propagation and primitive permission inference use different analyses. |
+| `c6ee334e3` | [MIR adapter checks](rattle/tests/native_effects/scoped/mir.py) | Replacing the second callback with the first still type checks and fails target validation. Captured fields are opaque in this projection. |
+| `91d3ee252` | [Annotation economy](docs/effect-design/evidence/composable/economy.json) | The compact rewrites cut 20 authored lines, two helpers and ten private marks or postconditions. Two unchanged clients retained identical binaries. Both libraries together still require 82 more lines than upstream. |
+| `3f526d557` | `bash tests/native_effects/resumable/check.sh --poll-only` | Eight execution scenarios and eight rejections. Reachability, Ready and finish are checked. Delivery of a wake is observed at runtime because Task exposes no delivery predicate. |
+| `5511601e8`, `a1c7f4150` | [Ordered replay](rattle/tests/native_effects/multishot/README.md) | Five sites resolve to shared or sequential access. Fourteen controls check captures, repeated calls and cleanup. A shared Cell demonstrates why this cannot justify independent replay. Only synchronous suffixes are replayed. |
+| `35a5d1e07` | [Reservation across two awaits](rattle/tests/native_effects/protocol/README.md) | The journal distinguishes refusal from an unknown outcome after approval. Native poll-boundary checks cover nine transitions. Loan, token, order, cleanup and cancellation mutations fail. |
 
 Use a fresh output path on every check. The direct and suspension passes now compose in one invocation. Their refinement to MIR has not been established.
 
@@ -183,8 +191,8 @@ Dependencies — E07.
 Dependencies — E07.
 
 - [x] Solve a finite monotone system of shared and exclusive requirements for direct calls in the prototype.
-- [ ] Cover sequencing, branches, indirect calls, closures, destructor effects, generic arguments, recursion and dependent permissions.
-- [ ] Separate unknown from empty. Enforce declared ceilings, reject failed proofs and expose inferred requirements in diagnostics.
+- [x] Cover sequencing, branches, indirect calls, closures, destructor effects, generic arguments, recursion and dependent permissions.
+- [x] Separate unknown from empty. Enforce declared ceilings, reject failed proofs and expose inferred requirements in diagnostics.
 
 ### E10 · Open effect rows
 Dependencies — E08, E09.
@@ -199,15 +207,15 @@ Dependencies — E08, E10.
 
 - [x] Check partial and full interpretation, preserving unrelated requirements and open tails across crates.
 - [x] Verify handlers can introduce effects. In particular, file logging must retain the write requirement.
-- [ ] Reject lost permissions through unification, forwarding or nested interpretation.
+- [x] Reject lost permissions through unification, forwarding or nested interpretation.
 
 ### E12 · Annotation economy
 Dependencies — E09, E10, E11.
 
 - [x] Record implications for forwarding, generic bounds, callback permissions, panic, confinement, termination and domain guarantees.
 - [x] Check that a silent function allowed to write retains its confinement. Verify panic exclusion without inferring termination from silence.
-- [ ] Remove redundant annotations only after checking independent clients. Preserve explicit public ceilings and explain failures.
-- [ ] Measure changes on both libraries, including displaced annotations and helper code.
+- [x] Remove redundant annotations only after checking independent clients. Preserve explicit public ceilings and explain failures.
+- [x] Measure changes on both libraries, including displaced annotations and helper code.
 
 ## M4 — Resumable control
 
@@ -261,15 +269,15 @@ Dependencies — E13, E15, E16, E18.
 
 - [x] Check a generator with two operation types, retained mutation, early cancellation and a transformed result.
 - [x] Demonstrate shared suspension machinery for nested await, a generator and an effectful task.
-- [ ] Preserve pinning, wake behavior, Pending/Ready/finish contracts, handler lifetimes and cancellation restrictions.
-- [ ] Reject unsafe cross-thread transfers. Run the async suite and explain remaining specialized machinery.
+- [x] Preserve pinning, wake behavior, Pending/Ready/finish contracts, handler lifetimes and cancellation restrictions.
+- [x] Reject unsafe cross-thread transfers. Run the async suite and explain remaining specialized machinery.
 
 ### E20 · Multi-shot disciplines
 Dependencies — E16, E17, E18.
 
 - [ ] Infer safe invocation bounds over all captured frames and handler state. Demonstrate shared and sequential mutable resumption.
-- [ ] Verify retained mutation and preconditions between calls. Reject duplicate linear values, exclusive loans and unsafe reentry.
-- [ ] Account for cleanup per branch. Prove sufficient conditions for independent replay or explicitly reject unsupported replay with counterexamples.
+- [x] Verify retained mutation and preconditions between calls. Reject duplicate linear values, exclusive loans and unsafe reentry.
+- [x] Account for cleanup per branch. Prove sufficient conditions for independent replay or explicitly reject unsupported replay with counterexamples.
 
 ## M6 — Verification
 
@@ -278,7 +286,7 @@ Dependencies — E06, E18.
 
 - [ ] Verify abstract state transitions and invariants over request histories independently of handler representation.
 - [x] Check one-time settlement, release on cancellation before settlement, approval ordering and a shared refund ceiling.
-- [ ] Verify release during suspension with a live reservation, including failures after approval.
+- [x] Verify release during suspension with a live reservation, including failures after approval.
 - [ ] Verify nesting, synchronization and concurrent histories. State assumptions on external systems explicitly.
 
 ### E22 · Quantitative effects

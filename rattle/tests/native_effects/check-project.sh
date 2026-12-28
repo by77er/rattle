@@ -47,6 +47,8 @@ run scoped bash "$dir/scoped/check.sh" --native
 run substitution bash "$dir/substitution/check.sh" --native
 run resumable bash "$dir/resumable/check.sh"
 run checkout bash "$dir/checkout/check.sh" --native
+run protocol bash "$dir/protocol/check.sh"
+run threaded bash "$dir/resumable/threaded.sh" --extended
 if [[ -n "$libraries" ]]; then
     run admissions python3 -B ../docs/effect-design/evidence/composable/measure.py \
         "$libraries" --output "$out/admissions.json" --timing
