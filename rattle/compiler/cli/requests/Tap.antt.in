@@ -1,0 +1,27 @@
+
+-- SPDX-License-Identifier: Apache-2.0
+-- Fixed acceptance obligations, independent of the generator's rule arguments.
+abbrev pub tap_meter : Rates
+tap_meter = observe_rates (λ _. 0)
+
+pub tap_root : executable_entry ≡ 12930405624297993497
+tap_root = refl
+
+pub tap_selector : tap_meter.slot ≡ slot_price 8876894317772602466 0
+tap_selector = refl
+
+pub tap_silent : tap_meter.direct 40320909304304512 ≡ 1
+tap_silent = refl
+
+pub tap_trace : tap_meter.direct 9605033326336149874 ≡ 1
+tap_trace = refl
+
+pub tap_prefix : (more : List Static) →
+    MachineBound tap_meter observe_bodies (with_statics more executable_program) executable_entry 2
+tap_prefix = observe_verdict executable_program.declarations.limits executable_program.foreign
+
+pub tap_witness : SeenBound tap_meter observe_bodies executable_program executable_entry 2
+tap_witness = observe_seen executable_program.declarations.limits executable_program.foreign
+
+pub tap_linux : NativeBound tap_meter observe_bodies executable_program executable_entry 2
+tap_linux = observe_native

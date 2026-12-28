@@ -1,0 +1,27 @@
+op	requests::Tap::observe	8876894317772602466	0
+impl	5467408638819964334	core::clone::Clone::fill_in_bulk
+impl	9605033326336149874	requests::Tap::observe
+impl	178545928540522309	core::clone::Clone::clone
+impl	6248985820710194596	core::clone::Clone::clone_in_bulk
+impl	13364131703867502361	core::clone::Clone::clone
+impl	17492241519509956704	core::clone::Clone::clone_in_bulk
+impl	40320909304304512	requests::Tap::observe
+fn	12930405624297993497	app::main
+flow	12930405624297993497	0	call v1 377952266278905782 ?
+flow	12930405624297993497	0	call v3 7455278345152078226 v1
+local_impl	6217212309054308611	adapters::Silent::impl-Clone	178545928540522309	6248985820710194596	5467408638819964334
+local_impl	15081361405569905253	adapters::impl-Tap-for-Silent	40320909304304512
+local_impl	9253790683151653823	adapters::Trace::impl-Clone	13364131703867502361	17492241519509956704	5467408638819964334
+local_impl	1684821676913794783	adapters::impl-Tap-for-Trace	9605033326336149874
+fn	178545928540522309	adapters::Silent::impl-Clone::clone
+fn	6248985820710194596	adapters::Silent::impl-Clone::clone_in_bulk
+fn	13364131703867502361	adapters::Trace::impl-Clone::clone
+fn	17492241519509956704	adapters::Trace::impl-Clone::clone_in_bulk
+fn	40320909304304512	adapters::impl-Tap-for-Silent::observe
+fn	9605033326336149874	adapters::impl-Tap-for-Trace::observe
+fn	377952266278905782	adapters::production
+flow	377952266278905782	0	call v1 17856264902893781013 v2 v0
+fn	7455278345152078226	adapters::debug
+flow	7455278345152078226	0	call v1 17856264902893781013 v2 v0
+fn	17856264902893781013	requests::inspect
+flow	17856264902893781013	0	request v2 requests::Tap::observe v0 v1
