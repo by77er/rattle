@@ -47,8 +47,44 @@ resolved calls to poll, finish and drop. Its negative controls damage the
 printed projection to check sensitivity to changed labels, tags, fields and
 cleanup targets. These changes never enter the compiler or native verdict.
 
+## Following the captured fields
+
+Both `slot` and `count` are exclusive loans of bytes. Swapping their uses
+can still type check. [The capture check](captures.py) distinguishes
+the two storage locations by their initial values of 7 and 0, then follows
+the addresses through the closure constructors. It resolves local types
+and calls by the IDs emitted for this build.
+
+| Environment | Capture fields in MIR order | Use |
+| --- | --- | --- |
+| Outer async block | slot, sequence port, stop | Construct the inner block and the gate action |
+| Inner async block | slot, gate port, sequence port | Pass all three loans to `combine` |
+| Gate action | stop | Branch on the borrowed flag |
+| Sequence action | count | Load and update the caller's counter |
+
+Each async block stores its environment in field 1. On the initial poll
+the outer block creates a gate channel and port in fields 2 and 3. It
+stores the scope in field 4. The inner block stores the `combine` future
+in field 2. The test follows both child pointers on resumption and checks
+that completion and cancellation release the outer block's child before
+its port and channel.
+
+Three well-typed changes swap the byte loans, invert the stop condition
+or change the increment. For each one, the comparator rejects the altered
+application against the original coroutine. The test then compares the
+altered application with itself and feeds its real MIR to the capture
+check. This second pass requires a specific failure even though the
+packed functions match. Four further controls damage the printed loans,
+child location, restored storage or cleanup target. Together with the
+original nine controls, the suite covers sixteen changes.
+
+## Limits
+
 The correspondence check covers this particular program. The source roles
-and live sets in the table are expectations written for this fixture. The
+and live sets are expectations written for this fixture. The capture
+reader follows the straight-line construction prefixes and selected
+uses in these wrappers. It does not infer arbitrary closure environments,
+prove alias freedom or validate all control flow. The
 comparison uses a separate compiler run from the native verdict. Neither
 the test tool nor the surface elaborator has a general refinement proof.
 A change in MIR formatting or layout can require updating the state check.
