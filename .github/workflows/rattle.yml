@@ -20,6 +20,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Check the composable effects tracker and elaborators
+        working-directory: rattle
+        run: |
+          python3 -B tests/native_effects/progress.py
+          python3 -B -m unittest discover -s compiler/cli/scoped
       - uses: by77er/rattle-ci@055bb22fd995a7c4e0bbb23ca00652c174390b9e
         with:
           mode: prove
@@ -44,3 +49,11 @@ jobs:
           bash tests/native_effects/capture/rejections.sh
           RATTLE=build/effects RATTLE_LOGIC_ARGS=compiler/cli/requests/tests/logic.args \
             bash tests/native_effects/variants.sh
+      - name: Check composable effects on manual runs
+        if: github.event_name == 'workflow_dispatch'
+        working-directory: rattle
+        run: |
+          bazel build --output_groups=default //compiler/cli/requests
+          bazel build --//bazel:rattle=//:native_effects \
+            //tests/native_effects/app //tests/native_effects/bench:inputs
+          bash tests/native_effects/check-project.sh "$RUNNER_TEMP/effects-results"

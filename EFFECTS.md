@@ -18,12 +18,33 @@ A checked box means the named property has direct evidence in this repository. A
 | M6 Verification | E21–22 | Verify protocols and quantitative bounds through interpretation |
 | M7 Release | E23–24 | Reproduce library, proof, bootstrap and release checks on one revision |
 
+## Reproducing progress
+
+From `rattle/`, run `python3 tests/native_effects/progress.py` for the live
+checklist totals and open dependencies. The script reads this file and
+validates local links. It counts recorded evidence without rerunning proofs.
+
+For the in-tree regression suites, use the [workflow](.github/workflows/rattle.yml)
+build steps and run the following with a fresh output path outside the tree.
+Set `ANTT` to the AnTT executable if it is outside `rattle/build/`.
+
+```sh
+bash tests/native_effects/check-project.sh /tmp/effects-results
+```
+
+Append the directory containing the two [pinned library repositories](docs/effect-design/evidence/composable/README.md)
+to include the admission comparison. Inspect `commands`, individual logs,
+`passed`, and the starting and ending working tree state and binary hashes.
+The runner withholds `complete` if the revision changes. Use a clean tree
+for a reproducible result. These checks use prebuilt inputs and leave the
+clean bootstrap and kernel checks in E24 outstanding.
+
 ## Current work
 
 - **Semantics.** [AnTT model](rattle/tests/native_effects/semantics/README.md) landed in `eb3a67d36`. It checks laws about typed trees, protocols and costs. The bridge to executable MIR is open.
 - **Language.** [Scoped elaborator](rattle/compiler/cli/scoped/lower.py) and [nested clock](rattle/tests/native_effects/scoped/clock.rt) landed in `8baadcc33`. This is an opt-in source translation prototype for direct calls. Rattle checks the output. Name resolution, translated proofs and source correspondence still need independent scrutiny.
 - **Control flow.** [Typed suspension](rattle/effects/resumable/src/lib.rt) and the [coroutine elaborator](rattle/compiler/cli/scoped/suspend.py) now support single-shot requests via pinned futures. Existing [lexical capture](rattle/tests/native_effects/capture/src/main.rt) and [explicit frames](rattle/tests/native_effects/generated_frames/README.md) are comparison points.
-- **Integration.** Track service, async core, runtime and kit separately. Measure the original revisions before changing their sources. Keep the checkout example independent of the timing harness.
+- **Integration.** The pinned service, async core, runtime and kit passed in the admission comparison. Rewriting their internals remains open. Keep the checkout example independent of the timing harness.
 - **Release constraint.** The current worker has 16 GiB of memory and a 32 GiB filesystem. The [full release procedure](rattle/bootstrap/verify-fork.sh) requires a separate clean run with substantially more capacity. Earlier permission to skip verification for a main push does not count as release evidence.
 
 ## Evidence log
