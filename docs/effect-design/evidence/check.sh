@@ -1,6 +1,6 @@
 #!/bin/bash
 set -euo pipefail
-[[ $# = 3 && $2 =~ ^(current|explicit|infer|seven)$ && $3 =~ ^(service|core|runtime)$ ]] || exit 2
+[[ $# = 3 && $2 =~ ^(current|explicit|infer|seven|embedded)$ && $3 =~ ^(service|core|runtime)$ ]] || exit 2
 root=$(realpath "$1")
 shift
 cd "${RATTLE_ROOT:?provide the absolute path to the rattle subdirectory}"
@@ -53,7 +53,59 @@ echo "$1/$2 passed theorem and typing"
 if [[ -n ${EFFECT_CLIENT:-} ]]; then
     interfaces+=(--interface "$base.rti" --codegen-interface "$base.rtc")
     contracts+=(--contracts "$base.contracts")
-    "$rattle" theorem --sliced --crate-name consumer --output "$out/consumer.theorem" "${common[@]}" "${logic[@]}" "${interfaces[@]}" "${contracts[@]}" --antt Lib.antt=tests/native_effects/frames/proofs/Lib.antt --untracked "$EFFECT_CLIENT"
+    # Compile the generic callback adapter without visibility of the socket client.
+    attempt=$(dirname "$EFFECT_CLIENT")/attempt.rt
+    if [[ $2 = runtime && -f $attempt ]]; then
+        base="$out/adapter"
+        adapter=(--crate-name adapter --threads 1 --library-crates core)
+        core=bazel-bin/library/core/core
+        deps=(--interface "$core.rti" --codegen-interface "$core.rtc")
+        "$rattle" interface "${adapter[@]}" --output "$base.rti" --codegen-output "$base.rtc" "${deps[@]}" "$attempt"
+        "$rattle" contracts "${adapter[@]}" --output "$base.contracts" "${logic[@]}" "${deps[@]}" --contracts "$core.contracts" --untracked "$attempt"
+        "$rattle" theorem --sliced "${adapter[@]}" --output "$base.theorem" "${logic[@]}" "${deps[@]}" --contracts "$core.contracts" --contracts "$base.contracts" --antt Lib.antt=tests/native_effects/frames/proofs/Lib.antt --untracked "$attempt"
+        "$rattle" typing --sliced "${adapter[@]}" --output "$base.typing" "${logic[@]}" --contracts "$core.contracts" "$base.theorem"
+        interfaces+=(--interface "$base.rti" --codegen-interface "$base.rtc")
+        contracts+=(--contracts "$base.contracts")
+    fi
+    consumer_theorem() {
+        "$rattle" theorem --sliced --crate-name consumer --output "$2" "${common[@]}" "${logic[@]}" "${interfaces[@]}" "${contracts[@]}" --antt Lib.antt=tests/native_effects/frames/proofs/Lib.antt --untracked "$1"
+    }
+    consumer_theorem "$EFFECT_CLIENT" "$out/consumer.theorem"
     "$rattle" typing --sliced --crate-name consumer --output "$out/consumer.typing" "${common[@]}" "${logic[@]}" "${contracts[@]}" "$out/consumer.theorem"
     echo "$1/$2 external client passed theorem and typing"
+
+    # Reuse exactly the successful client's dependencies, with a fresh proof cache.
+    reject_client() {
+        local label=$1 caller=$2 goal=$3 log="$out/$1.log" src="$out/$1.rt"
+        if cmp -s "$EFFECT_CLIENT" "$src"; then
+            echo "$label mutation no longer applies" >&2
+            exit 1
+        fi
+        if consumer_theorem "$src" "$out/$label.theorem" >"$log" 2>&1; then
+            echo "Unexpected acceptance of $label" >&2
+            exit 1
+        fi
+        if ! grep -Fq "error: \`$caller\` has goals" "$log" ||
+           ! grep -Eq "^[[:space:]]+goal $goal, line [0-9]+ : DoesNoMore " "$log" ||
+           [[ $(grep -c '^error:' "$log") != 1 || $(grep -c '^[[:space:]]*goal ' "$log") != 1 ]]; then
+            echo "Unexpected failure for $label" >&2
+            cat "$log" >&2
+            exit 1
+        fi
+        echo "$label rejected at $goal"
+    }
+    case "$1/$2" in
+        current/service)
+            sed '/P-Span.end-allows this-call first/s/ ∪$//; /Q-Span.end-allows this-call second/d' \
+                "$EFFECT_CLIENT" >"$out/missing_second_span.rt"
+            reject_client missing_second_span finish_two_client finish_two-allowed
+            ;;
+        current/runtime)
+            # Change only the authorized socket. Keep pre/post and the actual call on socket.
+            sed '/^pub fn next_attempt</s/socket: \&TcpStream, work:/socket: \&TcpStream, other: \&TcpStream, work:/;
+                 /F-FnMut.call_mut-allows/s/socket work\.\(.*\)work socket/socket other work.\1work other/' \
+                "$EFFECT_CLIENT" >"$out/wrong_socket.rt"
+            reject_client wrong_socket next_attempt attempt-allowed
+            ;;
+    esac
 fi

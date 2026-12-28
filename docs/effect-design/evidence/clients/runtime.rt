@@ -1,9 +1,20 @@
 #![targets("x86_64-linux")]
+use adapter::attempt;
 use std::future::Future;
+use std::io;
 use rattle_async::context::{Scoped, detached};
+use rattle_async::net::TcpStream;
 
 pub fn isolate<F: Future + Drop>(future: F) -> Scoped<F>
     effects {}
 {
     detached(future)
+}
+
+pub fn next_attempt<R: Drop, F: FnMut(&TcpStream) -> io::Result<R>>(socket: &TcpStream, work: &mut F) -> io::Result<R>
+    requires { F-FnMut.pre work.old socket }
+    ensures { F-FnMut.post work.old socket result work.new }
+    effects { λ this-call socket work. F-FnMut.call_mut-allows this-call work socket }
+{
+    attempt(socket, work)
 }

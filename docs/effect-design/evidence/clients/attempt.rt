@@ -1,0 +1,9 @@
+#![targets("x86_64-linux")]
+
+// One callback invocation, isolated from the wait and retry logic of poll_with.
+pub fn attempt<S, R, F: FnMut(&S) -> R>(socket: &S, work: &mut F) -> R
+    requires { F-FnMut.pre work.old socket }
+    ensures { F-FnMut.post work.old socket result work.new }
+{
+    work(socket)
+}

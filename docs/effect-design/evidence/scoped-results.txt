@@ -1,0 +1,125 @@
+Scoped callback permissions, R3
+R2 baseline 378c02e490e7937ac106511b7a8318c5fbb4e602
+Service and async snapshots
+rattle-service 789d9fb93e6ef798697026e61920ef11f444fd8e
+rattle-async 9760a3cc0c571c3e7591f9cf216fabe855634e33
+Compiler SHA-256
+R2 2626d2d1aebcbbeeb119b4d62fa8c1b3eb40929fd13c54ed7ca2983bec14d111
+R3 07e992da8c80e5b4639ecb4bdaca66f10835416ebe00bba8438f88494c794063
+
+R2, omitted helper allowances, selected failure goals
+end-allowed DoesNoMore
+finish_two-allowed DoesNoMore
+attempt-allowed DoesNoMore
+with_loan-allowed DoesNoMore
+scoped-allowed DoesNoMore
+
+R2, written controls in temporary library extractions
+embedded/service passed theorem and typing
+embedded/service external client passed theorem and typing
+embedded/runtime passed theorem and typing
+embedded/runtime external client passed theorem and typing
+
+R3, bootstrap proof in separate checkout with matching compiler/types/src
+//compiler/types:types_test                                              PASSED in 0.1s
+
+R3, Written scoped controls
+PASS rejected escape
+PASS rejected wrong-tick
+PASS scopes theorem and typing
+PASS forwarding theorem and typing
+PASS rejected wrong-descriptor
+PASS clients theorem and typing
+
+R3, Inferred scoped controls
+PASS rejected escape
+PASS rejected wrong-tick
+PASS scopes theorem and typing
+PASS forwarding theorem and typing
+PASS rejected wrong-descriptor
+PASS clients theorem and typing
+
+R3, Callbacks
+PASS generic callback projections, union and guard
+PASS callback typing
+PASS client missing second callback
+PASS client missing first callback
+PASS enabled callback exceeds empty budget
+PASS unsupported callback argument
+PASS captured write and consuming callback cleanup
+PASS an empty argument list cannot hide a captured write
+PASS consuming a read-only closure still drops its guard
+PASS one precondition cannot justify two mutable calls
+
+R3, Native effect variants
+PASS debit and cancel a linear reservation
+PASS a cancelled ticket cannot be reused
+PASS silence cannot justify returning the wrong balance
+PASS the balance still needs a range proof
+PASS a partial move keeps the implicit drop allowance
+PASS a caller cannot hide disposal of an unselected field
+PASS a shadowed constructor cannot hide a write allowance
+PASS linear frame
+PASS lost frame
+PASS double resume
+PASS cancel broke its postcondition
+PASS long form, empty effects, explicit lambda and IO
+PASS wrong descriptor
+PASS empty effects cannot write
+PASS duplicate limit
+PASS conflicting long form
+PASS conflicting mark
+PASS misordered binders
+PASS preserved postcondition
+PASS preserved precondition
+PASS inferred callee, total function and explicit caller
+PASS unsupported body retains default
+PASS implicit postcondition preserved
+PASS explicit handler implementations
+PASS trace exceeds production budget
+PASS silent breaks return law
+PASS Boolean premise excludes an unsupported branch
+PASS weakened premise loses the inferred empty limit
+PASS incorrect call violates the premise
+PASS a shadowed flag cannot hide a clock read
+PASS panic exclusion with conditional termination and permitted IO
+PASS a panic-free callback can still diverge
+PASS a terminating callback can still panic
+PASS a write needs more than an empty allowance
+PASS a bound proves addition fits the empty limit
+PASS weakening the bound leaves an overflow obligation
+PASS an owned local keeps the destructor allowance
+PASS an arbitrary destructor cannot promise silence
+PASS supply the receiver or final callback argument at the call site
+PASS a read still needs a positive budget
+PASS a read allowance does not cover reset
+PASS an enabled callback cannot promise silence
+PASS the existential argument cannot change the fixed callback
+
+R3, inferred permissions in temporary library extractions
+embedded/service passed theorem and typing
+embedded/service external client passed theorem and typing
+embedded/runtime passed theorem and typing
+embedded/runtime external client passed theorem and typing
+
+R3, library comparison
+current/service passed theorem and typing
+current/service external client passed theorem and typing
+missing_second_span rejected at finish_two-allowed
+current/core passed theorem and typing
+current/core external client passed theorem and typing
+current/runtime passed theorem and typing
+current/runtime external client passed theorem and typing
+wrong_socket rejected at attempt-allowed
+explicit/service passed theorem and typing
+explicit/service external client passed theorem and typing
+explicit/core passed theorem and typing
+explicit/core external client passed theorem and typing
+explicit/runtime passed theorem and typing
+explicit/runtime external client passed theorem and typing
+infer/service passed theorem and typing
+infer/service external client passed theorem and typing
+infer/core passed theorem and typing
+infer/core external client passed theorem and typing
+infer/runtime passed theorem and typing
+infer/runtime external client passed theorem and typing

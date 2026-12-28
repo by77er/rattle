@@ -71,10 +71,12 @@ fn parameter_type<'a>(
 /// Use the trait declaration's name, so an import alias does not change it.
 fn projection(item: ItemRef<'_>, names: &[&str], receiver: &str, method: &str) -> Option<String> {
     let ty = parameter_type(item, names, receiver)?;
-    let Head::Reference(_) = ty.head() else {
-        return None;
+    let (subject, owned) = match ty.head() {
+        Head::Reference(_) => (ty.children().next()?, false),
+        Head::Parameter(_) => (ty, true),
+        _ => return None,
     };
-    let Head::Parameter(index) = ty.children().next()?.head() else {
+    let Head::Parameter(index) = subject.head() else {
         return None;
     };
     let parameters = item.parameters();
@@ -89,6 +91,13 @@ fn projection(item: ItemRef<'_>, names: &[&str], receiver: &str, method: &str) -
         {
             for candidate in bound.of.methods() {
                 if candidate.item().name() == method {
+                    // An implicit autoref would give the contract a different
+                    // receiver and could leave an owned value to drop.
+                    if owned && (!matches!(candidate.get().receiver(), Some(crate::Receiver::Value))
+                        || candidate.signature().parameters().next()?.head() != Head::Parameter(0))
+                    {
+                        return None;
+                    }
                     if found.is_some() {
                         return None;
                     }
@@ -101,6 +110,19 @@ fn projection(item: ItemRef<'_>, names: &[&str], receiver: &str, method: &str) -
     found
 }
 
+/// Shared references describe the value at the borrow. Preserve that
+/// argument in the allowance, including when composing several calls.
+fn argument(expr: Expr<'_>, names: &[&str]) -> Option<String> {
+    if let ExprKind::Borrow { access, place } = expr.kind() {
+        if access.is_mutable() || access.is_pinned() {
+            return None;
+        }
+        let name = parameter(place, names)?;
+        return Some(format!("(record {{ now = {name} }})"));
+    }
+    Some(String::from(parameter(expr, names)?))
+}
+
 /// A direct callback invocation carries the selected bound's allowance.
 /// Only accept the receiver forms for which the source parameter itself
 /// has the method's contract type. In particular, never silently erase a
@@ -110,6 +132,7 @@ fn callback(
     names: &[&str],
     callee: Expr<'_>,
     arguments: syntax::List<'_, Expr<'_>>,
+    local: Option<(&str, Expr<'_>)>,
 ) -> Option<String> {
     let name = parameter(callee, names)?;
     let ty = parameter_type(item, names, name)?;
@@ -133,22 +156,39 @@ fn callback(
         if let ParameterRef::Witness(bound) = parameter
             && bound.subject.head() == Head::Parameter(index)
             && bound.of.item().lang() == Some(lang)
-            && bound.binds == 0
         {
+            // Higher-ranked lifetimes do not add a value argument.
+            // Count all matching witnesses before selecting a projection.
             if found.is_some() {
                 return None;
             }
-            found = Some(bound.of.item().name());
+            found = Some(bound);
         }
     }
-    let of = found?;
+    let bound = found?;
+    let of = bound.of.item().name();
     // Rattle represents the Arguments tuple as tt, a single value, or a product.
+    let mut used = false;
     let mut tuple = String::new();
     for i in 0..arguments.len() {
         if i != 0 {
             tuple.push_str(", ");
         }
-        tuple.push_str(parameter(arguments.get(i)?, names)?);
+        let expr = arguments.get(i)?;
+        if let Some((name, init)) = local
+            && let ExprKind::Borrow { access, place } = expr.kind()
+            && !access.is_mutable() && !access.is_pinned()
+            && parameter(place, &[name]).is_some()
+        {
+            let value = private_value(*bound, i, init)?;
+            tuple.push_str(format!("(record {{ now = {value} }})").as_str());
+            used = true;
+        } else {
+            tuple.push_str(argument(expr, names)?.as_str());
+        }
+    }
+    if local.is_some() && !used {
+        return None;
     }
     let args = match arguments.len() {
         0 => String::from("tt"),
@@ -252,14 +292,14 @@ fn candidate(item: ItemRef<'_>, names: &[&str], expr: Expr<'_>, checked: bool) -
             let name = parameter(receiver, names)?;
             let mut projected = projection(item, names, name, method.name().as_str())?;
             for i in 0..arguments.len() {
-                let argument = parameter(arguments.get(i)?, names)?;
+                let argument = argument(arguments.get(i)?, names)?;
                 projected.push_str(" ");
-                projected.push_str(argument);
+                projected.push_str(argument.as_str());
             }
             Some(projected)
         }
         ExprKind::Call { callee, arguments } if parameter(callee, names).is_some() => {
-            callback(item, names, callee, arguments)
+            callback(item, names, callee, arguments, None)
         }
         ExprKind::Call { callee, arguments } if arguments.len() == 2 => {
             parameter(arguments.get(1)?, names)?;
@@ -507,6 +547,77 @@ fn calculations(item: ItemRef<'_>, names: &[&str], block: Block<'_>) -> Option<(
     None
 }
 
+// An integer token can denote a float, and signed integers have a
+// different logical representation. Check the callback input as well.
+fn natural_literal(expr: Expr<'_>, ty: crate::TypeRef<'_>) -> Option<String> {
+    let Head::Scalar(Scalar::Int(int)) = ty.head() else { return None };
+    if int.is_signed() {
+        return None;
+    }
+    let ExprKind::Literal(token) = expr.kind() else { return None };
+    let Literal::Integer { value, suffix } = token.value().ok()? else { return None };
+    if !suffix.is_empty() && !integer_name(suffix) {
+        return None;
+    }
+    Some(format!("{value}"))
+}
+
+fn private_value(bound: crate::BoundRef<'_>, index: usize, init: Expr<'_>) -> Option<String> {
+    // The witness contains Self, the input tuple, and Output.
+    let mut children = bound.ty.children();
+    children.next()?;
+    let inputs = children.next()?;
+    if inputs.head() != Head::Tuple {
+        return None;
+    }
+    let mut arguments = inputs.children();
+    for _ in 0..index {
+        arguments.next()?;
+    }
+    let input = arguments.next()?;
+    if input.head() != Head::Reference(crate::Access::Shared) {
+        return None;
+    }
+    let ty = input.children().next()?;
+    if let ExprKind::Struct { fields, base: None, .. } = init.kind() && fields.len() == 1 {
+        let crate::HeadRef::Named(data) = ty.head_ref() else { return None };
+        if data.get().is_enum() {
+            return None;
+        }
+        let variants = data.variants();
+        let types = &variants.get(0)?.1;
+        let field = fields.get(0)?;
+        if types.len() != 1 || field.name().origin() != syntax::Origin::Source {
+            return None;
+        }
+        let key = field.name().as_str();
+        let number = natural_literal(field.value(), *types.get(0)?)?;
+        return Some(format!("(record {{ {key} = {number} }})"));
+    }
+    natural_literal(init, ty)
+}
+
+/// One fresh, immutable input to a tail callback. Reconstruct a closed
+/// value only for integer literals and single-field integer records.
+/// The loan itself stays local. Other arguments retain their identities.
+fn scoped(item: ItemRef<'_>, names: &[&str], block: Block<'_>) -> Option<String> {
+    let statements = block.statements();
+    if statements.len() != 2 {
+        return None;
+    }
+    let StatementKind::Let { pattern, ty: None, value: Some(init), otherwise: None }
+        = statements.get(0)?.kind() else { return None };
+    let PatternKind::Path(path) = pattern.kind() else { return None };
+    let name = path.as_ident()?;
+    if name.origin() != syntax::Origin::Source || names.contains(&name.as_str()) {
+        return None;
+    }
+    let StatementKind::Expr { value, has_semicolon: false }
+        = statements.get(1)?.kind() else { return None };
+    let ExprKind::Call { callee, arguments } = value.kind() else { return None };
+    callback(item, names, callee, arguments, Some((name.as_str(), init)))
+}
+
 /// Returns a lambda, without its enclosing parentheses. The set normalizes
 /// permissions only. Every call in the original body still runs and is checked.
 pub fn infer(item: ItemRef<'_>, function: Function<'_>, arity: usize) -> Option<String> {
@@ -534,10 +645,13 @@ pub fn infer(item: ItemRef<'_>, function: Function<'_>, arity: usize) -> Option<
                 return None;
             }
         }
-        if transfers(&names, body.block()).is_none() {
+        let mut rows = BTreeSet::new();
+        if let Some(effect) = scoped(item, &names, body.block()) {
+            rows.insert(effect);
+        } else if transfers(&names, body.block()).is_none() {
             calculations(item, &names, body.block())?;
         }
-        BTreeSet::new()
+        rows
     };
     let mut lambda = String::from("λ this-call");
     for name in names {

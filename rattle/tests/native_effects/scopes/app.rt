@@ -1,0 +1,102 @@
+// SPDX-License-Identifier: Apache-2.0
+
+use scopes::Clock;
+use forwarding::relay;
+
+fn second<'a, 'b>(_private: &'b Clock, external: &'a Clock) -> &'a Clock
+    ensures { result ≡ external }
+    effects {}
+{
+    external
+}
+
+pub fn quiet<'a>(external: &'a Clock) -> &'a Clock
+    ensures { result ≡ external }
+    effects {}
+{
+    relay(&second, external)
+}
+
+#[unconfined]
+fn write1<'a, 'b>(private: &'b Clock, external: &'a Clock) -> &'a Clock
+    ensures { result ≡ external }
+    effects { call_on "write" 1 }
+{
+    let payload = [private.tick, external.tick];
+    match std::io::write(1, &payload) {
+        Ok(_) => (),
+        Err(_) => (),
+    };
+    external
+}
+
+#[unconfined]
+pub fn log1<'a>(external: &'a Clock) -> &'a Clock
+    ensures { result ≡ external }
+    effects { call_on "write" 1 }
+{
+    relay(&write1, external)
+}
+
+#[unconfined]
+fn write2<'a, 'b>(private: &'b Clock, external: &'a Clock) -> &'a Clock
+    ensures { result ≡ external }
+    effects { call_on "write" 2 }
+{
+    let payload = [private.tick, external.tick];
+    match std::io::write(2, &payload) {
+        Ok(_) => (),
+        Err(_) => (),
+    };
+    external
+}
+
+#[unconfined]
+pub fn log2<'a>(external: &'a Clock) -> &'a Clock
+    ensures { result ≡ external }
+    effects { call_on "write" 2 }
+{
+    relay(&write2, external)
+}
+
+#[unconfined]
+pub fn overlapping<'a>(external: &'a Clock) -> &'a Clock
+    ensures { result ≡ external }
+    effects { call_on "write" 1 }
+{
+    let next = relay(&write1, external);
+    relay(&write1, next)
+}
+
+#[unconfined]
+pub fn disjoint<'a>(external: &'a Clock) -> &'a Clock
+    ensures { result ≡ external }
+    effects { (call_on "write" 1) ∪ (call_on "write" 2) }
+{
+    let next = relay(&write1, external);
+    relay(&write2, next)
+}
+
+// The callback may write for other ticks. This invocation is still quiet.
+#[unconfined]
+fn conditional<'a, 'b>(private: &'b Clock, external: &'a Clock) -> &'a Clock
+    ensures { result ≡ external }
+    effects { λ _ private external. only_if (Lift (private.now.tick ≢ 7)) (call_on "write" 1) }
+{
+    if private.tick != 7 {
+        let payload = [external.tick];
+        match std::io::write(1, &payload) {
+            Ok(_) => (),
+            Err(_) => (),
+        };
+    }
+    external
+}
+
+#[unconfined]
+pub fn silent<'a>(external: &'a Clock) -> &'a Clock
+    ensures { result ≡ external }
+    effects {}
+{
+    relay(&conditional, external)
+}

@@ -1,0 +1,58 @@
+// SPDX-License-Identifier: Apache-2.0
+
+fn invoke<F: Fn()>(work: &F)
+    requires { F-Fn.pre work.now tt }
+{
+    work()
+}
+
+fn consume<F: FnOnce()>(work: F)
+    requires { F-FnOnce.pre work tt }
+{
+    work()
+}
+
+#[unconfined]
+fn emit(fd: u32)
+    effects { λ _ fd. call_on "write" fd }
+{
+    let payload = [1u8];
+    match std::io::write(fd, &payload) {
+        Ok(_) => (),
+        Err(_) => (),
+    };
+}
+
+// No argument supplies the descriptor. The closure captures it.
+#[unconfined]
+pub fn captured(fd: u32)
+    effects { λ _ fd. call_on "write" fd }
+{
+    let work = move || -> ()
+        spec { λ run. partial (λ _. call_on "write" fd) (λ _. ⊤) run (λ _ _. ⊤) }
+    { emit(fd); };
+    invoke(&work);
+}
+
+struct Guard;
+
+impl Drop for Guard {
+    #[unconfined]
+    fn drop(&mut self)
+        effects { call_on "write" 2 }
+    {
+        emit(2);
+    }
+}
+
+// The body only borrows the guard. Consuming the closure must dispose of it.
+#[unconfined]
+pub fn consuming()
+    effects { call_on "write" 2 }
+{
+    let guard = Guard;
+    let work = move || -> ()
+        spec { λ run. partial (λ _. call_on "write" 2) (λ _. ⊤) run (λ _ _. ⊤) }
+    { let _borrow = &guard; };
+    consume(work);
+}

@@ -1,0 +1,27 @@
+// SPDX-License-Identifier: Apache-2.0
+
+use scopes::{Clock, guarded, scoped, with_loan};
+
+pub fn relay_loan<F: Fn(&u8) -> u8>(f: &F) -> u8
+    requires { (r : _) → r.now ≡ 7 → F-Fn.pre f.now r }
+    ensures { (r : _) × (r.now ≡ 7) × F-Fn.post f.now r result }
+    effects { λ this-call f. F-Fn.call-allows this-call f (record { now = 7 }) }
+{
+    with_loan(f)
+}
+
+pub fn relay<'a, F: for<'b> Fn(&'b Clock, &'a Clock) -> &'a Clock>(f: &F, external: &'a Clock) -> &'a Clock
+    requires { (r : _) → r.now.tick ≡ 7 → F-Fn.pre f.now (r, external) }
+    ensures { (r : _) × (r.now.tick ≡ 7) × F-Fn.post f.now (r, external) result }
+    effects { λ this-call f external. F-Fn.call-allows this-call f ((record { now = (record { tick = 7 }) }), external) }
+{
+    scoped(f, external)
+}
+
+pub fn relay_guarded<'a, F: for<'b> Fn(&'b Clock, &'a Clock) -> &'a Clock>(f: &F, external: &'a Clock) -> &'a Clock
+    requires { (r : _) → r.now.tick ≡ 7 → F-Fn.pre f.now (r, external) }
+    ensures { (r : _) × (r.now.tick ≡ 7) × F-Fn.post f.now (r, external) result }
+    effects { λ this-call f external. at_some _ (λ r. only_if (Lift (r.now.tick ≡ 7)) (F-Fn.call-allows this-call f (r, external))) }
+{
+    guarded(f, external)
+}

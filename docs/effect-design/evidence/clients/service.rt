@@ -1,5 +1,5 @@
 #![targets("x86_64-linux")]
-use rattle_service::{Holding, Then};
+use rattle_service::{Holding, Span, Then};
 
 pub fn hold<F, K>(future: F, kept: K) -> Holding<F, K>
     effects {}
@@ -11,4 +11,39 @@ pub fn chain<F, M>(future: F, step: M) -> Then<F, M>
     effects {}
 {
     Then::new(future, step)
+}
+
+// Consume the span and pass the caller's shared reference unchanged.
+pub fn end<O, P: Span<O>>(span: P, outcome: &O)
+    ensures { P-Span.ended span outcome.now }
+{
+    span.end(outcome)
+}
+
+pub fn end_client<O, P: Span<O>>(span: P, outcome: &O)
+    effects { λ this-call span outcome. P-Span.end-allows this-call span outcome }
+    ensures { P-Span.ended span outcome.now }
+{
+    end(span, outcome)
+}
+
+// Like Logging's Ending::step, borrow the owned outcome and return it.
+// Here each of two independent spans must see that very outcome.
+pub fn finish_two<O, P: Span<O>, Q: Span<O>>(first: P, second: Q, outcome: O) -> O
+    ensures { P-Span.ended first outcome × Q-Span.ended second outcome × (result ≡ outcome) }
+{
+    first.end(&outcome);
+    second.end(&outcome);
+    outcome
+}
+
+pub fn finish_two_client<O, P: Span<O>, Q: Span<O>>(first: P, second: Q, outcome: O) -> O
+    effects {
+        λ this-call first second outcome.
+            (P-Span.end-allows this-call first (record { now = outcome })) ∪
+            (Q-Span.end-allows this-call second (record { now = outcome }))
+    }
+    ensures { P-Span.ended first outcome × Q-Span.ended second outcome × (result ≡ outcome) }
+{
+    finish_two(first, second, outcome)
 }

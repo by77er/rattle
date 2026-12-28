@@ -1,0 +1,52 @@
+// SPDX-License-Identifier: Apache-2.0
+
+// The two local arguments stay private. The callback controls the effect
+// at the concrete argument, and the mixed case retains the external borrow.
+pub fn with_loan<F: Fn(&u8) -> u8>(f: &F) -> u8
+    requires { (r : _) → r.now ≡ 7 → F-Fn.pre f.now r }
+    ensures { (r : _) × (r.now ≡ 7) × F-Fn.post f.now r result }
+{
+    let private = 7;
+    f(&private)
+}
+
+#[derive(Drop)]
+pub struct Clock {
+    pub tick: u8,
+}
+
+pub fn scoped<'a, F: for<'b> Fn(&'b Clock, &'a Clock) -> &'a Clock>(f: &F, external: &'a Clock) -> &'a Clock
+    requires { (r : _) → r.now.tick ≡ 7 → F-Fn.pre f.now (r, external) }
+    ensures { (r : _) × (r.now.tick ≡ 7) × F-Fn.post f.now (r, external) result }
+{
+    let private = Clock { tick: 7 };
+    f(&private, external)
+}
+
+// Written comparison exposing only the set of private clocks with tick 7.
+pub fn guarded<'a, F: for<'b> Fn(&'b Clock, &'a Clock) -> &'a Clock>(f: &F, external: &'a Clock) -> &'a Clock
+    requires { (r : _) → r.now.tick ≡ 7 → F-Fn.pre f.now (r, external) }
+    ensures { (r : _) × (r.now.tick ≡ 7) × F-Fn.post f.now (r, external) result }
+    effects { λ this-call f external. at_some _ (λ r. only_if (Lift (r.now.tick ≡ 7)) (F-Fn.call-allows this-call f (r, external))) }
+{
+    let private = Clock { tick: 7 };
+    f(&private, external)
+}
+
+// Both initializers have integer tokens. Neither logical input is a natural
+// number. Preserve the default contract instead of emitting an ill-typed limit.
+pub fn with_float<F: Fn(&f32) -> u8>(f: &F) -> u8
+    requires { (r : _) → F-Fn.pre f.now r }
+    ensures { (r : _) × F-Fn.post f.now r result }
+{
+    let private = 7f32;
+    f(&private)
+}
+
+pub fn with_signed<F: Fn(&i32) -> u8>(f: &F) -> u8
+    requires { (r : _) → F-Fn.pre f.now r }
+    ensures { (r : _) × F-Fn.post f.now r result }
+{
+    let private = 7;
+    f(&private)
+}
