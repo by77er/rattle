@@ -1,0 +1,5 @@
+{
+  "root": "app::main",
+  "scope": "initial",
+  "limits": {"provider::Tap::observe": 1}
+}

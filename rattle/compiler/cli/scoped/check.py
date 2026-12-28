@@ -1,0 +1,119 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
+"""Check a fresh set of scoped crates. Publish artifacts only after all checks pass."""
+
+import argparse
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+
+from lower import Program, NAME
+
+ROOT = Path(__file__).resolve().parents[3]
+DEFAULT_PROOF = ROOT / 'tests/native_effects/frames/proofs/Lib.antt'
+
+
+def check(output, inputs, policy, core, suspend=False):
+    output = output.absolute()
+    if output.exists() or output.is_symlink():
+        raise ValueError('choose a new output directory')
+    libs = ['core'] if core else 'core os access global alloc heap std'.split()
+    with tempfile.TemporaryDirectory(dir=output.parent) as tmp:
+        stage = Path(tmp)
+        summaries = []
+        names = set(libs) | {"checked"}
+        sources = []
+        frontend = Program
+        if suspend:
+            from suspend import Program as SuspendProgram
+            frontend = SuspendProgram
+            names.add('resumable')
+            (stage/'resumable').mkdir()
+            sources.append(('resumable', ROOT/'effects/resumable/src/lib.rt'))
+        for spec in inputs:
+            name, eq, path = spec.partition('=')
+            if not eq or not NAME.fullmatch(name) or name in names:
+                raise ValueError(f'expected unique crate=source, got {spec}')
+            names.add(name)
+            src = Path(path).resolve(strict=True)
+            folder = stage / name
+            (folder/'src').mkdir(parents=True)
+            program = frontend(src.read_text(), name, summaries)
+            summary = program.summary()
+            summaries.append(summary)
+            (folder/'effects.json').write_text(json.dumps(summary, indent=2, sort_keys=True)+'\n')
+            dest = folder/'src'/src.name
+            dest.write_text(program.emit())
+            for kind in ('proofs','specs'):
+                orig = src.parent.parent/kind
+                if src.parent.name == 'src' and orig.is_dir():
+                    shutil.copytree(orig, folder/kind)
+            if not (folder/'proofs').exists():
+                (folder/'proofs').mkdir()
+                shutil.copyfile(DEFAULT_PROOF,folder/'proofs/Lib.antt')
+            sources.append((name,dest))
+        if policy:
+            if json.loads(policy.read_text())['root'] != sources[-1][0]+'::main':
+                raise ValueError('policy root must match the last crate')
+            cmd = ['python3','-B','compiler/cli/requests/enforce.py',policy.absolute(),
+                   sources[-1][1],stage/'checked']
+            for name,path in sources[:-1]:
+                cmd += ['--dep',f'{name}={path}']
+            subprocess.run(cmd+(['--core'] if core else []),cwd=ROOT,check=True)
+        else:
+            prove(stage,sources,libs)
+        stage.rename(output)
+
+
+def prove(stage,sources,libs):
+    compiler = os.environ.get('RATTLE','build/effects')
+    logic = (ROOT/'compiler/cli/requests/tests/logic.args').read_text().splitlines()
+    headers, contracts = [], []
+
+    def include(base):
+        headers.extend(['--interface',base.with_suffix('.rti'),
+                        '--codegen-interface',base.with_suffix('.rtc')])
+        contracts.extend(['--contracts',base.with_suffix('.contracts')])
+
+    for name in libs:
+        include(Path('bazel-bin/library')/name/name)
+
+    for name,src in sources:
+        base = stage/name/name
+        common = ['--threads','1','--crate-name',name,'--library-crates',','.join(libs),*headers]
+        def modules(kind,flag='--antt'):
+            folder = src.parent.parent/kind
+            return [arg for p in sorted(folder.rglob('*.antt'))
+                    for arg in (flag,f'{p.relative_to(folder)}={p}')]
+        def run(step, suffix, *args):
+            subprocess.run([compiler,step,*common,'--output',base.with_suffix(suffix),*args],
+                           cwd=ROOT,check=True)
+        proof = [*logic,*contracts,'--untracked']
+        if (name,src) != sources[-1]:
+            run('interface','.rti','--codegen-output',base.with_suffix('.rtc'),src)
+            run('contracts','.contracts',*proof,*modules('specs'),src)
+            proof += ['--contracts',base.with_suffix('.contracts')]
+        else:
+            proof += modules('specs','--spec')
+        run('theorem','.theorem',*proof,*modules('proofs'),src)
+        run('typing','.typing',*logic,*contracts,base.with_suffix('.theorem'))
+        if (name,src) != sources[-1]:
+            include(base)
+        print(f'{name}: theorem and typing passed', flush=True)
+
+
+if __name__ == '__main__':
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument('crates',nargs='+',help='crate=source, dependencies first, application last')
+    p.add_argument('-o','--output',type=Path,required=True)
+    p.add_argument('--policy',type=Path,help='require a native request verdict')
+    p.add_argument('--core',action='store_true')
+    p.add_argument('--suspend',action='store_true',help='lower typed single-shot requests via Rattle futures')
+    args = p.parse_args()
+    try:
+        check(args.output,args.crates,args.policy,args.core,args.suspend)
+    except (KeyError,ValueError,OSError,subprocess.CalledProcessError) as error:
+        p.exit(1,f'error: {error}\n')

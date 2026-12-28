@@ -1,0 +1,20 @@
+// SPDX-License-Identifier: Apache-2.0
+#[derive(Clone, Copy)]
+struct Silent;
+
+handler provider::Tap for Silent {
+    fn observe(value: u8) -> u8 { value }
+}
+
+fn read(value: u8) -> u8
+    ensures { result ≡ value }
+{
+    provider::relay(value)
+}
+
+fn main() -> u8
+    ensures { result ≡ 0 }
+{
+    let byte = handle { read(42) } with { provider::Tap => Silent };
+    if byte == 42 { 0 } else { 1 }
+}

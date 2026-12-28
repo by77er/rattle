@@ -1,0 +1,17 @@
+// SPDX-License-Identifier: Apache-2.0
+pub effect Tap {
+    fn observe(value: u8) -> u8
+        ensures { result ≡ value };
+}
+
+pub fn inspect(value: u8) -> u8
+    ensures { result ≡ value }
+{
+    perform Tap.observe(value)
+}
+
+pub fn relay(value: u8) -> u8
+    ensures { result ≡ value }
+{
+    inspect(value)
+}

@@ -1,0 +1,75 @@
+# SPDX-License-Identifier: Apache-2.0
+import unittest
+from pathlib import Path
+
+from lower import Diagnostic, Program
+
+
+CASES = Path(__file__).resolve().parents[3]/'tests/native_effects/scoped'
+CLOCK = 'effect Clock { fn now() -> u8; }'
+READ = 'fn read() -> u8 { perform Clock.now() }'
+
+
+class ScopeTests(unittest.TestCase):
+    def test_shadow(self):
+        p = Program((CASES/'clock.rt').read_text())
+        self.assertEqual(p.summary()['rows'], dict(read={'Clock':False},
+                         expired={'Clock':False},main={}))
+        code = p.emit()
+        self.assertEqual(code.count('expired(10, rattle_scope_1)'),2)
+        self.assertEqual(code.count('expired(10, rattle_scope_2)'),1)
+
+    def test_missing(self):
+        with self.assertRaisesRegex(Diagnostic, r'main -> run -> read -> Clock.now'):
+            Program(CLOCK + READ + 'fn run() -> u8 { read() } fn main() -> u8 { run() }')
+
+    def test_shadowed_outer(self):
+        # The inner clock removes only Clock. Other operations must propagate.
+        p = Program(CLOCK + READ + 'effect Log { fn mark(); }'
+                    'fn mixed() { handle { read(); perform Log.mark(); } with { Clock => c } }')
+        self.assertEqual(p.functions['mixed'].row,{'Log':False})
+
+    def test_cycle(self):
+        p = Program(CLOCK + READ + 'fn a() { b() } fn b() { a(); read(); }')
+        self.assertEqual(p.functions['a'].row,{'Clock':False})
+        self.assertEqual(p.functions['b'].row,{'Clock':False})
+
+    def test_mutable(self):
+        src = (CASES/'instances.rt').read_text()
+        p = Program(src)
+        self.assertEqual(p.functions['copy'].row,{'Source':False,'Destination':True})
+        with self.assertRaisesRegex(Diagnostic,'exclusive handler'):
+            Program(src.replace('&mut destination','&destination'))
+
+    def test_operation(self):
+        with self.assertRaisesRegex(Diagnostic,'unknown operation'):
+            Program(CLOCK + READ.replace('now','other'))
+
+    def test_duplicate(self):
+        with self.assertRaisesRegex(Diagnostic,'duplicate handler'):
+            Program(CLOCK + READ + 'fn main(){handle {read()} with {Clock=>a,Clock=>b}}')
+
+    def test_external(self):
+        lib = Program((CASES/'provider.rt').read_text(),'provider')
+        client = Program((CASES/'client.rt').read_text(),'app',[lib.summary()])
+        self.assertEqual(client.functions['read'].row,{'provider::Tap':False})
+        self.assertEqual(client.functions['main'].row,{})
+
+    def test_contract_and_literals(self):
+        src = r'''fn a(x: u8) -> u8
+            ensures { result ≡ x }
+            effects {}
+        {
+            /* perform Clock.now() /* nested */ */
+            let name = r#"handle { read() } with { Clock => c }"#;
+            x
+        }'''
+        self.assertEqual(Program(src).emit(),src)
+
+    def test_collision(self):
+        with self.assertRaisesRegex(Diagnostic, 'reserved token'):
+            Program('fn a(rattle_scope_1: u8) {}')
+
+
+if __name__ == '__main__':
+    unittest.main()

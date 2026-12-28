@@ -1,0 +1,26 @@
+// SPDX-License-Identifier: Apache-2.0
+effect Store {
+    fn read(&self) -> u8;
+    fn put(&mut self, byte: u8);
+}
+instance Source: Store;
+instance Destination: Store;
+
+#[derive(Drop)]
+struct Slot { byte: u8 }
+handler Store for Slot {
+    fn read(&self) -> u8 { self.byte }
+    fn put(&mut self, byte: u8) { self.byte = byte; }
+}
+
+fn copy() {
+    let byte = perform Source.read();
+    perform Destination.put(byte);
+}
+
+fn main() -> u8 {
+    let source = Slot { byte: 42 };
+    let mut destination = Slot { byte: 0 };
+    handle { copy() } with { Source => &source, Destination => &mut destination };
+    if destination.byte == 42 { 0 } else { 1 }
+}
