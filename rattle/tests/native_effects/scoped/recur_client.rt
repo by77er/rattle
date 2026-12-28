@@ -1,0 +1,27 @@
+// SPDX-License-Identifier: Apache-2.0
+#[derive(Clone, Copy)]
+struct Down;
+
+impl recur::Step for Down {
+    fn next(&self, depth: u8) -> u8 { depth.saturating_sub(1) }
+}
+
+handler recur::Source for Down {
+    fn read() -> u8 { 42 }
+}
+
+#[derive(Drop)]
+struct Tally { value: u8 }
+
+handler recur::Counter for Tally {
+    fn increment(&mut self) { self.value = self.value.saturating_add(1); }
+}
+
+fn main() -> u8 {
+    let mut tally = Tally { value: 0 };
+    handle {
+        if recur::recurse(&Down, 2) != 42 { return 1; }
+        if recur::even(&Down, 2) != 42 { return 2; }
+    } with { recur::Counter => &mut tally, recur::Source => Down };
+    if tally.value == 5 { 0 } else { 3 }
+}

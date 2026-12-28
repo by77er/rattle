@@ -210,7 +210,11 @@ class Program:
         if set(self.effects) & self.suspending:
             raise Diagnostic('conflicting suspension and direct effect declarations')
         for f in self.functions.values():
-            self.scan(f, f.body.kids, {})
+            args = f.params.kids
+            bound = {n.text for i,n in enumerate(args)
+                     if NAME.fullmatch(n.text) and word(args,i+1) == ':'
+                     and (not i or word(args,i-1) in (',','mut'))}
+            self.scan(f, f.body.kids, {}, bound)
         self.solve()
         for f in self.functions.values():
             for key in f.row:
@@ -255,7 +259,7 @@ class Program:
         if p == i+2:
             self.callables[name] = types
 
-    def callback_sites(self,f,name,args,env):
+    def callback_sites(self,f,name,args,env,bound):
         # Capture the current lexical interpretation in a closure. The regular
         # Fn/FnMut/FnOnce contract still checks multiplicity and the precondition.
         tails = self.tails.get(name,{})
@@ -277,6 +281,8 @@ class Program:
             if k >= j or not NAME.fullmatch(word(args,k)):
                 continue
             target,end = path(args,k)
+            if target in bound:
+                continue
             target = self.aliases.get(target,target)
             if end == j and target in self.callables:
                 f.sites.append(Site(args[k],args[k],target,env,callback_end=args[end-1].end))
@@ -410,10 +416,21 @@ class Program:
             i = end+1
         return scope, ''.join(bindings)
 
-    def scan(self, f, nodes, env):
+    def scan(self, f, nodes, env, outer):
+        # Simple let declarations take effect after their initializer, and
+        # bindings inside a child group do not escape to its parent.
+        bound = set(outer)
+        pending = None
         i = 0
         while i < len(nodes):
             n = nodes[i]
+            if n.text == 'let' and word(nodes,i-1) not in ('if','while'):
+                k = i + (2 if word(nodes,i+1) == 'mut' else 1)
+                if NAME.fullmatch(word(nodes,k)) and word(nodes,k+1) in ('=',':',';'):
+                    pending = nodes[k].text
+            elif n.text == ';' and pending is not None:
+                bound.add(pending)
+                pending = None
             if n.text == 'handle' and word(nodes,i+1) == '{' and word(nodes,i+2) == 'with':
                 if word(nodes,i+3) != '{':
                     self.fail(n,'expected handlers')
@@ -425,14 +442,14 @@ class Program:
                     if word(handlers.kids,j) == '.' or head in ('return','cancel'):
                         # Direct requests in a suspending scope and in its arms
                         # reference the enclosing direct-handler environment.
-                        self.scan(f,block.kids,env)
-                        self.scan(f,handlers.kids,env)
+                        self.scan(f,block.kids,env,bound)
+                        self.scan(f,handlers.kids,env,bound)
                         i += 4
                         continue
                 child, intro = self.bind(f, handlers, env)
                 self.edit(n.start,block.start+1,'{ '+intro+'{')
                 self.edit(block.end-1,handlers.end,'} }')
-                self.scan(f,block.kids,child)
+                self.scan(f,block.kids,child,bound)
                 i += 4
                 continue
             if n.text == 'perform' and NAME.fullmatch(word(nodes,i+1)):
@@ -451,14 +468,18 @@ class Program:
             if NAME.fullmatch(n.text) and word(nodes,i-1) not in ('.','::'):
                 name,j = path(nodes,i)
                 name = self.aliases.get(name,name)
+                if word(nodes,j) == '(' and n.text in bound and j == i+1:
+                    # A local callable masks both free functions and imports.
+                    i += 1
+                    continue
                 if name in self.functions or name in self.external:
                     if word(nodes,j) == '(':
                         f.sites.append(Site(n,nodes[j],name,env))
-                        self.callback_sites(f,name,nodes[j].kids,env)
+                        self.callback_sites(f,name,nodes[j].kids,env,bound)
                     elif word(nodes,j) == '::':
                         self.fail(n,'explicit generic arguments on scoped calls are unsupported')
             if n.kids:
-                self.scan(f,n.kids,env)
+                self.scan(f,n.kids,env,bound)
             i += 1
 
     def needs(self, site):

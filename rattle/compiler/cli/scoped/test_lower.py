@@ -71,6 +71,30 @@ class ScopeTests(unittest.TestCase):
         self.assertNotIn('forward Lookup.get', app.emit())
         self.assertFalse(app.summary()['direct']['rows']['cached'])
 
+    def test_local_callable_masks_effectful_function(self):
+        src = CLOCK + READ + """
+            fn local<F: Fn() -> u8>(read: &F) -> u8 { read() }
+            fn nested() {
+                { let read = || { 0 }; read(); }
+                let read = read();
+                use_value(read);
+            }
+        """
+        program = Program(src)
+        self.assertFalse(program.functions['local'].row)
+        self.assertEqual(program.functions['nested'].row, {'Clock':False})
+        self.assertIn('let read = read(rattle_scope_arg0)', program.emit())
+        self.assertIn('let read = || { 0 }; read();', program.emit())
+
+    def test_shadowed_callback_import(self):
+        dep = Program(CLOCK + READ, 'lib')
+        src = """use lib::read as fetch;
+            fn apply<F: Fn() -> u8>(f: &F) -> u8 { f() }
+            fn quiet() -> u8 { let fetch = || { 0 }; apply(&fetch) }"""
+        program = Program(src, 'app', [dep.summary()])
+        self.assertFalse(program.functions['quiet'].row)
+        self.assertEqual(program.emit(), src)
+
     def test_mutable(self):
         src = (CASES/'instances.rt').read_text()
         p = Program(src)

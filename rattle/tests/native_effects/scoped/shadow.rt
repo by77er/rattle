@@ -1,0 +1,19 @@
+// SPDX-License-Identifier: Apache-2.0
+effect Input {
+    fn get() -> u8;
+}
+
+fn read() -> u8 {
+    perform Input.get()
+}
+
+fn apply<F: Fn() -> u8>(read: &F) -> u8
+    requires { F-Fn.pre read.now tt }
+{
+    read()
+}
+
+fn main() -> u8 {
+    let read = || -> u8 { 42 };
+    if apply(&read) == 42 { 0 } else { 1 }
+}

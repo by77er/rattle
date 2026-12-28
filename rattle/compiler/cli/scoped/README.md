@@ -41,7 +41,7 @@ or running `lower.py` alone never constitutes a proof.
 
 This optional stage operates on top-level direct calls in single-file crates.
 Use qualified dependency paths. It does not have the native resolver's view of
-macros, modules, local aliases, or shadowed function names. The prototype
+macros, modules, destructuring patterns or closure parameters. Simple let bindings and function arguments mask free function names. The prototype
 does not infer arbitrary higher-order rows. Explicit Rattle permission clauses
 on functions that acquire extra parameters must account for those parameters.
 The development compiler itself has no release verification verdict.
@@ -150,3 +150,18 @@ mutable handler that borrows a local variable. The two calls to `tick` in
 the outer scope share the same counter. A nested handler temporarily uses
 another variable. The executable checks the final values and that each
 initializer ran exactly once.
+
+## Calls through a cycle
+
+[The recursive provider](../../../tests/native_effects/scoped/recur.rt)
+uses two operations. A read needs a shared handler and increment needs
+exclusive access. `odd` acquires the exclusive requirement by calling
+`even`, even though it has no increment of its own. Both functions export
+the same pair of requirements. The [client](../../../tests/native_effects/scoped/recur_client.rt)
+supplies them once and defines how the depth decreases through a trait.
+The example exercises finite inputs. Inference terminates on the call graph
+independently of whether the user program terminates.
+
+[The shadowing case](../../../tests/native_effects/scoped/shadow.rt) defines
+a top-level `read` that needs input. The local closure and the callable
+argument named `read` refer to different values. Neither asks for input.

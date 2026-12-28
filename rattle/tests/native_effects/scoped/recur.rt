@@ -1,0 +1,29 @@
+// SPDX-License-Identifier: Apache-2.0
+pub effect Source {
+    fn read() -> u8;
+}
+
+pub effect Counter {
+    fn increment(&mut self);
+}
+
+pub trait Step {
+    fn next(&self, depth: u8) -> u8;
+}
+
+pub fn recurse<S: Step>(step: &S, depth: u8) -> u8 {
+    perform Counter.increment();
+    if depth == 0 { perform Source.read() }
+    else { recurse(step, step.next(depth)) }
+}
+
+pub fn even<S: Step>(step: &S, depth: u8) -> u8 {
+    perform Counter.increment();
+    if depth == 0 { perform Source.read() }
+    else { odd(step, step.next(depth)) }
+}
+
+fn odd<S: Step>(step: &S, depth: u8) -> u8 {
+    if depth == 0 { perform Source.read() }
+    else { even(step, step.next(depth)) }
+}
