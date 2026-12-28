@@ -72,6 +72,27 @@ def run(folder):
            'ambiguous slot', 'ambiguous operation')
 
 
+def callbacks(folder):
+    source = """
+effect Clock { fn now() -> u8; }
+instance A: Clock;
+instance B: Clock;
+fn first() -> u8 { perform A.now() }
+fn second() -> u8 { perform B.now() }
+fn apply<F: Fn() -> u8, G: Fn() -> u8>(a: &F, b: &G) -> (u8, u8) { (a(), b()) }
+fn call() -> (u8, u8) { apply(&first, &second) }
+"""
+    program = Program(source)
+    original = program.emit()
+    report = validate(program, project(folder, original), {}, {})
+    assert [(s['target'], s['access']) for s in report['callbacks']] == [
+        ('app::first', 'Fn'), ('app::second', 'Fn')]
+    mutated = original.replace('second(rattle_scope_arg1)', 'first(rattle_scope_arg1)')
+    assert mutated != original
+    reject(program, project(folder, mutated), 'wrong callback', 'callback routes disagree')
+
+
 if __name__ == '__main__':
     with tempfile.TemporaryDirectory() as tmp:
         run(Path(tmp))
+        callbacks(Path(tmp))

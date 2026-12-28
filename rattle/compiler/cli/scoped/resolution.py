@@ -3,6 +3,7 @@
 
 from collections import Counter, defaultdict
 import json
+import re
 from pathlib import Path
 import subprocess
 
@@ -92,6 +93,7 @@ def validate(program, lines, known, exports):
     parameters = {}
     expected = Counter()
     forwarded = Counter()
+    callbacks = defaultdict(list)
     sites = []
     for fn in program.functions.values():
         name = qualified(crate, fn.name)
@@ -118,7 +120,9 @@ def validate(program, lines, known, exports):
         for site in fn.sites:
             if not site.operation:
                 row = program.needs(site)
-                if row and site.callback_end is None:
+                if row and site.callback_end is not None:
+                    callbacks[name].append((site.node.start, qualified(crate, site.target)))
+                elif row:
                     order = row if site.target in program.external else sorted(row)
                     route = tuple(source_arg(key, site.env) for key in order)
                     forwarded[name,qualified(crate, site.target),route] += 1
@@ -136,6 +140,7 @@ def validate(program, lines, known, exports):
     observed = Counter()
     direct = {qualified(crate, fn) for fn in program.functions}
     actual_routes = Counter()
+    captures = defaultdict(dict)
     inputs = {name: {f'v{index}': index for index in row.values()}
               for name, row in parameters.items()}
     for owner, kind, target, args in calls:
@@ -143,6 +148,15 @@ def validate(program, lines, known, exports):
         if name is None:
             raise ValueError(f'unknown MIR caller {owner}')
         if name not in direct:
+            # The MIR projection resolves closure methods, but erases the
+            # fields holding their captured references. Check the target
+            # and order of generated adapters without guessing their loans.
+            match = re.fullmatch(r'(.+)::closure-(\d+)::(Fn(?:Mut|Once)?)::call(?:_mut|_once)?', name)
+            if match and match[1] in direct and kind == 'call' and target in exports:
+                parent, ordinal, mode = match.groups()
+                if int(ordinal) in captures[parent]:
+                    raise ValueError(f'{name}: expected one scoped call per adapter')
+                captures[parent][int(ordinal)] = (exports[target][0], mode)
             continue
         hidden = inputs.get(name, {})
         if kind == 'call' and target in exports:
@@ -154,6 +168,15 @@ def validate(program, lines, known, exports):
         if not args:
             raise ValueError(f'missing receiver in {name}')
         observed[name, path, hidden.get(args[0])] += 1
+    adapters = []
+    for parent in sorted(callbacks.keys() | captures.keys()):
+        source = sorted(callbacks[parent])
+        native = sorted(captures[parent].items())
+        if [dest for _, dest in source] != [dest for _, (dest, _) in native]:
+            raise ValueError(f'{parent}: callback routes disagree with MIR')
+        for (offset, target), (ordinal, (_, mode)) in zip(source, native, strict=True):
+            adapters.append(dict(caller=parent, target=target, offset=offset,
+                                 closure=ordinal, access=mode))
     if forwarded != actual_routes:
         raise ValueError(f'{crate}: scoped call routes disagree with MIR; '
                          f'missing {dict(forwarded-actual_routes)}, extra {dict(actual_routes-forwarded)}')
@@ -163,7 +186,7 @@ def validate(program, lines, known, exports):
     known.update(declared)
     routes = [dict(caller=caller, target=destination, forwarded_parameters=list(route), sites=count)
               for (caller, destination, route), count in forwarded.items()]
-    return dict(crate=crate, routes=routes, operations={p:dict(trait=t, slot=s) for p,(t,s) in declared.items()},
+    return dict(crate=crate, routes=routes, callbacks=adapters, operations={p:dict(trait=t, slot=s) for p,(t,s) in declared.items()},
                 handler_parameters=parameters, sites=sites)
 
 
