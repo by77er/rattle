@@ -1,0 +1,41 @@
+# SPDX-License-Identifier: Apache-2.0
+import unittest
+
+from lower import Program
+
+
+CLOCK = 'effect Clock { fn now() -> u8; }'
+READ = 'fn read() -> u8 { perform Clock.now() }'
+
+
+class AllowanceTests(unittest.TestCase):
+    def test_direct_and_indirect(self):
+        program = Program(CLOCK + READ + 'fn helper(t: u8) -> bool { read() == t }')
+        self.assertNotIn('effects {', program.emit())
+        lowered = program.emit(infer_allowances=True)
+        self.assertEqual(lowered.count('RattleScope0-Clock.now-allows this-call v0'), 2)
+        self.assertIn('effects { λ this-call _. (at_some', lowered)
+        self.assertIn('effects { λ this-call _ _. (at_some', lowered)
+
+    def test_method_union_and_instances(self):
+        program = Program('effect Store { fn put(&mut self, value: u8); fn get(&self) -> u8; }'
+                          'instance A: Store; instance B: Store;'
+                          'fn copy() { let v = perform A.get(); perform B.put(v); }')
+        code = program.emit(infer_allowances=True)
+        self.assertEqual(code.count(' ∪ '), 3)
+        for index in (0, 1):
+            self.assertIn(f'RattleScope{index}-Store.get-allows this-call v0)', code)
+            self.assertIn(f'RattleScope{index}-Store.put-allows this-call v0 v1)', code)
+
+    def test_explicit_and_unsupported(self):
+        for signature in ['fn read() -> u8 effects {}', 'fn read() -> u8 spec { manual }',
+                          'fn read<T>() -> u8', 'fn read(x: Pair<u8,u8>) -> u8']:
+            program = Program(CLOCK + signature + ' { perform Clock.now() }')
+            self.assertEqual(program.emit(infer_allowances=True), program.emit())
+        imported = Program(CLOCK + READ, 'provider').summary()
+        caller = Program('fn call() -> u8 { provider::read() }', 'client', [imported])
+        self.assertEqual(caller.emit(infer_allowances=True), caller.emit())
+
+
+if __name__ == '__main__':
+    unittest.main()
