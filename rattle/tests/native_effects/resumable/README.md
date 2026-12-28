@@ -1,0 +1,59 @@
+# Handling a request across calls
+
+Run `bash tests/native_effects/resumable/check.sh` from `rattle/` with matching development compiler, core interfaces, contracts, theorem and checked Linux logic. This checks producer and consumer separately, asks Rattle for native verdicts, rejects conditional verdicts and runs each binary. It also checks why invalid examples fail.
+
+A parser needs one byte. In [input.rt](input.rt) it obtains that byte through a helper.
+
+```rattle
+suspend effect Input {
+    fn read() -> u8;
+}
+
+fn read() -> u8 {
+    perform Input.read()
+}
+
+pub fn parse() -> u16
+    ensures { 0 < result × result ≤ 256 }
+{
+    read() as u16 + 1
+}
+```
+
+An independently compiled [caller](handled.rt) chooses an interpretation.
+
+```rattle
+let result = handle { input::parse() } with {
+    input::Input.read() => Some(41),
+};
+```
+
+The operation response is a byte. The parser's result is a wider number. The handled expression returns `Some(42)`. Returning `None` from the handler abandons this request. It also abandons the computation waiting at the request and makes the whole expression return `None`.
+
+To see the generated Rattle and check its proofs with fresh operation summaries, give the driver a new output directory.
+
+```sh
+root=tests/native_effects/resumable
+python3 -B compiler/cli/scoped/check.py --core --suspend -o /tmp/read-example \
+    input="$root/input.rt" handled="$root/handled.rt"
+```
+
+## How it runs
+
+1. The opt-in [pass](../../../compiler/cli/scoped/suspend.py) computes a fixed point of outstanding operations over free-function calls. A handler discharges its own operations. Each remaining operation contributes an exclusive typed port argument and makes the function asynchronous. Its callers await it.
+2. Each installed operation gets a fresh local [channel](../../../effects/resumable/src/lib.rt). Splitting the channel once gives an exclusive requester and a handler. Only the private request future takes replies. It holds the port borrow until completion or cancellation.
+3. The request posts its payload and yields `Pending`. All intervening callers retain their locals in Rattle's existing pinned future frames. The corresponding handler consumes the pending argument, calls its callback once and stores the response. It signals the task waker so the next poll can resume the computation. An unrelated pending child stays pending.
+4. The next poll observes the response and runs the suffix. The same handler remains installed for later requests. Each intervening scope preserves the wrapped child's transition. A scope reporting cancellation leaves the child pending for disposal. Finishing or dropping the scope drops that pending child and clears the pending slot.
+5. The local driver polls closed computations synchronously. It assumes every wait is served locally. External asynchronous events require polling the library's scope with an executor. No heap allocation or copied native stack is required by the channel protocol.
+
+[Nested handlers](nested.rt) exercise a two-site byte stream with an intervening Boolean gate. The outer byte handler receives both requests. The second request observes the first byte across the gate. Refusing the gate leaves the borrowed slot unchanged. [The direct API](producer.rt) additionally checks the same cancellation postcondition on a separately compiled function, even when a caller drops the computation before polling or after a reply has been queued.
+
+[The generator](generator.rt) gives the stream two operations. `emit` yields a byte to a stateful handler that can stop at the first item. A single boundary returns one optional answer regardless of its number of operations. An optional pair of clauses `return output => Ok(output), cancel => Err(1)` maps the two exits to a different type. The handler retains the sum of the items it actually saw.
+
+## Verification boundaries
+
+The [AnTT proof](../../../effects/resumable/proofs/Lib.antt) transports a wrapped future's reachability through each poll. For every seed reaching the old child in a pending state, the new child is reachable with the matching output on success, or is still pending on cancellation. The proof also tracks the reachability invariant of the local polling loop. The compiler checks the typed source after elaboration, including the producer's postconditions, drops and cancellation obligations. Negative cases cover overlapping loans, a repeated move, writing a borrowed slot, a mismatched response, lost linear state and a false postcondition at each of three suspension points.
+
+The native verdicts cover generated Rattle code. The test checks exit status at runtime. No correspondence theorem connects the source pass to the effect calculus yet. The cell hides its contents from contracts, so the poll proof alone does not certify the identity of each response, the number of callbacks or eventual completion. Use fresh summaries with the corresponding producer source. Reading a stale standalone summary does not establish its authenticity.
+
+This is single-shot handling. The callback can answer or stop. It cannot duplicate, store or call the continuation directly. Captured values that survive a suspension must admit cancellation by drop. The supported source subset uses direct named calls, one simple payload or none, and simple response types. It excludes recursive async frames, operation law syntax, arbitrary control transfers through the boundary, simultaneous direct and suspend passes and general higher-order row inference. The normal Rattle verifier still checks contracts on the surrounding functions.

@@ -30,6 +30,7 @@ class Scope:
     body: Node
     end: Node
     arms: dict[str, tuple[str, str]]
+    exits: dict[str, tuple[str, str]]
     inside: Body = field(default_factory=Body)
 
 
@@ -47,29 +48,37 @@ class Program:
         self.effects = {}
         self.external = {}
         self.functions = {}
-        self.instances = {}
         self.edits = []
         self.index = 0
         for dep in deps:
-            if dep.get("format") != "rattle-suspend-1":
+            if not isinstance(dep, dict) or dep.get("format") != "rattle-suspend-1":
                 raise Diagnostic("incompatible suspension summary")
             prefix = dep["crate"] + "::"
             if not NAME.fullmatch(dep["crate"]):
                 raise Diagnostic("expected a dependency crate name")
             for op, types in dep["operations"].items():
+                if not isinstance(types, (tuple, list)) or len(types) != 2 or not all(
+                    isinstance(t, str) and (NAME.fullmatch(t) or t == "()") for t in types
+                ):
+                    raise Diagnostic("invalid suspended signature")
                 if prefix + op in self.effects:
                     raise Diagnostic(f"duplicate operation {prefix + op}")
                 self.effects[prefix + op] = tuple(types)
             for fn, row in dep["rows"].items():
                 if prefix + fn in self.external:
                     raise Diagnostic(f"duplicate function {prefix + fn}")
-                self.external[prefix + fn] = {name if "::" in name else prefix + name for name in row}
+                # The producer's sorted order is the ABI. Prefixing local names
+                # may change their relative order against imported operations.
+                self.external[prefix + fn] = tuple(name if "::" in name else prefix + name for name in row)
 
         self.headers(lex(source))
         for fn in self.functions.values():
             self.scan(fn.plan, fn.body.kids)
-        while any(self.solve(fn.plan) for fn in self.functions.values()):
-            pass
+        changed = True
+        while changed:
+            changed = False
+            for fn in self.functions.values():
+                changed |= self.solve(fn.plan)
         for fn in self.functions.values():
             for op in fn.plan.row:
                 if op not in self.effects:
@@ -137,8 +146,24 @@ class Program:
     def arms(self, group):
         # Every clause uses the ordinary Option reply. The closure may inspect
         # local state, but does not contain another suspension in this pass.
-        nodes, arms, i = group.kids, {}, 0
+        nodes, arms, exits, i = group.kids, {}, {}, 0
         while i < len(nodes):
+            if nodes[i].text in ("return", "cancel"):
+                clause = nodes[i].text
+                if clause in exits:
+                    self.fail(nodes[i], "duplicate " + clause)
+                var = word(nodes, i + 1) if clause == "return" else "_"
+                arrow = i + (2 if clause == "return" else 1)
+                if not NAME.fullmatch(var) or word(nodes, arrow) != "=>":
+                    self.fail(nodes[i], "expected return value => ... or cancel => ...")
+                start = end = arrow + 1
+                while end < len(nodes) and nodes[end].text != ",":
+                    end += 1
+                if start == end:
+                    self.fail(nodes[i], "missing " + clause + " body")
+                exits[clause] = (var, self.source[nodes[start].start:nodes[end-1].end])
+                i = end + 1
+                continue
             name, j = path(nodes, i)
             key = name + "." + word(nodes, j+1)
             if word(nodes, j) != "." or key not in self.effects:
@@ -161,7 +186,9 @@ class Program:
             i = end + 1
         if not arms:
             self.fail(group, "missing handler clause")
-        return arms
+        if exits and len(exits) != 2:
+            self.fail(group, "provide both return and cancel for an answer transformation")
+        return arms, exits
 
     def scan(self, body, nodes, in_scope=False):
         i = 0
@@ -170,7 +197,7 @@ class Program:
             if n.text == "handle" and word(nodes, i+1) == "{":
                 if word(nodes, i+2) != "with" or word(nodes, i+3) != "{":
                     self.fail(n, "missing with block")
-                scope = Scope(n, nodes[i+1], nodes[i+3], self.arms(nodes[i+3]))
+                scope = Scope(n, nodes[i+1], nodes[i+3], *self.arms(nodes[i+3]))
                 body.scopes.append(scope)
                 self.scan(scope.inside, scope.body.kids, True)
                 i += 4
@@ -223,7 +250,8 @@ class Program:
                 extra = "" if args.kids else "()"
             elif self.needs(target):
                 comma = ", " if args.kids and args.kids[-1].text != "," else ""
-                extra = comma + ", ".join(bindings[k] for k in sorted(self.needs(target)))
+                order = self.external[target] if target in self.external else sorted(self.needs(target))
+                extra = comma + ", ".join(bindings[k] for k in order)
             else:
                 continue
             self.edits.append((args.end - 1, args.end, extra + ").await"))
@@ -241,18 +269,21 @@ class Program:
                             f"let (mut {var}_port, {var}_handler) = {var}.split(); ",
                             f"let {var}_borrow = &mut {var}_port; "])
                 env[key] = var + "_borrow"
-                post.append(f"let {var}_future = {var}_handler.handle(")
-                post.append(f", |{name}: {q}| -> Option<{r}> {{ {expr} }}); ")
+                post.append((var, f"|{name}: {q}| -> Option<{r}> {{ {expr} }}"))
             self.elaborate(scope.inside, env)
             child = "rattle_scope_body"
             end = ["}; "]
-            for i in range(0, len(post), 2):
-                end.append(post[i] + child + post[i+1])
-                child = post[i].split()[1]
-            if scope.inside.row - scope.arms.keys():
-                end.append(f"{child}.await }}")
-            else:
-                end.append(f"resumable::run({child}) }}")
+            for var, action in post:
+                end.append(f"let {var}_future = {var}_handler.handle({child}, {action}); ")
+                child = var + "_future"
+            result = f"{child}.await" if scope.inside.row - scope.arms.keys() else f"resumable::run({child})"
+            if scope.exits or len(post) > 1:
+                value, returned = scope.exits.get("return", ("rattle_scope_value", "Some(rattle_scope_value)"))
+                _, canceled = scope.exits.get("cancel", ("_", "None"))
+                # All operations installed at this boundary share its answer.
+                some = "Some(" * len(post) + value + ")" * len(post)
+                result = f"match {result} {{ {some} => {{ {returned} }}, _ => {{ {canceled} }} }}"
+            end.append(result + " }")
             self.edits.extend([
                 (scope.start.start, scope.body.start + 1,
                  "{ " + "".join(pre) + "let rattle_scope_body = async {"),
@@ -299,7 +330,7 @@ def main():
         if args.summary:
             args.summary.write_text(json.dumps(program.summary(), indent=2, sort_keys=True) + "\n")
         args.output.write_text(code)
-    except (Diagnostic, OSError, KeyError, json.JSONDecodeError) as e:
+    except (Diagnostic, OSError, KeyError, json.JSONDecodeError, TypeError, AttributeError) as e:
         sys.exit(f"error: {e}")
 
 

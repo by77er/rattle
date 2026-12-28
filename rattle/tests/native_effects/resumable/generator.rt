@@ -1,0 +1,39 @@
+// SPDX-License-Identifier: Apache-2.0
+suspend effect Stream {
+    fn emit(value: u8);
+    fn offset() -> u8;
+}
+
+fn produce() -> u16 {
+    let first = perform Stream.offset();
+    perform Stream.emit(first);
+    perform Stream.emit(2);
+    first as u16 + 2
+}
+
+// The handler owns the running sum. An early stop preserves the prefix.
+fn collect(stop: bool) -> (Result<u16, u8>, u8) {
+    let mut sum = 0u8;
+    let answer = handle { produce() } with {
+        Stream.emit(value) => {
+            sum = sum.saturating_add(value);
+            if stop { None } else { Some(()) }
+        },
+        Stream.offset() => Some(40),
+        return output => Ok(output),
+        cancel => Err(1),
+    };
+    (answer, sum)
+}
+
+fn main() -> u8 {
+    match collect(false) {
+        (Ok(42), 42) => (),
+        _ => return 1,
+    }
+    match collect(true) {
+        (Err(1), 40) => (),
+        _ => return 2,
+    }
+    0
+}

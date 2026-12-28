@@ -1,0 +1,105 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
+# Run in rattle/ against core built by the development compiler.
+set -euo pipefail
+root=tests/native_effects/resumable
+cli=compiler/cli/scoped
+compiler=${RATTLE:-build/effects}
+out=$(mktemp -d)
+trap 'rm -rf -- "$out"' EXIT
+mapfile -t logic <"${RATTLE_LOGIC_ARGS:-compiler/cli/requests/tests/logic.args}"
+host=("${logic[@]:0:${#logic[@]}-2}" --logic RattleLinuxHost=logic/linux/host/src
+      --checked-logic bazel-bin/bazel/checked_linux_logic)
+host[1]=bazel-bin/bazel/linux_logic.hashes
+common=(--threads 1 --library-crates core)
+core=bazel-bin/library/core/core
+base_proof=(--antt Lib.antt=effects/proofs/Lib.antt)
+
+deps() {
+    headers=()
+    contracts=()
+    theorems=()
+    for base in "$core" "$@"; do
+        headers+=(--interface "$base.rti" --codegen-interface "$base.rtc")
+        contracts+=(--contracts "$base.contracts")
+        theorems+=("$base.theorem")
+    done
+}
+
+library() {
+    local name=$1 src=$2 base=$out/$1
+    shift 2
+    local flags=(--crate-name "$name" "${common[@]}")
+    "$compiler" interface "${flags[@]}" "${headers[@]}" --output "$base.rti" --codegen-output "$base.rtc" "$src"
+    local proof=("${logic[@]}" "${headers[@]}" "${contracts[@]}" --untracked)
+    "$compiler" contracts "${flags[@]}" "${proof[@]}" --output "$base.contracts" "$src"
+    "$compiler" theorem --sliced "${flags[@]}" "${proof[@]}" --contracts "$base.contracts" \
+        --output "$base.theorem" "$@" "$src"
+    "$compiler" typing --sliced "${flags[@]}" "${logic[@]}" "${contracts[@]}" \
+        --output "$base.typing" "$base.theorem"
+    echo "PASS $name theorem and typing"
+}
+
+app() {
+    local name=$1 src=$2
+    "$compiler" theorem --crate-name "$name" "${common[@]}" "${logic[@]}" "${headers[@]}" \
+        "${contracts[@]}" --untracked --output "$out/$name.theorem" "${base_proof[@]}" "$src"
+    "$compiler" verdict --crate-name "$name" --threads 1 "${host[@]}" --output "$out/$name" \
+        "${theorems[@]}" "$out/$name.theorem"
+    [[ ! -e "$out/$name.axioms" ]]
+    timeout 15 "$out/$name"
+    echo "PASS $name native verdict and execution"
+}
+
+reject() {
+    local name=$1 src=$2 edit=$3 diagnostic=$4
+    sed "$edit" "$src" >"$out/$name.rt"
+    if cmp -s "$src" "$out/$name.rt" || "$compiler" mir --crate-name mutation "${common[@]}" \
+        "${headers[@]}" --output "$out/$name.mir" "$out/$name.rt" >"$out/$name.log" 2>&1 ||
+        ! grep -Fq "$diagnostic" "$out/$name.log"; then
+        echo "Unexpected result for $name" >&2
+        head "$out/$name.log" >&2
+        exit 1
+    fi
+    echo "PASS rejected $name"
+}
+
+deps
+library resumable effects/resumable/src/lib.rt --antt Lib.antt=effects/resumable/proofs/Lib.antt \
+    --antt Invariants.antt=effects/resumable/proofs/Invariants.antt
+deps "$out/resumable"
+library producer "$root/producer.rt" "${base_proof[@]}"
+reject linear "$root/producer.rt" '/^pub async fn read/i struct Ticket(u8);
+    /let first =/i\    let ticket = Ticket(*slot);
+    /let first =/a\    let Ticket(_before) = ticket;' "can't be dropped"
+sed 's/slot.new ≡ slot.old/slot.new ≡ 1/' "$root/producer.rt" >"$out/false.rt"
+if "$compiler" theorem --sliced --crate-name mutation "${common[@]}" "${logic[@]}" \
+    "${headers[@]}" "${contracts[@]}" --untracked --output "$out/false.theorem" \
+    "${base_proof[@]}" "$out/false.rt" >"$out/false.log" 2>&1; then
+    echo "Accepted an invalid cancellation postcondition" >&2
+    exit 1
+fi
+for site in first accepted second; do
+    grep -Fq "goal await-$site-canceled," "$out/false.log"
+done
+echo "PASS rejected false cancellation postcondition at every await"
+
+deps "$out/resumable" "$out/producer"
+app client "$root/main.rt"
+reject double "$root/main.rt" '/let result = run(complete/i\    let _again = run(complete, polls);' 'may have been moved'
+reject overwrite "$root/main.rt" '/let result = run(complete/i\    slot = 9;' 'assigned while it is borrowed'
+reject overlap "$root/main.rt" '/let filtered = decide/i\    let twin = parse(\&mut bytes, \&mut gate, \&mut slot);\n    drop(twin);' 'mutably borrowed while it is already borrowed'
+reject reply "$root/main.rt" 's/{ Some(41) }/{ Some(true) }/' 'expected `u8`, found `bool`'
+
+deps "$out/resumable"
+lower() { python3 -B "$cli/suspend.py" --crate "$1" "$root/$1.rt" -o "$out/$1.rt" "${@:2}"; }
+lower input --summary "$out/input.json"
+lower handled --dep "$out/input.json"
+library input "$out/input.rt" "${base_proof[@]}"
+deps "$out/resumable" "$out/input"
+app handled "$out/handled.rt"
+deps "$out/resumable"
+for name in nested generator; do
+    lower "$name"
+    app "$name" "$out/$name.rt"
+done
