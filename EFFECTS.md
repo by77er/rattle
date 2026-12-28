@@ -4,7 +4,7 @@ The goal is to write a computation once and interpret its operations at enclosin
 
 This is the project plan and acceptance record for `effects/composable`. It starts at [49d9e3b59](https://github.com/by77er/rattle/tree/49d9e3b59). The [earlier study](docs/effect-design/README.md) supplies baseline experiments. Keep tutorial material in the root README separate from this record.
 
-**51/89 acceptance checks recorded, 2/24 deliverables closed.** Counts describe the available evidence. Checks vary in scope and effort.
+**58/89 acceptance checks recorded, 8/24 deliverables closed.** Counts describe the available evidence. Checks vary in scope and effort.
 
 ## How to read progress
 
@@ -12,9 +12,9 @@ A checked box means the named property has direct evidence in this repository. A
 
 | Milestone | Work | Checks | Exit test |
 |---|---|---|---|
-| M1 Foundations | E01–03 | 12/13 | Predict the result of an effectful program independently of lowering |
-| M2 Scoped effects | E04–08 | 15/19 | Swap production and test handlers without changing business logic |
-| M3 Polymorphism | E09–12 | 5/14 | Infer and eliminate open rows without losing a public guarantee |
+| M1 Foundations | E01–03 | 13/13 | Predict the result of an effectful program independently of lowering |
+| M2 Scoped effects | E04–08 | 19/19 | Swap production and test handlers without changing business logic |
+| M3 Polymorphism | E09–12 | 7/14 | Infer and eliminate open rows without losing a public guarantee |
 | M4 Resumption | E13–17 | 11/16 | Resume or cancel through ordinary calls with a different answer type |
 | M5 Composition | E18–20 | 4/10 | Compose handlers, futures and ownership-safe resumption disciplines |
 | M6 Verification | E21–22 | 1/8 | Verify protocols and quantitative bounds through interpretation |
@@ -46,13 +46,13 @@ clean bootstrap and kernel checks in E24 outstanding. See the
 ## Next acceptance work
 
 1. Keep the pinned admission and private library rewrites on a common revision. Collect new measurements when the compiler or workload changes.
-2. Extend compiler-supported identity checks from direct calls to closures, suspended frames and multi-file modules. The direct prototype still relies on a separate lexical resolver before the native checks.
+2. Extend compiler-supported identity checks to closure captures, individual suspended ports and multi-file modules. The direct prototype still relies on a separate lexical resolver before the native checks.
 3. Use those identities for open rows and for the source-to-frame correspondence required by E13. The release procedure also needs a worker with enough memory for both kernels.
 
 ## Current work
 
 - **Semantics.** [AnTT model](rattle/tests/native_effects/semantics/README.md) landed in `eb3a67d36`. It checks laws about typed trees, protocols and costs. E01 closed at the model level. The bridge to executable MIR is open.
-- **Language.** [Scoped elaborator](rattle/compiler/cli/scoped/lower.py) and [nested clock](rattle/tests/native_effects/scoped/clock.rt) landed in `8baadcc33`. This is an opt-in source translation prototype for direct calls. Rattle checks the output. The driver compares direct routes with native MIR. Closure capture, suspended frames and general source correspondence still need independent scrutiny.
+- **Language.** [Scoped elaborator](rattle/compiler/cli/scoped/lower.py) and [nested clock](rattle/tests/native_effects/scoped/clock.rt) landed in `8baadcc33`. This is an opt-in source translation prototype for direct calls. Rattle checks the output. The driver checks imported exports against source, direct routes against native MIR and suspended calls against constructor, poll and finish sites. E03–08 cover the supported scoped frontend. General name resolution and source correspondence remain open.
 - **Control flow.** [Typed suspension](rattle/effects/resumable/src/lib.rt) and the [coroutine elaborator](rattle/compiler/cli/scoped/suspend.py) now support single-shot requests via pinned futures. Existing [lexical capture](rattle/tests/native_effects/capture/src/main.rt) and [explicit frames](rattle/tests/native_effects/generated_frames/README.md) are comparison points.
 - **Integration.** The pinned service, async core, runtime and kit passed in the admission comparison. Four internal policies and two independent clients now check against the pinned revisions. The rewritten modules grew by 102 lines and retain explicit task context.
 - **Release constraint.** The current worker has 16 GiB of memory and a 32 GiB filesystem. The [full release procedure](rattle/bootstrap/verify-fork.sh) requires a separate clean run with substantially more capacity. The independent recheck [requires about 41 GB](rattle/bootstrap/recheck/README.md) with both kernels.
@@ -99,6 +99,13 @@ clean bootstrap and kernel checks in E24 outstanding. See the
 | `236699d70` | [Transformed answers](rattle/tests/native_effects/resumable/answers.rt) | State, writer and error clauses transformed the result under nested handlers. The exits can request outer operations. Success, re-performance and cancellation passed execution checks. |
 | `222fd9112` | [Single-reply control](rattle/tests/native_effects/resumable/capture.rt) | The four lexical examples passed using suspended requests. Six mutations were rejected. A linear receipt enforces one reply on normal return. Choice reuses the synchronous suffix only. |
 | `2c69f9f21` | [Refund cleanup](rattle/tests/native_effects/resumable/refund.rt) | Both executables had native verdicts. Acknowledgment cleared the balance and returned. Withholding it timed out. False cleanup permission and termination claims failed at the destructor. |
+| `3f7078833` | [Explicit comparison](rattle/tests/native_effects/substitution/README.md) | The scoped and explicit programs have identical 79,064-byte executables. Both rejected the same loan, contract and permission mutations. The independent allocator comparison covers the admission workload. |
+| `c69bf67f1` | [Clean pinned rerun](docs/effect-design/evidence/composable/run-55d488331.json) | Both library comparisons ran at `55d488331` with prebuilt tools. Four libraries and both native clients checked. |
+| `b73a460b3` | [Generic middleware](rattle/tests/native_effects/scoped/middleware.rt) and [client](rattle/tests/native_effects/scoped/tails.rt) | Two generic callback positions propagate through a second generic function. Local logging leaves two counters to the caller. Repeating a shared callback succeeds. Aliasing exclusive counters fails. This covers named callable arguments, with opaque closures kept distinct from pure functions. |
+| `7ca1d115f` | `bash tests/native_effects/resumable/threaded.sh --extended` | Nine library checks, seven unconditional native verdicts, seventy executions and three ownership rejections. Two upstream callback proofs are supplied in a temporary copy. |
+| `d7e5e0a57` | `bash tests/native_effects/nesting/check.sh --native` | Both orders verified for arbitrary inputs. Return, labeled break and fallthrough preserve the specified slot and journal state. Eleven direct sites, native execution and nine rejection tests passed. |
+| `847937312` | `python3 -B tests/native_effects/scoped/frame_mir.py` | Ten compiler projections agreed with the static suspension plans. Three well-typed replacements with constants failed the audit. No frame layout or trace equivalence claim. |
+| `89e513209` | [Export and policy checks](rattle/tests/native_effects/semantics/check.sh) and [diagnostics](rattle/tests/native_effects/scoped/check.sh) | A revalidated provider export drives client elaboration, proof, typing and a native request verdict. Changed row flags and duplicate providers fail. A missing handler reports the provider location and cross-crate call path. Native consumers see ordinary Rattle interfaces. |
 
 Use a fresh output path on every check. The direct and suspension passes now compose in one invocation. Their refinement to MIR has not been established.
 
@@ -126,7 +133,7 @@ Dependencies — E01, E02.
 
 - [x] Retain request locations, operation names, instance names and inferred handler requirements in an inspectable prototype.
 - [x] Assign stable resolved identities across aliases, shadowing, generic substitution, modules and separate compilation.
-- [ ] Consume matching exports in typing, proof generation, diagnostics and the request checker. Reject stale and ambiguous identities.
+- [x] Consume matching exports in typing, proof generation, diagnostics and the request checker. Reject stale and ambiguous identities.
 - [x] Preserve existing contracts and account for any change in trusted code.
 
 ## M2 — Scoped effects
@@ -143,7 +150,7 @@ Dependencies — E04.
 
 - [x] Install handlers over blocks with owned, shared, mutable and captured state. Evaluate each binding once.
 - [x] Reject incomplete implementations, mismatched contracts, invalid lifetimes and escaping handler references.
-- [ ] Retain handler permissions and compare specialized code and allocations with manually passed handlers.
+- [x] Retain handler permissions and compare specialized code and allocations with manually passed handlers.
 
 ### E06 · Operation contracts
 Dependencies — E04.
@@ -160,15 +167,15 @@ Dependencies — E05, E06.
 - [x] Propagate a shared operation through a separately compiled generic provider to a checked client.
 - [x] Exercise recursion, mutual recursion, trait calls and multiple effects across crates.
 - [x] Reject outstanding requirements at closed boundaries with a call path and original source span.
-- [ ] Compare generated behavior, contracts, lifetimes and code size with explicit passing.
+- [x] Compare generated behavior, contracts, lifetimes and code size with explicit passing.
 
 ### E08 · Nesting and instances
 Dependencies — E07.
 
 - [x] Exercise shadowing, restoration and two live store instances. Reject conflicting loans of the same store.
-- [ ] Verify independent effect order and restoration through nonlocal exits.
+- [x] Verify independent effect order and restoration through nonlocal exits.
 - [x] Forward residual requests to the correct outer handler and delegate intentionally without accidental self-recursion.
-- [ ] Check escaping references, state restoration on scope exit and operation laws through nesting.
+- [x] Check escaping references, state restoration on scope exit and operation laws through nesting.
 
 ## M3 — Inference and abstraction
 
@@ -184,13 +191,13 @@ Dependencies — E08, E09.
 
 - [x] Propagate a named callback’s handler requirements through a generic callable parameter. Eliminate a locally supplied logger.
 - [ ] Infer and quantify over callback requirements. Unify multiple open tails and closed rows, including generic traits and separate compilation.
-- [ ] Define duplicate and instance constraints. Reject incompatible rows and unsafe generalization of mutable state.
+- [x] Define duplicate and instance constraints. Reject incompatible rows and unsafe generalization of mutable state.
 - [ ] Retain receiver- and argument-dependent permissions. Compare middleware and async combinators.
 
 ### E11 · Elimination
 Dependencies — E08, E10.
 
-- [ ] Check partial and full interpretation, preserving unrelated requirements and open tails across crates.
+- [x] Check partial and full interpretation, preserving unrelated requirements and open tails across crates.
 - [x] Verify handlers can introduce effects. In particular, file logging must retain the write requirement.
 - [ ] Reject lost permissions through unification, forwarding or nested interpretation.
 
