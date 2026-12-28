@@ -13,6 +13,13 @@ READ = 'fn read() -> u8 { perform Clock.now() }'
 
 
 class ScopeTests(unittest.TestCase):
+    def test_ordinary_sibling_import(self):
+        source = "use crate::shares::{self, Share}; fn get() { shares::get(); }"
+        self.assertEqual(Program(source).emit(), source)
+        with self.assertRaisesRegex(Diagnostic, 'qualified import'):
+            Program('mod shares { pub effect Clock { fn now(); } } '
+                    'use crate::shares::{Clock, get};')
+
     def test_modules(self):
         provider = Program((CASES/'modules.rt').read_text(), 'provider')
         summary = provider.summary()

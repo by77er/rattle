@@ -356,6 +356,13 @@ class Program:
             if tok == 'use' and (name in self.dependencies or name == 'crate'
                                  or namespace+name in self.modules):
                 imported, end = path(nodes,i+1)
+                if name == 'crate' and word(nodes,end) == '::' and word(nodes,end+1) in ('{','*'):
+                    # A module file can import ordinary items from a sibling
+                    # outside this input. Leave those imports to Rattle.
+                    root = imported.split('::')[1:2]
+                    if root and root[0] not in self.modules:
+                        i = end+2
+                        continue
                 if word(nodes,end) == 'as':
                     alias = word(nodes,end+1)
                     end += 2
