@@ -1,0 +1,137 @@
+// SPDX-License-Identifier: Apache-2.0
+use core::future::Future;
+use resumable::{Channel, Scope};
+
+// Charge the drop of the actual aggregate, including its non-panic effects.
+fn dispose<T: Drop>(task: T)
+    ensures { T-Drop.dropped task }
+    total_if { T-Drop.drop-total_if this-call task }
+    effects { λ this-call task. T-Drop.drop-allows this-call task }
+    panics_only_if { T-Drop.drop-allows this-call task panic }
+{
+    let _ = task;
+}
+
+pub fn cancel<F: Future + Drop, A: Drop, B: Drop, C: Drop>(
+    task: Scope<'_, (), bool, Scope<'_, u8, bool, Scope<'_, (), u8, F, A>, B>, C>,
+)
+    ensures {
+        F-Drop.dropped task.inner.inner.inner
+        × A-Drop.dropped task.inner.inner.action
+        × B-Drop.dropped task.inner.action
+        × C-Drop.dropped task.action
+    }
+    total_if {
+        F-Drop.drop-total_if this-call task.inner.inner.inner
+        × A-Drop.drop-total_if this-call task.inner.inner.action
+        × B-Drop.drop-total_if this-call task.inner.action
+        × C-Drop.drop-total_if this-call task.action
+    }
+    panics_only_if {
+        F-Drop.drop-allows this-call task.inner.inner.inner panic
+        ⊎ A-Drop.drop-allows this-call task.inner.inner.action panic
+        ⊎ B-Drop.drop-allows this-call task.inner.action panic
+        ⊎ C-Drop.drop-allows this-call task.action panic
+    }
+{
+    dispose(task);
+}
+
+pub fn release<Q: Drop, R: Drop, S: Drop, T: Drop, F: Future + Drop, A: Drop, B: Drop>(
+    task: Scope<'_, Q, R, Scope<'_, S, T, F, A>, B>,
+)
+    ensures {
+        F-Drop.dropped task.inner.inner
+        × A-Drop.dropped task.inner.action
+        × B-Drop.dropped task.action
+    }
+    total_if {
+        ((q : Q) → Q-Drop.drop-total_if this-call q)
+        × ((r : R) → R-Drop.drop-total_if this-call r)
+        × ((s : S) → S-Drop.drop-total_if this-call s)
+        × ((t : T) → T-Drop.drop-total_if this-call t)
+        × F-Drop.drop-total_if this-call task.inner.inner
+        × A-Drop.drop-total_if this-call task.inner.action
+        × B-Drop.drop-total_if this-call task.action
+    }
+    panics_only_if {
+        ((q : Q) × Q-Drop.drop-allows this-call q panic)
+        ⊎ ((r : R) × R-Drop.drop-allows this-call r panic)
+        ⊎ ((s : S) × S-Drop.drop-allows this-call s panic)
+        ⊎ ((t : T) × T-Drop.drop-allows this-call t panic)
+        ⊎ F-Drop.drop-allows this-call task.inner.inner panic
+        ⊎ A-Drop.drop-allows this-call task.inner.action panic
+        ⊎ B-Drop.drop-allows this-call task.action panic
+    }
+{
+    dispose(task);
+}
+
+struct Guard<'a> {
+    count: &'a mut u8,
+    digit: u16,
+}
+
+impl<level m> Drop<m> for Guard<'_> {
+    ghost dropped = {
+        λ g. Lift {0, m} (g.count.new ≡ cond (leb g.count.old 254) (g.count.old + 1) 255)
+    };
+
+    fn drop(&mut self)
+        effects {}
+        total_if { ⊤ }
+    {
+        if *self.count < 255 { *self.count += 1; }
+    }
+}
+
+async fn wait(held: Guard<'_>, port: &mut resumable::Port<'_, (), u8>) -> u8
+    requires { held.count.old ≡ 0 }
+    ensures { held.count.new ≡ 1 }
+    canceled { held.count.new ≡ 1 }
+{
+    port.request(()).await
+}
+
+fn digit(held: &Guard<'_>) -> u16 { held.digit }
+
+// An additional owner can abandon the entire task before the first poll.
+// The callbacks borrow guards held by the enclosing owner.
+fn unpolled() -> (u8, u8, u8, u8)
+    ensures { result ≡ (1, 1, 1, 1) }
+{
+    let mut child = 0;
+    let mut a = 0;
+    let mut b = 0;
+    let mut c = 0;
+    let mut byte = Channel::<(), u8>::new();
+    let mut finish = Channel::<u8, bool>::new();
+    let mut start = Channel::<(), bool>::new();
+    let (mut port, leaf_handler) = byte.split();
+    let (_, middle_handler) = finish.split();
+    let (_, outer_handler) = start.split();
+    {
+        let inner = Guard { count: &mut a, digit: 3 };
+        let mid = Guard { count: &mut b, digit: 2 };
+        let outermost = Guard { count: &mut c, digit: 1 };
+        let waiting = wait(Guard { count: &mut child, digit: 4 }, &mut port);
+        let one = leaf_handler.handle(waiting, |_: ()| -> Option<u8> {
+            if digit(&inner) == 3 { Some(42) } else { None }
+        });
+        let two = middle_handler.handle(one, |_: u8| -> Option<bool> {
+            Some(digit(&mid) == 2)
+        });
+        let three = outer_handler.handle(two, |_: ()| -> Option<bool> {
+            Some(digit(&outermost) == 1)
+        });
+        cancel(three);
+    }
+    (child, a, b, c)
+}
+
+fn main() -> u8 {
+    match unpolled() {
+        (1, 1, 1, 1) => 0,
+        _ => 1,
+    }
+}

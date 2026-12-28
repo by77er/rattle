@@ -1,0 +1,126 @@
+// SPDX-License-Identifier: Apache-2.0
+suspend effect Boundary {
+    fn start() -> bool;
+    fn finish(reply: u8) -> bool;
+}
+suspend effect Ask {
+    fn byte() -> u8;
+}
+
+struct Guard<'a> {
+    trace: &'a mut u16,
+    digit: u16,
+}
+
+impl<level m> Drop<m> for Guard<'_> {
+    ghost dropped = {
+        λ g. Lift {0, m} (
+            g.trace.new ≡ cond (leb g.trace.old 99)
+                (cond (leb g.digit 9) (g.trace.old * 10 + g.digit) 9999)
+                9999
+        )
+    };
+
+    fn drop(&mut self)
+        effects {}
+        total_if { ⊤ }
+    {
+        *self.trace = if *self.trace <= 99 && self.digit <= 9 {
+            *self.trace * 10 + self.digit
+        } else {
+            9999
+        };
+    }
+}
+
+fn leaf(held: Guard<'_>) -> u8
+    requires { held.trace.old ≡ 0 × held.digit ≡ 3 }
+    ensures { held.trace.new ≡ 3 }
+    canceled { held.trace.new ≡ 3 }
+{
+    let value = perform Ask.byte();
+    value
+}
+
+fn middle(trace: &mut u16, phase: &mut u8) -> u8
+    requires { trace.old ≡ 0 × phase.old ≡ 2 }
+    ensures { trace.new ≡ 32 × phase.new ≡ 3 }
+    canceled {
+        (phase.new ≡ 2 × trace.new ≡ 0)
+        ⊎ (phase.new ≡ 3 × trace.new ≡ 32)
+    }
+{
+    let held = Guard { trace, digit: 2 };
+    *phase = 3;
+    leaf(Guard { trace: &mut *held.trace, digit: 3 })
+}
+
+fn outer(trace: &mut u16, phase: &mut u8) -> u8
+    requires { trace.old ≡ 0 × phase.old ≡ 0 }
+    ensures { (phase.new ≡ 1 × trace.new ≡ 1 × result ≡ 0) ⊎ (phase.new ≡ 4 × trace.new ≡ 321) }
+    canceled {
+        (phase.new ≡ 0 × trace.new ≡ 0)
+        ⊎ (phase.new ≡ 1 × trace.new ≡ 1)
+        ⊎ (phase.new ≡ 2 × trace.new ≡ 1)
+        ⊎ (phase.new ≡ 3 × trace.new ≡ 321)
+        ⊎ (phase.new ≡ 4 × trace.new ≡ 321)
+    }
+{
+    let held = Guard { trace, digit: 1 };
+    *phase = 1;
+    if !perform Boundary.start() { return 0; }
+    *phase = 2;
+    let reply = middle(&mut *held.trace, phase);
+    *phase = 4;
+    if perform Boundary.finish(reply) { reply } else { 0 }
+}
+
+fn test(start: Option<bool>, answer: Option<u8>, finish: Option<bool>)
+    -> (Option<Option<u8>>, u16, u8, u16)
+{
+    let mut trace = 0u16;
+    let mut phase = 0u8;
+    let mut at_exit = 0u16;
+    let result = handle {
+        handle {
+            trace = 0;
+            phase = 0;
+            outer(&mut trace, &mut phase)
+        } with {
+            Ask.byte() => answer,
+            return value => { at_exit = trace; Some(value) },
+            cancel => { at_exit = trace; None },
+        }
+    } with {
+        Boundary.start() => start,
+        Boundary.finish(value) => if value == 42 { finish } else { Some(false) },
+    };
+    (result, trace, phase, at_exit)
+}
+
+fn main() -> u8 {
+    match test(None, Some(42), Some(true)) {
+        (None, 1, 1, 0) => (),
+        _ => return 1,
+    }
+    match test(Some(false), Some(42), Some(true)) {
+        (Some(Some(0)), 1, 1, 1) => (),
+        _ => return 2,
+    }
+    match test(Some(true), None, Some(true)) {
+        (Some(None), 321, 3, 321) => (),
+        _ => return 3,
+    }
+    match test(Some(true), Some(42), None) {
+        (None, 321, 4, 0) => (),
+        _ => return 4,
+    }
+    match test(Some(true), Some(42), Some(false)) {
+        (Some(Some(0)), 321, 4, 321) => (),
+        _ => return 5,
+    }
+    match test(Some(true), Some(42), Some(true)) {
+        (Some(Some(42)), 321, 4, 321) => 0,
+        _ => 6,
+    }
+}

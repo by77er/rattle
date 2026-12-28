@@ -1,0 +1,17 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+from Rattle.scopes.crate.needs use unpolled-returns-goal
+from Rattle.scopes.contracts use wait-future-Hidden
+
+pub unpolled-returns {𝓁} : ⦃hidden : wait-future-Hidden {𝓁}⦄ → unpolled-returns-goal {𝓁}
+unpolled-returns ⦃hidden⦄ known =
+    let future = known.wait-waiting in
+    let dropped : hidden.Drop.dropped future.result =
+        grind only (known.handle-three.ensures.value, known.handle-two.ensures.value,
+                    known.handle-one.ensures.value, known.cancel.ensures.value.0) in
+    let child = future.ensures.cancels.canceled future.result
+          future.ensures.promises.can_poll dropped in
+    grind (child.lower)
