@@ -9,6 +9,8 @@ pub data Endpoint : Type 0 where
 pub data ChannelValue : Type 0 where
   single_end : Endpoint → ChannelValue
   resident_end : ℕ → Endpoint → ChannelValue
+  -- A saved closure can contain multiple independently borrowed ports.
+  resident_group : ℕ → List Endpoint → ChannelValue
   grouped_ends : List Endpoint → ChannelValue
 
 abbrev pub endpoint : ChannelValue → Endpoint
@@ -20,14 +22,20 @@ endpoint _ = unknown_end
 -- only when the address denotes the very same frame field.
 abbrev pub refresh_channel : ℕ → ChannelValue → ChannelValue
 refresh_channel f (resident_end g e) = resident_end f (cond (eqb f g) e unknown_end)
+refresh_channel f (resident_group g es) =
+  cond (eqb f g) (resident_group f es) (resident_end f unknown_end)
 refresh_channel f _ = resident_end f unknown_end
 
 abbrev pub write_channel : ChannelValue → ChannelValue → ChannelValue
+write_channel (resident_end f _) (grouped_ends es) = resident_group f es
+write_channel (resident_group f _) (grouped_ends es) = resident_group f es
+write_channel (resident_group f _) x = resident_end f (endpoint x)
 write_channel (resident_end f _) x = resident_end f (endpoint x)
 write_channel _ x = x
 
 abbrev pub read_channel : ChannelValue → ChannelValue
 read_channel (resident_end _ e) = single_end e
+read_channel (resident_group _ es) = grouped_ends es
 read_channel x = x
 
 abbrev pub end_at : List Endpoint → ℕ → Endpoint
@@ -68,6 +76,8 @@ abbrev mutual
     channels o s rest (set_channel env d (read_channel (env i)))
   channels o s (assign d (load (deref (copy i) _)) ⨾ rest) env =
     channels o s rest (set_channel env d (read_channel (env i)))
+  channels o s (assign d (load (field_of (deref (copy i) _) zero f)) ⨾ rest) env =
+    channels o s rest (set_channel env d (extract_end (read_channel (env i)) f))
   channels o s (assign d (extract (copy i) zero f) ⨾ rest) env =
     channels o s rest (set_channel env d (extract_end (env i) f))
   channels o s (assign d (construct _ zero xs) ⨾ rest) env =

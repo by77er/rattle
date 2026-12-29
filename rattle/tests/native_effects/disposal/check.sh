@@ -22,6 +22,20 @@ for base in bazel-bin/library/core/core "$out/verified/resumable/resumable"; do
     theorems+=("$base.theorem")
 done
 
+# Keep the split and handler fixed but substitute the neighboring port
+# in the nested closure. Both ports have been saved in the same frame.
+original="$out/verified/checked/Lib.antt"
+grep -Eq '^pub channel_pair_6 : paired_ends .* 0 4\)' "$original"
+sed '/^pub channel_pair_6 : paired_ends /s/ 0 4)/ 0 5)/' "$original" >"$out/wrong.antt"
+if "$compiler" verdict --threads 1 --crate-name disposal --output "$out/wrong" \
+    --antt "Lib.antt=$out/wrong.antt" "${host[@]}" "${theorems[@]}" \
+    "$out/verified/disposal/disposal.theorem" >"$out/wrong.log" 2>&1 ||
+    [[ -e "$out/wrong" ]] || ! grep -Fq 'Path Bool false true' "$out/wrong.log"; then
+    tail -c 1200 "$out/wrong.log" >&2
+    exit 1
+fi
+echo 'PASS rejected swapped outer port in nested disposal handler'
+
 prove() {
     "$compiler" theorem --threads 1 --library-crates core --crate-name "$1" \
         "${logic[@]}" "${args[@]}" --untracked --output "$out/$2.theorem" \
