@@ -1,0 +1,43 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Complete an allocator tape, allowing replacements precisely where
+-- taking the proposed raw address is impossible in the current world.
+from RattleDenotation.Program use Program
+from RattleLanguage.MemoryOp use allocate_stack, load, store, free_stack, find_static
+from RattleLanguage.Value use Value
+from RattleMachine.World use World
+from std.List use List, [], ◌∷◌
+from std.Logic use inr
+from std.Path use refl
+use TreeBudget.World as W
+use TreeBudget.Install as I
+use TreeBudget.Forced as F
+use TreeBudget.Choices as C
+
+mod _ (p : Program) (v : Value) where
+  abbrev pub compatible : (es : List I.Event) → {w end : World} →
+      W.replay p.declarations.target es w end → F.Tape → Type 0
+  compatible [] _ _ = Unit
+  compatible ((allocate_stack n k, _) ∷ rest) {w} log tape =
+      C.pick p v w n k (C.first tape) log.0 × compatible rest log.3 (C.later tape)
+  compatible ((load _ _ _, _) ∷ rest) log tape = compatible rest log.3 tape
+  compatible ((store _ _ _ _, _) ∷ rest) log tape = compatible rest log.3 tape
+  compatible ((free_stack _ _, _) ∷ rest) log tape = compatible rest log.3 tape
+  compatible ((find_static _, _) ∷ rest) log tape = compatible rest log.3 tape
+  compatible _ _ _ = ⊥
+
+  pub replay : (es : List I.Event) → {w end : World} →
+      (log : W.replay p.declarations.target es w end) → (tape : F.Tape) →
+      compatible es log tape → F.script p v es w end tape
+  replay [] log _ _ = log
+  replay ((allocate_stack n k, _) ∷ rest) {w} log tape ok =
+      (log.0, log.1, C.later tape, log.2, refl, C.select p v w n k tape log.0 ok.0,
+        replay rest log.3 (C.later tape) ok.1)
+  replay ((load _ _ _, _) ∷ rest) log tape ok =
+      (tt, log.1, tape, log.2, refl, (λ _ _ eq. inr (refl, eq)), replay rest log.3 tape ok)
+  replay ((store _ _ _ _, _) ∷ rest) log tape ok =
+      (tt, log.1, tape, log.2, refl, (λ _ _ eq. inr (refl, eq)), replay rest log.3 tape ok)
+  replay ((free_stack _ _, _) ∷ rest) log tape ok =
+      (tt, log.1, tape, log.2, refl, (λ _ _ eq. inr (refl, eq)), replay rest log.3 tape ok)
+  replay ((find_static _, _) ∷ rest) log tape ok =
+      (tt, log.1, tape, log.2, refl, (λ _ _ eq. inr (refl, eq)), replay rest log.3 tape ok)
+  replay _ _ _ bad = absurd bad

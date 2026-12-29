@@ -1,0 +1,26 @@
+Arithmetic client. Checked native verdict with unchanged executable. Separate linked kernel replay deferred.
+See ArithmeticTape.md for reproduction commands. Positive verdict and controls checked in stages.
+3ab013a1be35b2fa8582c42d04eee6db2e26fe21daa82e59f7183730b5ed65ad  arithmetic.rt
+d3452f0a02810097692e94fdb9018cca3f232ba147d7d2727eb9da4123155115  arithmetic_link.py
+6752eabdd177a27b3bb660f60d7924d5a783d3c90b81938a5d274a5c7636e16d  ArithmeticTape.antt.in
+b8d53c92d10cd0f52c7bbec011f482433815846ea327bd2dabe922fc2234060b  ByteSlot.antt
+89b3767f6e2bddd4c503767277eaee0faeba545075cccc9f02990e6ce9f0f484  Flexible.antt
+0b4cb8a748571d471960e58d17e17825c94125ae9efe0daed146f115550e8901  Rebase.antt
+3876461b3951c777261552a9a557fb4b04e158e1c45b45dc46322ac86bbb0ac9  direct_link.py
+f1176571d582b171520345d4953660b8ad56ccb8a55d8ae00f3695d10d127b4d  DirectThread.antt.in
+ffa817876ae895dee5f6f7c703f6a3622d4a9660aedd020149d8f4e92c298d66  RecordedService.antt.in
+7dc6c5ac38c66ef2ab1375c87dc6c7b1833734944ae881728f1d9ea022078783  build/effects
+8343b863e6921b769ffb8e55b28d1781e3d9e32ea1d35ccee7b7a51f8a6a5573  app/app.theorem
+1d206fba60191cf0f648ed035de1bdb88a928c9217546a88385f174606dbbcd0  checked/app
+1d206fba60191cf0f648ed035de1bdb88a928c9217546a88385f174606dbbcd0  checked
+c119b22df3d821d4db03fa76b932a8cb62e782c067db598474e6c62cd7966658  checked.cache/TreeBudget.Coverage.oantt
+97f8599583adcd024d8e2c99dad43486532a64741b41f6e2dbb16da125cd256a  src/Coverage.antt
+PASS direct arithmetic linked schedule, unchanged executable
+PASS rejected null, static overlap, both live overlaps, wrong address, undercharge and omitted replies
+error: computed as far as they go, the two types are `Path Bool false true` (expected) and `Path Bool false false` (found): expected type `ltb 0 0 ≡ true`, but this has type `ltb 0 0 ≡ ltb 0 0`
+error: expected type `false ≡ true`, but this has type `false ≡ false`
+error: expected type `false ≡ true`, but this has type `false ≡ false`
+error: expected type `false ≡ true`, but this has type `false ≡ false`
+error: computed as far as they go, the two types differ only where one has `3` (expected) and the other has `2` (found), in 4 places
+error: as printed, the two types differ only where one has `7` (expected), right after `Meter.charge cost (F.visible (log_at 1 2 2)) ≡`, and the other has `Meter.charge cost (F.visible (log_at 1 2 2))`
+error: as printed, the two types differ only where one has `expected_reads` (expected), right after `Protocol.scan ReadEvent entering (λ x x'. []) [] (F.visible (log_at 1 2 2)) ≡`

@@ -1,0 +1,71 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- A one-byte allocation can use the first byte of a free pointer slot.
+-- Test the raw choice in the actual memory before choosing that fallback.
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌
+from RattleLanguage.Bytes use overlap, range
+from RattleLanguage.Options use all
+from RattleLanguage.Target use Target, bits64
+from RattleMemory.Memory use Block, Memory, is_clear_of, has_address
+from RattleMemory.Proofs.Memory use is_clear
+from RattleMachine.World use World
+from native.Bool use ltb
+from std.Bool use Bool, true, false, ◌&&◌, and-eq-true_iff
+from std.List use [], ◌∷◌
+from std.Path use ◌≡◌, refl, ap, sym, ◌∙◌
+from RattleLanguage.Bytes use Bytes, from_offset, overwrite, in_range
+from RattleLanguage.Proofs.Bytes use overwrite_inside, overwrite_outside
+use TreeBudget.Install as I
+use TreeBudget.Space as A
+
+one : (a : ℕ) (b : Block) → is_clear_of (range a 8) b ≡ true →
+    is_clear_of (range a 1) b ≡ true
+one a b h =
+    let free = is_clear (range a 8) b (a + 0) h (grind) in
+    test (b.live && overlap b.addresses (range a 1)) refl free
+  where
+    test : (touches : Bool) → b.live && overlap b.addresses (range a 1) ≡ touches →
+        has_address b (a + 0) ≡ false → is_clear_of (range a 1) b ≡ true
+    test false apart _ = rw (apart) refl
+    test true touch free = rw (touch, free) refl
+
+narrow : (a : ℕ) (bs : Memory) → all (is_clear_of (range a 8)) bs ≡ true →
+    all (is_clear_of (range a 1)) bs ≡ true
+narrow _ [] _ = refl
+narrow a (b ∷ rest) h =
+    let pair = (and-eq-true_iff (is_clear_of (range a 8) b) (all (is_clear_of (range a 8)) rest)).0 h in
+    rw (one a b pair.0, narrow a rest pair.1) refl
+
+pub choose : (t : Target) (wide : t.pointer_size ≡ bits64) (w : World) (x : ℕ) →
+    A.small w.memory → ltb (A.width w.memory) 1024 ≡ true →
+    A.result t wide w 1 1 x
+choose t wide w x short few =
+    let spot = A.room w.memory short 1 in
+    A.choose t wide w 1 1 x (8 * spot.0) record {
+      positive = grind_qf only spot.1; aligned = grind;
+      small = rw (wide) (grind_qf only (few, spot.2));
+      free = narrow (8 * spot.0) w.memory spot.3
+    }
+
+pub full : (a : ℕ) → overlap (range a 1) (range a 1) ≡ true
+full a = grind
+
+abbrev pub pack : Bytes → Bytes
+pack b = overwrite (range 0 1) b I.padding
+
+pub loaded : (a : ℕ) (b : Bytes) →
+    pack (from_offset a (overwrite (range a 1) b I.padding)) ≡ pack b
+loaded a b = λ j i. at i (ltb i 1) refl j
+  where
+    raw : Bytes
+    raw = from_offset a (overwrite (range a 1) b I.padding)
+    at : (i : ℕ) (small : Bool) → ltb i 1 ≡ small → pack raw i ≡ pack b i
+    at i true h =
+        let zero : 0 + i ≡ i = grind in
+        ap (pack raw) (sym zero) ∙ overwrite_inside (range 0 1) raw I.padding i (grind)
+          ∙ overwrite_inside (range a 1) b I.padding i (grind)
+          ∙ sym (overwrite_inside (range 0 1) b I.padding i (grind))
+          ∙ ap (pack b) zero
+    at i false h =
+        let outside : in_range (range 0 1) i ≡ false = grind in
+        overwrite_outside (range 0 1) raw I.padding i outside
+          ∙ sym (overwrite_outside (range 0 1) b I.padding i outside)
