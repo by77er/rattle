@@ -116,15 +116,15 @@ def write(root):
     return names
 
 
-def kernels(root, names):
+def kernels(root, names, claims=('verified',)):
     checker = os.environ.get('ANTT_CORE', ROOT / 'build/cargo/release/antt-core')
-    selected = [word for name in names for word in ('--show', f'TreeBudget.{name}.verified')]
+    selected = [word for name in names for claim in claims for word in ('--show', f'TreeBudget.{name}.{claim}')]
     result = subprocess.run([checker, '--kernel', 'both', '--hashes', '--allow-native-ext',
                              'nat,char,string', *selected, root / 'cache'], check=True,
                             capture_output=True, text=True)
     lines = result.stdout.splitlines()
     need({'kernel: new', 'kernel: proved', 'passed'} <= set(lines)
-         and sum(s.endswith('axioms: none') for s in lines) == len(names)
+         and sum(s.endswith('axioms: none') for s in lines) == len(names) * len(claims)
          and not re.search('not checked: [1-9]', result.stdout), 'incomplete kernel pass')
     for line in lines:
         if line.startswith(('kernel:', 'checked:', '-- content hash of the statement of ',

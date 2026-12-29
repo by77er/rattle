@@ -1,17 +1,37 @@
-PASS original and emitted files, typed sites, receivers and arm results: Handled, Shadow, Counted, Triple, Six
+PASS original and emitted files, typed sites, receivers, arm results and projected histories: Handled, Shadow, Counted, Triple, Six
 kernel: new
 kernel: proved
-checked: 6852 items
+checked: 7114 items
 -- content hash of the statement of "TreeBudget.Handled.verified": 9fa4550903565f6d11f937b332b6db07169eb7d84434c45db1a3b92ae79bbc19; 0 level parameters
 -- it rests on 310 other items; items that took an answer from native code: 192; axioms: none
+-- content hash of the statement of "TreeBudget.Handled.certificate": e3cce7df9a5fd524e3d084628c52be4ce56e404dbab12f8d8ff00272b5602a2e; 0 level parameters
+-- it rests on 327 other items; items that took an answer from native code: 204; axioms: none
+-- content hash of the statement of "TreeBudget.Handled.history": 720b08fc437d02010c3744fd0d9e124d194de920ed3e856ebe2dd4e1f4a3701b; 0 level parameters
+-- it rests on 497 other items; items that took an answer from native code: 242; axioms: none
 -- content hash of the statement of "TreeBudget.Shadow.verified": 4222a1adc8ef8ab25981cb5d3de1f8dd34ee1d7489ada65133abad0946e940db; 0 level parameters
 -- it rests on 314 other items; items that took an answer from native code: 196; axioms: none
+-- content hash of the statement of "TreeBudget.Shadow.certificate": 856a5ae7b84416772472e3af50a60628d4b895050b267eea3a5a50d2d979c029; 0 level parameters
+-- it rests on 331 other items; items that took an answer from native code: 208; axioms: none
+-- content hash of the statement of "TreeBudget.Shadow.history": 87884e41f359e9a0d7688b0ceedcf10f32572da0fe3a718659a69e8f388c5da6; 0 level parameters
+-- it rests on 501 other items; items that took an answer from native code: 246; axioms: none
 -- content hash of the statement of "TreeBudget.Counted.verified": 1af4be7fa195e102c52777bdaa48f0259cff589e9feede9c195bc5688eb3577c; 0 level parameters
 -- it rests on 311 other items; items that took an answer from native code: 193; axioms: none
+-- content hash of the statement of "TreeBudget.Counted.certificate": bf2ff84b0613fdf88bd507294a50b5b9858672d1d58cfaaa2b25943ca01742b6; 0 level parameters
+-- it rests on 328 other items; items that took an answer from native code: 205; axioms: none
+-- content hash of the statement of "TreeBudget.Counted.history": 22240c2456277899ec4b2df8e341ecf86884448b16cfe447bf95e48dfff43adb; 0 level parameters
+-- it rests on 498 other items; items that took an answer from native code: 243; axioms: none
 -- content hash of the statement of "TreeBudget.Triple.verified": 29cb086cf1e22d941374f1284cac0815667af2550156ff06b28b175bf61bed30; 0 level parameters
 -- it rests on 318 other items; items that took an answer from native code: 200; axioms: none
+-- content hash of the statement of "TreeBudget.Triple.certificate": b0a8eec21601e8aaf89c6d15901bad62ef35cdb200176b17b32e1857afc64a49; 0 level parameters
+-- it rests on 335 other items; items that took an answer from native code: 212; axioms: none
+-- content hash of the statement of "TreeBudget.Triple.history": 8f0774dffe82b95d83901e99cdc85211da23a7051d2fdf18071882c39fa9e9b4; 0 level parameters
+-- it rests on 505 other items; items that took an answer from native code: 250; axioms: none
 -- content hash of the statement of "TreeBudget.Six.verified": 49477c7c50a80f71ee37c373dd919454c5587b0937fa5d5b0e4d6a9ad1305fab; 0 level parameters
 -- it rests on 330 other items; items that took an answer from native code: 212; axioms: none
+-- content hash of the statement of "TreeBudget.Six.certificate": 8bc463a1d8a92957825ded45cdecfa3899cad5e8f0df68c70f2c38f383415b3f; 0 level parameters
+-- it rests on 347 other items; items that took an answer from native code: 224; axioms: none
+-- content hash of the statement of "TreeBudget.Six.history": 96b7e170458e999a0cd2e827206c093d8465f8269f3282f8139088edd69533b3; 0 level parameters
+-- it rests on 517 other items; items that took an answer from native code: 262; axioms: none
 passed
 PASS retained receiver path, rejected stale reply
 PASS retained receiver path, rejected wrong constructor
@@ -25,3 +45,4 @@ PASS retained receiver path, rejected helper borrow
 PASS retained receiver path, rejected charged write
 PASS retained receiver path, rejected counter argument
 PASS retained receiver path, rejected same reply, other owner
+PASS projected history rejects stale hidden reply with unchanged outer byte

@@ -31,13 +31,28 @@ three additional properties.
   The nominal method path and both closure parameter ranges must match
   the owner of the arm.
 
+[TypedHistory](TypedHistory.antt) also recovers the nested replies
+from the typed client alone. It follows the local writes that install the
+arm and wrapper, resolves their methods using the destination types, and
+reads the returned constructor. The wrapper must invoke its child before
+calling the parser. Source ranges, names, nesting depth and reply values
+are absent from the inputs to this projection.
+
+The certificate checks both the site proof and equality of this decoded
+tree with the syntax of the original program. The `agrees` lemma relates
+the predicted reply sequence, request count, result and exit status to
+the continuation semantics for any certified pair. This is a static
+prediction for a successful read at each scope.
+
 The [independent replay](typed-sites.txt) covers uncharged depths 1, 2,
 3 and 6, plus the charged depth 1. The six layers include replies of
 different widths and three copies of `Some(41)`. Both kernels checked
-6,852 items. All five selected statements reported no axiom dependencies.
+7,114 items. All 15 selected statements reported no axiom dependencies.
 Twelve controls retain the original receiver proof and fail the stronger
 one. They include a changed reply, moving the charge site by one byte
-and moving one identical arm's locations onto another arm.
+and moving one identical arm's locations onto another arm. A separate
+control checks the projection on its own. Changing the innermost byte
+while keeping the outer byte fixed invalidates the predicted history.
 
 The recursive check handles the closed reader grammar, with a single
 scope in the charged variant. These are static checks over a typed

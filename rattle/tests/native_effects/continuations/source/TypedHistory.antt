@@ -1,0 +1,104 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Recover a static read schedule without consulting source offsets,
+-- generated names, handler depth or the values in StackSource.Pair.
+from Prim.Native.Nat use ℕ, zero, suc
+from Prim.Native.String use String
+from native.Bool use eqb
+from native.List use get_elem?, length
+from std.Bool use false, true, cond, ◌&&◌
+from std.List use List, [], ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌, refl, ap
+from TreeBudget.Spans use Units, parser
+use TreeBudget.body.specs.Syntax as S
+use TreeBudget.body.specs.Types as T
+use TreeBudget.StackSource as X
+use TreeBudget.Receivers as R
+use TreeBudget.TypedSites as Sites
+use TreeBudget.SourceRun as Run
+
+-- Consecutive writes install an arm, an adapter and a wrapper. Look up
+-- the method on the actual destination type. A duplicate implementation
+-- cannot resolve a site even if both bodies return the same byte.
+abbrev unique : Units → ℕ → Option S.Function → Option S.Function
+unique [] _ hit = hit
+unique ((id, f) ∷ rest) key hit =
+    cond (eqb id key)
+        (elim hit [ none ↦ unique rest key (some f) | some _ ↦ none ])
+        (unique rest key hit)
+
+abbrev method : Units → S.Function → ℕ → T.Access → Option S.Function
+method fs owner dst access =
+    elim (get_elem? owner.variables dst) [ none ↦ none | some local ↦
+    elim (T.term_at owner.table local.ty) [ some (T.named id _) ↦
+        elim access [ T.shared ↦ unique fs (R.method id false) none
+                    | T.unique ↦ unique fs (R.method id true) none
+                    | _ ↦ none ] | _ ↦ none ] ]
+
+pub data Step : Type 0 where
+    install : ℕ → Step
+    enter : Step
+    helper : ℕ → Step
+    other : Step
+
+abbrev order : List S.Statement → List Step
+order [] = []
+order (S.write (S.variable x) (S.move _) ∷ rest) = install x ∷ order rest
+order (S.call _ (S.method _ _ _ _) _ ∷ rest) = enter ∷ order rest
+order (S.call _ (S.function f _) _ ∷ rest) = helper f ∷ order rest
+order (S.call _ _ _ ∷ rest) = other ∷ order rest
+order (S.write _ _ ∷ rest) = other ∷ order rest
+order (_ ∷ rest) = order rest
+
+abbrev result : S.Body → Option ℕ
+result (S.seq _ (S.scope (x ∷ [])
+    (S.seq _ (S.assign y (S.construct (suc zero) (S.constant _ n ∷ [])))
+    (S.seq _ (S.return (S.move z)) S.skip))) S.skip) =
+    cond (eqb x y && eqb y z) (some n) none
+result _ = none
+
+-- The next installation (when present) precedes the inherited parser
+-- call. Fuel comes from the quotation, not from an asserted tree size.
+abbrev child : Units → ℕ → ℕ → S.Function → List Step → Option X.Scopes
+child _ _ n _ (helper id ∷ []) = cond (eqb id parser) (some (X.one n)) none
+child fs (suc k) n owner (install a ∷ install _ ∷ install w ∷ enter ∷ helper id ∷ []) =
+    cond (eqb id parser)
+      (elim (method fs owner a T.shared) [ none ↦ none | some f ↦
+       elim (method fs owner w T.unique) [ none ↦ none | some wrapper ↦
+       elim (result f.body) [ none ↦ none | some v ↦
+       elim (child fs k v wrapper (order (S.statements wrapper.body))) [
+          none ↦ none | some h ↦ some (X.around n h) ] ] ] ]) none
+child _ _ _ _ _ = none
+
+abbrev root : Units → S.Function → List Step → Option X.Scopes
+root fs owner (install a ∷ install _ ∷ install w ∷ enter ∷ []) =
+    elim (method fs owner a T.shared) [ none ↦ none | some f ↦
+    elim (method fs owner w T.unique) [ none ↦ none | some wrapper ↦
+    elim (result f.body) [ none ↦ none | some v ↦
+    child fs (length fs) v wrapper (order (S.statements wrapper.body)) ] ] ]
+root _ _ _ = none
+
+abbrev pub decode : Units → Option X.Scopes
+decode [] = none
+decode ((_, f) ∷ fs) = root fs f (order (S.statements f.body))
+
+abbrev expected : {a b x y : String} {p q : X.Unit} → X.Pair a b x y p q → X.Scopes
+expected (X.derived _ h _) = h
+
+abbrev outcome : X.Scopes → Run.Outcome
+outcome h = record { returned = Run.result h; trace = Run.history h [];
+                     quantity = Run.requests h; exit = Run.status (Run.result h) }
+
+abbrev pub predict : Units → Option Run.Outcome
+predict app = elim (decode app) [ none ↦ none | some h ↦ some (outcome h) ]
+
+mod _ {a b x y : String} {p q : X.Unit} (pair : X.Pair a b x y p q) (input app : Units) where
+  abbrev pub certificate : Type 0
+  certificate = Sites.verified pair input app × decode app ≡ some (expected pair)
+
+  pub agrees : certificate → predict app ≡ some (Run.source pair)
+  agrees checked = rw (checked.1) (ap some (equal pair))
+    where
+      equal : {s t u v : String} {i j : X.Unit} (w : X.Pair s t u v i j) →
+          outcome (expected w) ≡ Run.source w
+      equal (X.derived c h ok) = rw (Run.count h, Run.execute h) refl
