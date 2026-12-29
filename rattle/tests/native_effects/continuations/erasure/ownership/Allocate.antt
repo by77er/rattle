@@ -1,0 +1,66 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Allocate the complete pinned frame. The machine supplies the new
+-- block ID, checks the address choice and logs a write to that block.
+from Prim.Native.Nat use ℕ, ◌+◌, ◌%◌, ◌<◌
+from RattleLanguage.Bytes use Range, range, end_of
+from RattleLanguage.Value use Pointer, uninit
+from RattleLanguage.Target use Target, address_space
+from RattleLanguage.MemoryOp use allocate_stack
+from RattleLanguage.Options use all
+from RattleMemory.Memory use Block, Memory, block_id, pointer_into, stack, is_clear_of, new_block
+from RattleMemory.Result use done
+from RattleMachine.History use Access, View, sees_conflicts
+from RattleMachine.World use World, perform_plain
+use Rattle.FrameWorld as W
+from native.Bool use eqb, ltb
+from native.List use get_elem?, length
+from std.Bool use Bool, true, false
+from std.List use List, [], ◌∷◌, ◌++◌
+from std.Option use some
+from std.Path use refl, ◌≡◌
+
+abbrev pub prior : ℕ → List Access → Type 0
+prior block [] = Unit
+prior block (a ∷ rest) = a.location.block < block × prior block rest
+
+pub fresh : (block : ℕ) (xs : List Access) (v : View) (n : ℕ) (r : Range) (write : Bool)
+    → prior block xs → sees_conflicts v (W.event block r write) n xs ≡ true
+fresh block [] v n r write _ = refl
+fresh block (a ∷ rest) v n r write h =
+    let apart : eqb a.location.block block ≡ false = grind_qf only h.0 in
+    rw (apart) (fresh block rest v (n + 1) r write h.1)
+
+append : (mem : Memory) (b : Block) → get_elem? (mem ++ [ b ]) (length mem) ≡ some b
+append [] b = refl
+append (_ ∷ rest) b = append rest b
+
+mod _ (target : Target) (me addr size align : ℕ) (before : World) where
+  abbrev region : Range
+  region = range addr size
+
+  abbrev block : ℕ
+  block = length before.memory
+
+  abbrev base : Pointer
+  base = pointer_into block addr
+
+  abbrev pub space : Type 0
+  space = 0 < addr × addr % align ≡ 0 × end_of region < address_space target ×
+          all (is_clear_of region) before.memory ≡ true × prior block before.history.accesses
+
+  pub allocate : space → (after : World) ×
+      (perform_plain target me (allocate_stack size align) addr before ≡ done (base, after)
+       × block_id base ≡ some block × base.address % align ≡ 0
+       × W.Owns me block region after W.empty × after.trace ≡ before.trace)
+  allocate h =
+      let free : W.safe me block region before.history =
+          λ r write _. fresh block before.history.accesses (before.history.views me) 0 r write h.4 in
+      let log = W.logged me block region before.history region true free (grind_qf) in
+      let item = new_block stack region (λ _. uninit) in
+      let after = record before { memory = before.memory ++ [ item ]; history = log.0 } in
+      let positive : ltb 0 addr ≡ true = grind_qf only h.0 in
+      let aligned : eqb (addr % align) 0 ≡ true = grind_qf only h.1 in
+      let within : ltb (end_of region) (address_space target) ≡ true = grind_qf only h.2 in
+      (after, (rw (positive, aligned, within, h.3, log.1.0) refl, refl, h.1,
+               W.start me block region after item (append before.memory item)
+                 refl refl (grind_qf) refl log.1.1, refl))

@@ -1,0 +1,111 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- In partial.rt's run, one address calculation separates the exchange
+-- call from drive. Check the instructions and the actual argument lists.
+from Prim.Native.Nat use ℕ, zero, suc
+from RattleDenotation.Context use Context, concrete, has_type
+from RattleDenotation.Expressions use Locals, update, read_known
+from RattleDenotation.Operations use call
+from RattleDenotation.Denotation use run_body
+use Rattle.Call as K
+use Rattle.Restore as R
+from RattleLanguage.Types use Concrete
+from RattleLanguage.Value use Callee, Value, Pointer, ptr, bool
+use RattleLanguage.Syntax as M
+from RattleLanguage.Syntax use ◌⨾◌
+from RattleTrees.Tree use op, root
+from native.List use get_elem?
+from std.Bool use Bool, true
+from std.List use List, [], ◌∷◌
+from std.Logic use inr
+from std.Option use Option, some, none
+from std.Path use refl, ◌≡◌, ap, ◌∙◌
+
+abbrev skip : ℕ → M.Body → M.Body
+skip zero body = body
+skip (suc n) (_ ⨾ rest) = skip n rest
+skip (suc _) M.skip = M.skip
+
+abbrev cut : M.Body → M.Body
+cut (M.with_storage _ _ body ⨾ _) = skip 9 body
+cut _ = M.skip
+
+abbrev borrow : M.Place
+borrow = M.deref (M.copy 3) (M.generic 4)
+
+abbrev pub create : M.FunctionRef
+create = M.function 778220812208187969 []
+
+abbrev pub drive : M.FunctionRef
+drive = M.function 6996351594143522028 [ M.known 8, M.known 9, M.known 10 ]
+
+abbrev first : List M.Operand
+first = [ M.copy 14, M.copy 15, M.copy 0 ]
+
+abbrev second : List M.Operand
+second = [ M.copy 13, M.copy 1, M.copy 16 ]
+
+abbrev invokes : M.Body → M.Body
+invokes tail = M.call 12 drive second ⨾ tail
+
+abbrev transfer : M.Body → M.Body
+transfer tail = M.assign 16 (M.address_of borrow) ⨾ invokes tail
+
+abbrev pub exact : Option M.Function → Type 0
+exact none = ⊥
+exact (some f) =
+    let chain = cut f.body in
+    chain ≡ M.call 13 create first ⨾ transfer (skip 3 chain) ×
+    get_elem? (M.local_types f) 13 ≡ some (M.generic 8) ×
+    get_elem? (M.local_types f) 16 ≡ some M.non_null ×
+    get_elem? (M.local_types f) 12 ≡ some (M.generic 7)
+
+abbrev exchange : Callee
+exchange = record { id = 778220812208187969; generic_args = [] }
+
+abbrev driver : Concrete → Concrete → Concrete → Callee
+driver frame future discard = record { id = 6996351594143522028; generic_args = [ frame, future, discard ] }
+
+abbrev pub linked : Option M.Function → Type 0
+linked none = ⊥
+linked (some f) =
+    let chain = cut f.body in
+    let tail = skip 3 chain in
+    let types = M.local_types f in
+    exact (some f) ×
+    ((ctx : Context) (env : Locals) (pair polls value : Value) (log : Pointer) (choice : Bool)
+       (frame future discard cell result : Concrete)
+       → let set = update env 13 value in
+         let pass = update set 16 (ptr log) in
+         let k = K.reply ctx types env 13 (transfer tail) in
+         env 14 ≡ some pair → env 15 ≡ some (ptr log) → env 0 ≡ some (bool choice)
+         → env 1 ≡ some polls → env 3 ≡ some (ptr log)
+         → concrete ctx (M.generic 4) ≡ some cell → concrete ctx (M.generic 7) ≡ some result
+         → concrete ctx (M.generic 8) ≡ some frame
+         → read_known ctx env (M.known 9) ≡ some future
+         → read_known ctx env (M.known 10) ≡ some discard
+         → has_type ctx value (M.generic 8) ≡ true → has_type ctx (ptr log) M.non_null ≡ true
+         → root (run_body ctx types chain env)
+             ≡ op (inr (call exchange [ pair, ptr log, bool choice ] frame)) k ×
+           root (k value) ≡ op (inr (call (driver frame future discard) [ value, polls, ptr log ] result))
+                                      (K.reply ctx types pass 12 tail))
+
+pub handoff : (model : Option M.Function) → exact model → linked model
+handoff none impossible = absurd impossible
+handoff (some f) h =
+    let types = M.local_types f in
+    let chain = cut f.body in
+    let tail = skip 3 chain in
+    (h, λ ctx env pair polls value log choice frame future discard cell result
+        pair_ok log_ok choice_ok polls_ok at known result_ok frame_ok future_ok drop_ok fits pointer.
+      let set = update env 13 value in
+      let pass = update set 16 (ptr log) in
+      let start = K.invoke ctx types env 13 create first (transfer tail) exchange [ pair, ptr log, bool choice ]
+          frame refl refl refl (rw (pair_ok, log_ok, choice_ok) refl) (rw (h.1) frame_ok) in
+      let place = K.accept ctx types env 13 (transfer tail) value (M.generic 8, (h.1, fits)) in
+      let address = R.address ctx types set 16 borrow log (invokes tail)
+          (rw (at, known) refl) (M.non_null, (h.2, pointer)) in
+      let send = K.invoke ctx types pass 12 drive second tail (driver frame future discard)
+          [ value, polls, ptr log ] result refl refl (rw (frame_ok, future_ok, drop_ok) refl)
+          (rw (polls_ok) refl) (rw (h.3) result_ok) in
+      (ap (λ body. root (run_body ctx types body env)) h.0 ∙ start,
+       ap root (place ∙ address) ∙ send))

@@ -61,18 +61,23 @@ def build(work, std):
     return reader
 
 
-def inspect(reader, source, work):
-    expected = collect(source)
+def capture(reader, source, work, stack=False):
     out = work / 'body'
     core = ROOT / 'bazel-bin/library/core/core'
-    run = subprocess.run([reader, 'mir', '--threads', '1', '--crate-name', 'app',
+    run = subprocess.run([reader, *(['--stack'] if stack else []), 'mir', '--threads', '1', '--crate-name', 'app',
                           '--library-crates', 'core', '--interface', core.with_suffix('.rti'),
                           '--codegen-interface', core.with_suffix('.rtc'), '--output', out, source],
                          check=True, stdout=subprocess.PIPE, text=True)
-    if out.read_text() != expected:
+    return out.read_text(), run.stdout
+
+
+def inspect(reader, source, work):
+    expected = collect(source)
+    result, log = capture(reader, source, work)
+    if result != expected:
         raise ValueError('instrumentation changed the typed body')
     batches = defaultdict(list)
-    for line in run.stdout.splitlines():
+    for line in log.splitlines():
         op, *fields = line.split()
         if op == 'body':
             [creator] = fields
@@ -285,6 +290,14 @@ pub {resume} : U.resumed {args}
         proof, names = physical(combined, creator, index, name, arg + 1)
         text += proof
         goals.extend(names)
+        if partial:
+            machine = f'(C.lower_coroutine lang_{creator} typed_{creator})'
+            call = f'{combined} {machine} {parked} driver'
+            text += f"""
+pub drive_{name} : Transfer.enters {call}
+drive_{name} = Transfer.launch {call} install_{name} caller
+"""
+            goals.append('drive_' + name)
     return text, goals
 
 
@@ -323,9 +336,40 @@ from std.List use List
 from std.Bool use Bool
 use Rattle.Order as O
 """, PRELUDE]
-    if histories:
-        definitions.append("use Rattle.Route as R\nuse Rattle.Guard as G\nuse Rattle.Upstream as U\nuse Rattle.Physical as F\nuse Rattle.Parked as Park\nuse Rattle.Install as Install\nfrom std.Option use Option\n")
     goals = []
+    if histories:
+        definitions.append("""use Rattle.Route as R
+use Rattle.Guard as G
+use Rattle.Upstream as U
+use Rattle.Physical as F
+use Rattle.Parked as Park
+use Rattle.Install as Install
+use Rattle.Transfer as Transfer
+use Rattle.Handoff as Handoff
+use Rattle.Caller as Caller
+use Rattle.body.specs.Lowering as L
+from std.Option use Option
+""")
+        ordinary, _ = capture(reader, HERE / 'partial.rt', work, stack=True)
+        key = '6996351594143522028'
+        run = '17206952677255285355'
+        groups = list(bodies(ordinary, header='stack'))
+        for name in (key, run):
+            [body] = [g for g in groups if g['stack'][0][0] == name]
+            definitions.append(quote(body))
+        definitions.append(f"""
+abbrev driver : Option M.Function
+driver = L.lower_function lang_{key} typed_{key}
+pub caller : Caller.shape driver
+caller = (refl, refl, refl)
+abbrev outer : Option M.Function
+outer = L.lower_function lang_{run} typed_{run}
+pub chain : Handoff.exact outer
+chain = (refl, refl, refl, refl)
+pub handoff : Handoff.linked outer
+handoff = Handoff.handoff outer chain
+""")
+        goals.extend(('caller', 'chain', 'handoff'))
     controls = []
     for source in [HERE / 'partial.rt', HERE.parents[2] / 'correspondence/layout.rt']:
         count = 0
@@ -459,7 +503,7 @@ def check(work, reader, kernels, histories=False):
                 include(poll, module)
             include(poll, 'WorldCycle', 'Physical')
             for module in ('Flags', 'History', 'Route', 'Guard', 'Upstream', 'Physical', 'Parked',
-                           'Slice', 'Install'):
+                           'Slice', 'Install', 'Allocate', 'Caller', 'Transfer', 'Handoff'):
                 include(HERE, module)
         lib.write('pub mod Planned\n')
     proof = src / 'Planned.antt'
@@ -486,6 +530,9 @@ def check(work, reader, kernels, histories=False):
                            'Rattle.Geometry.valid', 'Rattle.Slice.project_frame', 'Rattle.Slice.place',
                            'Rattle.Slice.read', 'Rattle.Install.fetch', 'Rattle.Install.ready',
                            'Rattle.Install.initialize', 'Rattle.Install.launch'))
+            wanted.extend(('Rattle.Allocate.fresh', 'Rattle.Allocate.allocate', 'Rattle.Caller.pointer',
+                           'Rattle.Caller.request', 'Rattle.Caller.transfer', 'Rattle.Transfer.launch',
+                           'Rattle.Handoff.handoff'))
         output = subprocess.check_output([core, '--kernel', 'both', '--hashes',
                     '--allow-native-ext', 'nat,char,string',
                     *(arg for key in wanted for arg in ('--show', key)), cache], text=True)
@@ -503,6 +550,12 @@ def check(work, reader, kernels, histories=False):
         first, second, guard = [name for name, _ in controls]
         upstream_mutations(proof, cmd, env, first, second, guard)
         guard_mutations(src, cmd, env)
+        mutations(src / 'Caller.antt', cmd, env, [
+            ('allocate_stack layout.size layout.align))) allocated',
+             'allocate_stack 0 layout.align))) allocated', 'request'),
+            ('store p layout.size layout.align bytes))) (λ _. tail p)',
+             'store p 0 layout.align bytes))) (λ _. tail p)', 'transfer'),
+        ])
         mutations(src / 'Install.antt', cmd, env, [
             ('store base layout.size layout.align bytes', 'store base 0 layout.align bytes', 'launch'),
             ('next (C.local_of lang c arg) ≡ some (bool choice)',
@@ -512,7 +565,12 @@ def check(work, reader, kernels, histories=False):
             ('next bit ≡ some (bool b) ×', 'next bit ≡ some (bool true) ×', 'cycle'),
             ('Run.run target me reads later', 'Run.run target me 0 later', 'cycle'),
         ])
+        # The generated coroutine also writes argument zero to slot
+        # three. Change just the ordinary driver's source instruction.
+        first_store = next(line for line in text.splitlines() if 'S.write (S.variable 3) (S.move 0)' in line)
         mutations(proof, cmd, env, [
+            (first_store, first_store.replace('S.move 0', 'S.move 1'), 'caller'),
+            ('S.move 13) ∷ (S.copy 1) ∷ (S.move 16)', 'S.move 14) ∷ (S.copy 1) ∷ (S.move 16)', 'chain'),
             (f'park_{first} = R.park 1 typed_{first.split("_")[0]} [ true ]',
              f'park_{first} = R.park 1 typed_{first.split("_")[0]} [ false ]', 'history_' + first),
             (f'park_{second} = R.park 2', f'park_{second} = R.park 1', 'history_' + second),

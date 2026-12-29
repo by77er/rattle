@@ -1,0 +1,176 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- The drive function takes the future as argument zero. It places that
+-- value in its local stack slot before entering the poll loop.
+from Prim.Native.Nat use ℕ
+from RattleDenotation.Context use Context, concrete, has_type, have_types
+from RattleDenotation.Denotation use run_function, run_statement, run_body, run_action,
+    normally, Flow, choose_nans, or_fault, returned_value, and_then, write
+from RattleDenotation.Expressions use Locals, read, begin_storage, end_storage, update, store_action
+from RattleDenotation.Operations use Op, Call, on_memory
+from RattleLanguage.Bytes use Bytes, Range, range
+from RattleLanguage.Layout use Layout, layout_of
+from RattleLanguage.MemoryOp use allocate_stack, store
+from RattleLanguage.Types use Concrete
+from RattleLanguage.Target use Target, address_space
+from RattleLanguage.Value use Pointer, ptr, unit, Value, has_nan
+use RattleLanguage.Syntax as M
+from RattleLanguage.Syntax use ◌⨾◌
+from RattleMachine.World use World, perform_plain
+from RattleMemory.Memory use pointer_into
+from RattleMemory.Result use done
+use Rattle.FrameWorld as W
+use Rattle.Slice as S
+use Rattle.Allocate as A
+from RattleTrees.Tree use Tree, Node, node, op, root, pure, ◌>>=◌, ◌⊕◌
+from RattleTrees.Proofs.Tree use pure-bind, node-bind, root-node
+from native.List use get_elem?, length
+from native.Bool use ltb, leb
+from std.Bool use true, false, ◌&&◌
+from std.Logic use inl
+from std.List use List
+from std.Option use Option, none, some
+from std.Path use refl, ◌≡◌, ap, ◌∙◌
+
+abbrev Trace : Type 0 → Type 0
+Trace X = Tree (Op ⊕ Call) X
+
+abbrev Head : Type 0 → Type 0
+Head X = Node (Op ⊕ Call) X (Trace X)
+
+abbrev pub ty : M.Ty
+ty = M.generic 0
+
+abbrev place : M.Place
+place = M.deref (M.copy 3) ty
+
+abbrev inside : M.Body → M.Body
+inside rest = M.store place (M.copy 0) ⨾ rest
+
+abbrev pub rest : M.Body → M.Body
+rest (M.with_storage _ _ (_ ⨾ tail) ⨾ _) = tail
+rest _ = M.skip
+
+abbrev pub shape : Option M.Function → Type 0
+shape none = ⊥
+shape (some drive) =
+    drive.body ≡ M.with_storage 3 ty (inside (rest drive.body)) ⨾ M.skip ×
+    get_elem? (M.local_types drive) 3 ≡ some M.non_null ×
+    get_elem? drive.parameters 0 ≡ some ty
+
+mod _ (drive : M.Function) (ctx : Context) (args : List Value) where
+  abbrev types : List M.Ty
+  types = M.local_types drive
+
+  abbrev env : Locals
+  env = get_elem? args
+
+  abbrev body : M.Body
+  body = rest drive.body
+
+  abbrev finish : Flow → Trace Value
+  finish flow = or_fault (returned_value ctx drive.result flow)
+
+  abbrev exit : Value → Flow → Trace Flow
+  exit pointer flow = run_action (end_storage ctx ty pointer) >>= λ _. pure flow
+
+  abbrev pub tail : Pointer → Trace Value
+  tail p =
+      let inner = update env 3 (ptr p) in
+      ((run_body ctx types body inner >>= exit (ptr p)) >>= and_then (run_body ctx types M.skip)) >>= finish
+
+  abbrev enter : Value → Trace Flow
+  enter pointer =
+      or_fault (write ctx types env 3 pointer) >>= λ inner.
+          run_body ctx types (inside body) inner >>= exit pointer
+
+  abbrev pub allocated : Pointer → Trace Value
+  allocated p = (enter (ptr p) >>= and_then (run_body ctx types M.skip)) >>= finish
+
+  pub request : (own : Concrete) (layout : Layout)
+      → shape (some drive) → have_types ctx args drive.parameters ≡ true
+      → concrete ctx ty ≡ some own → layout_of ctx.declarations own ≡ some layout
+      → root (run_function ctx drive args)
+          ≡ op (inl (on_memory (allocate_stack layout.size layout.align))) allocated
+  request own layout exact typed known sized =
+      let req = on_memory (allocate_stack layout.size layout.align) in
+      let first : Head Value = op (inl req) (λ p. pure (ptr p)) in
+      let second : Head Flow = op (inl req) (λ p. pure (ptr p) >>= enter) in
+      let more = and_then (run_body ctx types M.skip) in
+      let third : Head Flow = op (inl req) (λ p. (pure (ptr p) >>= enter) >>= more) in
+      let fourth : Head Value = op (inl req) (λ p. ((pure (ptr p) >>= enter) >>= more) >>= finish) in
+      let start : run_action (begin_storage ctx ty) ≡ node first = rw (known, sized) refl in
+      let statement : run_statement ctx types (M.with_storage 3 ty (inside body)) env ≡ node second =
+          rw (start) (node-bind first enter) in
+      let called : run_body ctx types drive.body env ≡ node third =
+          ap (λ code. run_body ctx types code env) exact.0 ∙ rw (statement) (node-bind second more) in
+      let full : run_function ctx drive args ≡ node fourth =
+          rw (typed) (pure-bind env (λ e. run_body ctx types drive.body e >>= finish)
+                       ∙ rw (called) (node-bind third finish)) in
+      ap root full ∙ root-node fourth ∙ ap (λ k. op (inl req) k)
+          (λ i p. ((pure-bind (ptr p) enter i >>= more) >>= finish))
+
+  -- Invocation carries a stable, non-NaN aggregate (no float choices).
+  pub transfer : (own : Concrete) (layout : Layout) (value : Value) (bytes : Bytes) (p : Pointer)
+      → shape (some drive) → concrete ctx ty ≡ some own
+      → layout_of ctx.declarations own ≡ some layout → layout.encode 0 value ≡ some bytes
+      → env 0 ≡ some value → has_nan value ≡ false → has_type ctx (ptr p) M.non_null ≡ true
+      → root (allocated p)
+          ≡ op (inl (on_memory (store p layout.size layout.align bytes))) (λ _. tail p)
+  transfer own layout value bytes p exact known sized enc input stable fits =
+      let inner = update env 3 (ptr p) in
+      let chose : choose_nans (read ctx inner (M.copy 0)) ≡ pure 0 = rw (input, stable) refl in
+      let req = on_memory (store p layout.size layout.align bytes) in
+      let action : ℕ → Trace Value = λ k. run_action (store_action ctx inner place (M.copy 0) k) in
+      let first : Head Value = op (inl req) (λ _. pure unit) in
+      let next : Value → Trace Flow = λ _. pure (normally inner) in
+      let second : Head Flow = op (inl req) (λ _. pure unit >>= next) in
+      let more = and_then (run_body ctx types body) in
+      let third : Head Flow = op (inl req) (λ _. (pure unit >>= next) >>= more) in
+      let closed : Head Flow = op (inl req) (λ _. run_body ctx types body inner) in
+      let ready : action 0 ≡ node first = rw (known, sized, input, enc) refl in
+      let step : run_statement ctx types (M.store place (M.copy 0)) inner ≡ node second =
+          rw (chose) (pure-bind 0 (λ k. action k >>= next)
+                      ∙ ap (λ t. t >>= next) ready ∙ node-bind first next) in
+      let whole : run_body ctx types (inside body) inner ≡ node closed =
+          rw (step) (node-bind second more ∙ rw (pure-bind unit next, pure-bind (normally inner) more) refl) in
+      let leave = exit (ptr p) in
+      let fourth : Head Flow = op (inl req) (λ _. run_body ctx types body inner >>= leave) in
+      let hit : enter (ptr p) ≡ node fourth =
+          rw (exact.1, fits)
+             (pure-bind inner (λ e. run_body ctx types (inside body) e >>= leave)
+               ∙ rw (whole) (node-bind closed leave)) in
+      let after = and_then (run_body ctx types M.skip) in
+      let fifth : Head Flow = op (inl req) (λ _. (run_body ctx types body inner >>= leave) >>= after) in
+      let last : Head Value = op (inl req) (λ _. tail p) in
+      let run : allocated p ≡ node last =
+          rw (hit, node-bind fourth after) (node-bind fifth finish) in
+      ap root run ∙ root-node last
+
+mod _ (ctx : Context) (me addr : ℕ) (layout : Layout) (before : World) where
+  abbrev target : Target
+  target = ctx.declarations.target
+  abbrev id : ℕ
+  id = length before.memory
+  abbrev region : Range
+  region = range addr layout.size
+  abbrev base : Pointer
+  base = pointer_into id addr
+
+  pub pointer : A.space target me addr layout.size layout.align before
+      → has_type ctx (ptr base) M.non_null ≡ true
+  pointer free =
+      let ok : leb 1 addr && ltb addr (address_space target) ≡ true = grind_qf only (free.0, free.2) in
+      rw (ok) refl
+
+  mod _ (drive : M.Function) (args : List Value) (bytes : Bytes) where
+    abbrev pub execution : World → Type 0
+    execution stored =
+        (opened : World) ×
+        (root (run_function ctx drive args)
+              ≡ op (inl (on_memory (allocate_stack layout.size layout.align))) (allocated drive ctx args)
+         × perform_plain target me (allocate_stack layout.size layout.align) addr before ≡ done (base, opened)
+         × root (allocated drive ctx args base)
+              ≡ op (inl (on_memory (store base layout.size layout.align bytes))) (λ _. tail drive ctx args base)
+         × perform_plain target me (store base layout.size layout.align bytes) tt opened ≡ done (tt, stored)
+         × W.Owns me id region stored (S.view id base layout.size bytes)
+         × stored.trace ≡ before.trace)

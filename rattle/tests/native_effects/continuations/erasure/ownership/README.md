@@ -347,3 +347,42 @@ base requires a separate proof.
 reported for any of the 128 selected statements. The 36 rejected
 mutations include a zero-byte store and forcing the first restored
 Boolean to true.
+
+## Following the caller's stack allocation
+
+In `partial.rt`, `run` passes the value returned by `exchange` to `drive`.
+`drive` puts the future on the stack before borrowing it for the first
+poll. The same `--histories` check now quotes and lowers both ordinary
+functions. There are four cases for the two choices at the two sites
+in `exchange`. The separate `layout.rt` fixture has no such caller.
+
+`Handoff.handoff` starts at the constructor call in the lowered `run`
+body. It checks the call arguments, accepts the returned value in local
+13, evaluates the intervening borrow of the log and proves that the
+next call supplies the same value as argument zero of `drive`. It also
+checks the concrete frame type passed to the generic function.
+
+`Transfer.launch` uses the constructor result in that argument position.
+`Caller.request` and `Caller.transfer` inspect the first two requests of
+the lowered `drive` function. The machine allocates storage of the frame's
+size and alignment, then stores the aggregate through the returned
+pointer. `Allocate.allocate` derives the new block ID, live writable
+storage and access history from the machine operation. The proof keeps
+the remainder of the driver and the eventual stack free in the
+continuation. If the same block is presented for the first poll, the
+case follows `Install.launch` through the tag and parameter reads.
+
+The allocation requires a legal address choice and a prior history
+that names only existing block IDs. There is no guarantee that address
+space will always be available. The call-site proof assumes the locals
+at that site and matching types and witnesses. Placement uses a frame
+without NaN choices and the same parameter layout conditions as above.
+These checks leave the earlier setup in `run`, linked callee lookup,
+and execution of the intervening driver loop up to the poll outside
+the proof. The block still has to remain unchanged and safe to access
+during that interval.
+
+[Both kernels](caller-evidence.txt) checked 13,245 items. All 142
+selected statements reported no axioms. All 40 mutations failed,
+including forwarding the wrong local, moving the wrong argument into
+the stack slot and changing either machine request to use zero bytes.

@@ -1,0 +1,126 @@
+-- SPDX-License-Identifier: Apache-2.0
+from Prim.Native.Nat use ℕ, suc
+from Rattle.body.specs.Erasure use LangItems
+from Rattle.body.specs.Syntax use Coroutine, Place
+from Rattle.body.specs.Types use Witness
+use Rattle.body.specs.Coroutines as C
+use Rattle.Allocate as A
+use Rattle.Caller as D
+use Rattle.Install as I
+use Rattle.Slice as S
+use Rattle.FrameWorld as W
+use Rattle.Replay as Run
+use Rattle.Physical as F
+use Rattle.Upstream as U
+use Rattle.Route as Q
+use Rattle.Restore as R
+from RattleDenotation.Context use Context, concrete, have_types, has_type
+from RattleDenotation.Denotation use run_body, run_function, and_then, Flow
+from RattleDenotation.Expressions use Locals, read
+from RattleDenotation.Operations use Op, Call
+from RattleLanguage.Bytes use range, Bytes
+from RattleLanguage.Layout use Layout, layout_of
+from RattleLanguage.Types use GenericArgs, instance_of
+from RattleLanguage.Value use Value, ptr, bool, aggregate, to_values, has_nan
+from RattleLanguage.Options use traverse
+use RattleLanguage.Syntax as M
+from RattleMemory.Memory use pointer_into
+from RattleMachine.World use World
+from RattleTrees.Tree use Tree, pure, ◌⊕◌, ◌>>=◌
+from native.List use length, get_elem?, drop
+from std.List use List, [], ◌∷◌
+from std.Bool use Bool, true, false
+from std.Option use Option, none, some, some-injective, none-ne-some
+from std.Path use refl, ◌≡◌, ◌∙◌
+
+abbrev Trace : Type 0
+Trace = Tree (Op ⊕ Call) Flow
+
+first : (ctx : Context) (v : Value) (vs : List Value) (ts : List M.Ty)
+    → get_elem? ts 0 ≡ some D.ty → has_type ctx v D.ty ≡ true
+    → have_types ctx vs (drop 1 ts) ≡ true → have_types ctx (v ∷ vs) ts ≡ true
+first ctx v vs [] at _ _ = absurd (none-ne-some _ at)
+first ctx v vs (t ∷ ts) at ok more = rw (some-injective _ _ at, ok) more
+
+mod _ (lang : LangItems) (c : Coroutine) (index arg : ℕ) (choice b : Bool) (p : Place) (w : Witness) where
+  abbrev frame : M.Ty
+  frame = C.mir_ty lang c c.frame
+
+  abbrev init : List ℕ
+  init = F.fields lang c 0
+
+  abbrev pub enters : Option C.StateMachine → Option Q.Park → Option M.Function → Type 0
+  enters (some m) (some r) (some drive) =
+      let types = M.local_types m.poll in
+      let prefix = U.before lang c index arg choice b in
+      let switch = U.dispatch lang c index arg choice b in
+      I.enters lang c index arg choice b p w (some m) (some r) × D.shape (some drive) ×
+      ((make caller ctx : Context) (args vs extra : List Value) (id : ℕ) (inst : GenericArgs)
+        (layout : Layout) (bytes : Bytes) (addr me : ℕ) (before : World)
+        (k : Context → Locals → Trace)
+        → let own = instance_of id inst in
+          let value = aggregate own 0 (to_values vs) in
+          let block = length before.memory in
+          let base = pointer_into block addr in
+          let region = range addr layout.size in
+          let target = ctx.declarations.target in
+          let view = S.view block base layout.size bytes in
+          let inputs : ℕ → Value = λ x. S.selected vs (suc x) in
+          let steps = suc (R.reads lang c ctx types (W.physical view) base inputs init) in
+          make.declarations ≡ ctx.declarations → caller.declarations ≡ ctx.declarations
+          → have_types make args m.create.parameters ≡ true
+          → concrete make frame ≡ some own
+          → traverse (read make (get_elem? args)) (F.operands m.create.body) ≡ some vs
+          → get_elem? args arg ≡ some (bool choice)
+          → ctx.declarations.types id ≡ some m.frame → concrete ctx frame ≡ some own
+          → layout_of ctx.declarations own ≡ some layout → layout.encode 0 value ≡ some bytes
+          → concrete caller D.ty ≡ some own → has_nan value ≡ false
+          → have_types caller extra (drop 1 drive.parameters) ≡ true
+          → A.space target me addr layout.size layout.align before
+          → I.parameters lang c ctx types base vs init
+          → ((context : Context) (e : Locals) →
+               U.carries lang c index arg choice b p w r context types e
+               → run_body context types switch e ≡ k context e)
+          → run_function make m.create args ≡ pure value ×
+            ((stored : World) ×
+              (placed : D.execution caller me addr layout before drive (value ∷ extra) bytes stored) ×
+              ((later : World) (env : Locals) → env 0 ≡ some (ptr base)
+                  → get_elem? later.memory block ≡ some placed.1.4.block → W.safe me block region later.history
+                  → (next : Locals) ×
+                     (Run.sim target me block region later view
+                        (run_body ctx types prefix next >>= and_then (k ctx))
+                        (Run.run target me steps later (run_body ctx types m.poll.body env)) ×
+                      next 0 ≡ some (ptr base) × next (C.local_of lang c arg) ≡ some (bool choice)))))
+  enters _ _ _ = ⊥
+
+  pub launch : (model : Option C.StateMachine) (selected : Option Q.Park) (driver : Option M.Function)
+      → I.enters lang c index arg choice b p w model selected → D.shape driver → enters model selected driver
+  launch none _ _ impossible _ = absurd impossible
+  launch (some m) none _ impossible _ = absurd impossible
+  launch (some m) (some r) none _ impossible = absurd impossible
+  launch (some m) (some r) (some drive) h exact =
+      (h, exact, λ make caller ctx args vs extra id inst layout bytes addr me before k same linked typed known
+          evaluated input definition concrete_frame sized enc generic stable others room params agrees.
+        let own = instance_of id inst in
+        let value = aggregate own 0 (to_values vs) in
+        let target = ctx.declarations.target in
+        let block = length before.memory in
+        let base = pointer_into block addr in
+        let row = value ∷ extra in
+        let fit : has_type caller value D.ty ≡ true = rw (generic, linked, sized, enc) refl in
+        let all = first caller value extra drive.parameters exact.2 fit others in
+        let size : layout_of caller.declarations own ≡ some layout = rw (linked) sized in
+        let request = D.request drive caller row own layout exact all generic size in
+        let start = A.allocate target me addr layout.size layout.align before room in
+        let accepts = D.pointer caller me addr layout before (rw (linked) room) in
+        let transfer = D.transfer drive caller row own layout value bytes base exact generic size enc
+                        refl stable accepts in
+        let taken = h.2 make ctx args vs id inst layout bytes base block me start.0 k
+            same typed known evaluated input definition concrete_frame sized enc
+            start.1.1 start.1.2 start.1.3 params agrees in
+        let stored = taken.1.0 in
+        let ran = taken.1.2 in
+        let path : D.execution caller me addr layout before drive row bytes stored =
+            (start.0, (request, rw (linked) start.1.0, transfer, ran.0,
+                       taken.1.1, ran.1 ∙ start.1.4)) in
+        (taken.0, (stored, path, ran.2)))
