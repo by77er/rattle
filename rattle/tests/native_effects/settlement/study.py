@@ -29,10 +29,16 @@ REPEATS = 8192
 
 
 def source(kind, stage):
-    paths = ['domain/base', kind + '/gateway']
+    if kind == 'async_control' and stage < 4:
+        return source('ordinary', stage)
+    provider = 'ordinary' if kind == 'async_control' else kind
+    paths = ['domain/base', provider + '/gateway']
     if stage >= 2:
-        paths.append(kind + '/secondary')
-    paths.extend(kind + '/' + part for part in FILES[kind][stage-1])
+        paths.append(provider + '/secondary')
+    if kind == 'async_control':
+        paths.extend(['async_control/checkout', 'async_control/run'])
+    else:
+        paths.extend(kind + '/' + part for part in FILES[kind][stage-1])
     if stage == 5:
         paths.append('domain/refunds')
     return '\n'.join((HERE / (p + '.rt')).read_text() for p in paths)
@@ -48,7 +54,7 @@ def oracle(stage, second, allowed, failures, cancel):
     return min(limit, success), 42 if success <= limit else 0, False
 
 
-def driver(stage):
+def driver(stage, opaque=False):
     extra = ', first: u8, next: u8, returned: u8' if stage == 5 else ''
     end = 'refunds(book, first, next) == returned' if stage == 5 else 'true'
     text = (HERE / "consumer.rt").read_text() + f"""
@@ -76,6 +82,13 @@ fn main() -> u8 {{
             values += (first, second, total)
         args = ', '.join(str(x).lower() for x in values)
         text += f'        if !probe({args}) {{ return {index+1}; }}\n'
+    if opaque:
+        # Keep fixed fixtures but prevent constant propagation into settlement.
+        args = 'second, 42, allowed, failures, cancel_at'
+        hidden = ', '.join(f'core::hint::black_box({x})' for x in args.split(', '))
+        if text.count('reconcile(' + args + ')') != 1:
+            raise ValueError('missing settlement call')
+        text = text.replace('reconcile(' + args + ')', 'reconcile(' + hidden + ')')
     return text + '        remaining -= 1;\n    }\n    0\n}\n'
 
 
@@ -117,9 +130,9 @@ def answers(folder):
     return sorted(result)
 
 
-def build(work, kind, stage, destination):
+def build(work, kind, stage, destination, opaque):
     src = work / 'app.rt'
-    src.write_text(source(kind, stage) + driver(stage))
+    src.write_text(source(kind, stage) + driver(stage, opaque))
     out = work / 'out'
     cmd = [sys.executable, '-B', 'compiler/cli/scoped/check.py', '--core', '--native']
     if kind == 'effects' and stage >= 4:
@@ -147,7 +160,7 @@ def timed(exe):
     return time.perf_counter_ns() - start
 
 
-def measure(path, rounds, samples):
+def measure(path, rounds, samples, opaque):
     if not Path('compiler/cli/scoped/check.py').is_file():
         raise ValueError('run from rattle/')
     if path.exists() or rounds < 1 or samples < 1:
@@ -157,7 +170,7 @@ def measure(path, rounds, samples):
         raise ValueError('require a clean checkout')
     tools = ['build/effects', 'build/antt', 'bazel-bin/compiler/cli/requests/requests']
     report = dict(revision=revision, tools={tool:digest(Path(tool)) for tool in tools},
-                  repeats=REPEATS, cases=CASES, rounds=rounds, samples=samples, stages=[])
+                  repeats=REPEATS, cases=CASES, opaque=opaque, rounds=rounds, samples=samples, stages=[])
     order = list(FILES)
     cpu = min(os.sched_getaffinity(0))
     report['cpu'] = cpu
@@ -166,6 +179,8 @@ def measure(path, rounds, samples):
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         for stage, label in enumerate(STAGES, 1):
+            if opaque and stage == 4:
+                order.append('async_control')
             current = dict(stage=stage, change=label)
             report['stages'].append(current)
             for kind in order:
@@ -176,7 +191,7 @@ def measure(path, rounds, samples):
                     print(stage, label, iteration+1, kind, flush=True)
                     row = current[kind]
                     with tempfile.TemporaryDirectory(dir=root) as work:
-                        result = build(Path(work), kind, stage, root/kind)
+                        result = build(Path(work), kind, stage, root/kind, opaque)
                     row['times'].append(result.pop('milestones'))
                     for key, value in result.items():
                         if row.setdefault(key,value) != value:
@@ -210,5 +225,7 @@ if __name__ == '__main__':
     parser.add_argument('output',type=Path)
     parser.add_argument('--rounds',type=int,default=3)
     parser.add_argument('--samples',type=int,default=20)
+    parser.add_argument('--opaque',action='store_true',
+                        help='hide runtime inputs from the optimizer and include manual futures')
     args = parser.parse_args()
-    measure(args.output.absolute(), args.rounds, args.samples)
+    measure(args.output.absolute(), args.rounds, args.samples, args.opaque)

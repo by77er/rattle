@@ -1,0 +1,29 @@
+// SPDX-License-Identifier: Apache-2.0
+fn process<G: Gateway>(gateway: &G, book: &mut Journal, amount: u8, allowed: bool, fail_until: u8, cancel_at: u8)
+    requires { 0 < amount × book.old.held ≡ 0 × book.old.attempts ≡ 0 }
+    requires { book.old.approved ≡ false × book.old.paid ≡ 0 × book.old.review ≡ false }
+    ensures { book.new.held ≡ 0 × book.new.attempts ≤ 3 }
+    ensures { book.new.approved ≡ true → allowed ≡ true }
+    ensures { book.new.paid ≡ 0 ⊎ (book.new.approved ≡ true × book.new.paid ≡ amount × fail_until < book.new.attempts × book.new.review ≡ false) }
+    ensures { book.new.review ≡ true → book.new.paid ≡ 0 × 0 < book.new.attempts × book.new.approved ≡ true }
+{
+    let mut context = Context::from_waker(Waker::noop());
+    let mut task = checkout(gateway, book, amount, allowed, fail_until, cancel_at);
+    let _ = Future::poll(&pin mut task, &mut context);
+}
+
+fn run(second: bool, amount: u8, allowed: bool, fail_until: u8, cancel_at: u8) -> Journal
+    requires { 0 < amount }
+    ensures { result.held ≡ 0 × result.attempts ≤ 3 }
+    ensures { result.approved ≡ true → allowed ≡ true }
+    ensures { result.paid ≡ 0 ⊎ (result.approved ≡ true × result.paid ≡ amount × fail_until < result.attempts × result.review ≡ false) }
+    ensures { result.review ≡ true → result.paid ≡ 0 × 0 < result.attempts × result.approved ≡ true }
+{
+    let mut book = empty();
+    if second {
+        process(&Secondary, &mut book, amount, allowed, fail_until, cancel_at);
+    } else {
+        process(&Primary, &mut book, amount, allowed, fail_until, cancel_at);
+    }
+    book
+}
