@@ -23,8 +23,40 @@ from tap import AUDIT
 DEFAULT_PROOF = ROOT / 'tests/native_effects/frames/proofs/Lib.antt'
 
 
+class CheckedSupport:
+    """One frozen toolchain and core, in one process. No persistent cache."""
+
+    def __init__(self):
+        self._files = None
+
+    @property
+    def ready(self):
+        return self._files is not None
+
+    @staticmethod
+    def _snapshot(folder):
+        return {path.relative_to(folder): path.read_bytes()
+                for path in folder.rglob('*') if path.is_file()}
+
+    def _keep(self, folder):
+        self._source = self._snapshot(ROOT/'effects/resumable')
+        self._files = self._snapshot(folder)
+
+    def _restore(self, folder):
+        if self._snapshot(ROOT/'effects/resumable') != self._source:
+            raise ValueError('resumable sources changed during repeated checks')
+        for relative, data in self._files.items():
+            dest = folder/relative
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_bytes(data)
+
+
 def check(output, inputs, policy, core, suspend=False, native=False, infer_allowances=False, deps=(),
-          infer_branches=False):
+          infer_branches=False, *, _support=None):
+    # Internal hook for same-process repeated builds with fixed dependencies.
+    # The CLI always builds support from source.
+    if _support is not None and not (core and suspend and native and not policy):
+        raise ValueError('prebuilt support requires native core suspension checks')
     if infer_branches and not suspend:
         raise ValueError('--infer-branches requires --suspend')
     if suspend and infer_allowances:
@@ -88,7 +120,7 @@ def check(output, inputs, policy, core, suspend=False, native=False, infer_allow
             sources.append((name,dest))
         projections = []
         if not policy or infer_branches:
-            projections = prove(stage,sources,libs,programs,suspend,infer_branches)
+            projections = prove(stage,sources,libs,programs,suspend,infer_branches, _support)
         routes = [r for p in programs for r in (p.direct if suspend else p).routes]
         if suspend:
             import ports
@@ -110,6 +142,9 @@ def check(output, inputs, policy, core, suspend=False, native=False, infer_allow
             shutil.rmtree(folder)
         elif native:
             verdict(stage,sources,libs,projections)
+        if _support is not None and not _support.ready:
+            # Populate only after a complete, audited native verdict.
+            _support._keep(stage/'resumable')
         for file in projections:
             file.unlink()
         stage.rename(output)
@@ -146,7 +181,7 @@ def verdict(stage, sources, libs, projections=None):
     print('native verdict passed',flush=True)
 
 
-def prove(stage,sources,libs,programs,suspend,infer_branches=False):
+def prove(stage,sources,libs,programs,suspend,infer_branches=False, support=None):
     compiler = os.environ.get('RATTLE','build/effects')
     logic = (ROOT/'compiler/cli/requests/tests/logic.args').read_text().splitlines()
     headers, contracts = [], []
@@ -163,6 +198,18 @@ def prove(stage,sources,libs,programs,suspend,infer_branches=False):
     for index,(name,src) in enumerate(sources):
         base = stage/name/name
         common = ['--threads','1','--crate-name',name,'--library-crates',','.join(libs),*headers]
+        if support is not None and support.ready and index == 0:
+            if name != 'resumable' or src != ROOT/'effects/resumable/src/lib.rt':
+                raise ValueError('unexpected support crate')
+            # Only reuse the checked library. Extract the projection again,
+            # audit all frames, and link the same theorem into each verdict.
+            support._restore(base.parent)
+            include(base)
+            projection = stage/f'{name}.ir'
+            resolution.extract(ROOT, common, src, projection)
+            projections.append(projection)
+            print('resumable: reused checked dependency', flush=True)
+            continue
         if infer_branches and index:
             # sources[0] is the resumable runtime, without a scoped program.
             import replay
