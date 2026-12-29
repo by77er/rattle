@@ -71,6 +71,14 @@ connects each entry to the next callback state. A refusal adds a final
 call whose reply is `None`. A pending poll without a call preserves
 the evidence. The list exists only in the proof.
 
+`Relay.reaches` gives the same inner progress guarantee for a
+forwarding handler. Its list distinguishes `Reply(value)` from
+`Forward(payload)`. A relay can transform the argument before
+forwarding, so the witness stores the actual outgoing payload as well
+as the incoming argument. While waiting for a parent reply, a poll
+can preserve the list unchanged. Local cancellation ends the history
+with a separate `Cancel` transition.
+
 `endpoint` uses the first part to recover the inner future's final evidence.
 `refine` proves any predicate on the outer answer given two cases.
 For `Some x`, prove the predicate using inner readiness at `x`. For
@@ -124,9 +132,10 @@ lockstep correspondence with every scheduler poll, derive the counter
 automatically from arbitrary source, or establish termination. The
 proof allows any response byte. A callback with a trivial postcondition
 gives no further constraint on the reply. Connecting this history to
-the publication counter requires a separate channel invariant. Forwarding
-through `Relay` has only the inner progress guarantee. The runtime tests
-separately check the two supplied handler decisions.
+the publication counter requires a separate channel invariant. The
+relay proof records the forwarding decision. It does not establish
+that the parent received the payload or that its reply reached the
+child. The runtime tests separately check the supplied decisions.
 
 ## Run
 
@@ -141,7 +150,11 @@ Omit `--native` to skip the Linux verdict and execution. Both modes
 check the application theorem, typing, frame audit and negative cases.
 One mutation removes a successful callback from the proof. This leaves
 the history at the old callback state and fails the check against the
-updated state. The other mutations disable rollback, claim a wrong
+updated state. Another mutation replaces the forwarded payload with
+the original argument. These have the same type, but the handler's
+postcondition applies to the payload it actually returned.
+
+The other mutations disable rollback, claim a wrong
 cancellation result, insert a second silent request, substitute the
 callback's drop evidence for the suspended computation's, map success
 to pending, violate the admission bound and increase the model's

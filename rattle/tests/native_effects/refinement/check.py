@@ -97,16 +97,20 @@ def reject(tmp, bundle, file, before, after, diagnostic):
     reject_proof(bad, "refinement", src, after, (diagnostic,), [bundle / "resumable/resumable"])
 
 
-def reject_missing_callback(tmp):
+def reject_callbacks(tmp):
     runtime = ROOT / "effects/resumable"
-    bad = tmp / "mutant"
-    shutil.copytree(runtime / "proofs", bad / "proofs")
-    path = bad / "proofs/Lib.antt"
-    before = """((known.args.self.old.action, known.in-Asked.field-0, known.in-Some.field-0) ∷ events,
-              (accepted, steps))"""
-    path.write_text(replace(path.read_text(), before, "(events, steps)"))
-    reject_proof(bad, "resumable", runtime / "src/lib.rt", "omitted accepted callback",
-                 ("known.borrow-action.new", "known.args.self.old.action"), [])
+    for before, after, label, diagnostics in (
+        ("""((known.args.self.old.action, known.in-Asked.field-0, known.in-Some.field-0) ∷ events,
+              (accepted, steps))""", "(events, steps)", "omitted accepted callback",
+         ("known.borrow-action.new", "known.args.self.old.action")),
+        ("inr known.in-Forward.field-0", "inr known.in-Asked.field-0", "substituted upstream payload",
+         ("known.in-Forward.field-0", "known.in-Asked.field-0")),
+    ):
+        bad = tmp / "mutant"
+        shutil.copytree(runtime / "proofs", bad / "proofs")
+        path = bad / "proofs/Lib.antt"
+        path.write_text(replace(path.read_text(), before, after))
+        reject_proof(bad, "resumable", runtime / "src/lib.rt", label, diagnostics, [])
 
 
 def reject_proof(bad, crate, src, after, diagnostics, dependencies):
@@ -127,7 +131,7 @@ def reject_proof(bad, crate, src, after, diagnostics, dependencies):
 
 
 def negatives(tmp, bundle):
-    reject_missing_callback(tmp)
+    reject_callbacks(tmp)
     for file, before, after, diagnostic in (
         ("main.rt", "guard = Guard { slot, keep: false }", "guard = Guard { slot, keep: true }",
          "goal await-reply-canceled"),

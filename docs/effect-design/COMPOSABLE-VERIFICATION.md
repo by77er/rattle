@@ -29,8 +29,10 @@ The generated request increments the counter in the poll that publishes
 the payload. A second silent request fails the producer proof. The
 frame audit distinguishes counted and ordinary constructors.
 `Scope.reaches` also supplies a sequence of successful `FnMut.post`
-transitions and, on refusal, one terminal `None` transition. This
-witness need not be unique. Relating its length to the publication
+transitions and, on refusal, one terminal `None` transition.
+`Relay.reaches` distinguishes local replies, forwarded payloads
+and terminal cancellation. These witnesses need not be unique.
+Relating them to each other across a channel or to the publication
 counter still requires a channel invariant. The source translation
 remains trusted. The generic
 [endpoint rule](../../rattle/tests/native_effects/refinement/proofs/Endpoint.antt)

@@ -5,6 +5,7 @@
 //! operation instance. Its exclusive split gives the computation the right
 //! to request and gives the enclosing handler the right to reply.
 ghost { from std.List use foldr };
+ghost { from Rattle.resumable.types use Route };
 
 pub mod choice;
 pub mod once;
@@ -205,20 +206,39 @@ impl<'a, Q: Drop, R: Drop> Handler<'a, Q, R> {
     }
 }
 
-impl<Q: Drop, R: Drop, F: Future + Drop, H: FnMut(Q) -> Route<Q, R> + Unconditional + Drop>
-    Future for Relay<'_, Q, R, F, H> {
+impl<level m, Q: Drop, R: Drop, F: Future<m> + Drop,
+    H: FnMut<m, (Q,), Output = Route<Q, R>> + Unconditional + Drop>
+    Future<m> for Relay<'_, Q, R, F, H> {
     type Output = Option<F::Output>;
 
+    // Each nonterminal step records either a local reply or the payload
+    // sent upstream. Waiting for the parent does not re-run the callback.
     ghost reaches = {
         λ start now result.
-            (seed : _) → F-Future.reaches seed start.inner Poll.Pending → F-Future.reaches seed now.inner
+            let history = λ (first last : H).
+                (events : List (H × Q × (R ⊎ Q))) ×
+                foldr {B = H → Type m} (λ (event : H × Q × (R ⊎ Q)) earlier after.
+                          H-FnMut.post event.0 event.1 (elim event.2 [
+                              inl value ↦ Route.Reply value
+                              | inr payload ↦ Route.Forward payload
+                          ]) after × earlier event.0)
+                      (λ state. Lift {0, m} (first ≡ state)) events last in
+            ((seed : _) → F-Future.reaches seed start.inner Poll.Pending → F-Future.reaches seed now.inner
                 (elim result [
                     Poll.Pending ↦ Poll.Pending
                     | Poll.Ready answer ↦ elim answer [
                         None ↦ Poll.Pending
                         | Some value ↦ Poll.Ready value
                     ]
-                ])
+                ])) ×
+            elim result [
+                Poll.Pending ↦ (origin : H) → history origin start.action → history origin now.action
+                | Poll.Ready answer ↦ elim answer [
+                    None ↦ (before : H) × (arg : Q) × history start.action before
+                             × H-FnMut.post before arg Route.Cancel now.action
+                    | Some _ ↦ history start.action now.action
+                ]
+            ]
     };
 
     fn poll(&pin mut self, context: &mut Context<'_>) -> Poll<Self::Output> {

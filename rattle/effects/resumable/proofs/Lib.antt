@@ -9,22 +9,14 @@ from Rattle.resumable.crate.needs use
     once-answer-returns-goal,
     impl-Future-for-Relay-Q-R-F-H-poll-returns-in-Ready-goal,
     impl-Future-for-Relay-Q-R-F-H-poll-returns-in-Cancel-goal,
+    impl-Future-for-Relay-Q-R-F-H-poll-returns-in-Reply-goal,
+    impl-Future-for-Relay-Q-R-F-H-poll-returns-in-Forward-goal,
     impl-Future-for-Scope-Q-R-F-H-poll-returns-in-Ready-goal,
     impl-Future-for-Scope-Q-R-F-H-poll-returns-in-Some-goal,
     impl-Future-for-Scope-Q-R-F-H-poll-returns-in-None-goal
-from RattleGenerated.Prelude use Poll, Ready, Pending, ◌≡◌
+from RattleGenerated.Prelude use Pending, inl, inr
 from std.Path use refl, subst
 from std.List use [], ◌∷◌
-
--- Transport the inner future's progress along the caller's field and result equalities.
-step {𝓁} : {F T : Type 0} (reaches : F → F → Poll T → Type 𝓁)
-    (old seen now : F) (result given : Poll T)
-    → seen ≡ now
-    → result ≡ given
-    → ((start : F) → reaches start old Pending → reaches start seen result)
-    → (seed : F) → reaches seed old Pending → reaches seed now given
-step reaches old seen now result given same is advances seed valid =
-    subst (reaches seed now) is (subst (λ last. reaches seed last result) same (advances seed valid))
 
 pub impl-Future-for-Scope-Q-R-F-H-poll-returns-in-Ready {m 𝓁} :
     impl-Future-for-Scope-Q-R-F-H-poll-returns-in-Ready-goal {m, 𝓁}
@@ -73,29 +65,68 @@ impl-Future-for-Scope-Q-R-F-H-poll-returns-in-None generics known =
       waits = λ _ _. refl;
     })
 
-pub impl-Future-for-Relay-Q-R-F-H-poll-returns-in-Ready {𝓁} :
-    impl-Future-for-Relay-Q-R-F-H-poll-returns-in-Ready-goal {𝓁}
+pub impl-Future-for-Relay-Q-R-F-H-poll-returns-in-Ready {m 𝓁} :
+    impl-Future-for-Relay-Q-R-F-H-poll-returns-in-Ready-goal {m, 𝓁}
 impl-Future-for-Relay-Q-R-F-H-poll-returns-in-Ready generics known =
-    let next = step generics.F-Future.reaches known.args.self.old.inner known.borrow-poll.new
-          known.args.self.new.inner known.poll.result (Ready known.in-Ready.field-0)
-          (grind only known.end-self) known.in-Ready.is known.poll.ensures.advances in
-    record {
-      advances = λ _ before seed valid. next seed (before seed valid);
-      can_finish = λ _ _. (known.args.self.old, next);
+    let next = known.poll.ensures.advances in
+    rw known.end-self (record {
+      advances = λ start (advance, prior).
+          ((λ seed valid. rw known.in-Ready.is at (next seed (advance seed valid))),
+            prior start.action ([], record { lower = refl }));
+      can_finish = λ _ _. (known.args.self.old,
+          ((λ seed valid. rw known.in-Ready.is at (next seed valid)),
+          ([], record { lower = refl })));
       waits = λ _ _. refl;
-    }
+    })
 
-pub impl-Future-for-Relay-Q-R-F-H-poll-returns-in-Cancel {𝓁} :
-    impl-Future-for-Relay-Q-R-F-H-poll-returns-in-Cancel-goal {𝓁}
-impl-Future-for-Relay-Q-R-F-H-poll-returns-in-Cancel generics known =
-    let next = step generics.F-Future.reaches known.args.self.old.inner known.borrow-poll.new
-          known.args.self.new.inner known.poll.result Pending
-          (grind only known.end-self) known.in-Pending.is known.poll.ensures.advances in
-    record {
-      advances = λ _ before seed valid. next seed (before seed valid);
-      can_finish = λ _ _. (known.args.self.old, next);
+pub impl-Future-for-Relay-Q-R-F-H-poll-returns-in-Reply {m 𝓁} :
+    impl-Future-for-Relay-Q-R-F-H-poll-returns-in-Reply-goal {m, 𝓁}
+impl-Future-for-Relay-Q-R-F-H-poll-returns-in-Reply generics known =
+    let next = known.poll.ensures.advances in
+    let accepted = rw known.in-Reply.is at known.action.ensures.value in
+    rw known.end-self (record {
+      advances = λ start (advance, prior).
+          ((λ seed valid. rw known.in-Pending.is at (next seed (advance seed valid))),
+           λ origin prefix.
+             let (events, steps) = prior origin prefix in
+             ((known.args.self.old.action, known.in-Asked.field-0, inl known.in-Reply.field-0) ∷ events,
+              (accepted, steps)));
+      can_finish = λ _ impossible. grind only impossible;
       waits = λ _ _. refl;
-    }
+    })
+
+pub impl-Future-for-Relay-Q-R-F-H-poll-returns-in-Forward {m 𝓁} :
+    impl-Future-for-Relay-Q-R-F-H-poll-returns-in-Forward-goal {m, 𝓁}
+impl-Future-for-Relay-Q-R-F-H-poll-returns-in-Forward generics known =
+    let next = known.poll.ensures.advances in
+    let accepted = rw known.in-Forward.is at known.action.ensures.value in
+    rw known.end-self (record {
+      advances = λ start (advance, prior).
+          ((λ seed valid. rw known.in-Pending.is at (next seed (advance seed valid))),
+           λ origin prefix.
+             let (events, steps) = prior origin prefix in
+             ((known.args.self.old.action, known.in-Asked.field-0, inr known.in-Forward.field-0) ∷ events,
+              (accepted, steps)));
+      can_finish = λ _ impossible. grind only impossible;
+      waits = λ _ _. refl;
+    })
+
+pub impl-Future-for-Relay-Q-R-F-H-poll-returns-in-Cancel {m 𝓁} :
+    impl-Future-for-Relay-Q-R-F-H-poll-returns-in-Cancel-goal {m, 𝓁}
+impl-Future-for-Relay-Q-R-F-H-poll-returns-in-Cancel generics known =
+    let next = known.poll.ensures.advances in
+    let refused = rw known.in-Cancel.is at known.action.ensures.value in
+    rw known.end-self (record {
+      advances = λ start (advance, prior).
+          ((λ seed valid. rw known.in-Pending.is at (next seed (advance seed valid))),
+           (known.args.self.old.action, known.in-Asked.field-0,
+           prior start.action ([], record { lower = refl }), refused));
+      can_finish = λ _ _. (known.args.self.old,
+          ((λ seed valid. rw known.in-Pending.is at (next seed valid)),
+          (known.args.self.old.action, known.in-Asked.field-0,
+          ([], record { lower = refl }), refused)));
+      waits = λ _ _. refl;
+    })
 
 -- The local polling invariant and proof follow tests/programs/blocks.
 pub run {𝓁} : (generics : _) → run-needs {𝓁} generics
