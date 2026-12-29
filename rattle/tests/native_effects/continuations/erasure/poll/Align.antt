@@ -1,0 +1,175 @@
+-- SPDX-License-Identifier: Apache-2.0
+from Prim.Native.Nat use ℕ
+from Rattle.body.specs.Erasure use LangItems
+from Rattle.body.specs.Syntax use Coroutine
+use Rattle.body.specs.Coroutines as C
+from Rattle.body.specs.Lowering use ◌+++◌, in_order
+from Rattle.Cleanup use invert, restored
+from Rattle.Clear use clear, clean, Table, join, restore_all, save, all, plus
+from Rattle.Nested use scan, cases, nest, fragment
+from Rattle.Scope use Site
+use Rattle.Save as S
+use Rattle.Entry as E
+use Rattle.Poll as P
+from RattleLanguage.Options use bind
+use RattleLanguage.Syntax as M
+from RattleLanguage.Syntax use ◌⨾◌
+from std.List use List, map, ◌∷◌, [], ◌++◌
+from std.Option use Option, some, none, some-injective
+from std.Path use refl, ◌≡◌, ap, sym, ◌∙◌, subst
+
+pub empty : (a : M.Body) → a +++ M.skip ≡ a
+empty M.skip = refl
+empty (s ⨾ a) = ap (λ b. s ⨾ b) (empty a)
+
+pub assoc : {A : Type 0} (xs ys zs : List A) → (xs ++ ys) ++ zs ≡ xs ++ (ys ++ zs)
+assoc [] ys zs = refl
+assoc (x ∷ xs) ys zs = ap (λ a. x ∷ a) (assoc xs ys zs)
+
+abbrev pub wrap : M.Body → List M.Body → M.Body → M.Body
+wrap rest frames b = nest frames (b +++ rest)
+
+push : (frames : List M.Body) (rest b : M.Body)
+    → nest frames (M.block b ⨾ rest) ≡ nest (frames ++ [ rest ]) b
+push [] rest b = refl
+push (s ∷ frames) rest b = ap (λ t. M.block t ⨾ s) (push frames rest b)
+
+pub extract : (o : Option M.Body) (b : M.Body) → clean o → o ≡ some b → clear b
+extract o b ok eq = subst clean eq ok
+
+mod _ (lang : LangItems) (c : Coroutine) where
+  abbrev pub link : Site → ℕ × M.Body → Type 0
+  link x row = x.state ≡ row.0 ×
+      ((rest : M.Body) × (frames : List M.Body) ×
+         some row ≡ fragment lang c x.dest x.future x.polled x.witness x.state x.kept rest frames)
+
+  abbrev pub aligned : List Site → Table → Type 0
+  aligned [] [] = Unit
+  aligned (x ∷ xs) (y ∷ ys) = link x y × aligned xs ys
+  aligned _ _ = ⊥
+
+  abbrev pub Fits : List Site → M.Body → Type 0
+  Fits xs b = (rest : M.Body) (frames : List M.Body) (ys : List Site) (tail : Table)
+      → aligned ys tail → aligned (xs ++ ys) (scan b (wrap rest frames) tail)
+
+  abbrev pub fits : List Site → Option M.Body → Type 0
+  fits xs none = Unit
+  fits xs (some b) = Fits xs b
+
+  abbrev pub arms : List Site → Option M.Arms → Type 0
+  arms xs none = Unit
+  arms xs (some a) = (rest : M.Body) (frames : List M.Body) (ys : List Site) (tail : Table)
+      → aligned ys tail → aligned (xs ++ ys) (cases a (wrap rest frames) tail)
+
+  pub silent : (o : Option M.Body) → clean o → fits [] o
+  silent none h = tt
+  silent (some b) h = λ rest frames ys tail ok. rw (h (wrap rest frames) tail) ok
+
+  pub compose : (xs ys : List Site) (a b : Option M.Body)
+      → fits xs a → fits ys b
+      → fits (xs ++ ys) (bind a (λ x. bind b (λ y. some (x +++ y))))
+  compose xs ys none b l r = tt
+  compose xs ys (some a) none l r = tt
+  compose xs ys (some a) (some b) l r = λ rest frames zs tail ok.
+      let k = wrap rest frames in
+      let before = scan b k tail in
+      let eq : scan (a +++ b) k tail ≡ scan a (wrap (b +++ rest) frames) before =
+          join a b k tail ∙ ap (λ f. scan a f before) (λ i x. nest frames (S.append x b rest i)) in
+      rw (eq, assoc xs ys zs)
+         (l (b +++ rest) frames (ys ++ zs) before (r rest frames zs tail ok))
+
+  pub block : (xs : List Site) (o : Option M.Body) → fits xs o
+      → fits xs (bind o (λ b. some (M.block b ⨾ M.skip)))
+  block xs none h = tt
+  block xs (some b) h = λ rest frames ys tail ok.
+      let rearrange : (λ (p : M.Body). wrap rest frames (M.block p ⨾ M.skip))
+              ≡ wrap M.skip (frames ++ [ rest ]) =
+          λ i p. (push frames rest p ∙ ap (nest (frames ++ [ rest ])) (sym (empty p))) i in
+      rw (rearrange) (h M.skip (frames ++ [ rest ]) ys tail ok)
+
+  pub loop : (xs : List Site) (o : Option M.Body) → fits xs o
+      → fits xs (bind o (λ b. some (M.loop b ⨾ M.skip)))
+  loop xs none h = tt
+  loop xs (some b) h = λ rest frames ys tail ok.
+      let more = M.loop b ⨾ rest in
+      let rearrange : (λ (p : M.Body). wrap rest frames (M.block p ⨾ M.loop b ⨾ M.skip))
+              ≡ wrap M.skip (frames ++ [ more ]) =
+          λ i p. (push frames more p ∙ ap (nest (frames ++ [ more ])) (sym (empty p))) i in
+      rw (rearrange) (h M.skip (frames ++ [ more ]) ys tail ok)
+
+  pub branch : (test : M.Operand) (xs ys : List Site) (a b : Option M.Body)
+      → fits xs a → fits ys b
+      → fits (xs ++ ys) (bind a (λ x. bind b (λ y. some (M.Statement.cond test x y ⨾ M.skip))))
+  branch test xs ys none b l r = tt
+  branch test xs ys (some a) none l r = tt
+  branch test xs ys (some a) (some b) l r = λ rest frames zs tail ok.
+      let k = wrap rest frames in
+      let same : (λ (x : M.Body). k (x +++ M.skip)) ≡ k = λ i x. k (empty x i) in
+      rw (same, assoc xs ys zs)
+        (l rest frames (ys ++ zs) (scan b k tail) (r rest frames zs tail ok))
+
+  pub arm : (keys : List ℕ) (xs ys : List Site) (a : Option M.Body) (b : Option M.Arms)
+      → fits xs a → arms ys b
+      → arms (xs ++ ys) (bind a (λ x. bind b (λ y. some (M.arm keys x y))))
+  arm keys xs ys none b l r = tt
+  arm keys xs ys (some a) none l r = tt
+  arm keys xs ys (some a) (some b) l r = λ rest frames zs tail ok.
+      rw (assoc xs ys zs)
+        (l rest frames (ys ++ zs) (cases b (wrap rest frames) tail) (r rest frames zs tail ok))
+
+  pub branch_to : (xs : List Site) (test : M.Operand) (a : M.Arms)
+      → arms xs (some a) → Fits xs (M.switch test a ⨾ M.skip)
+  branch_to xs test a ok rest frames ys tail h =
+      let k = wrap rest frames in
+      let same : (λ (x : M.Body). k (x +++ M.skip)) ≡ k = λ i x. k (empty x i) in
+      rw (same) (ok rest frames ys tail h)
+
+  mod _ (x : Site) where
+    abbrev lowered : Option M.Body
+    lowered = C.lower_await lang c x.dest x.future x.polled x.witness x.state x.kept
+
+    pub paired : (b : M.Body) → lowered ≡ some b
+        → (loads : M.Body) × E.branches lang c x.kept loads
+    paired b success =
+        let xs = C.with_flags lang c x.kept in
+        let pending = C.if_pending lang c x.state (in_order (map (C.save lang c) xs)) in
+        let saved = invert pending _ b success in
+        let run = invert (C.if_resumed lang c x.state x.kept) _ b saved.1.1 in
+        let resolved = invert (in_order [ some (M.label x.state ⨾ M.skip), C.restore_all lang c x.kept ])
+             _ run.0 run.1.0 in
+        let read = invert (in_order [ C.restore_all lang c x.kept ]) _ resolved.0 resolved.1.0 in
+        let loaded = invert (C.restore_all lang c x.kept) _ read.0 read.1.0 in
+        let pair = E.pair_slots lang c xs loaded.0 (restored lang c xs loaded.0 loaded.1.0) in
+        (loaded.0, (pair, λ label. (rw (pair.1.0) refl, rw (pair.1.1) refl)))
+
+    pub await : fits [ x ] lowered
+    await = inspect lowered refl
+      where
+        inspect : (o : Option M.Body) → lowered ≡ o → fits [ x ] o
+        inspect none eq = tt
+        inspect (some b) eq = λ rest frames ys tail ok.
+            let h = paired b eq in
+            let loads = h.0 in
+            let xs = C.with_flags lang c x.kept in
+            let binding = h.1.0 in
+            let spill = binding.0 in
+            let suspension = P.suspending lang c x.dest x.future x.polled x.witness x.state x.kept loads h.1 in
+            let code = P.child lang c x.dest x.future x.polled x.witness x.state x.kept loads h.1 in
+            let saves = extract _ spill (all (C.save lang c) xs (save lang c)) binding.1.0 in
+            let no_tag : clear suspension = plus spill _ saves (λ _ _. refl) in
+            let quiet : clear (code M.skip) = λ wrap tail. no_tag _ tail in
+            let no_load = extract _ loads (restore_all lang c x.kept) binding.1.1 in
+            let before : clear (loads +++ M.skip) = plus loads M.skip no_load (λ _ _. refl) in
+            let k = wrap rest frames in
+            let cont = λ (y : M.Body). k (y +++ code M.skip) in
+            let placed = P.shape lang c x.dest x.future x.polled x.witness x.state x.kept loads h.1 in
+            let landing = P.landing lang c x.dest x.future x.polled x.witness x.state x.kept loads h.1
+                b rest eq in
+            let assoc = S.append (loads +++ M.skip) (code M.skip) rest in
+            let same : cont (loads +++ M.skip) ≡ nest frames (loads +++ code rest) =
+                ap (nest frames) (assoc ∙ rw (empty loads) refl) in
+            let matches : some (x.state, cont (loads +++ M.skip))
+                    ≡ fragment lang c x.dest x.future x.polled x.witness x.state x.kept rest frames =
+                rw (eq, landing, same) refl in
+            rw (some-injective _ _ (sym eq ∙ placed), quiet k tail, before cont tail)
+               ((refl, (rest, frames, matches)), ok)

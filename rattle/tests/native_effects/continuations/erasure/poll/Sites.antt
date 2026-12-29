@@ -1,4 +1,7 @@
 -- SPDX-License-Identifier: Apache-2.0
+use Rattle.Coverage as V
+use Rattle.body.specs.Coroutines as C
+from std.Bool use false, false≢true
 from Rattle.FrameTypes use read
 from Rattle.body.specs.Syntax use await, statements, skip, Body
 from Rattle.body.specs.Coroutines use awaits
@@ -11,7 +14,7 @@ use RattleLanguage.Syntax as M
 from RattleLanguage.Syntax use ◌⨾◌
 from std.List use [], ◌∷◌
 from std.Bool use true
-from std.Option use some, none
+from std.Option use Option, some, none
 from std.Path use ◌≡◌, refl
 
 pub checked : is_well_formed_coroutine lang walk ≡ true
@@ -51,3 +54,13 @@ pub eligible :
     is_statement lang walk.function true [ 8, 9, 6, 7, 0, 1 ] 0 (await 6 8 9 3 2 [ 8 ] (cleanup 1)) ≡ true ×
     is_statement lang walk.function true [ 12, 13, 10, 11, 0, 1 ] 0 (await 10 12 13 3 3 [ 12 ] (cleanup 2)) ≡ true
 eligible = (refl, refl, refl)
+
+-- Exercise the general structural proof on the quoted lowering,
+-- independently of the hand-specified row checks above.
+pub covered : V.correspondence lang walk
+covered = inspect (C.lower_coroutine lang walk) refl refl
+  where
+    inspect : (o : Option C.StateMachine) → C.lower_coroutine lang walk ≡ o
+        → (elim o [ none ↦ false | some _ ↦ true ]) ≡ true → V.correspondence lang walk
+    inspect none _ h = absurd (false≢true h)
+    inspect (some m) lowered _ = V.lowered lang walk m lowered checked

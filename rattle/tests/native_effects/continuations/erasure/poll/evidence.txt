@@ -1,6 +1,6 @@
 kernel: new
 kernel: proved
-checked: 10558 items
+checked: 10901 items
 -- content hash of the statement of "Rattle.Call.accept": 1806118b3289b60ae88aa62332f1d3bdb5e202e3c479877e1a4d2c7936050f42; 0 level parameters
 -- it rests on 973 other items; items that took an answer from native code: 405; axioms: none
 -- content hash of the statement of "Rattle.Call.invoke": 8ee3671186466328bba4d071944dab858f3a1c8ae9b512b00db7d6a73d2b3db8; 0 level parameters
@@ -59,6 +59,34 @@ checked: 10558 items
 -- it rests on 71 other items; items that took an answer from native code: 27; axioms: none
 -- content hash of the statement of "Rattle.Nested.duplicate": fd9697c8862eb6058073dc650e2258f14740b4427058e0fa18afc4d5c747c17c; 0 level parameters
 -- it rests on 78 other items; items that took an answer from native code: 29; axioms: none
+-- content hash of the statement of "Rattle.Clear.join": 57c8dbbfbcfa23eb2a3843335319b854c10d55e79b85d10a55f514e7b6a1ca32; 0 level parameters
+-- it rests on 77 other items; items that took an answer from native code: 23; axioms: none
+-- content hash of the statement of "Rattle.Clear.expand": 90951319a53147cfef7ccd25f6f09c8bddea61ace4b967c284239802327b554a; 0 level parameters
+-- it rests on 110 other items; items that took an answer from native code: 34; axioms: none
+-- content hash of the statement of "Rattle.Clear.simple": d93d0e8537199cd846c02e8128734c45ddce70308502d324d1362c5cb72f10b5; 0 level parameters
+-- it rests on 579 other items; items that took an answer from native code: 202; axioms: none
+-- content hash of the statement of "Rattle.Scope.hidden": b5b86e11efd16087a2d001a21e559510db1ba0e5d8ed49b48721691d0cda9af6; 0 level parameters
+-- it rests on 209 other items; items that took an answer from native code: 74; axioms: none
+-- content hash of the statement of "Rattle.Scope.cleanup": ed05c994ad0e971e59b05174f2ae8f4d2d56119fc0099a553ddeecbcc906f8cb; 0 level parameters
+-- it rests on 59 other items; items that took an answer from native code: 19; axioms: none
+-- content hash of the statement of "Rattle.Align.compose": 33eae0e1d677b0adfcacb3d4e8a8ac87f3ec173fd4ccc805d333a7e5598b9fe4; 0 level parameters
+-- it rests on 375 other items; items that took an answer from native code: 109; axioms: none
+-- content hash of the statement of "Rattle.Align.loop": 4c47a074cf2de9058c4fbe5854210aa4da0c3b943018917f17187f316e79ba77; 0 level parameters
+-- it rests on 368 other items; items that took an answer from native code: 109; axioms: none
+-- content hash of the statement of "Rattle.Align.paired": 416e74d66e8f3d13cb3bfb11c148074221e827a090d86c93ec9a93e5112fc5c2; 0 level parameters
+-- it rests on 368 other items; items that took an answer from native code: 117; axioms: none
+-- content hash of the statement of "Rattle.Align.await": 51ef6a6bac8ef213ed022aa8a7ca6dc7c375958f976e3116b6c9cbe5e05a5f75; 0 level parameters
+-- it rests on 472 other items; items that took an answer from native code: 155; axioms: none
+-- content hash of the statement of "Rattle.Coverage.body": 28f67b8e68ca03f02c70ad0d5000160559d938860a150b281186de9f6b8a2b61; 0 level parameters
+-- it rests on 883 other items; items that took an answer from native code: 341; axioms: none
+-- content hash of the statement of "Rattle.Coverage.compilation": 6533e209121346fd2e0f369643375884cbf14c5078c305d44192c6b9e70bc005; 0 level parameters
+-- it rests on 897 other items; items that took an answer from native code: 350; axioms: none
+-- content hash of the statement of "Rattle.Coverage.checked": f19a0bb160f5d0d71902b6f58797b67e9aeb25b78b41669eb10d10b555d26f5c; 0 level parameters
+-- it rests on 921 other items; items that took an answer from native code: 369; axioms: none
+-- content hash of the statement of "Rattle.Coverage.lowered": c9a14ff313ea60cdb470ac59038b676441f2ae86b74802987c23692994335430; 0 level parameters
+-- it rests on 978 other items; items that took an answer from native code: 411; axioms: none
+-- content hash of the statement of "Rattle.Coverage.poll": e8e49de22028026861519278cf2c6458ca63e81cc15a30693fa27bdf203ab8e7; 0 level parameters
+-- it rests on 3055 other items; items that took an answer from native code: 1005; axioms: none
 -- content hash of the statement of "Rattle.Sites.checked": 4b439351971b2126cd06d7509ed79e46af786cab1f7e63a6b821c87451e504f8; 0 level parameters
 -- it rests on 146 other items; items that took an answer from native code: 57; axioms: none
 -- content hash of the statement of "Rattle.Sites.matched": 27a0f61236f9b42942c7a672a2af3e562bfc4ae5681e11d0911e043192ee1846; 0 level parameters
@@ -73,6 +101,8 @@ checked: 10558 items
 -- it rests on 472 other items; items that took an answer from native code: 159; axioms: none
 -- content hash of the statement of "Rattle.Sites.eligible": c2a5bfb92de75ab5d86cf0f50c4e0d9cc263b9cd779c8db11748ce66ecfd3831; 0 level parameters
 -- it rests on 139 other items; items that took an answer from native code: 52; axioms: none
+-- content hash of the statement of "Rattle.Sites.covered": dffbdc6de944da08284b15a5208939d0097a8876eb903c381c06e25b9d025a19; 0 level parameters
+-- it rests on 987 other items; items that took an answer from native code: 418; axioms: none
 passed
 PASS rejected mutation in Poll.cycle
 PASS rejected mutation in Poll.landing
@@ -81,6 +111,10 @@ PASS rejected mutation in Poll.pending
 PASS rejected mutation in Poll.returned
 PASS rejected mutation in Poll.ready
 PASS rejected mutation in Poll.poll
+PASS rejected mutation in Coverage.poll
+PASS rejected mutation in Coverage.checked
+PASS rejected mutation in Align.loop
+PASS rejected mutation in Scope.step
 PASS rejected mutation in Eligible.retained
 PASS rejected mutation in Nested.cycle
 PASS rejected mutation in Nested.unique

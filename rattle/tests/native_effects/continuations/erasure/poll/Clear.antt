@@ -1,0 +1,341 @@
+-- SPDX-License-Identifier: Apache-2.0
+from Rattle.body.specs.Moves use same_place
+from Prim.Native.Nat use ℕ
+from Rattle.body.specs.Erasure use LangItems, is_slice
+from Rattle.body.specs.Syntax use Coroutine, Place, Declaration, Home, in_local, in_frame, type_of, home_of
+use Rattle.body.specs.Syntax as A
+use Rattle.body.specs.Coroutines as C
+use Rattle.body.specs.Intrinsics as I
+use Rattle.body.specs.Lowering as L
+from Rattle.body.specs.Lowering use ◌+++◌, ◌≔◌, Location, in_variable, in_memory, in_field, in_order
+from Rattle.body.specs.Types use Ty, Term, term_at, named
+from Rattle.Nested use scan, visit
+from Rattle.Save use append
+from RattleLanguage.Options use bind
+use RattleLanguage.Syntax as M
+from RattleLanguage.Syntax use ◌⨾◌
+from native.Bool use eqb
+from native.List use get_elem?
+from std.Bool use Bool, true, false, false≢true, cond
+from std.List use List, map, ◌∷◌, []
+from std.Option use Option, some, none
+from std.Path use refl, ◌≡◌, ap, sym, ◌∙◌
+
+abbrev pub Table : Type 0
+Table = List (ℕ × M.Body)
+
+pub join : (a b : M.Body) (wrap : M.Body → M.Body) (tail : Table)
+    → scan (a +++ b) wrap tail ≡ scan a (λ x. wrap (x +++ b)) (scan b wrap tail)
+join M.skip b wrap tail = refl
+join (s ⨾ a) b wrap tail =
+    let k = λ (x : M.Body). wrap (x +++ (a +++ b)) in
+    ap (visit s k) (join a b wrap tail)
+     ∙ ap (λ f. visit s f (scan a (λ x. wrap (x +++ b)) (scan b wrap tail)))
+          (λ i x. wrap (sym (append x a b) i))
+
+abbrev pub clear : M.Body → Type 0
+clear b = (wrap : M.Body → M.Body) (tail : Table) → scan b wrap tail ≡ tail
+
+pub plus : (a b : M.Body) → clear a → clear b → clear (a +++ b)
+plus a b left right wrap tail =
+    join a b wrap tail ∙ left (λ x. wrap (x +++ b)) (scan b wrap tail) ∙ right wrap tail
+
+abbrev pub clean : Option M.Body → Type 0
+clean none = Unit
+clean (some b) = clear b
+
+pub later : {X : Type 0} (m : Option X) (k : X → Option M.Body)
+    → ((x : X) → clean (k x)) → clean (bind m k)
+later none k h = tt
+later (some x) k h = h x
+
+pub either : (b : Bool) (a c : Option M.Body)
+    → clean a → clean c → clean (cond b a c)
+either true a c l r = l
+either false a c l r = r
+
+pub combine : (a b : Option M.Body) → clean a → clean b
+    → clean (bind a (λ x. bind b (λ y. some (x +++ y))))
+combine none b l r = tt
+combine (some x) none l r = tt
+combine (some x) (some y) l r = plus x y l r
+
+pub all : {X : Type 0} (f : X → Option M.Body) (xs : List X)
+    → ((x : X) → clean (f x)) → clean (in_order (map f xs))
+all f [] h = λ _ _. refl
+all f (x ∷ xs) h = combine (f x) (in_order (map f xs)) (h x) (all f xs h)
+
+mod _ (lang : LangItems) (c : Coroutine) where
+  abbrev f : A.Function
+  f = c.function
+  abbrev k : L.Convention
+  k = C.convention lang c
+
+  pub flags : (bits : ℕ) (xs : List ℕ) → clean (L.set_flags lang f k bits xs)
+  flags bits xs = all (λ x. some (C.local_of lang c x ≔ M.operand (M.constant M.bool bits))) xs
+                     (λ _ _ _. refl)
+
+  pub save : (x : ℕ) → clean (C.save lang c x)
+  save x = later (C.field_for lang c x) _ λ slot.
+      later (get_elem? (C.locals lang c) x) _ λ ty. mode slot ty (home_of f x) refl
+    where
+      mode : (slot : M.Place) (ty : M.Ty) (h : Option Home) → home_of f x ≡ h
+          → clear (elim (home_of f x) [
+              some in_frame ↦ M.skip
+            | _ ↦ C.cursor lang c ≔ M.address_of slot
+                +++ L.single (M.store (M.deref (M.copy (C.cursor lang c)) ty) (M.copy (C.local_of lang c x))) ])
+      mode slot ty (some in_frame) same = rw (same) (λ _ _. refl)
+      mode slot ty _ same = rw (same) (λ _ _. refl)
+
+  pub restore : (x : ℕ) → clean (C.restore lang c x)
+  restore x = later (C.field_for lang c x) _ λ slot.
+      later (get_elem? (C.locals lang c) x) _ λ ty. mode slot ty (home_of f x) refl
+    where
+      mode : (slot : M.Place) (ty : M.Ty) (h : Option Home) → home_of f x ≡ h
+          → clear (elim (home_of f x) [
+              some in_frame ↦ C.local_of lang c x ≔ M.address_of slot
+            | _ ↦ C.cursor lang c ≔ M.address_of slot
+                +++ C.local_of lang c x ≔ M.load (M.deref (M.copy (C.cursor lang c)) ty) ])
+      mode slot ty (some in_frame) same = rw (same) (λ _ _. refl)
+      mode slot ty _ same = rw (same) (λ _ _. refl)
+
+  pub restore_all : (xs : List ℕ) → clean (C.restore_all lang c xs)
+  restore_all xs = all (C.restore lang c) (C.with_flags lang c xs) restore
+
+abbrev Pair : Type 0
+Pair = M.Body × Location
+
+abbrev quiet : Option Pair → Type 0
+quiet none = Unit
+quiet (some pair) = clear pair.0
+
+follow : (m : Option Pair) (k : Pair → Option Pair)
+    → quiet m → ((p : Pair) → clear p.0 → quiet (k p)) → quiet (bind m k)
+follow none k h step = tt
+follow (some p) k h step = step p h
+
+use_place : (m : Option Pair) (k : Pair → Option M.Body)
+    → quiet m → ((p : Pair) → clear p.0 → clean (k p)) → clean (bind m k)
+use_place none k h step = tt
+use_place (some p) k h step = step p h
+
+select : {X : Type 0} (m : Option X) (k : X → Option Pair)
+    → ((x : X) → quiet (k x)) → quiet (bind m k)
+select none k h = tt
+select (some x) k h = h x
+
+mod _ (lang : LangItems) (c : Coroutine) where
+  abbrev owner : A.Function
+  owner = c.function
+  abbrev conv : L.Convention
+  conv = C.convention lang c
+
+  point : (p : Pair) (a b : Ty) → clear p.0 → quiet (L.follow lang owner conv a b p)
+  point (before, in_variable _) a b h = h
+  point (before, _) a b h = plus before _ h (λ _ _. refl)
+
+  field : (p : Pair) (v i : ℕ) → clear p.0 → quiet (L.select lang owner conv v i p)
+  field (before, in_variable _) v i h = h
+  field (before, in_memory _) v i h = h
+  field (before, in_field _ _ _) v i h = tt
+
+  element : (p : Pair) (index : ℕ) (ty : Ty) (slice : Bool)
+      → clear p.0 → quiet (cond slice (L.in_slice lang owner conv index ty p)
+                                         (L.in_array lang owner conv index p))
+  element (before, in_memory _) index ty false h = h
+  element (before, in_memory _) index ty true h = plus before _ h (λ _ _. refl)
+  element (before, in_variable _) index ty true h = plus before _ h (λ _ _. refl)
+  element (before, in_field _ _ _) index ty true h = tt
+  element (before, _) index ty false h = tt
+
+  address : (p : Pair) (x : ℕ) (ty : Ty)
+      → clear p.0 → quiet (L.by_address lang owner conv x ty p)
+  address (before, in_memory _) x ty h = plus before _ h (λ _ _. refl)
+  address (before, _) x ty h = tt
+
+  locate : (p : Place) → quiet (L.locate lang owner conv p)
+  locate (A.variable x) = select (get_elem? owner.variables x) _ λ d. mode d d.home refl
+    where
+      mode : (d : Declaration) (h : Home) → d.home ≡ h
+          → quiet (elim d.home [
+               in_local ↦ some (M.skip, in_variable (C.local_of lang c x))
+             | _ ↦ some (M.skip, L.behind lang owner conv (C.local_of lang c x) d.ty) ])
+      mode d in_local same = rw (same) (λ _ _. refl)
+      mode d _ same = rw (same) (λ _ _. refl)
+  locate (A.deref p ty) = select (type_of owner p) _ λ a.
+      follow _ _ (locate p) (λ q. point q a ty)
+  locate (A.field p i _) = follow _ _ (locate p) (λ q. field q 0 i)
+  locate (A.payload p v i _) = follow _ _ (locate p) (λ q. field q v i)
+  locate (A.element p i ty) = select (type_of owner p) _ λ a.
+      follow _ _ (locate p) λ q ok.
+        follow _ _ (element q i ty (is_slice lang owner.table a) ok)
+                (λ r. address r (L.element_local lang owner conv p) ty)
+
+  pub with_place : (p : Place) (act : Location → Option M.Body)
+      → ((loc : Location) → clean (act loc)) → clean (L.with_place lang owner conv p act)
+  with_place p act valid = use_place _ _ (locate p) λ pair ok.
+      combine (some pair.0) (act pair.1) ok (valid pair.1)
+
+  pub tag : (x : ℕ) (q : Location) → clean (L.tag_into lang owner conv x q)
+  tag x (in_variable _) = λ _ _. refl
+  tag x (in_memory _) = λ _ _. refl
+  tag x _ = tt
+
+  addr : (x : ℕ) (q : Location) → clean (L.address_into lang owner conv x q)
+  addr x (in_memory _) = λ _ _. refl
+  addr x _ = tt
+
+  store : (v : M.Operand) (q : Location) → clean (L.store lang owner conv v q)
+  store v (in_variable _) = λ _ _. refl
+  store v (in_memory _) = λ _ _. refl
+  store v _ = tt
+
+  words : (x : ℕ) (ty : Ty) (p : Pair) → clear p.0 → clean (L.copy_words lang owner conv x ty p)
+  words x ty (b, in_variable _) h = plus b _ h (λ _ _. refl)
+  words x ty (b, in_memory _) h = plus b _ h (λ _ _. refl)
+  words x ty _ h = tt
+
+  pub rvalue : (x : ℕ) (ty : Ty) (v : A.Rvalue) → clean (L.lower_rvalue lang owner conv x ty v)
+  rvalue x ty (A.read p) = with_place p (L.load_into lang owner conv x) λ _ _ _. refl
+  rvalue x ty (A.take p) = with_place p (L.load_into lang owner conv x) λ _ _ _. refl
+  rvalue x ty (A.borrow _ p) = with_place p _ (addr x)
+  rvalue x ty (A.address p) = with_place p _ (addr x)
+  rvalue x ty (A.variant_of p) = with_place p _ (tag x)
+  rvalue x ty (A.unary _ a) = later (A.operand_type owner a) _ λ _ _ _. refl
+  rvalue x ty (A.binary _ a _) = later (A.operand_type owner a) _ λ _ _ _. refl
+  rvalue x ty (A.cast a) = later (A.operand_type owner a) _ λ _ _ _. refl
+  rvalue x ty (A.reborrow p) = use_place _ _ (locate p) (words x ty)
+  rvalue x ty _ = λ _ _. refl
+
+  drop : (p : Place) (w : ℕ) → clean (L.call_drop lang owner conv p w)
+  drop p w = combine (L.point_at lang owner conv (C.cursor lang c) p) (some _)
+      (with_place p _ (addr (C.cursor lang c))) (λ _ _. refl)
+
+  guarded : (p : Place) (m : Option M.Body) → clean m
+      → clean (bind m (L.if_full lang owner conv p))
+  guarded p none h = tt
+  guarded p (some b) h = inspect (L.flags lang owner conv (same_place p)) refl
+    where
+      inspect : (xs : List ℕ) → L.flags lang owner conv (same_place p) ≡ xs
+          → clean (L.if_full lang owner conv p b)
+      inspect [] same = rw (same) h
+      inspect (x ∷ xs) same = rw (same) (λ wrap rest. h _ rest)
+
+  note : (n : A.Note) → clean (C.lower_note lang c n)
+  note (A.finds x) = inspect (home_of owner x) refl
+    where
+      inspect : (h : Option Home) → home_of owner x ≡ h → clean (C.lower_note lang c (A.finds x))
+      inspect (some in_frame) same = rw (same) (later (C.field_for lang c x) _ λ _ _ _. refl)
+      inspect _ same = rw (same) (λ _ _. refl)
+  note _ = λ _ _. refl
+
+mod _ (trait cursor to : ℕ) where
+  pub expand : (it : I.Intrinsic) (ts : List (M.Ty × ℕ)) (args : List M.Operand)
+      → clean (I.expand trait cursor to it ts args)
+  expand I.size_of [ (ty, _) ] [] = λ _ _. refl
+  expand I.align_of [ (ty, _) ] [] = λ _ _. refl
+  expand I.uninit [ (ty, _) ] [] = λ _ _. refl
+  expand I.retype _ [ value ] = λ _ _. refl
+  expand I.forget _ _ = λ _ _. refl
+  expand I.inputs _ _ = λ _ _. refl
+  expand I.load [ (ty, _) ] [ source ] = λ _ _. refl
+  expand I.store [ (ty, _) ] [ target, value ] = λ _ _. refl
+  expand I.load_unaligned [ (ty, _) ] [ source ] = λ _ _. refl
+  expand I.store_unaligned [ (ty, _) ] [ target, value ] = λ _ _. refl
+  expand I.select_one [ (ty, _) ] [ test, a, b ] = λ _ _. refl
+  expand I.reread [ (from, _), (ty, _) ] [ value ] = λ _ _. refl
+  expand I.hide [ (ty, _) ] [ value ] = λ _ _. refl
+  expand I.drop_in_place [ _, (_, witness) ] [ target ] = λ _ _. refl
+  expand I.bit_cast [ (from, _), (ty, _) ] [ value ] = λ _ _. refl
+  expand I.rounding_cast [ (from, _), (ty, _) ] [ value ] = λ _ _. refl
+  expand I.choose_bits ((M.maybe_nan format, _) ∷ _) [ value ] = λ _ _. refl
+  expand I.size_from _ [ table ] = λ _ _. refl
+  expand I.align_from _ [ table ] = λ _ _. refl
+  expand I.drop_from _ [ table, target ] = λ _ _. refl
+  expand I.truncating_cast [ (from, _), (ty, _) ] [ value ] = λ _ _. refl
+  expand I.saturating_cast [ (from, _), (ty, _) ] [ value ] = λ _ _. refl
+  expand I.mul_add [ (ty, _) ] [ a, b, c ] = λ _ _. refl
+  expand I.table_of [ _, (_, witness) ] [] = λ _ _. refl
+  expand I.is_same _ [ a, b ] = λ _ _. refl
+  expand (I.abort kind) _ _ = λ _ _. refl
+  expand (I.unary op) [ (ty, _) ] [ value ] = λ _ _. refl
+  expand (I.binary op) [ (ty, _) ] [ left, right ] = λ _ _. refl
+  expand (I.wide op) (_ ∷ (pair, _) ∷ _) operands = λ _ _. refl
+  expand (I.atomic op) [ (ty, _) ] operands =
+      either (I.has_atomics ty) _ none (later (I.if_typed (op ty)) _ λ _ _ _. refl) tt
+  expand (I.bulk op) _ [ first, second, size ] = λ _ _. refl
+  expand (I.of_mir op) _ operands = λ _ _. refl
+  expand (I.on_lanes it) ((lane, _) ∷ (other, _) ∷ _) operands =
+      later (I.vector_op lane other operands it) _ λ _ _ _. refl
+  expand _ _ _ = tt
+
+abbrev pub leaf : A.Statement → Bool
+leaf (A.scope _ _) = false
+leaf (A.branch _ _ _) = false
+leaf (A.switch _ _) = false
+leaf (A.block _) = false
+leaf (A.loop _) = false
+leaf (A.await _ _ _ _ _ _ _) = false
+leaf _ = true
+
+mod _ (lang : LangItems) (c : Coroutine) where
+  abbrev lower : A.Statement → Option M.Body
+  lower = L.lower_statement lang c.function (C.convention lang c)
+
+  pub call : (x : ℕ) (callee : A.Callee) (args : List M.Operand)
+      → clean (L.lower_call lang c.function (C.convention lang c) x callee args)
+  call x (A.function id parameters) args = inspect (lang.intrinsics id) refl
+    where
+      inspect : (it : Option I.Intrinsic) → lang.intrinsics id ≡ it
+          → clean (L.lower_call lang c.function (C.convention lang c) x (A.function id parameters) args)
+      inspect none h = rw (h) (λ _ _. refl)
+      inspect (some it) h = rw (h) (expand lang.drop (C.cursor lang c) x it _ args)
+  call x (A.dyn_method _ _ _ _) (_ ∷ _) = λ _ _. refl
+  call x _ _ = λ _ _. refl
+
+  free : (callee : A.Callee) (args : List A.Operand)
+      → clear (L.free_receiver lang c.function (C.convention lang c) callee args)
+  free (A.dyn_method part trait index params) (first ∷ others) = inspect source refl
+    where
+      source : Option Term
+      source = bind (A.operand_type c.function first) (term_at c.function.table)
+      inspect : (t : Option Term) → source ≡ t
+          → clear (L.free_receiver lang c.function (C.convention lang c)
+                      (A.dyn_method part trait index params) (first ∷ others))
+      inspect (some (named id _)) same = rw (same) (choose (eqb id lang.box_dyn) refl)
+        where
+          choose : (b : Bool) → eqb id lang.box_dyn ≡ b
+              → clear (cond (eqb id lang.box_dyn)
+                  (L.single (M.call (L.unit_local lang c.function (C.convention lang c))
+                    (M.function lang.free_dyn [])
+                    [ M.copy (C.cursor lang c), M.copy (L.table_local lang c.function (C.convention lang c)) ]))
+                  M.skip)
+          choose true h = rw (h) (λ _ _. refl)
+          choose false h = rw (h) (λ _ _. refl)
+      inspect _ same = rw (same) (λ _ _. refl)
+  free _ _ = λ _ _. refl
+
+  pub simple : (s : A.Statement) → leaf s ≡ true → clean (lower s)
+  simple (A.assign x v) ok =
+      later (type_of c.function (A.variable x)) _ (λ ty. rvalue lang c (C.local_of lang c x) ty v)
+  simple (A.call x callee args) ok =
+      let k = C.convention lang c in
+      let release = L.free_receiver lang c.function k callee args in
+      combine _ (some (release +++ M.skip))
+        (call (C.local_of lang c x) callee (map (L.lower_operand lang c.function k) args))
+        (plus release M.skip (free callee args) (λ _ _. refl))
+  simple (A.write p v) ok =
+      with_place lang c p _ (store lang c (L.lower_operand lang c.function (C.convention lang c) v))
+  simple (A.replace p v w) ok = later (type_of c.function p) _ λ ty.
+      let at = M.deref (M.copy (C.cursor lang c)) (C.mir_ty lang c ty) in
+      let arg = L.lower_operand lang c.function (C.convention lang c) v in
+      combine _ (some (L.single (M.store at arg) +++ M.skip)) (drop lang c p w) (λ _ _. refl)
+  simple (A.drop p w) ok = guarded lang c p _ (drop lang c p w)
+  simple (A.note n) ok = note lang c n
+  simple (A.scope _ _) ok = absurd (false≢true ok)
+  simple (A.branch _ _ _) ok = absurd (false≢true ok)
+  simple (A.switch _ _) ok = absurd (false≢true ok)
+  simple (A.block _) ok = absurd (false≢true ok)
+  simple (A.loop _) ok = absurd (false≢true ok)
+  simple (A.await _ _ _ _ _ _ _) ok = absurd (false≢true ok)
+  simple _ ok = λ _ _. refl

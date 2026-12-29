@@ -24,7 +24,7 @@ def check_poll(work, kernels, fixture):
             lib.write(f'pub mod {module}\n')
             file = f'{module}.antt'
             (src/file).write_text((HERE/file).read_text())
-        for module in ('Call', 'Poll', 'Eligible', 'Nested'):
+        for module in ('Call', 'Poll', 'Eligible', 'Nested', 'Clear', 'Scope', 'Align', 'Coverage'):
             lib.write(f'pub mod {module}\n')
             file = f'{module}.antt'
             (src/file).write_text((HERE/'poll'/file).read_text())
@@ -47,9 +47,14 @@ def check_poll(work, kernels, fixture):
         goals += ['Rattle.Nested.' + name for name in
                   ('equivalent', 'unique', 'enclosed', 'returns', 'restore', 'propagate', 'suspend',
                    'link', 'locate', 'poll', 'cycle', 'rearm', 'duplicate')]
+        goals += ['Rattle.Clear.join', 'Rattle.Clear.expand', 'Rattle.Clear.simple',
+                  'Rattle.Scope.hidden', 'Rattle.Scope.cleanup', 'Rattle.Align.compose',
+                  'Rattle.Align.loop', 'Rattle.Align.paired', 'Rattle.Align.await',
+                  'Rattle.Coverage.body', 'Rattle.Coverage.compilation', 'Rattle.Coverage.checked',
+                  'Rattle.Coverage.lowered', 'Rattle.Coverage.poll']
         if fixture:
             goals += ['Rattle.Sites.' + name for name in
-                      ('checked', 'matched', 'ordinals', 'site1', 'site2', 'site3', 'eligible')]
+                      ('checked', 'matched', 'ordinals', 'site1', 'site2', 'site3', 'eligible', 'covered')]
         output = subprocess.check_output(
             [checker, '--kernel', 'both', '--hashes', '--allow-native-ext', 'nat,char,string',
              *(arg for goal in goals for arg in ('--show', goal)), cache], text=True)
@@ -78,6 +83,11 @@ def check_poll(work, kernels, fixture):
     mutations = [(proof, *change) for change in mutations]
     nested = src/'Nested.antt'
     mutations.extend([
+        (src/'Coverage.antt', 'x.state ≡ suc i', 'x.state ≡ i', 'poll'),
+        (src/'Coverage.antt', 'N.row lang c (suc i)', 'N.row lang c i', 'checked'),
+        (src/'Align.antt', 'some (M.loop b ⨾ M.skip)', 'some (M.block b ⨾ M.skip)', 'loop'),
+        (src/'Scope.antt', '(stack : home_of c.function x ≡ some on_stack)',
+         '(stack : home_of c.function x ≡ some in_local)', 'step'),
         (src/'Eligible.antt', 'member future (C.with_flags', 'member dest (C.with_flags', 'retained'),
         (nested, 'next source ≡ env source', 'next source ≡ fresh source', 'cycle'),
         (nested, 'n ≡ index × ltb n', 'n ≡ 0 × ltb n', 'unique'),

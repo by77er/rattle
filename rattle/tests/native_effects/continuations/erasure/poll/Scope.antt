@@ -1,0 +1,112 @@
+-- SPDX-License-Identifier: Apache-2.0
+from Prim.Native.Nat use ℕ, ◌+◌
+from Rattle.body.specs.Checking use is_body, is_statement, are_arms, has_address, stops
+from Rattle.body.specs.Erasure use LangItems
+from Rattle.body.specs.Syntax use Coroutine, Statement, Body, Arms, statements, inside, in_arms, home_of,
+    scope, branch, block, loop, switch, await, arm, otherwise, skip, seq, variable, on_stack, in_local
+from Rattle.Labels use states
+from Rattle.Restore use member
+from Rattle.Eligible use both, found, left, each
+from RattleLanguage.Options use any
+from native.Bool use eqb
+from std.Bool use Bool, true, false, false≢true, ◌&&◌, ◌||◌, not
+from std.List use List, map, ◌∷◌, [], ◌++◌
+from std.Logic use inr
+from std.Option use some
+from std.Path use refl, ◌≡◌, ap, sym, ◌∙◌
+
+pub record Site : Type 0 where
+  pub dest : ℕ
+  pub future : ℕ
+  pub polled : ℕ
+  pub witness : ℕ
+  pub state : ℕ
+  pub kept : List ℕ
+  pub cleanup : Body
+
+abbrev pub site : ℕ → ℕ → ℕ → ℕ → ℕ → List ℕ → Body → Site
+site d f p w s xs b = record {
+  dest = d; future = f; polled = p; witness = w; state = s; kept = xs; cleanup = b
+}
+
+abbrev pub collect : List Statement → List Site
+collect [] = []
+collect (await d f p w s xs b ∷ ss) = site d f p w s xs b ∷ collect ss
+collect (_ ∷ ss) = collect ss
+
+pub labels : (ss : List Statement) → map Site.state (collect ss) ≡ states ss
+labels [] = refl
+labels (await _ _ _ _ s _ _ ∷ ss) = ap (λ rest. s ∷ rest) (labels ss)
+labels (_ ∷ ss) = labels ss
+
+pub append : (ss ts : List Statement) → collect (ss ++ ts) ≡ collect ss ++ collect ts
+append [] ts = refl
+append (await d f p w s xs b ∷ ss) ts = ap (λ rest. site d f p w s xs b ∷ rest) (append ss ts)
+append (_ ∷ ss) ts = append ss ts
+
+no_stop : (a b : Bool) → not (a || b) ≡ true → not b ≡ true
+no_stop true b h = absurd (false≢true h)
+no_stop false b h = h
+
+pub cleanup : (ss : List Statement) → not (any stops ss) ≡ true → collect ss ≡ []
+cleanup [] h = refl
+cleanup (await _ _ _ _ _ _ _ ∷ ss) h = absurd (false≢true h)
+cleanup (s ∷ ss) h = cleanup ss (no_stop (stops s) (any stops ss) h)
+
+lift : (more xs : List ℕ) (x : ℕ) → member x xs → member x (more ++ xs)
+lift [] xs x h = h
+lift (_ ∷ more) xs x h = inr (lift more xs x h)
+
+-- Entering an on-stack scope inserts with_storage, inside which a label
+-- would be invisible. Checking excludes precisely this case.
+mod _ (lang : LangItems) (c : Coroutine) where
+  abbrev address : ℕ → Bool
+  address x = has_address lang c.function true (variable x)
+
+  abbrev safe : List ℕ → ℕ → Bool
+  safe xs x = any (eqb x) xs && elim (home_of c.function x) [ some on_stack ↦ false | _ ↦ true ]
+
+  blocked : (xs : List ℕ) (n d f p w s : ℕ) (kept : List ℕ) (b : Body)
+      → is_statement lang c.function true xs n (await d f p w s kept b) ≡ true
+      → (x : ℕ) → member x xs → home_of c.function x ≡ some on_stack → ⊥
+  blocked xs n d f p w s kept b h x member_x stack =
+      let can = (both _ _ (both _ _ (both _ _ h).0).0).1 in
+      let required = λ (y : ℕ). any (eqb y) kept || not (address y) in
+      let near = each xs required x (both _ _ can).1 member_x in
+      let at : address x ≡ true = rw (stack) refl in
+      let has = left (any (eqb x) kept) (sym (ap (λ v. any (eqb x) kept || not v) at) ∙ near) in
+      let stored = each kept (safe xs) x (both _ _ can).0 (found kept x has) in
+      let impossible : (elim (home_of c.function x) [ some on_stack ↦ false | _ ↦ true ]) ≡ true =
+          (both _ _ stored).1 in
+      false≢true (sym (ap (λ v. elim v [ some on_stack ↦ false | _ ↦ true ]) stack) ∙ impossible)
+
+  mod _ (x : ℕ) (stack : home_of c.function x ≡ some on_stack) where
+    mutual
+      pub hidden : (b : Body) (xs : List ℕ) (n : ℕ)
+          → is_body lang c.function true xs n b ≡ true → member x xs → collect (statements b) ≡ []
+      hidden skip xs n h has = refl
+      hidden (seq _ s rest) xs n h has =
+          let first = step s xs n (both _ _ h).0 has in
+          let last = hidden rest xs n (both _ _ h).1 has in
+          append (s ∷ inside s) (statements rest) ∙ rw (first, last) refl
+
+      step : (s : Statement) (xs : List ℕ) (n : ℕ)
+          → is_statement lang c.function true xs n s ≡ true → member x xs → collect (s ∷ inside s) ≡ []
+      step (scope more body) xs n h has = hidden body (more ++ xs) n h (lift more xs x has)
+      step (branch _ a b) xs n h has =
+          let l = hidden a xs n (both _ _ (both _ _ h).0).1 has in
+          let r = hidden b xs n (both _ _ h).1 has in
+          append (statements a) (statements b) ∙ rw (l, r) refl
+      step (switch _ arms) xs n h has = choices arms xs n (both _ _ h).0 has
+      step (block b) xs n h has = hidden b xs (n + 1) h has
+      step (loop b) xs n h has = hidden b xs (n + 1) h has
+      step (await d f p w s kept b) xs n h has = absurd (blocked xs n d f p w s kept b h x has stack)
+      step _ xs n h has = refl
+
+      choices : (arms : Arms) (xs : List ℕ) (n : ℕ)
+          → are_arms lang c.function true xs n arms ≡ true → member x xs → collect (in_arms arms) ≡ []
+      choices (otherwise b) xs n h has = hidden b xs n h has
+      choices (arm _ b arms) xs n h has =
+          let l = hidden b xs n (both _ _ h).0 has in
+          let r = choices arms xs n (both _ _ h).1 has in
+          append (statements b) (in_arms arms) ∙ rw (l, r) refl

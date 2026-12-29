@@ -1,0 +1,293 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleDenotation.Context use Context
+from RattleDenotation.Denotation use run_body
+from RattleDenotation.Expressions use Locals
+from RattleLanguage.Value use Pointer, Value, ptr
+from RattleTrees.Tree use ◌>>=◌
+use Rattle.Tag as T
+use Rattle.Restore as R
+use Rattle.Poll as P
+from Rattle.FrameTypes use read
+from Rattle.Cleanup use invert
+from Rattle.Scope use labels
+from Rattle.Labels use lowered as emitted, tags
+use Rattle.Entry as E
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌
+from Rattle.body.specs.Checking use is_body, is_statement, are_arms, is_well_formed_coroutine
+from Rattle.body.specs.Erasure use LangItems
+from Rattle.body.specs.Syntax use
+    Function, root_of, Declaration, Coroutine, Statement, Body, Arms, statements, inside, in_arms,
+    home_of, scope, branch, block, loop, switch, await, arm, otherwise, skip, seq, Place, type_of,
+    Home, on_stack, in_local, in_frame
+from Rattle.body.specs.Moves use empties, fills
+from Rattle.body.specs.Types use Term, term_at, scalar
+use Rattle.body.specs.Coroutines as C
+use Rattle.body.specs.Lowering as L
+from Rattle.body.specs.Lowering use ◌+++◌, in_order
+from Rattle.Eligible use both, extend
+from Rattle.Restore use member
+from Rattle.Scope use Site, collect, site, append, hidden, cleanup
+from Rattle.Align use fits, Fits, arms, aligned, link, wrap
+use Rattle.Align as A
+from Rattle.Clear use clean, Table
+use Rattle.Clear as Q
+use Rattle.Nested as N
+from RattleLanguage.Options use bind
+use RattleLanguage.Syntax as M
+from RattleLanguage.Syntax use ◌⨾◌
+from native.List use get_elem?
+from std.Bool use Bool, true, false, cond
+from std.List use List, map, ◌∷◌, [], ◌++◌
+from std.Logic use inl, inr
+from std.Option use Option, some, none, none-ne-some, some-injective
+from std.Path use refl, ◌≡◌, ap, sym, ◌∙◌, subst
+
+nil : {X : Type 0} (xs : List X) → xs ++ [] ≡ xs
+nil [] = refl
+nil (x ∷ xs) = ap (λ ys. x ∷ ys) (nil xs)
+
+mod _ (lang : LangItems) (c : Coroutine) where
+  abbrev f : Function
+  f = c.function
+  abbrev k : L.Convention
+  k = C.convention lang c
+
+  more : (xs : List Site) (a b : Option M.Body) → clean a → fits lang c xs b
+      → fits lang c xs (bind a λ first. bind b λ last. some (first +++ last))
+  more xs a b quiet h = A.compose lang c [] xs a b (A.silent lang c a quiet) h
+
+  end : (xs : List Site) (b : Option M.Body) → fits lang c xs b → fits lang c xs (in_order [ b ])
+  end xs b h = subst (λ ys. fits lang c ys (in_order [ b ])) (nil xs)
+       (A.compose lang c xs [] b (some M.skip) h (λ _ _ _ _ ok. ok))
+
+  next : (xs ys : List Site) (a clear fill b : Option M.Body) (before : Bool)
+      → fits lang c xs a → clean clear → clean fill → fits lang c ys b
+      → fits lang c (xs ++ ys) (in_order (cond before [ clear, a ] [ a, clear ] ++ [ fill, b ]))
+  next xs ys a clear fill b true first remove add rest =
+      more _ clear _ remove
+        (A.compose lang c xs ys a _ first (more ys fill _ add (end ys b rest)))
+  next xs ys a clear fill b false first remove add rest =
+      A.compose lang c xs ys a _ first
+        (more ys clear _ remove (more ys fill _ add (end ys b rest)))
+
+  single : (xs : List Site) (x : ℕ) (b : M.Body)
+      → (home_of f x ≡ some on_stack → xs ≡ [])
+      → Fits lang c xs b → fits lang c xs (L.enter lang f k x b)
+  single xs x b hidden ok = inspect (get_elem? f.variables x) refl
+    where
+      inspect : (d : Option Declaration) → get_elem? f.variables x ≡ d
+          → fits lang c xs (L.enter lang f k x b)
+      inspect none same = rw (same) tt
+      inspect (some d) same = mode d.home refl
+        where
+          mode : (h : Home) → d.home ≡ h → fits lang c xs (L.enter lang f k x b)
+          mode in_local home = rw (same, home) ok
+          mode on_stack home =
+              let stack : home_of f x ≡ some on_stack = rw (same, home) refl in
+              rw (same, home, hidden stack) (λ _ _ _ _ valid. valid)
+          mode in_frame home = place (C.field_for lang c x) refl
+            where
+              place : (slot : Option M.Place) → C.field_for lang c x ≡ slot
+                  → fits lang c xs (L.enter lang f k x b)
+              place none found = rw (same, home, found) tt
+              place (some slot) found = rw (same, home, found) ok
+
+  enter : (xs : List Site) (locals : List ℕ) (b : Option M.Body)
+      → ((x : ℕ) → member x locals → home_of f x ≡ some on_stack → xs ≡ [])
+      → fits lang c xs b → fits lang c xs (bind b (L.enter_all lang f k locals))
+  enter xs locals none quiet ok = tt
+  enter xs [] (some b) quiet ok = ok
+  enter xs (x ∷ locals) (some b) quiet ok =
+      step (L.enter_all lang f k locals b)
+        (enter xs locals (some b) (λ y present. quiet y (inr present)) ok)
+    where
+      step : (o : Option M.Body) → fits lang c xs o → fits lang c xs (bind o (L.enter lang f k x))
+      step none h = tt
+      step (some body) h = single xs x body (quiet x (inl refl)) h
+
+  choose : (xs : List Site) (p : Place) (o : Option M.Arms)
+      → arms lang c xs o → fits lang c xs (bind o (L.switch_on lang f k p))
+  choose xs p none h = tt
+  choose xs p (some a) h = inspect (bind (type_of f p) (term_at f.table)) refl
+    where
+      inspect : (t : Option Term) → bind (type_of f p) (term_at f.table) ≡ t
+          → fits lang c xs (L.switch_on lang f k p a)
+      inspect (some (scalar _)) same = rw (same) (A.branch_to lang c xs (M.copy (C.local_of lang c (root_of p))) a h)
+      inspect _ same =
+          let tag = C.tag lang c in
+          let b = M.switch (M.copy tag) a ⨾ M.skip in
+          rw (same) (more xs _ (in_order [ some b ]) (Q.with_place lang c p _ (Q.tag lang c tag))
+            (end xs (some b) (A.branch_to lang c xs (M.copy tag) a h)))
+
+  otherwise_case : (xs : List Site) (o : Option M.Body) → fits lang c xs o
+      → arms lang c xs (bind o (λ b. some (M.otherwise b)))
+  otherwise_case xs none h = tt
+  otherwise_case xs (some b) h = h
+
+  -- Invariant for arbitrary suffixes: every source await contributes
+  -- one MIR row with that site's exact resume fragment.
+  mutual
+    pub body : (b : Body) (xs : List ℕ) (depth : ℕ)
+        → is_body lang f true xs depth b ≡ true
+        → fits lang c (collect (statements b)) (L.lower_body lang f k b)
+    body skip xs depth h = λ _ _ _ _ ok. ok
+    body (seq _ s rest) xs depth h =
+        let first = step s xs depth (both _ _ h).0 in
+        let last = body rest xs depth (both _ _ h).1 in
+        let clear = L.flags lang f k (empties s) in
+        let fill = L.flags lang f k (fills s) in
+        let order = L.is_owning_borrow s in
+        rw (append (s ∷ inside s) (statements rest))
+          (next (collect (s ∷ inside s)) (collect (statements rest))
+            (L.lower_statement lang f k s) (L.set_flags lang f k 0 clear)
+            (L.set_flags lang f k 1 fill) (L.lower_body lang f k rest) order first
+            (Q.flags lang c 0 clear) (Q.flags lang c 1 fill) last)
+
+    step : (s : Statement) (xs : List ℕ) (depth : ℕ)
+        → is_statement lang f true xs depth s ≡ true
+        → fits lang c (collect (s ∷ inside s)) (L.lower_statement lang f k s)
+    step (scope locals b) xs depth h =
+        let sites = collect (statements b) in
+        let flags = L.flags_of lang f k locals in
+        let quiet = λ (x : ℕ) (p : member x locals) (stack : home_of f x ≡ some on_stack).
+            hidden lang c x stack b (locals ++ xs) depth h (extend locals xs x p) in
+        let nested = body b (locals ++ xs) depth h in
+        let start = more sites (L.set_flags lang f k 0 flags) (in_order [ L.lower_body lang f k b ])
+             (Q.flags lang c 0 flags) (end sites (L.lower_body lang f k b) nested) in
+        enter sites locals (in_order [ L.set_flags lang f k 0 flags, L.lower_body lang f k b ]) quiet start
+    step (branch condition a b) xs depth h =
+        let l = body a xs depth (both _ _ (both _ _ h).0).1 in
+        let r = body b xs depth (both _ _ h).1 in
+        rw (append (statements a) (statements b))
+          (A.branch lang c (L.lower_operand lang f k condition)
+             (collect (statements a)) (collect (statements b))
+             (L.lower_body lang f k a) (L.lower_body lang f k b) l r)
+    step (switch p choices) xs depth h =
+        choose (collect (in_arms choices)) p (L.lower_arms lang f k choices)
+           (branches choices xs depth (both _ _ h).0)
+    step (block b) xs depth h =
+        A.block lang c (collect (statements b)) (L.lower_body lang f k b) (body b xs (depth + 1) h)
+    step (loop b) xs depth h =
+        A.loop lang c (collect (statements b)) (L.lower_body lang f k b) (body b xs (depth + 1) h)
+    step (await d child polled w n kept cancel) xs depth h =
+        let empty = cleanup (statements cancel) (both _ _ h).1 in
+        rw (empty) (A.await lang c (site d child polled w n kept cancel))
+    step s xs depth h = A.silent lang c (L.lower_statement lang f k s) (Q.simple lang c s refl)
+
+    branches : (a : Arms) (xs : List ℕ) (depth : ℕ)
+        → are_arms lang f true xs depth a ≡ true
+        → arms lang c (collect (in_arms a)) (L.lower_arms lang f k a)
+    branches (otherwise b) xs depth h =
+        otherwise_case (collect (statements b)) (L.lower_body lang f k b) (body b xs depth h)
+    branches (arm keys b a) xs depth h =
+        let l = body b xs depth (both _ _ h).0 in
+        let r = branches a xs depth (both _ _ h).1 in
+        rw (append (statements b) (in_arms a))
+          (A.arm lang c keys (collect (statements b)) (collect (in_arms a))
+             (L.lower_body lang f k b) (L.lower_arms lang f k a) l r)
+
+  abbrev pub sites : List Site
+  sites = collect (statements f.body)
+
+  pub compilation : is_well_formed_coroutine lang c ≡ true
+      → fits lang c sites (in_order [ C.restore_all lang c (C.parameters lang c),
+           L.lower_body lang f k f.body ])
+  compilation ok =
+      let four = (both _ _ (both _ _ (both _ _ ok).0).0).0 in
+      let checked = (both _ _ (both _ _ (both _ _ four).0).0).0 in
+      let result = body f.body _ 0 (both _ _ checked).1 in
+      more sites (C.restore_all lang c (C.parameters lang c))
+          (in_order [ L.lower_body lang f k f.body ]) (Q.restore_all lang c (C.parameters lang c))
+          (end sites (L.lower_body lang f k f.body) result)
+
+  project : (xs : List Site) (rows : Table) → aligned lang c xs rows
+      → N.labels rows ≡ map Site.state xs
+  project [] [] h = refl
+  project [] (_ ∷ _) h = absurd h
+  project (_ ∷ _) [] h = absurd h
+  project (x ∷ xs) (y ∷ rows) h =
+      ap (λ n. n ∷ N.labels rows) (sym h.0.0)
+       ∙ ap (λ ns. x.state ∷ ns) (project xs rows h.1)
+
+  select : (xs : List Site) (rows : Table) → aligned lang c xs rows
+      → (i : ℕ) (x : Site) → read xs i ≡ some x
+      → (y : ℕ × M.Body) × (read rows i ≡ some y × link lang c x y)
+  select [] rows h i x eq = absurd (none-ne-some x eq)
+  select (_ ∷ _) [] h i x eq = absurd h
+  select (a ∷ xs) (b ∷ rows) h zero x eq =
+      (b, (refl, subst (λ s. link lang c s b) (some-injective _ _ eq) h.0))
+  select (a ∷ xs) (b ∷ rows) h (suc i) x eq = select xs rows h.1 i x eq
+
+  abbrev pub matches : ℕ → Site → Type 0
+  matches i x =
+      (rest : M.Body) × (frames : List M.Body) × (loads : M.Body) ×
+      (E.branches lang c x.kept loads ×
+       N.row lang c (suc i) ≡ N.fragment lang c x.dest x.future x.polled x.witness x.state x.kept rest frames)
+
+  abbrev pub correspondence : Type 0
+  correspondence = N.inventory lang c ≡ some (tags lang c) ×
+      ((i : ℕ) (x : Site) → read sites i ≡ some x → matches i x)
+
+  -- The parameter reloads, the state-zero label and the trailing skip
+  -- are all part of the emitted coroutine. Only state zero adds a row.
+  pub checked : is_well_formed_coroutine lang c ≡ true
+      → (initial : M.Body) → emitted lang c ≡ some initial → correspondence
+  checked well initial h =
+      let start = in_order [ C.restore_all lang c (C.parameters lang c), L.lower_body lang f k f.body ] in
+      let result = invert start _ initial h in
+      let code = result.0 in
+      let assembled : emitted lang c ≡ some (M.label 0 ⨾ code) = rw (result.1.0) refl in
+      let proof : Fits lang c sites code = subst (fits lang c sites) result.1.0 (compilation well) in
+      let rows = N.rows code in
+      let exact : aligned lang c sites rows =
+          let id : wrap M.skip [] ≡ (λ b. b) = λ i b. A.empty b i in
+          subst (λ f. aligned lang c sites (N.scan code f [])) id
+            (subst (λ xs. aligned lang c xs (N.scan code (wrap M.skip []) [])) (nil sites)
+               (proof M.skip [] [] [] tt)) in
+      let same = project sites rows exact ∙ labels (statements f.body) in
+      let inventory : N.inventory lang c ≡ some (tags lang c) =
+          rw (assembled) (ap (λ xs. some (0 ∷ xs)) same) in
+      (inventory, λ i x found.
+        let row = select sites rows exact i x found in
+        let pair = row.1.1.1 in
+        let awaited = C.lower_await lang c x.dest x.future x.polled x.witness x.state x.kept in
+        let fragment = invert awaited _ row.0 (sym pair.2) in
+        let branch = A.paired lang c x fragment.0 fragment.1.0 in
+        (pair.0, pair.1, branch.0, (branch.1, rw (assembled) (row.1.0 ∙ pair.2))))
+
+  pub lowered : (m : C.StateMachine) → C.lower_coroutine lang c ≡ some m
+      → is_well_formed_coroutine lang c ≡ true → correspondence
+  lowered m h well =
+      let plan = E.storage lang c m h in
+      checked well (N.assembled lang c m h) (rw (plan.2.2.1.1, plan.2.3.1.0) refl)
+
+  -- Route the actual poll body by source-list index. No matching,
+  -- label-visibility, branch-layout or continuation premises remain.
+  pub poll : (m : C.StateMachine) (ctx : Context) (types : List M.Ty) (env : Locals)
+      (mem : R.Snapshot) (base p : Pointer) (expected : ℕ → Value)
+      (i : ℕ) (x : Site)
+      → C.lower_coroutine lang c ≡ some m → is_well_formed_coroutine lang c ≡ true
+      → read sites i ≡ some x
+      → T.TagAt lang c ctx base p → T.valid x.state → env 0 ≡ some (ptr base)
+      → R.fits ctx types (C.tag lang c) (T.value x.state)
+      → mem p 4 (T.layout ctx).align ≡ some (T.bytes ctx x.state)
+      → let xs = C.with_flags lang c x.kept in
+        R.ready lang c ctx types mem base expected xs
+        → (rest : M.Body) × (frames : List M.Body) × (loads : M.Body) ×
+          (branch : E.branches lang c x.kept loads) × (next : Locals) ×
+          (x.state ≡ suc i ×
+           R.advance mem (suc (R.reads lang c ctx types mem base expected xs))
+             (run_body ctx types m.poll.body env)
+            ≡ some (run_body ctx types
+                (P.child lang c x.dest x.future x.polled x.witness x.state x.kept loads branch rest) next
+                >>= N.continue ctx types frames)
+           × next 0 ≡ some (ptr base)
+           × ((y : ℕ) → member y xs → R.has lang c ctx types mem base expected next y))
+  poll m ctx types env mem base p expected i x success well at slot small frame fit seen ready =
+      let proof = lowered m success well in
+      let found = proof.1 i x at in
+      let route = N.poll lang c m success ctx types env x.dest x.future x.polled x.witness x.state
+          (suc i) x.kept found.2 found.3.0 found.0 found.1 mem base p expected well proof.0
+          found.3.1 slot small frame fit seen ready in
+      (found.0, found.1, found.2, found.3.0, route.1.0,
+       (route.0, route.1.1.0, route.1.1.1, route.1.1.2))

@@ -12,15 +12,15 @@ from std.List use List, ◌∷◌, [], ◌++◌
 from std.Logic use inl, inr
 from std.Path use refl, ◌≡◌, ap, sym, ◌∙◌
 
-both : (a b : Bool) → a && b ≡ true → a ≡ true × b ≡ true
+pub both : (a b : Bool) → a && b ≡ true → a ≡ true × b ≡ true
 both true b h = (refl, h)
 both false b h = absurd (false≢true h)
 
-left : (a : Bool) → a || false ≡ true → a ≡ true
+pub left : (a : Bool) → a || false ≡ true → a ≡ true
 left true _ = refl
 left false h = h
 
-found : (xs : List ℕ) (x : ℕ) → any (eqb x) xs ≡ true → member x xs
+pub found : (xs : List ℕ) (x : ℕ) → any (eqb x) xs ≡ true → member x xs
 found [] x h = absurd (false≢true h)
 found (y ∷ ys) x h = step (eqb x y) refl h (found ys x)
   where
@@ -28,13 +28,13 @@ found (y ∷ ys) x h = step (eqb x y) refl h (found ys x)
     step true same _ _ = inl (grind only same)
     step false _ rest recurse = inr (recurse rest)
 
-each : (xs : List ℕ) (check : ℕ → Bool) (x : ℕ)
+pub each : (xs : List ℕ) (check : ℕ → Bool) (x : ℕ)
     → all check xs ≡ true → member x xs → check x ≡ true
 each [] check x _ h = absurd h
 each (y ∷ ys) check x h (inl same) = ap check same ∙ (both _ _ h).0
 each (y ∷ ys) check x h (inr rest) = each ys check x (both _ _ h).1 rest
 
-extend : (xs ys : List ℕ) (x : ℕ) → member x xs → member x (xs ++ ys)
+pub extend : (xs ys : List ℕ) (x : ℕ) → member x xs → member x (xs ++ ys)
 extend [] ys x h = absurd h
 extend (z ∷ zs) ys x (inl same) = inl same
 extend (z ∷ zs) ys x (inr rest) = inr (extend zs ys x rest)

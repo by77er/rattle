@@ -43,7 +43,7 @@ mod _ (lang : LangItems) (c : Coroutine) where
        (get_elem? (C.locals lang c) x ≡ some ty ×
         (C.restore lang c x ≡ some load × (body ≡ load +++ tail × slots xs tail))))
 
-  restored : (xs : List ℕ) (body : M.Body)
+  pub restored : (xs : List ℕ) (body : M.Body)
       → L.in_order (map (C.restore lang c) xs) ≡ some body → slots xs body
   restored [] body h = sym (some-injective _ _ h)
   restored (x ∷ xs) body h =

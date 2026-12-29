@@ -58,22 +58,42 @@ the child's local index is below the scratch tag.
 `nested.rt` has one await in the true branch and two inside a nested
 conditional in the false branch. `Sites.antt` checks the quoted
 coroutine's well-formedness, exact label inventory, all three
-indexed await fragments and their statement checks. The quotation is a
-test input. Its production
-by the frontend is outside the proof. A separate MIR traversal test
+indexed await fragments and their statement checks. `Sites.covered`
+also applies the general proof below to this quotation. Producing the
+quotation in the frontend is outside the proof. A separate MIR traversal test
 checks loop reinstatement under a block and a switch.
+
+## From a source await to a poll arm
+
+For any well-formed typed coroutine with a successful
+`C.lower_coroutine`, `Coverage.lowered` proves exact agreement between
+the emitted label inventory and source ordinals. For every source await,
+it constructs the enclosing suffixes, reload body and storage binding,
+and proves the corresponding MIR row is the isolated await fragment
+inside that context. `Coverage.poll` uses this result to dispatch to the
+child call at the chosen source index. The first await gets state one
+because the machine reserves zero for the initial poll.
+
+The proof follows the lowering rules.
+
+* `Clear.simple` proves ordinary statements cannot introduce labels.
+  This includes address calculations, intrinsic expansion and calls.
+* `Scope.hidden` rules out a checked await inside a stack allocation.
+  Such a local would have to be kept, which the checker disallows.
+* `Align.await` proves that lowering one await contributes exactly one
+  row. `Align.compose` passes later statements into its continuation.
+* `Coverage.body` combines statements, scopes, both branches and all
+  switch arms. Cleanup bodies cannot add spurious source awaits.
 
 ## Proof boundary
 
-The nested theorems require a successful lowering, agreement
-between emitted and source label lists and a concrete match for the
-indexed fragment. The fixture checks label order and the three indexed
-fragments. A general proof of those matches for every lowering is open.
-The storage layout, write plan, tag visibility, available values and
-type checks are explicit hypotheses.
-The single-poll result requires a readable snapshot. The nested
-two-poll result derives this for the saved slots and uses the await
-statement check for the selected variables, scope and cleanup.
+The structural result starts with the compiler's declarative
+well-formedness and lowering predicates. The dynamic poll proof
+additionally requires a readable snapshot, a visible tag representable
+as a 32-bit integer, the physical frame layout and local type checks.
+The nested two-poll result derives readability for the saved slots from
+a write plan, available values and the await statement check. Its
+inventory and fragment premises follow from `Coverage.lowered`.
 Ready requires distinct child, result and scratch locations where a
 write might overwrite a needed value. Method lookup, depth and the
 child's response are supplied at the call boundary. These lemmas neither
@@ -88,8 +108,9 @@ The fixture uses the typed body quotation tool and the core interfaces.
 Omit `--fixture` to check just the general proofs and MIR controls.
 
 The script uses the parent erasure project's compiler specification
-slice, an empty temporary cache and both independent kernels. Fourteen
+slice, an empty temporary cache and both independent kernels. Eighteen
 negative controls include dropping reloads, passing the frame as
 context, losing an enclosing continuation, omitting loop reinstatement,
-accepting a duplicate label and substituting a different child at the
+forgetting the initial label, hiding a stack local, accepting a duplicate
+label and substituting a different child at the
 second await. Each must fail in the named theorem.

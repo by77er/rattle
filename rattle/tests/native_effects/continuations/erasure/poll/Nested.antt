@@ -49,7 +49,7 @@ abbrev mutual
   scan M.skip wrap rest = rest
   scan (s ⨾ b) wrap rest = visit s (λ x. wrap (append x b)) (scan b wrap rest)
 
-  visit : M.Statement → Wrap → Table → Table
+  pub visit : M.Statement → Wrap → Table → Table
   visit (M.label n) wrap rest = (n, wrap M.skip) ∷ rest
   visit (M.block b) wrap rest = scan b (λ x. wrap (M.block x ⨾ M.skip)) rest
   visit (M.loop b) wrap rest = scan b (λ x. wrap (M.block x ⨾ M.loop b ⨾ M.skip)) rest
@@ -57,7 +57,7 @@ abbrev mutual
   visit (M.switch _ arms) wrap rest = cases arms wrap rest
   visit _ wrap rest = rest
 
-  cases : M.Arms → Wrap → Table → Table
+  pub cases : M.Arms → Wrap → Table → Table
   cases (M.arm _ b arms) wrap rest = scan b wrap (cases arms wrap rest)
   cases (M.otherwise b) wrap rest = scan b wrap rest
 
