@@ -5,10 +5,11 @@ needs to choose a time. Only the function reading the clock needs to know
 what a clock can do. How do we keep it out of the argument list of every
 function between the test and the read?
 
-This guide describes the opt-in `effects/composable` prototype at
-`1f83ba1f8`. It assumes familiarity with ordinary Rattle. The syntax,
-command options and exported files can change. There is no stable language
-release or compatibility promise for this prototype.
+This guide covers version 1 of the opt-in scoped syntax on
+`effects/composable`. It assumes familiarity with ordinary Rattle.
+The examples and syntax reference define the source forms for this
+version. They can be checked with the scoped driver. The frontend is
+still experimental and has no compiler release verdict.
 
 ## Choose a clock at the call site
 
@@ -598,6 +599,12 @@ handler must directly call a closure and use its result. The direct
 to a polling driver. Neither is a mechanical rename of `handle!`.
 
 ## Syntax reference
+
+Version 1 fixes the spellings and scoping rules below. Code using these
+forms is the compatibility baseline for future revisions. Generated
+variable names, serialized summaries, diagnostic wording and optimization
+choices can change. Regenerate summaries from source when updating the
+compiler.
 
 The examples use the following forms. Here `E` is an effect, `op` an
 operation and `body` a Rattle expression. A direct installation supplies

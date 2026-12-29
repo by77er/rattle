@@ -7,6 +7,7 @@ case "${1:-}" in
 esac
 cd "$(dirname "$0")"
 antt=${ANTT:-../../../build/antt}
+python3 -B ../guide.py
 python3 -B -m unittest discover -v
 "$antt" check -j 2 --no-cache src
 

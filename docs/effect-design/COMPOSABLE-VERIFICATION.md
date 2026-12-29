@@ -65,6 +65,40 @@ git diff -U0 49d9e3b59 HEAD -- '*.rt' '*.antt' '*.antt.in' | grep -E '^\+.*\b(ax
 The second command is a search aid. An empty result does not establish
 soundness. Review new dependencies and generated obligations too.
 
+## Recheck the model and two applications
+
+The [kernel summaries](evidence/composable/kernels-21ff97050.txt) record
+the checked revision, input tool and executable hashes, and the statement
+hashes reported by `antt-core`. The standalone model and two application
+checks overlap in their dependencies. Their item counts should not be added.
+
+From `rattle/`, start with the same checked inputs as the project suite,
+including `bazel-bin/bazel/checked_linux_logic` and the core contract and
+theorem caches. Install the Rust toolchain specified in `../antt`.
+
+```sh
+export CARGO_TARGET_DIR="$PWD/build/cargo"
+(cd ../antt && cargo build --release --locked -p antt-core)
+bash tests/native_effects/semantics/recheck.sh /var/tmp/effects-kernels --native
+```
+
+Omit `--native` to check only the model. Set `ANTT` or `ANTT_CORE`
+if the tools are outside their default locations. Choose a fresh output
+directory. The script retains both listings, summaries, caches, executables
+and the tool hashes for inspection. The application checks use the typing
+modules produced by the verdict under its final limits. The standalone
+typing modules can have different limits and are checked separately by
+the driver.
+
+For the model the only native extension is natural numbers. The Rattle
+application checks also enable characters and strings and allow the two
+standard library declarations of choice and excluded middle. The script
+rejects a selected statement that relies on an axiom. This check replays
+the proofs in both kernels, including each application's `Program.theorem`.
+It trusts the relation of the quoted input to the supplied source and binary.
+It does not assemble a new binary from an independent listing or bootstrap
+the compiler.
+
 ## Running a release candidate
 
 Run from `rattle/` on a Linux worker provisioned for the
