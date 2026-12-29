@@ -1,0 +1,111 @@
+# SPDX-License-Identifier: Apache-2.0
+from pathlib import Path
+import unittest
+
+from combined import Program
+from lower import Diagnostic
+import ports
+
+CASES = Path(__file__).resolve().parents[3] / 'tests/native_effects'
+
+
+class SuspensionTranslation(unittest.TestCase):
+    def check_mutations(self, source, mutations):
+        program = Program(source)
+        ports.validate(program.suspended, program.code)
+        for old, new in mutations:
+            with self.subTest(old=old, new=new):
+                self.assertIn(old, program.code)
+                with self.assertRaisesRegex(Diagnostic, 'suspension translation mismatch'):
+                    ports.validate(program.suspended, program.code.replace(old, new, 1))
+
+    def test_body_contracts_answers(self):
+        self.check_mutations("""
+            const LIMIT: u8 = 11;
+            suspend effect Read { fn get(x: u8) -> u8; }
+            pub fn read(x: u8) -> u8
+                ensures { result ≡ x }
+            { perform Read.get(x) }
+            fn choose(x: u8) -> Result<u8, u8> {
+                let y = 21;
+                handle ensures { result ≡ x } canceled { true } {
+                    read(x)
+                } with {
+                    Read.get(n) => Some(n),
+                    cancel => Err(y),
+                    return z: u8 -> Result<u8, u8> => Ok(z),
+                }
+            }
+        """, [
+            ('LIMIT: u8 = 11', 'LIMIT: u8 = 12'),
+            ('async fn read', 'fn read'),
+            ('ensures { result ≡ x }', 'ensures { true }'),
+            ('request(x)', 'request(8)'),
+            ('read(x,', 'read(y,'),
+            ('let y = 21', 'let y = 23'),
+            ('async ensures', 'async move ensures'),
+            ('canceled { true }', 'canceled { false }'),
+            ('run(rattle_scope_1_future)', 'run(other)'),
+            ('z: u8 = rattle_scope_value', 'z: u8 = y'),
+            ('rattle_scope_answer: Result<u8, u8>', 'rattle_scope_answer: Result<u8, u16>'),
+            ('Err(y)', 'Ok(y)'),
+            ('Ok(z)', 'Err(z)'),
+            (').await', ')'),
+        ])
+
+    def test_metered_and_nested_payloads(self):
+        self.check_mutations("""
+            suspend effect E { fn add(x: u8) -> u8 charges fee; }
+            fn add(x: u8) -> u8 { perform E.add(x) }
+            fn twice(y: u8) -> u8 { perform E.add(add(y)) }
+        """, [
+            ('fee: &mut u8', 'fee: &u8'),
+            ('request_counted(fee, x)', 'request_counted(fee, 1)'),
+            ('add(y,', 'add(4,'),
+            ('::resumable::Port', '::other::Port'),
+            ('rattle_scope_arg0.request_counted(fee, x)', '*fee = 0; rattle_scope_arg0.request_counted(fee, x)'),
+        ])
+
+    def test_once_source_is_independent_of_prepared_handler(self):
+        program = Program("""
+            suspend effect E { fn get() -> u8; }
+            fn run() -> Option<u8> {
+                handle { perform E.get() } with { E.get() once k => k.resume(7) }
+            }
+        """)
+        p = program.suspended
+        ports.validate(p, program.code)
+        # Corrupt both the precomputed arm and its output. A comparison
+        # with just the plan's arm string would accept this change.
+        scope = p.functions['run'].plan.scopes[0]
+        arg, arm = scope.arms['E.get']
+        self.assertIn('k.resume(7)', arm)
+        scope.arms['E.get'] = (arg, arm.replace('k.resume(7)', 'k.resume(9)'))
+        with self.assertRaisesRegex(Diagnostic, 'suspension translation mismatch'):
+            ports.validate(p, p.emit())
+
+    def test_forwarder_and_box(self):
+        self.check_mutations("""
+            suspend effect E { fn read() -> u8; }
+            fn leaf() -> u8 { perform E.read() }
+            fn work(x: bool) -> u8 { if x { boxed work(false) } else { leaf() } }
+        """, [
+            ('Future<Output = u8>', 'Future<Output = u16>'),
+            ('Box::pin', 'Box::new'),
+            ('work(false,', 'work(true,'),
+        ])
+
+    def test_native_corpus(self):
+        cases = [CASES/'resumable'/f'{name}.rt' for name in (
+            'answers', 'capture', 'cleanup', 'forward', 'generator', 'handled', 'hygiene',
+            'input', 'instances', 'nested', 'recursive', 'search', 'transfer',
+        )]
+        cases.extend(CASES/path for path in (
+            'answers/main.rt', 'disposal/main.rt', 'multishot/main.rt',
+            'refinement/main.rt', 'scoped/mixed.rt', 'scoped/mixed_ordinary.rt',
+        ))
+        dep = Program((CASES/'resumable/input.rt').read_text(), 'input').summary()
+        for src in sorted(cases):
+            with self.subTest(path=src):
+                program = Program(src.read_text(), deps=[dep] if src.name == 'handled.rt' else [])
+                ports.validate(program.suspended, program.code)

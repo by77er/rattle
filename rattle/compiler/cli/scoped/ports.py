@@ -6,6 +6,7 @@ import re
 from bodycheck import bodies
 from lower import Diagnostic, lex, word
 from receivers import flatten
+import suspendcheck
 
 
 PORT = re.compile(r'rattle_scope_(?:arg[0-9]+|[0-9]+_borrow)')
@@ -131,7 +132,10 @@ def check_charge(program, route, args):
 def validate(program, code):
     result = []
     numbers = count(1)
-    emitted = dict(bodies(lex(code, emitted=True)))
+    nodes = lex(code, emitted=True)
+    emitted = dict(bodies(nodes))
+    if not program.functions.keys() <= emitted.keys():
+        raise Diagnostic(f"{program.crate}: changed suspension functions")
     for name, function in program.functions.items():
         params = [(key, None, f'rattle_scope_arg{i}') for i, key in enumerate(sorted(function.plan.row))]
         want = expected(program, name, function.plan, [params], numbers)
@@ -145,4 +149,5 @@ def validate(program, code):
                 if args is not None and program.charges:
                     check_charge(program, pair[1], args)
                 result.append(pair[1])
+    suspendcheck.validate(program, nodes)
     return result
