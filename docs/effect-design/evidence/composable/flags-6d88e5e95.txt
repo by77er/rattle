@@ -1,0 +1,29 @@
+6d88e5e951c545b4a867be24e760df6e7489a769
+d0c5009a2caf3a12c0257a93821281ee17e197efe77560d6b2658cbfbcccb6fe  antt
+eeaae7dcb2a071323c1d20c9e89b950165b7c3408f8baf635ec1a1262f391253  antt-core
+kernel: new
+kernel: proved
+checked: 9321 items
+-- content hash of the statement of "Rattle.Flags.selects": e089fb2b818f4175bbfe6ca2a324e01ffb913d385959c44784d88102ae63a3ac; 0 level parameters
+-- it rests on 1349 other items; items that took an answer from native code: 134; axioms: none
+-- content hash of the statement of "Rattle.Flags.row_guard": 0ce43efc46373f463b649eac9bd7b401ec383ff925332433c91e51f5cffd28ae; 0 level parameters
+-- it rests on 1463 other items; items that took an answer from native code: 172; axioms: none
+-- content hash of the statement of "Rattle.Flags.kept": 780880cf65dba0ea8bd9ec28e71554a21ea85aa0c0ac2855491b7f3fb618173f; 0 level parameters
+-- it rests on 1354 other items; items that took an answer from native code: 137; axioms: none
+-- content hash of the statement of "Rattle.Flags.partial": 3ffd05283c6ed56c86a79b834a4e8b65c9ace2d49d434df11bd182037c66e0a7; 0 level parameters
+-- it rests on 1358 other items; items that took an answer from native code: 137; axioms: none
+-- content hash of the statement of "Rattle.Flags.execute": e51135ff0db37c4a746e7d68f58df671b1d35f9cf426f8ac903c752990a29cf0; 0 level parameters
+-- it rests on 2324 other items; items that took an answer from native code: 606; axioms: none
+-- content hash of the statement of "Rattle.Fixture.whole_9299471302419613807": 2f6d6843f4b73cc8e130a7683fc53f15084cc8f28afd5878c683c284150fa5e0; 0 level parameters
+-- it rests on 146 other items; items that took an answer from native code: 57; axioms: none
+-- content hash of the statement of "Rattle.Fixture.whole_778220812208187969": 37e48b60ba4bd1103f78a628a4b1d7f3b6cf23120360df6abd6d9cde42063fcf; 0 level parameters
+-- it rests on 146 other items; items that took an answer from native code: 57; axioms: none
+-- content hash of the statement of "Rattle.Fixture.preserved": 9aa6217a3069139c15480ac25bb8117e021aff285c7d4e7516cb6bb2a1db4439; 0 level parameters
+-- it rests on 113 other items; items that took an answer from native code: 52; axioms: none
+-- content hash of the statement of "Rattle.Fixture.extra": 9e2f9a3c10bc4ff8e260f383e2e717d43770fc7d3a3e04e6d3bdc730029e1603; 0 level parameters
+-- it rests on 1559 other items; items that took an answer from native code: 229; axioms: none
+passed
+PASS rejected mutation in selects
+PASS rejected mutation in kept
+PASS rejected mutation in partial
+PASS rejected mutation in execute

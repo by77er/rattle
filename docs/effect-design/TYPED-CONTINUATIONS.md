@@ -294,6 +294,22 @@ cannot establish that the concrete saved stack is right.
   generated MIR loads and resident field addresses under a valid layout,
   frame pointer and memory snapshot. Both kernels passed 9,343 items.
   Changing a load, unit result or restoration failed.
+- [x] `bdd49f58d` exercises [partial moves](../../rattle/tests/native_effects/continuations/erasure/ownership/).
+  All eight native traces passed. Four invalid sources failed ownership
+  checking and four changed cleanup bodies failed linked comparison.
+- [x] [First poll and pin stability](evidence/composable/pin-b0aa6aa0e.txt)
+  connect tag zero to execution of the poll body. Given the same pinned
+  allocation across two restores, an in-frame local has the same address
+  even when memory contents and local tables change. Both kernels
+  checked 9,386 items. All eight mutations failed.
+- [x] `43ae4e16b` proves [mandatory and optional votes](../../rattle/tests/native_effects/continuations/mandatory/).
+  The mandatory path delivers both votes and records one decision.
+  Returning `None` after consuming a negative reply satisfied ownership
+  but failed the translation check and the callback proof.
+- [x] [Drop flags](evidence/composable/flags-6d88e5e95.txt) select a unique
+  guard from compiler well-formedness. Moving a field leaves its sibling
+  alone. The execution theorem assumes the local has the specified bit.
+  Both kernels passed 9,321 items and four mutations failed.
 - [ ] Connect these checks to fresh issuance on repeated suspension,
   live loans, frame address stability and the concrete cleanup code.
   A completed trace alone cannot establish the premises on memory.
