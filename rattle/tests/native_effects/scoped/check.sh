@@ -90,6 +90,9 @@ if provider != client or len({provider[n]['trait'] for n in names}) != 2:
     sys.exit('same-named module operations lost their MIR identity')
 PYMOD
 example forward "${native[@]}" app="$dir/forward.rt"
+if [[ ${1:-} == --native ]]; then
+    python3 -B "$dir/reject_route.py" "$out/forward"
+fi
 example tails "${native[@]}" middleware="$dir/middleware.rt" app="$dir/tails.rt"
 example exclusive "${native[@]}" middleware="$dir/middleware.rt" app="$dir/exclusive.rt"
 sed 's/\&mut right)/\&mut left)/' "$dir/exclusive.rt" >"$out/shared-mutation.rt"

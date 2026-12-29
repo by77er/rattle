@@ -18,6 +18,7 @@ import frames
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT/'compiler/cli/requests'))
 from calls import standalone
+import routeproof
 from tap import AUDIT
 
 DEFAULT_PROOF = ROOT / 'tests/native_effects/frames/proofs/Lib.antt'
@@ -86,6 +87,8 @@ def check(output, inputs, policy, core, suspend=False, native=False, infer_allow
                 (folder/'proofs').mkdir()
                 shutil.copyfile(DEFAULT_PROOF,folder/'proofs/Lib.antt')
             sources.append((name,dest))
+        routes = [r for p in programs for r in (p.direct if suspend else p).routes]
+        (stage/'routes.json').write_text(json.dumps(routes, indent=2)+'\n')
         projections = []
         if not policy or infer_branches:
             projections = prove(stage,sources,libs,programs,suspend,infer_branches)
@@ -96,7 +99,7 @@ def check(output, inputs, policy, core, suspend=False, native=False, infer_allow
                    sources[-1][1],stage/'checked']
             for name,path in sources[:-1]:
                 cmd += ['--dep',f'{name}={path}']
-            cmd.append('--emit-mir')
+            cmd.extend(['--emit-mir', '--routes', stage/'routes.json'])
             subprocess.run(cmd+(['--core'] if core else []),cwd=ROOT,check=True)
             folder = stage/'checked/projections'
             policy_files = [folder/f'{name}.ir' for name,_ in sources]
@@ -125,7 +128,8 @@ def verdict(stage, sources, libs, projections=None):
     companion = []
     if projections is not None:
         module = folder/'Lib.antt'
-        module.write_text(standalone(projections))
+        routes = json.loads((stage/'routes.json').read_text())
+        module.write_text(standalone(projections) + routeproof.checks(routes))
         companion = ['--antt', f'Lib.antt={module}']
     elif all(src is not None for _, src in sources):
         raise ValueError('missing scoped call projections')

@@ -139,7 +139,7 @@ def build(work, sources, libraries):
     return join_crates(projections), theorems
 
 
-def enforce(output, policy, source, dependencies, core, emit_mir=False):
+def enforce(output, policy, source, dependencies, core, emit_mir=False, routes=None):
     if output.exists() or output.is_symlink():
         raise ValueError("choose an unused output directory")
     spec = parse(policy.read_text())
@@ -171,6 +171,9 @@ def enforce(output, policy, source, dependencies, core, emit_mir=False):
         if emit_mir:
             from calls import checks
             proof += "\n" + checks(rows)
+        if routes is not None:
+            import routeproof
+            proof += routeproof.checks(json.loads(routes.read_text()))
         module.write_text(proof + guard)
         binary = bundle / "app"
         result = subprocess.run(["bash", HERE / "verdict.sh", binary, module, "--threads", "2",
@@ -198,9 +201,10 @@ if __name__ == "__main__":
     parser.add_argument("output", type=Path)
     parser.add_argument("--dep", action="append", default=[], help="crate=path in dependency order")
     parser.add_argument("--core", action="store_true", help="link core only")
+    parser.add_argument("--routes", type=Path, help="check direct receiver projections")
     parser.add_argument("--emit-mir", action="store_true", help="include the raw request projections used by the policy")
     args = parser.parse_args()
     try:
-        enforce(args.output, args.policy, args.source, args.dep, args.core, args.emit_mir)
+        enforce(args.output, args.policy, args.source, args.dep, args.core, args.emit_mir, args.routes)
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         parser.exit(1, f"{error}\n")

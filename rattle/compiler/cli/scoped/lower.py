@@ -771,7 +771,7 @@ class Program:
             pos = end
         code = ''.join(output)+self.source[pos:]
         from receivers import validate
-        validate(self, code)
+        self.routes = validate(self, code)
         return code
 
 

@@ -46,7 +46,7 @@ def installations(program, fn, nodes):
             j = end + 1
 
 
-def expected(program):
+def expected(program, routes):
     events = []
     count = 0
     for fn in program.functions.values():
@@ -70,13 +70,22 @@ def expected(program):
                 program.fail(fn.body, f'missing receiver for {key}')
             return f'{program.prefix}arg{sorted(fn.row).index(key)}'
 
+        parameters = [(key, None, f'{program.prefix}arg{i}') for i, key in enumerate(sorted(fn.row))]
         for site in fn.sites:
             row = program.needs(site)
             keys = row if site.target in program.external else sorted(row)
             position = site.node.start if site.operation or site.callback_end else site.args.end - 1
             target = site.operation or program.source[site.node.start:site.callback_end or site.args.start]
             method = list(flatten(lex(target)))[-1]
+            active = {}
+            for block, name, alias, variable in scopes:
+                if block.start < site.node.start < block.end:
+                    active.setdefault(block.start, []).append((name, alias, variable))
+            stack = [active[i] for i in sorted(active, reverse=True)] + [parameters]
             for key in keys:
+                routes.append((position, dict(crate=program.crate, function=fn.name,
+                                              offset=site.node.start, method=method,
+                                              key=key, frames=stack)))
                 events.append((position, ('use', resolve(key, site.node.start), method)))
     return [event for _, event in sorted(events, key=lambda pair: pair[0])]
 
@@ -97,9 +106,13 @@ def observed(nodes, variable, owner=None):
 
 def validate(program, code):
     variable = re.compile(re.escape(program.prefix) + r'(?:arg)?[0-9]+')
-    want = expected(program)
+    routes = []
+    want = expected(program, routes)
     got = list(observed(lex(code, emitted=True), variable))
     if want != got:
         index = next(i for i, (a, b) in enumerate(zip(want+[None], got+[None])) if a != b)
         raise Diagnostic(f'{program.crate}: receiver mismatch at occurrence {index+1}: '
                          f'expected {(want+[None])[index]}, got {(got+[None])[index]}')
+    uses = (name for kind, name, _ in got if kind == 'use')
+    ordered = (route for _, route in sorted(routes, key=lambda pair: pair[0]))
+    return [dict(route, receiver=name) for route, name in zip(ordered, uses, strict=True)]

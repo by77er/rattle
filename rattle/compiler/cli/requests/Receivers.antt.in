@@ -1,0 +1,22 @@
+
+-- Resolve each hidden argument in the source scope stack. Simultaneous
+-- forwarding consults the enclosing environment, never a sibling.
+pub data ScopeBinding : Type 0 where
+  scope_local scope_forward : ℕ → ℕ → ScopeBinding
+
+abbrev pub scope_pick : ℕ → ℕ → Option ℕ → Option ℕ → Option ℕ
+scope_pick zero zero a b = a
+scope_pick zero (suc _) a b = b
+scope_pick (suc _) zero a b = b
+scope_pick (suc i) (suc j) a b = scope_pick i j a b
+
+abbrev pub scope_frame : List ScopeBinding → (ℕ → Option ℕ) → ℕ → Option ℕ
+scope_frame [] outer key = outer key
+scope_frame (scope_local i v ∷ rest) outer key =
+  scope_pick key i (some v) (scope_frame rest outer key)
+scope_frame (scope_forward i j ∷ rest) outer key =
+  scope_pick key i (outer j) (scope_frame rest outer key)
+
+abbrev pub receiver_lookup : List (List ScopeBinding) → ℕ → Option ℕ
+receiver_lookup [] key = none
+receiver_lookup (bindings ∷ rest) key = scope_frame bindings (receiver_lookup rest) key

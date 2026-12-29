@@ -21,6 +21,16 @@ building the native verdict dependencies and request extractor. A failed check
 publishes no directory. Inspect generated Rattle in each crate's `src/` and the
 outstanding row and operation offsets in `effects.json`.
 
+Open `routes.json` to trace a direct handler argument. Each entry records its
+source offset, requested key and receiver variable observed in generated
+Rattle. Frames run from the innermost handler to the function parameters.
+Each binding gives the key, optional forwarding target and optional local.
+A forwarding target starts its search one frame out, so two keys can swap
+handlers. The `--native` and `--policy` paths check each lookup by reduction
+in `checked/Lib.antt` as `lexical_receiver_N`, using the zero-based entry
+index. This checks the projected scope stack before coroutine conversion.
+The frontend still identifies sites, spells their keys and collects frames.
+
 ## What is inferred
 
 A request contributes one effect instance. Every direct call contributes its
