@@ -34,13 +34,20 @@ wrong_response = ask read (λ r. done (cond r 1 0))
 (out / "src/Bad.antt").write_text("from std.Path use refl\n" + Path("src/Routes.antt").read_text() + """
 pub wrong_route : Routed (pass (push 0 1 (push 0 0 empty)) 0 0 ∷ [])
 wrong_route = more refl end
+
+-- Outer key 1 selects variable 0. Its sibling would incorrectly supply 1.
+pub sibling : Routed [ pass (parallel [ (0, outer 1), (1, slot 1) ] (push 1 0 empty)) 0 1 ]
+sibling = more refl end
+
+pub missing_outer : Routed [ pass (parallel [ (0, outer 1), (1, slot 1) ] empty) 0 1 ]
+missing_outer = more refl end
 """)
 PY
 if "$antt" check -j 2 --no-cache "$tmp/src" >"$tmp/refusal" 2>&1; then
     echo "unexpected acceptance of wrong count or response type" >&2
     exit 1
 fi
-for goal in wrong_count wrong_response wrong_route; do
+for goal in wrong_count wrong_response wrong_route sibling missing_outer; do
     grep -Fq "TypeMismatch: in \`$goal\`:" "$tmp/refusal" || {
         cat "$tmp/refusal" >&2
         exit 1
@@ -149,14 +156,14 @@ from route import Audit, certificate, verify
 from source import Program
 
 edges = []
-for path in ("../scoped/clock.rt", "../scoped/instances.rt", "../checkout/src/main.rt"):
+for path in ("../scoped/clock.rt", "../scoped/instances.rt", "../scoped/forward.rt", "../scoped/loop.rt", "../checkout/src/main.rt"):
     source = Path(path).read_text()
     candidate = Program(source, "app", [])
     auditor = Audit()
     auditor.check("app", source, candidate.emit(), candidate.summary())
     edges.extend(auditor.edges)
 verify(certificate(edges))
-print(f"PASS checked {len(edges)} handler arguments in clock, instances and checkout")
+print(f"PASS checked {len(edges)} handler arguments in clock, instances, forward, loop and checkout")
 PY
 
 if [[ ${1:-} == --native ]]; then

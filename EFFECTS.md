@@ -137,6 +137,11 @@ pauses in the dispatch model. Both kernels passed and seven mutations failed.
 The linked copy checks the actual read reply and write argument across
 pauses under matching allocations. The [nested reader](rattle/tests/native_effects/continuations/source/byte-linked-kernels.txt)
 passed both kernels on 800,404 items after the byte grammar extension.
+[Parallel forwarding](rattle/tests/native_effects/semantics/README.md#checking-where-a-request-went)
+preserves outer lookup across simultaneous bindings. Both kernels checked
+23 receiver operands. Extracting the operands from source remains trusted.
+[Slot recovery](rattle/tests/native_effects/continuations/erasure/ownership/README.md)
+covers eight parent slots and four child slots on normal drop return.
 
 ## Next acceptance work
 

@@ -812,6 +812,14 @@ changing a resume target without changing the final output.
   each matching allocation prefix. The native executable was unchanged.
   [Nested reader replay](../../rattle/tests/native_effects/continuations/source/byte-linked-kernels.txt)
   at `ee659da52` passed both kernels with 36 axiom-free statements.
+- [x] [Simultaneous forwarding](../../rattle/tests/native_effects/semantics/forward-kernels.txt)
+  checked 6,360 items and five axiom-free claims on both kernels.
+  Lookup agrees with installing each group in its outer dictionary.
+  The certificate checks supplied operands and still trusts their extraction.
+- [x] At `9bb7e1b67`, [cancellation](../../rattle/tests/native_effects/continuations/erasure/ownership/README.md)
+  rules out retaining child storage on normal return from a checked drop.
+  Both checker kernels passed 273,056 items and 76 axiom-free statements.
+  All 17 controls failed. Destructor counts remain separate trace checks.
 - [x] `9958173a1` checks transformed exits on four reader clients. Both
   kernels passed 6,063 items with 12 axiom-free statements. All 12
   mutations failed. At `5ba42adbb` the inventory covers 33 families,

@@ -1,0 +1,15 @@
+kernel: new
+kernel: proved
+checked: 6360 items
+-- content hash of the statement of "effects.Routes.layer": 6995234def1059cf25c24ad43a5dfc1491c429abcfd931f59bed59350fb89b90; 0 level parameters
+-- it rests on 15 other items; items that took an answer from native code: 9; axioms: none
+-- content hash of the statement of "effects.Routes.agreement": 04db8890b0081b8fda7a653a46c00a12028c747b4cb0fc9cfb683a8625f8ce2d; 0 level parameters
+-- it rests on 22 other items; items that took an answer from native code: 15; axioms: none
+-- content hash of the statement of "effects.Routes.routed": 0350782b3a00a86b85853cf5acf7474c73209aec2279173f1a248722b3cbfdf8; 0 level parameters
+-- it rests on 30 other items; items that took an answer from native code: 19; axioms: none
+-- content hash of the statement of "effects.Policy.checked": 4645b2d2f300f53b9d164764c93e919f5dbf2e6eb902e5b83652cfa4cdb7ed6b; 0 level parameters
+-- it rests on 18 other items; items that took an answer from native code: 12; axioms: none
+-- content hash of the statement of "effects.Policy.installed": b5c1546af7a2fbb1184b096ca474126129ab1e0b0ec1e367ee4bee8ccef0e6b3; 0 level parameters
+-- it rests on 37 other items; items that took an answer from native code: 24; axioms: none
+passed
+checked 12 handler arguments

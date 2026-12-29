@@ -214,7 +214,7 @@ def analyze(spec):
     return "\n\n".join(lines) + "\n", report
 
 
-def verify(certificate):
+def verify(certificate, *, statements=()):
     with TemporaryDirectory() as tmp:
         folder = Path(tmp)
         project = json.loads((HERE / "antt-project.json").read_text())
@@ -225,8 +225,24 @@ def verify(certificate):
             root.write("pub mod Policy\n")
         (folder / "src/Policy.antt").write_text(certificate)
         antt = os.getenv("ANTT", HERE / "../../../build/antt")
-        subprocess.run([antt, "check", "-j", "2", "--no-cache", folder / "src"], check=True,
-                       stdout=sys.stderr)
+        cache = folder / "cache"
+        flags = [] if statements else ["--no-cache"]
+        subprocess.run([antt, "check", "-j", "2", *flags, folder / "src"], check=True,
+                       env=dict(os.environ, ANTT_CACHE_DIR=str(cache)), stdout=sys.stderr)
+        if statements:
+            require(len(set(statements)) == len(statements), "duplicate kernel claim")
+            checker = os.getenv("ANTT_CORE", HERE / "../../../build/cargo/release/antt-core")
+            result = subprocess.check_output([
+                checker, "--kernel", "both", "--hashes", "--allow-native-ext", "nat",
+                *(item for key in statements for item in ("--show", key)), cache], text=True)
+            lines = result.splitlines()
+            require({"kernel: new", "kernel: proved", "passed"} <= set(lines)
+                    and sum(line.endswith("axioms: none") for line in lines) == len(statements)
+                    and not re.search("not checked: [1-9]", result), "incomplete kernel pass")
+            for line in lines:
+                if line.startswith(("kernel:", "checked:", "-- content hash of the statement of ",
+                                    "-- it rests on ", "passed")):
+                    print(line)
 
 
 def main():

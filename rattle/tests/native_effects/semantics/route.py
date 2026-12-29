@@ -30,29 +30,59 @@ class Argument:
     row: dict
 
 
+@dataclass(frozen=True)
+class Forward:
+    key: str
+
+
+def lookup(key, frames):
+    # A simultaneous installation sees only enclosing frames on its RHS.
+    for frame in reversed(frames):
+        binding = dict(frame).get(key)
+        if isinstance(binding, Forward):
+            key = binding.key
+        elif binding is not None:
+            return binding
+    return Forward(key)
+
+
 def certificate(edges):
     keys = {}
     goals = []
+
+    def index(key):
+        return keys.setdefault(key, len(keys))
+
     for arg, actual in edges:
-        stack = [(k, f"rattle_scope_arg{i}") for i, k in enumerate(sorted(arg.row))]
-        stack.extend(arg.local)
+        params = [(k, f"rattle_scope_arg{i}") for i, k in enumerate(sorted(arg.row))]
+        frames = (params, *arg.local)
+        expected = lookup(arg.key, frames)
+        require(expected == actual, f"{arg.key}: expected {expected}, got {actual}")
+        # Keep siblings and outer names intact. Pre-resolving a forward
+        # before quotation would hide a wrong hop from the kernel.
+        variables = [v for frame in frames for _, v in frame if isinstance(v, str)]
         scope = "empty"
-        names = dict(stack)
-        require(names[arg.key] == actual, f"{arg.key}: expected {names[arg.key]}, got {actual}")
-        # Keep every shadowed binding in the kernel's lookup problem.
-        variables = [v for k, v in stack]
-        for key, name in stack:
-            index = keys.setdefault(key, len(keys))
-            scope = f"(push {index} {variables.index(name)} {scope})"
-        goals.append(f"pass {scope} {keys[arg.key]} {variables.index(actual)}")
+        for frame in frames:
+            items = []
+            for key, name in frame:
+                operand = (f"outer {index(name.key)}" if isinstance(name, Forward)
+                           else f"slot {variables.index(name)}")
+                items.append(f"({index(key)}, {operand})")
+            entries = " ∷ ".join(items + ["[]"])
+            scope = f"(parallel ({entries}) {scope})"
+        goals.append(f"pass {scope} {index(arg.key)} {variables.index(actual)}")
     chain = " ∷\n  ".join(goals + ["[]"])
     proof = "more refl (" * len(goals) + "end" + ")" * len(goals)
-    return f"""from effects.Routes use Routed, pass, push, empty, more, end
-from std.List use [], ◌∷◌
+    return f"""from effects.Routes use Routed, Edge, pass, slot, outer, parallel, empty, more, end, Installed, routed
+from std.List use List, [], ◌∷◌
 from std.Path use refl
-pub checked : Routed (
-  {chain})
+abbrev pub operands : List Edge
+operands =
+  {chain}
+pub checked : Routed operands
 checked = {proof}
+pub installed : Installed operands
+installed = routed checked
 """
 
 
@@ -97,6 +127,13 @@ class Audit:
             rhs = list(tokens(nodes[j + 1:i]))
             require(rhs and not {"perform", "handle", "("}.intersection(rhs),
                     "need a passive handler initializer")
+            if rhs[0] == "forward":
+                target, after = path(nodes, j + 2)
+                require(after == i and self.instances.get(target, target) == self.instances.get(key, key),
+                        "incompatible forwarding target")
+                local.append((key, Forward(target)))
+                i += 1
+                continue
             if rhs[0] not in ("&", "mut"):
                 rhs = ["&", "("] + rhs + [")"]
             elif rhs[0] == "mut":
@@ -109,8 +146,9 @@ class Audit:
 
     def body(self, nodes, local=()):
         def demand(key, mutable):
-            if key not in dict(local):
-                self.row[key] = mutable or self.row.get(key, False)
+            result = lookup(key, local)
+            if isinstance(result, Forward):
+                self.row[result.key] = mutable or self.row.get(result.key, False)
             return Argument(key, local, self.row)
 
         i = 0
@@ -119,10 +157,10 @@ class Audit:
             if n.text == "handle":
                 require([word(nodes, i+j) for j in (1, 2, 3)] == ["{", "with", "{"],
                         "expected a lexical scope")
-                stack = list(local)
+                stack = []
                 yield "{"
                 yield from self.scope(nodes[i+3].kids, stack)
-                yield from self.body([nodes[i+1]], tuple(stack))
+                yield from self.body([nodes[i+1]], local + (tuple(stack),))
                 yield "}"
                 i += 4
             elif n.text == "perform":
@@ -281,11 +319,16 @@ class Audit:
                 table[qualify(key)] = value
 
 
+CLAIMS = ("effects.Routes.layer", "effects.Routes.agreement", "effects.Routes.routed",
+          "effects.Policy.checked", "effects.Policy.installed")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("bundle", type=Path)
     parser.add_argument("inputs", nargs="+")
     parser.add_argument("--emit", type=Path)
+    parser.add_argument("--kernels", action="store_true")
     parser.add_argument("--existential", action="store_true",
                         help="require inferred existential unions on unannotated nonempty rows")
     args = parser.parse_args()
@@ -298,7 +341,7 @@ def main():
         audit.check(name, Path(src).read_text(), (folder/"src"/Path(src).name).read_text(), summary)
     require(audit.rows[name + "::main"] == {}, "root has residual effects")
     proof = certificate(audit.edges)
-    verify(proof)
+    verify(proof, statements=CLAIMS if args.kernels else ())
     if args.emit:
         with args.emit.open("x") as output:
             output.write(proof)

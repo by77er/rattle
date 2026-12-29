@@ -306,8 +306,40 @@ stream and the effect, instance, request and row records with that
 reconstruction. Each actual receiver and forwarded argument becomes an
 edge in the certificate. AnTT checks that the variable supplied at every
 edge is the nearest binding for that instance. `check.sh --native` audits
-the cross-crate bundle. The negative tests include a certificate that
-incorrectly selects a shadowed variable.
+the cross-crate bundle. Use `route.py --kernels` to replay a bundle's
+route certificate with both kernels.
+
+In [forward.rt](../scoped/forward.rt), the two bindings
+`Left => forward Right, Right => forward Left` swap the counters for
+one call. Looking up either target in the same group would create a
+cycle. [Routes](src/Routes.antt) keeps each group intact in the proof.
+It shows by induction that lookup agrees with installing every binding
+against the same outer dictionary. A missing outer binding cannot be
+filled by a sibling. When a forward reaches a function parameter, its
+borrow requirement follows the target into the inferred row.
+
+[Both kernels](forward-kernels.txt) checked 23 receiver arguments and
+five axiom-free statements. To reproduce that check from this directory,
+
+```sh
+python3 -B - <<'PY'
+from route import Audit, certificate, CLAIMS, verify
+from test_route import lowered
+edges = []
+for client in ("forward", "loop", "instances", "clock"):
+    audit = Audit()
+    audit.check("app", *lowered(client))
+    print(client, len(audit.edges))
+    edges.extend(audit.edges)
+verify(certificate(edges), statements=CLAIMS)
+PY
+```
+
+The [forwarding bundle](counter-kernels.txt) also passed on its own
+with twelve arguments after native compilation. The executable returned zero.
+
+The negative tests include an incorrectly shadowed variable, a sibling
+substituted for an outer variable and an absent forwarding target.
 
 This check targets the direct-call fixtures with callees declared before
 callers, simple initializer expressions and plain tokens. It excludes

@@ -2,13 +2,21 @@
 from Prim.Native.Nat use suc, zero, ℕ
 from std.Bool use Bool, cond, false, true
 from std.List use List, [], ◌∷◌
-from std.Path use ◌≡◌
+from std.Path use ◌≡◌, refl, ◌∙◌
 
 -- Dense indices for effect instances and handler variables are independent.
 -- The head of the environment is the nearest binding. Zero denotes absence.
+pub data Operand : Type 0 where
+  slot : ℕ → Operand
+  outer : ℕ → Operand
+
+abbrev pub Frame : Type 0
+Frame = List (ℕ × Operand)
+
 pub data Scope : Type 0 where
   empty : Scope
   push : ℕ → ℕ → Scope → Scope
+  parallel : Frame → Scope → Scope
 
 abbrev same : ℕ → ℕ → Bool
 same zero zero = true
@@ -16,9 +24,51 @@ same zero (suc _) = false
 same (suc _) zero = false
 same (suc x) (suc y) = same x y
 
+-- Forwarding never inspects another binding from this frame.
+abbrev choose : Frame → ℕ → Operand
+choose [] i = outer i
+choose ((k, op) ∷ rest) i = cond (same k i) op (choose rest i)
+
+abbrev read : (ℕ → ℕ) → Operand → ℕ
+read env (slot x) = suc x
+read env (outer k) = env k
+
 abbrev pub resolve : Scope → ℕ → ℕ
 resolve empty _ = zero
 resolve (push k x rest) i = cond (same k i) (suc x) (resolve rest i)
+
+resolve (parallel frame rest) i = read (resolve rest) (choose frame i)
+
+-- Independently install each entry into a dictionary. All right-hand
+-- sides close over the same incoming dictionary.
+abbrev pub install : (ℕ → ℕ) → Frame → ℕ → ℕ
+install env [] i = env i
+install env ((k, op) ∷ rest) i = cond (same k i) (read env op) (install env rest i)
+
+abbrev pub dictionary : Scope → ℕ → ℕ
+dictionary empty _ = zero
+dictionary (push k x rest) i = cond (same k i) (suc x) (dictionary rest i)
+dictionary (parallel frame rest) i = install (dictionary rest) frame i
+
+pub layer : (f g : ℕ → ℕ) → ((k : ℕ) → f k ≡ g k) → (frame : Frame) (i : ℕ) →
+    install f frame i ≡ read g (choose frame i)
+layer f g h [] i = h i
+layer f g h ((k, op) ∷ rest) i = split (layer f g h rest i) (same k i) op
+  where
+    split : install f rest i ≡ read g (choose rest i) → (b : Bool) (v : Operand) →
+        cond b (read f v) (install f rest i) ≡ read g (cond b v (choose rest i))
+    split _ true (slot _) = refl
+    split _ true (outer x) = h x
+    split ih false _ = ih
+
+pub agreement : (s : Scope) (i : ℕ) → dictionary s i ≡ resolve s i
+agreement empty _ = refl
+agreement (push k x rest) i = split (agreement rest i) (same k i)
+  where
+    split : dictionary rest i ≡ resolve rest i → (b : Bool) → cond b (suc x) (dictionary rest i) ≡ cond b (suc x) (resolve rest i)
+    split _ true = refl
+    split ih false = ih
+agreement (parallel frame rest) i = layer (dictionary rest) (resolve rest) (agreement rest) frame i
 
 pub data Edge : Type 0 where
   pass : Scope → ℕ → ℕ → Edge
@@ -29,3 +79,14 @@ pub data Routed : List Edge → Type 0 where
       → resolve s i ≡ suc x
       → Routed rest
       → Routed (pass s i x ∷ rest)
+
+pub data Installed : List Edge → Type 0 where
+  stop : Installed []
+  next : {s : Scope} {i x : ℕ} {rest : List Edge}
+      → dictionary s i ≡ suc x
+      → Installed rest
+      → Installed (pass s i x ∷ rest)
+
+pub routed : {es : List Edge} → Routed es → Installed es
+routed end = stop
+routed (more {s = s} {i = i} h rest) = next (agreement s i ∙ h) (routed rest)

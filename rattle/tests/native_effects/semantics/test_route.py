@@ -39,6 +39,23 @@ class Route(unittest.TestCase):
         for name, edges in [("clock", 5), ("instances", 4)]:
             self.assertEqual(audit(*lowered(name)).count("pass ("), edges)
 
+    def test_forward(self):
+        src, generated, ledger = lowered("forward")
+        proof = audit(src, generated, ledger)
+        self.assertEqual(proof.count("pass ("), 12)
+        self.assertEqual(proof.count("outer "), 7)
+        for before, after in [
+            ("pair(rattle_scope_arg1, rattle_scope_arg0)", "pair(rattle_scope_arg0, rattle_scope_arg1)"),
+            ("delegate(rattle_scope_1)", "delegate(rattle_scope_2)"),
+            ("early(rattle_scope_1)", "early(rattle_scope_2)"),
+        ]:
+            self.assertIn(before, generated)
+            with self.subTest(before=before), self.assertRaises(ValueError):
+                audit(src, generated.replace(before, after), ledger)
+        for after in ["Left => forward Left", "Left => forward Unknown"]:
+            with self.subTest(after=after), self.assertRaises(ValueError):
+                audit(src.replace("Left => forward Right", after, 1), generated, ledger)
+
     def test_shadowing(self):
         src, generated, ledger = lowered("clock")
         for before, after in [
