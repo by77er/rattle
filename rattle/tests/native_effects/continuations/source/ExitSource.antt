@@ -1,0 +1,129 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- One uncharged input::parse scope. The result expression sees a u16
+-- only on success. A cancellation has no access to that binding.
+from Prim.Native.Nat use ℕ, ◌+◌
+from Prim.Native.String use String, len, ◌++◌
+from std.Bool use Bool, false, cond
+from std.List use [], ◌∷◌
+from std.Option use Option, some, none
+from direct.Grammar use Octet, octet, digits, display
+use direct.StackSource as S
+
+abbrev digit : Octet → String
+digit (octet v _) = display (digits v)
+
+pub data Exit : Type 0 where
+  keep : Octet → Exit
+  compare : Octet → Bool → Exit
+
+abbrev head : String
+head = "// SPDX-License-Identifier: Apache-2.0\nfn main() -> u8 {\n    let result = "
+
+abbrev key : String
+key = "input::Input.read"
+
+abbrev callback : Option Octet → String
+callback none = "None"
+callback (some v) = "Some(" ++ digit v ++ ")"
+
+abbrev start : Option Octet → String
+start choice = head ++ "handle { input::parse() } with {\n        " ++ key ++ "() => " ++
+    callback choice ++ ", return n"
+
+abbrev binder : Exit → String
+binder (keep _) = ""
+binder (compare _ _) = ": u16"
+
+abbrev result : Exit → String
+result (keep _) = ""
+result (compare _ _) = "bool"
+
+abbrev good : Exit → String
+good (keep _) = "n"
+good (compare k _) = "n == " ++ digit k
+
+abbrev bad : Exit → String
+bad (keep k) = digit k
+bad (compare _ b) = cond b "true" "false"
+
+abbrev ending : Exit → String
+ending e = ";\n    match result {\n        " ++ pattern e ++ " => 0,\n        _ => 1,\n    }\n}\n"
+  where
+    pattern : Exit → String
+    pattern (keep _) = "42"
+    pattern (compare _ _) = "true"
+
+abbrev ret : Option Octet → Exit → String
+ret choice e = start choice ++ binder e ++ arrow e ++ " => "
+  where
+    arrow : Exit → String
+    arrow (keep _) = ""
+    arrow (compare _ _) = " -> bool"
+
+abbrev cancel : Option Octet → Exit → String
+cancel choice e = ret choice e ++ good e ++ ", cancel => "
+
+abbrev block : Option Octet → Exit → String
+block choice e = cancel choice e ++ bad e ++ ",\n    }"
+
+abbrev pub client : Option Octet → Exit → String
+client choice e = block choice e ++ ending e
+
+abbrev receiver : String
+receiver = S.action 1 ++ "_ref"
+
+abbrev invoke : String
+invoke = "input::parse(" ++ receiver ++ ")"
+
+abbrev prefix : Option Octet → String
+prefix choice =
+    let a = S.action 1 in
+    head ++ "{ let rattle_scope_result = { let mut " ++ a ++
+    "_arm = |_: ()| -> ::core::option::Option<u8> { " ++ callback choice ++ " }; let mut " ++ a ++
+    " = |_: ::input::RattleScopeOp5_Input_read, rattle_scope_arg: ()| -> ::core::result::Result<u8, ()> { match " ++
+    a ++ "_arm(rattle_scope_arg) { ::core::option::Option::Some(v) => ::core::result::Result::Ok(v), ::core::option::Option::None => ::core::result::Result::Err(()) } }; let " ++
+    receiver ++ " = &mut " ++ a ++ "; (|| -> ::core::result::Result<_, ()>   { ::core::result::Result::Ok({ "
+
+abbrev normal : Option Octet → Exit → String
+normal choice e = prefix choice ++ invoke ++ "? }) })() }; let rattle_scope_answer" ++ annotation e ++
+    " = match rattle_scope_result { ::core::result::Result::Ok(rattle_scope_value) => { let n" ++
+    binder e ++ " = rattle_scope_value; "
+  where
+    annotation : Exit → String
+    annotation (keep _) = ""
+    annotation (compare _ _) = ": bool"
+
+abbrev refused : Option Octet → Exit → String
+refused choice e = normal choice e ++ good e ++ " }, ::core::result::Result::Err(()) => { "
+
+abbrev pub emitted : Option Octet → Exit → String
+emitted choice e = refused choice e ++ bad e ++ " } }; rattle_scope_answer }" ++ ending e
+
+abbrev inventory : Option Octet → Exit → S.Unit
+inventory choice e =
+    let a = len (head ++ "handle { ") in
+    let b = len (prefix choice) in
+    S.unit key "()" "u8" "" [ ("main", []) ]
+      [ S.scope 1 (len head) (len (block choice e)) key [ key ] ]
+      [ S.site "main" "input::parse" key receiver [ 1 ] a (a + len "input::parse()") b (b + len invoke) 0 ]
+
+pub data Clause : Type 0 where
+  clause : (name parameter answer : String) (start end lower_start lower_end : ℕ) → Clause
+
+abbrev extent : String → String → String → String → String → String → Clause
+extent name arg out before code after =
+    clause name arg out (len before) (len (before ++ code)) (len after) (len (after ++ code))
+
+abbrev exits : Option Octet → Exit → Clause × Clause
+exits choice e =
+    (extent "return" (param e) (result e) (ret choice e) (good e) (normal choice e),
+     extent "cancel" "" "" (cancel choice e) (bad e) (refused choice e))
+  where
+    param : Exit → String
+    param (keep _) = ""
+    param (compare _ _) = "u16"
+
+pub data Pair : String → String → String → String → S.Unit → S.Unit → Clause × Clause → Type 0 where
+  derived : (choice : Option Octet) (e : Exit) →
+      Pair (S.provider false) (client choice e) (S.lower_provider false) (emitted choice e)
+           (S.input_inventory false) (inventory choice e) (exits choice e)

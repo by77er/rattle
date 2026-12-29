@@ -1,0 +1,57 @@
+python3 -Bu exits.py
+7f0a26f23dd3448da5ac25e6092d24d46ca6b623af8b9e47a6a0a6e5eecb5b12  ExitSource.antt
+1d4647cde0f49df20ff48c7880e282ef0ffb9d686cefcfce411a22fdab3bdfd3  ExitRun.antt
+4993c1ee4642b2677e83743adae7f8a82382d6a322895dc77d37fabcf04ccbc0  exits.py
+c381950cb4db1ed9f65b78e24cf3cacf183712b7461dc099ea64b5533603bf57  Grammar.antt
+37ac3a28805483e75438c0392f8ebc660bcdaf09e6f40415d32053388588de5e  StackSource.antt
+0da3d2a63dcb7d88668f777939b18e04646bebfbdf03101f57161bdcea07f14d  OneShot.antt
+5a9065cb4717c6b2daf3ab9b9ed6223ff781715a0dbcd95aae219e2571266a75  ../../semantics/src/Continuations.antt
+9c81501f99f33649bd8a65e0efeefb8432bfc49a1936a977d8e4d38113e135ea  ../local/SourceRun.antt
+0c538731b28e486ce7cc07458121e43185bd3e49c4632211ea73f8b587364698  stack.py
+7dc6c5ac38c66ef2ab1375c87dc6c7b1833734944ae881728f1d9ea022078783  effects
+d0c5009a2caf3a12c0257a93821281ee17e197efe77560d6b2658cbfbcccb6fe  antt
+eeaae7dcb2a071323c1d20c9e89b950165b7c3408f8baf635ec1a1262f391253  antt-core
+MIR accepted Kept
+MIR accepted Refused
+MIR accepted Predicate
+MIR accepted Recovered
+Rejected Kept read() as u16 + 1 -> read() as u16 + 2
+Rejected Kept return n => n -> return n => 0
+Rejected Kept ? as u16 + 1 -> ? as u16 + 2
+Rejected Kept input::parse(rattle_scope_site1_ref) -> input::parse(rattle_scope_site2_ref)
+Rejected Kept let n = rattle_scope_value; n -> let n = rattle_scope_value; 0
+Rejected Refused Err(()) => { 42 } -> Err(()) => { 0 }
+Rejected Predicate let rattle_scope_answer: bool -> let rattle_scope_answer: u16
+Rejected Predicate clause "return" "u16" "bool" -> clause "return" "" "bool"
+Rejected Kept clause "cancel" "" "" 173 -> clause "cancel" "" "" 174
+Rejected Recovered Option<u8> { None } -> Option<u8> { Some(41) }
+Rejected Recovered C.canceled R.read -> C.reply R.read 0
+Rejected Predicate (1, [ C.publish -> (0, [ C.publish
+kernel: new
+kernel: proved
+checked: 6063 items
+-- content hash of the statement of "direct.ExitRun.agreement": cb6fd32ab3f77e6ce8d4d386fdfc19a2e5d9730f946fa9ecce463e67409ccb6f; 0 level parameters
+-- it rests on 151 other items; items that took an answer from native code: 16; axioms: none
+-- content hash of the statement of "direct.ExitRun.exact": 398937d4dc6d3bb3680a9b3854d3479bd152da008e4e22d860384e6c20ac258d; 0 level parameters
+-- it rests on 53 other items; items that took an answer from native code: 16; axioms: none
+-- content hash of the statement of "direct.ExitRun.charged": 468f03e0350bde9d842962eb2470979ee267cbcfe0c406e480ef35749d258db7; 0 level parameters
+-- it rests on 34 other items; items that took an answer from native code: 13; axioms: none
+-- content hash of the statement of "direct.ExitRun.checked": 27cd70f39e3a73eba4047b36b59b69dc4d115e1697388fde984e5096b668f045; 0 level parameters
+-- it rests on 240 other items; items that took an answer from native code: 92; axioms: none
+-- content hash of the statement of "direct.Kept.checked": dc8fb8d2bd5165e14bcc84aa16af1ce03670df99f05556feb9eb5993d30bee55; 0 level parameters
+-- it rests on 97 other items; items that took an answer from native code: 72; axioms: none
+-- content hash of the statement of "direct.Kept.observed": 417afd9dcab8c92b5eaafd05b49163d9044a654f9621fa8520d8c7e9d2e21f2d; 0 level parameters
+-- it rests on 144 other items; items that took an answer from native code: 85; axioms: none
+-- content hash of the statement of "direct.Refused.checked": 3db0e2bf499a7d60c28b3239058a15a28a942b36c57dae5ebad9285d29e5296b; 0 level parameters
+-- it rests on 97 other items; items that took an answer from native code: 72; axioms: none
+-- content hash of the statement of "direct.Refused.observed": abc7ea2dd5f9e80c1f0259cd2701affae49e31bd70272e8ffe91e27a873be526; 0 level parameters
+-- it rests on 144 other items; items that took an answer from native code: 85; axioms: none
+-- content hash of the statement of "direct.Predicate.checked": da38463d08a604ee5239c6d6bb287c9196b927476c59731b4274fb20b56d40df; 0 level parameters
+-- it rests on 97 other items; items that took an answer from native code: 72; axioms: none
+-- content hash of the statement of "direct.Predicate.observed": d9fedd08388a374caef3d610e7a8a0ebe7f65cfd2154aa30fc5e76a726bf28e6; 0 level parameters
+-- it rests on 144 other items; items that took an answer from native code: 85; axioms: none
+-- content hash of the statement of "direct.Recovered.checked": 808edfb9b220c050052cf1b0476c001007e0dfeed4e7ce7833e1e6c0ba2c6c2d; 0 level parameters
+-- it rests on 97 other items; items that took an answer from native code: 72; axioms: none
+-- content hash of the statement of "direct.Recovered.observed": 6fb5d4b2138a69cbfff170ca977b16c223cbab7145410edda09f07c110505055; 0 level parameters
+-- it rests on 144 other items; items that took an answer from native code: 85; axioms: none
+passed

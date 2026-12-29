@@ -1,0 +1,85 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- The local match consumes a returned parser word, or selects a fallback
+-- without incrementing or evaluating the success expression on refusal.
+from Prim.Native.Nat use ℕ, ◌+◌
+from Prim.Native.String use String
+from native.Bool use eqb
+from std.Bool use Bool, true, cond
+from std.List use [], ◌∷◌
+from std.Option use Option, some, none
+from std.Path use ◌≡◌, refl, sym, ◌∙◌
+from direct.ExitSource use Exit, keep, compare, Pair, derived, Clause
+from direct.Grammar use Octet, octet
+use direct.StackSource as S
+use direct.SourceRun as R
+use direct.OneShot as O
+use direct.Continuations as C
+
+abbrev val : Octet → ℕ
+val (octet v _) = v
+
+abbrev pub Answer : Exit → Type 0
+Answer (keep _) = ℕ
+Answer (compare _ _) = Bool
+
+abbrev success : (e : Exit) → ℕ → Answer e
+success (keep _) word = word
+success (compare k _) word = eqb word (val k)
+
+abbrev failure : (e : Exit) → Answer e
+failure (keep k) = val k
+failure (compare _ b) = b
+
+abbrev status : (e : Exit) → Answer e → ℕ
+status (keep _) n = cond (eqb n 42) 0 1
+status (compare _ _) b = cond b 0 1
+
+abbrev decide : (e : Exit) → Option Octet → C.Choice R.Reply (Answer e) R.read
+decide e (some v) = C.resume (val v)
+decide e none = C.refuse (failure e)
+
+abbrev op : (e : Exit) → Option Octet → (i : R.Input) → true ≡ true → C.Source R.Reply Unit Unit (C.Choice R.Reply (Answer e) i)
+op e c R.read _ = C.pure (decide e c)
+
+abbrev program : (e : Exit) → Option Octet → C.Source R.Reply Unit Unit (Answer e)
+program e choice =
+    let parser : C.Source R.Reply Unit Unit ℕ =
+      C.sequence (C.call R.read [] C.pure) [] λ x. C.pure (x + 1) in
+    C.delimit parser (λ n. C.pure (success e n)) (λ _. true)
+        (op e choice)
+
+abbrev Output : Exit → Type 0
+Output e = Answer e × (Unit × R.Events)
+
+abbrev source : (e : Exit) → Option Octet → Output e
+source e v = C.run R.Reply Unit Unit (λ _. 0) (λ _ s. s) (C.lower R.Reply Unit Unit (program e v)) tt
+
+abbrev local : (e : Exit) → Option Octet → Output e
+local e v = O.run R.Reply Unit Unit (λ _ s. s) (Answer e) (λ _. 0) (program e v) tt
+
+abbrev expected : (e : Exit) → Option Octet → Output e
+expected e (some v) =
+    (success e (val v + 1), (tt, [ C.publish R.read, C.reply R.read (val v) ]))
+expected e none = (failure e, (tt, [ C.publish R.read, C.canceled R.read ]))
+
+pub exact : (e : Exit) (v : Option Octet) → source e v ≡ expected e v
+exact _ none = refl
+exact _ (some _) = refl
+
+pub agreement : (e : Exit) (v : Option Octet) → source e v ≡ local e v
+agreement e v = O.preserves R.Reply Unit Unit (λ _ s. s) (Answer e) (λ _. 0) (program e v) tt
+
+pub charged : (e : Exit) (v : Option Octet) → C.charge R.Reply Unit Unit (expected e v).1.1 ≡ 1
+charged _ none = refl
+charged _ (some _) = refl
+
+abbrev pub returns : {a b x y : String} {p q : S.Unit} {arms : Clause × Clause} → Pair a b x y p q arms → ℕ × R.Events
+returns (derived v e) = (status e (local e v).0, (local e v).1.1)
+
+abbrev pub verified : {a b x y : String} {p q : S.Unit} {arms : Clause × Clause} → Pair a b x y p q arms → Type 0
+verified (derived v e) = local e v ≡ expected e v × C.charge R.Reply Unit Unit (local e v).1.1 ≡ 1
+
+pub checked : {a b x y : String} {p q : S.Unit} {arms : Clause × Clause} → (witness : Pair a b x y p q arms) → verified witness
+checked (derived v e) =
+    let eq = sym (agreement e v) ∙ exact e v in
+    (eq, rw (eq) (charged e v))
