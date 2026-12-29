@@ -370,6 +370,15 @@ fixture inventories and client serial are examples. The general link from
 the source program to each live inventory, flag history and physical
 execution must be established in C6.
 
+- [x] The post-guard cross-crate client at `d37a27ad7` passed theorem,
+  typing, native verdict and linked frame checks for four creators in
+  three crates. Its executable SHA-256 was
+  `dc89c414eb2d9c735921075141bc7ed193e1e3b3eb90422abc9b1a56a0c92e76`.
+  This run did not repeat the two kernel checks. The
+  [matched rerun](../../rattle/tests/native_effects/continuations/results/d37a27ad7/README.md)
+  measured a 152-byte child and a 176-byte scope, up from 168 bytes.
+  Neither timing interval resolved the 5% regression gate.
+
 ### C4. Route existing async through the shared representation
 
 Depends on C3. Reuse the frame plan to emit the existing future interface.
@@ -404,6 +413,23 @@ silent request. Reject wrong payloads, cross-instance dispatch, extra
 charges, lost mutations and unbounded internal stuttering. Exercise one
 million sequential resumptions without stack growth proportional to the
 request count.
+
+- [x] `be902648f` adds [opt-in stack transfers](../../rattle/tests/native_effects/continuations/local/README.md)
+  for synchronous one-shot handlers. Helpers borrow typed actions. A
+  nominal argument distinguishes operations with identical payload and
+  reply types. Returning from the action resumes the caller. The error
+  exit follows nested delimiters and triggers ordinary cleanup. External
+  waits and boxed recursion still use the reference backend.
+- [x] All 119 scoped frontend tests passed. MIR rejected a debit request
+  sent to the credit handler and a byte supplied for a Boolean. The
+  review theorem failed on both an extra charge and a lost state update.
+  The unmodified stage 5 settlement workload passed the application
+  theorem with the original authorization, attempts, cancellation and
+  refund contracts. These are checks on generated Rattle.
+- [ ] Finish linked differential runs, the protocol counters and depth
+  sweep, charge and progress proofs, and the bounded-stack stress test.
+  Connect the local call sites to the shared typed plan and discharge
+  the generated-code correspondence in C6.
 
 ### C6. Prove composition and the linked implementation
 
