@@ -43,6 +43,17 @@ provide context. The ordinary future in those results suspends only on
 the selected attempt and cannot serve as the matched control. C4 and C5
 can proceed independently once C3 passes.
 
+### C0 implementation notes
+
+- [x] `e1b5fa7bb` adds the [input manifest](../../rattle/tests/native_effects/continuations/reference.py)
+  and [paired measurements](../../rattle/tests/native_effects/continuations/samples.py).
+  Fourteen focused tests passed. The timing harness requires at least 30
+  pairs over multiple runs and reports samples under 50 ms as inconclusive.
+  Recording inputs establishes their identity. It does not certify them.
+- [ ] Verify an ordinary future that suspends at every attempt.
+- [ ] Freeze reference binaries and fixtures, reproduce outputs and request
+  traces, then record the measured control with its exact input manifest.
+
 ## Deliverables in dependency order
 
 ### C0. Freeze the reference and the measurements
