@@ -15,7 +15,11 @@ and time support it against the ordinary implementation.
 
 - [x] Share a checked reservation protocol, one downstream contract and a common workload.
 - [x] Check negative controls for authorization, consumption, release, attempts and refund conservation.
-- [ ] Verify all ten programs and measure source edits, obligations, build time and runtime.
+- [x] Verify all ten programs and measure source edits, generated proof answers, build time and runtime.
+  The [fixed-input run](rattle/tests/native_effects/settlement/results/fixed-6482b5781.json)
+  passed 30 builds. Both versions kept the same downstream contract. Cancellation
+  added 34 more lines with effects than with a synchronous stop signal.
+- [ ] Repeat with opaque inputs and an ordinary future that can be dropped while pending.
 - [ ] Publish the results and scope limits in the README-linked comparison.
 
 ## How to read progress
