@@ -807,6 +807,11 @@ changing a resume target without changing the final output.
   covers parallel installation and separate shared and exclusive receivers
   for the copy grammar. Both kernels passed 7,249 items and six claims.
   All seven altered projections failed. The native test returned zero.
+- [x] [Linked copy](../../rattle/tests/native_effects/continuations/source/NamedThread.antt.in)
+  checks the read and write values and recovers a dispatch state after
+  each matching allocation prefix. The native executable was unchanged.
+  [Nested reader replay](../../rattle/tests/native_effects/continuations/source/byte-linked-kernels.txt)
+  at `ee659da52` passed both kernels with 36 axiom-free statements.
 - [x] `9958173a1` checks transformed exits on four reader clients. Both
   kernels passed 6,063 items with 12 axiom-free statements. All 12
   mutations failed. At `5ba42adbb` the inventory covers 33 families,

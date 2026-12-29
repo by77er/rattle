@@ -109,6 +109,26 @@ python3 -B "$dir/named.py" --bundle "$out/store" --kernels --mutations &&
 axiom-free claims. Seven altered witnesses failed. The original native
 verdict passed and the executable returned zero.
 
+[Linked replay](NamedThread.antt.in) finds the actual copy invocation
+by its compiled ID and resolves the two methods from that body. It
+checks the read reply and write argument against the initial source byte.
+At each prefix, the observed entries and returns correspond to a reachable
+dispatch state that can still produce the specified pair of slots. The
+linked result is zero and the extra proof leaves the executable unchanged.
+This checks method observations and the caller's test of the destination.
+It does not equate the entire machine heap to the model. The proof uses
+one initial placement and requires allocation choices so far to match
+the recorded addresses.
+Five linked controls failed as expected. They omitted the payload, hid
+method entries, equated the two methods, erased the call plan or
+supplied an invalid first address.
+
+With the same bundle, run
+
+```sh
+python3 -B "$dir/named_link.py" "$out/store" --work "$out/replay" --mutations --kernels
+```
+
 ## Reproduction
 
 With the experimental compiler, extractor, core and AnTT tools built,

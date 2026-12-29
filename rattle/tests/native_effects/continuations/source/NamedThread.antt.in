@@ -1,0 +1,88 @@
+-- SPDX-License-Identifier: Apache-2.0
+from TreeBudget.Witness use client
+use TreeBudget.Named as N
+use TreeBudget.ReplayTape as Tape
+
+-- BEGIN store
+abbrev lookup : Calls → Callee
+lookup [] = callee 0
+lookup ((call k _ _, _) ∷ more) =
+    cond (eqb k.id 10387210442333451677) k (lookup more)
+
+abbrev copy : Callee
+copy = elim (completed [] events) [ none ↦ callee 0 | some calls ↦ lookup calls ]
+
+pub copy_id : copy.id ≡ 10387210442333451677
+copy_id = refl
+
+abbrev reader : Callee
+reader = child copy 0
+
+abbrev writer : Callee
+writer = child copy 1
+
+abbrev payload : List Value → Option Octet
+payload [ _, v ] = decode v
+payload _ = none
+
+abbrev receipts : Calls → List (Bool × Option Octet)
+receipts [] = []
+receipts ((call k args _, v) ∷ xs) =
+    let rest = receipts xs in
+    cond (eqb k.id reader.id) ((false, decode v) ∷ rest)
+        (cond (eqb k.id writer.id) ((true, payload args) ∷ rest) rest)
+
+pub transfer : elim (completed [] events) [ none ↦ [] | some cs ↦ receipts cs ] ≡
+    [ (false, some (N.initial client).0), (true, some (N.initial client).0) ]
+transfer = refl
+
+pub returned_ok : status ≡ byte 0
+returned_ok = refl
+
+abbrev addresses : F.Tape
+addresses = Tape.addresses linked status (W.accesses events) {w = begin} {end = final} memory
+
+pub recorded :
+    (path : Steps linked (running [ new_thread (T.main linked) ] begin) (halted (returned status) final.trace)) ×
+      F.history linked status path [] ≡ events × F.choices linked status path ≡ addresses
+recorded = Tape.realize linked status thread begin final refl memory
+
+abbrev entering : Invocation → List N.Signal
+entering (call k args _) =
+    cond (eqb k.id reader.id) [ N.reading ]
+        (cond (eqb k.id writer.id) [ N.writing (payload args) ] [])
+
+abbrev leaving : Option Invocation → Value → List N.Signal
+leaving none _ = [ N.unexpected ]
+leaving (some (call k _ _)) v =
+    cond (eqb k.id reader.id) [ N.received (decode v) ]
+        (cond (eqb k.id writer.id) [ N.written ] [])
+
+abbrev observe : List Event → List N.Signal
+observe = Protocol.scan N.Signal entering leaving []
+
+pub protocol : observe (F.visible events) ≡ N.trace (N.initial client)
+protocol = refl
+
+pub scheduled : (b : State) (run : Steps linked (running [ new_thread (T.main linked) ] begin) b) →
+    Tape.prefix (F.choices linked status run) addresses →
+    F.active linked status run ≤ F.span linked status thread ×
+      ((suffix : List Event) × F.events linked status run suffix ≡ F.visible events)
+scheduled = Tape.scheduled linked status thread begin final refl refl memory tt clean
+
+pub returned_path : (u : Value) (tr : List Platform)
+    (run : Steps linked (running [ new_thread (T.main linked) ] begin) (halted (returned u) tr)) →
+    Tape.prefix (F.choices linked status run) addresses →
+    u ≡ status × tr ≡ [] × F.events linked status run [] ≡ F.visible events
+returned_path = Tape.returned_path linked status thread begin final refl refl memory tt clean
+
+pub resumption : (b : State)
+    (run : Steps linked (running [ new_thread (T.main linked) ] begin) b) →
+    Tape.prefix (F.choices linked status run) addresses →
+    N.Resumable (N.initial client) (observe (F.events linked status run []))
+resumption b run agrees =
+    let xs = F.events linked status run [] in
+    let cut = (scheduled b run agrees).1 in
+    let prefix = Protocol.split N.Signal entering leaving [] xs cut.0 in
+    let whole = F.extends_visible linked status run cut.0 ∙ cut.1 in
+    N.recover (N.initial client) (observe xs) prefix.0 (prefix.1 ∙ ap observe whole ∙ protocol)

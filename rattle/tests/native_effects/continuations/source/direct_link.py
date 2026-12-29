@@ -41,12 +41,18 @@ def companion(work, bundle, source_path=None, *, recorded=False):
                 files[module] = (HERE / (module + '.antt')).read_text()
         else:
             files['Coverage'] = imports + before + search + after
+    return stage(src, files, search=bool(source_path))
+
+
+def stage(src, files, *, search, readers=True):
+    if search:
         for folder, names in [(HERE.parent / 'erasure/ownership', 'Reach Turn Search TurnsLinked'),
                               (HERE, 'Auto Closure AutoWorld')]:
             for name in names.split():
                 files[name] = (folder / (name + '.antt')).read_text()
+    reader_files = 'DirectRun Service Example' if readers else ''
     for folder, names in [
-            (HERE, 'Grammar Projection DirectRun Service Example Return Install Callback Parse Replay CallTree World StaticRun Protocol ScopedFold OneShot Ledger DirectAction DirectSteps ActionMixed'),
+            (HERE, 'Grammar Projection ' + reader_files + ' Return Install Callback Parse Replay CallTree World StaticRun Protocol ScopedFold OneShot Ledger DirectAction DirectSteps ActionMixed'),
             (HERE.parent / 'local', 'Steps Trace Execution Forced Meter Publication Reply Boundary Bindings Walk'),
             (HERE.parents[1] / 'semantics/src', 'Trees Source Lower Budget Direct Suspension Mixed Continuations Observations')]:
         for name in names.split():

@@ -274,3 +274,10 @@ python3 -B compiler/cli/scoped/check.py --core --native -o "$out/arithmetic" "ap
 python3 -B "$dir/direct_link.py" "$out/arithmetic" --source "$dir/arithmetic.rt" \
   --work "$out/recorded" --recorded --mutations --kernels
 ```
+
+The [linked byte-range replay](byte-linked-kernels.txt) at `ee659da52`
+reran the original nested witness after the source reader was extended
+to all decimal byte values. Both kernels passed 800,404 items. All 36
+selected statements reported no axiom dependencies. For
+`cursor_continuation`, 14,526 of 29,205 supporting items used native
+answers. This run used the manual call tree.

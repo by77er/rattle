@@ -1,0 +1,76 @@
+kernel: new
+kernel: proved
+checked: 800404 items
+-- content hash of the statement of "Program.theorem": 0f8246b5dab08c4e8865107d3b7916c486b8318e08a35d00e295788ddd51e607; 1 level parameter
+-- it rests on 28338 other items; items that took an answer from native code: 14092; axioms: none
+-- content hash of the statement of "TreeBudget.Coverage.start": d33f2c7c4d998c18e598941464b596bf689d9f7ef2a6ea46a5e902751068dc36; 0 level parameters
+-- it rests on 28351 other items; items that took an answer from native code: 14103; axioms: none
+-- content hash of the statement of "TreeBudget.Coverage.clock_id": dfce6c103d0c0c050d614d92ddc4745d0d4b24e791833f556cc6d971e10f1bea; 0 level parameters
+-- it rests on 28349 other items; items that took an answer from native code: 14101; axioms: none
+-- content hash of the statement of "TreeBudget.Coverage.price_id": a00548c3937b46705df91cba3ad57c0c16686787e897cc3fb86a60e6464c49cb; 0 level parameters
+-- it rests on 28350 other items; items that took an answer from native code: 14102; axioms: none
+-- content hash of the statement of "TreeBudget.Coverage.clock_path": 69047b8e157498448f07d6689c6241eacdbea7428105c2d1da1257ce0075d073; 0 level parameters
+-- it rests on 28440 other items; items that took an answer from native code: 14119; axioms: none
+-- content hash of the statement of "TreeBudget.Coverage.sample_path": f85632863f3059742191618613ec1c489f5804d12d8684363530f116e28a2f83; 0 level parameters
+-- it rests on 28454 other items; items that took an answer from native code: 14130; axioms: none
+-- content hash of the statement of "TreeBudget.Coverage.main_path": 8f7ff75c081259e43a96bf2dcdde072af9acbb25d478abc17cb054fab8a2a766; 0 level parameters
+-- it rests on 28456 other items; items that took an answer from native code: 14132; axioms: none
+-- content hash of the statement of "TreeBudget.Coverage.run_quote": b50c34112c53cb39e7fa7eaddd52e430a921b2ee09ee2825e411c4a30db89279; 0 level parameters
+-- it rests on 28496 other items; items that took an answer from native code: 14132; axioms: none
+-- content hash of the statement of "TreeBudget.Coverage.first": d5d1d708d53012b48935b950f7c05e99741dc476bf1add401f07a2cf6dd6c3dc; 0 level parameters
+-- it rests on 28504 other items; items that took an answer from native code: 14138; axioms: none
+-- content hash of the statement of "TreeBudget.Coverage.regular": bce7f94455bb09044f779a8b3206efd6f9a423f6a409b39f63d9228ebb411087; 0 level parameters
+-- it rests on 28501 other items; items that took an answer from native code: 14136; axioms: none
+-- content hash of the statement of "TreeBudget.Coverage.discount": c5c03c637c9f39741877fb8a648f6fc2caea1c6286e088b7031553870e4f0cdb; 0 level parameters
+-- it rests on 28501 other items; items that took an answer from native code: 14136; axioms: none
+-- content hash of the statement of "TreeBudget.Coverage.thread": e6db5015d56a15fd92d1794426a1cfcc7a78d8b58a0afdc991f5928863cd0085; 0 level parameters
+-- it rests on 28536 other items; items that took an answer from native code: 14162; axioms: none
+-- content hash of the statement of "TreeBudget.Coverage.reads": eede58e600fc9ba359ca60e338746d95e94c4ada3851128ab0c43db35e464ad2; 0 level parameters
+-- it rests on 28386 other items; items that took an answer from native code: 14127; axioms: none
+-- content hash of the statement of "TreeBudget.Coverage.memory": 3d42b6b872742f952138caab002a1c5f8c20ffdcf263a81c80059f0b04b16311; 0 level parameters
+-- it rests on 28395 other items; items that took an answer from native code: 14134; axioms: none
+-- content hash of the statement of "TreeBudget.Coverage.execution": 24c18d48b2b581f105fac444d0e8c1183b477285ada1d122eaf4a9efc0cce5d1; 0 level parameters
+-- it rests on 28576 other items; items that took an answer from native code: 14183; axioms: none
+-- content hash of the statement of "TreeBudget.Coverage.accounting": 0ca9c54d502b19a1b7e746618200982153269519fcaef5dd8b1955a1c323fe42; 0 level parameters
+-- it rests on 28492 other items; items that took an answer from native code: 14214; axioms: none
+-- content hash of the statement of "TreeBudget.Coverage.correspondence": 7b2ef06701a366d0403eb440d1ea4421a655f7c15cc5a0fd58b1889618491496; 0 level parameters
+-- it rests on 28815 other items; items that took an answer from native code: 14336; axioms: none
+-- content hash of the statement of "TreeBudget.Coverage.idle": 1672b17845dea53da66cb62a1c5defcd71957189777311f4a6aec3969b9ee783; 0 level parameters
+-- it rests on 28388 other items; items that took an answer from native code: 14129; axioms: none
+-- content hash of the statement of "TreeBudget.Coverage.clean": f46a749c6561af9fad444e6be9b9199fe274e096b9857b2e7470e83b5218bd1b; 0 level parameters
+-- it rests on 28393 other items; items that took an answer from native code: 14131; axioms: none
+-- content hash of the statement of "TreeBudget.Coverage.all_paths": d395e2e0e965c8e9d45e4f006e2a562c2d04f914614f354edacbe3686474f770; 0 level parameters
+-- it rests on 28670 other items; items that took an answer from native code: 14233; axioms: none
+-- content hash of the statement of "TreeBudget.Coverage.every_return": 86c704f5e4efd2dc8a8af6104e915dd3bad2ae8c94e19c8b95cf9289d5d20431; 0 level parameters
+-- it rests on 28789 other items; items that took an answer from native code: 14325; axioms: none
+-- content hash of the statement of "TreeBudget.Coverage.budget": 77f76cf32d1a90874d52a9be13396000e676a9c008f3ad8e71eb4a05e36d9724; 0 level parameters
+-- it rests on 28788 other items; items that took an answer from native code: 14327; axioms: none
+-- content hash of the statement of "TreeBudget.Coverage.reserved": 5d19999b335f3bfc369cac1c124aae5946e76e86d7b3d07383d4f1fbe35476ba; 0 level parameters
+-- it rests on 28792 other items; items that took an answer from native code: 14330; axioms: none
+-- content hash of the statement of "TreeBudget.Coverage.deliver": 4f3003d31752be0547f41161503068ce2b09d5238e5d1feb90c731d15a39f583; 0 level parameters
+-- it rests on 29010 other items; items that took an answer from native code: 14440; axioms: none
+-- content hash of the statement of "TreeBudget.Coverage.protocol": dc5461b2327bcd75719dc15224832052adc57f5c26deb491e46ca959df5e7781; 0 level parameters
+-- it rests on 28481 other items; items that took an answer from native code: 14212; axioms: none
+-- content hash of the statement of "TreeBudget.Coverage.trace_prefix": a28c63e6814a3d2fa622143dce29daf415adf1f82cb8fa762120978ccc0e6ae9; 0 level parameters
+-- it rests on 28789 other items; items that took an answer from native code: 14324; axioms: none
+-- content hash of the statement of "TreeBudget.Coverage.trace_complete": c82a5a6bf6974b229022b7dcb7bea58417e68144b7152a34799105e554e316bf; 0 level parameters
+-- it rests on 28774 other items; items that took an answer from native code: 14323; axioms: none
+-- content hash of the statement of "TreeBudget.Coverage.action_protocol": 0cb15bb392442437eec41742f4f52672f1f17f79b8fae7447f004c3a9051804d; 0 level parameters
+-- it rests on 198 other items; items that took an answer from native code: 109; axioms: none
+-- content hash of the statement of "TreeBudget.Coverage.action_prefix": 1383149ad9d5094bbf8fbe4abecfe4fa6b41c8386fcccbee69a12b36822f7dce; 0 level parameters
+-- it rests on 28860 other items; items that took an answer from native code: 14346; axioms: none
+-- content hash of the statement of "TreeBudget.Coverage.action_returns": 4da811217d0a88d8205213e3e2e9e2dfa70da232004a778600565de933e33949; 0 level parameters
+-- it rests on 28845 other items; items that took an answer from native code: 14345; axioms: none
+-- content hash of the statement of "TreeBudget.Coverage.action_dispatch": 261ddf557152ea7fab4d2cb9d98c15f060b74b9ade34f0803ba5a9557c1d45d7; 0 level parameters
+-- it rests on 29077 other items; items that took an answer from native code: 14467; axioms: none
+-- content hash of the statement of "TreeBudget.Coverage.cursor_prefix": 267dd05df777a86af87a2efba1f3e195da743c14eca675a98021e59f3c948810; 0 level parameters
+-- it rests on 29065 other items; items that took an answer from native code: 14448; axioms: none
+-- content hash of the statement of "TreeBudget.Coverage.cursor_return": accecac9267f216a9a5812952ecb8d4ec419a39db19cb9eb7f008525a0b444a2; 0 level parameters
+-- it rests on 29020 other items; items that took an answer from native code: 14426; axioms: none
+-- content hash of the statement of "TreeBudget.Coverage.cursor_cost": bc450a36bdc9f40f5c798dc06c9a39b2b91eeba2e9b3ed2da9c417fdb83f6180; 0 level parameters
+-- it rests on 186 other items; items that took an answer from native code: 27; axioms: none
+-- content hash of the statement of "TreeBudget.Coverage.cursor_meter": dfc45963fe4c54f8fa4216724b6f8af7364793e6ab528a5cffd9b7a59caa9d0d; 0 level parameters
+-- it rests on 29101 other items; items that took an answer from native code: 14475; axioms: none
+-- content hash of the statement of "TreeBudget.Coverage.cursor_continuation": 7d24f243d3b09b61018c007bf3f38037cc0240d2d1b46f8637433c09dd685387; 0 level parameters
+-- it rests on 29205 other items; items that took an answer from native code: 14526; axioms: none
+passed

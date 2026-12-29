@@ -134,6 +134,9 @@ verdict passed and eight mutations failed.
 [Named instances](rattle/tests/native_effects/continuations/source/README.md#copying-between-named-instances)
 check the reversed helper arguments and preserve the copied byte across
 pauses in the dispatch model. Both kernels passed and seven mutations failed.
+The linked copy checks the actual read reply and write argument across
+pauses under matching allocations. The [nested reader](rattle/tests/native_effects/continuations/source/byte-linked-kernels.txt)
+passed both kernels on 800,404 items after the byte grammar extension.
 
 ## Next acceptance work
 
