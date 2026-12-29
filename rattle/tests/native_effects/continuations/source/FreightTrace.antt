@@ -1,0 +1,215 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Observe calls and replies in the recorded thread. The place argument
+-- is the receiver selected by order. Compare address AND block identity
+-- on each operation, even when control passed through Pending.
+from Prim.Native.Nat use ℕ, zero, suc
+from RattleDenotation.Operations use call, Invocation
+from RattleLanguage.Value use Value, Pointer, Provenance, to_block, ptr, unit, bool, int,
+    aggregate, no_values, next_value
+from RattleIntegers.Integer use pos
+use RattleLanguage.Syntax as M
+from std.List use List, [], ◌∷◌, ◌++◌
+from std.Bool use Bool, false, true, cond, ◌&&◌, and-eq-true_iff, false≢true
+from std.Option use Option, none, some
+from std.Path use ◌≡◌, refl, ap
+from native.Bool use eqb, eqb-eq-true_iff
+use TreeBudget.Steps as T
+use TreeBudget.Orders as O
+use TreeBudget.Continuations as E
+
+pub data Mark : Type 0 where
+  begin : ℕ → Mark
+  finish : Bool → ℕ → ℕ → ℕ → ℕ → ℕ → Mark
+  issue : O.Request → Mark
+  reply : (i : O.Request) → O.Response i → Mark
+  parked refused dropped malformed : Mark
+  arrive decided answered delivered : ℕ → Mark
+
+abbrev order : ℕ
+order = 8042346949346205036
+abbrev place : ℕ
+place = 7113555249111368549
+abbrev reserve : ℕ
+reserve = 1618476718251463402
+abbrev dispatch : ℕ
+dispatch = 5375436426844521702
+abbrev release : ℕ
+release = 3983421457001836281
+abbrev carrier : ℕ
+carrier = 4470074351013163557
+abbrev fulfill_poll : ℕ
+fulfill_poll = 17093684114560368361
+abbrev request_poll : ℕ
+request_poll = 14481674684465431817
+abbrev request_drop : ℕ
+request_drop = 14109398544517421147
+abbrev scope_poll : ℕ
+scope_poll = 16680855119787987359
+abbrev set : ℕ
+set = 5136462543255861942
+
+abbrev pub identity : ℕ → Provenance → ℕ → Provenance → Bool
+identity a (to_block i) b (to_block j) = eqb i j && eqb a b
+identity _ _ _ _ = false
+
+pub address_and_block : (a : ℕ) (p : Provenance) (b : ℕ) (q : Provenance) →
+    identity a p b q ≡ true → a ≡ b × p ≡ q
+address_and_block a (to_block i) b (to_block j) ok =
+    let both = (and-eq-true_iff (eqb i j) (eqb a b)).0 ok in
+    ((eqb-eq-true_iff a b).0 both.1, ap to_block ((eqb-eq-true_iff i j).0 both.0))
+address_and_block _ _ _ _ bad = absurd (false≢true bad)
+
+abbrev same : Option Pointer → Pointer → Bool
+same none _ = false
+same (some p) q = identity p.address p.provenance q.address q.provenance
+
+abbrev stock : Option Pointer → List Value → List Mark
+stock p (ptr q ∷ int M.u8 (pos n) ∷ []) = cond (same p q) [ issue (O.reserve n) ] [ malformed ]
+stock _ _ = [ malformed ]
+
+abbrev ship : Option Pointer → List Value → List Mark
+ship p (ptr q ∷ int M.u16 (pos c) ∷ []) = cond (same p q) [ issue (O.dispatch c) ] [ malformed ]
+ship _ _ = [ malformed ]
+
+abbrev free : Option Pointer → List Value → List Mark
+free p (ptr q ∷ []) = cond (same p q) [ issue O.release ] [ malformed ]
+free _ _ = [ malformed ]
+
+-- Wait::poll also replaces the channel and puts Asked back. Only the
+-- initial set inside Port::request::poll publishes a fresh request.
+abbrev phase : List Invocation → List Value → List Mark
+phase [] _ = []
+phase (call k _ _ ∷ _) args =
+    cond (eqb k.id request_poll) (request args)
+      (cond (eqb k.id scope_poll) (response args) [])
+  where
+    request : List Value → List Mark
+    request (ptr _ ∷ aggregate _ (suc zero) (next_value (int M.u16 (pos g)) no_values) ∷ []) =
+        [ issue (O.quote g) ]
+    request _ = [ malformed ]
+    response : List Value → List Mark
+    response (ptr _ ∷ aggregate _ (suc (suc zero)) (next_value (int M.u16 (pos c)) no_values) ∷ []) =
+        [ answered c ]
+    response _ = [ malformed ]
+
+abbrev opening : Option Pointer → List Invocation → ℕ → List Value → List Mark
+opening p stack id args =
+    cond (eqb id order) (start args)
+    (cond (eqb id reserve) (stock p args)
+    (cond (eqb id dispatch) (ship p args)
+    (cond (eqb id release) (free p args)
+    (cond (eqb id carrier) (handle args)
+    (cond (eqb id set) (phase stack args) [])))))
+  where
+    start : List Value → List Mark
+    start (int M.u8 (pos n) ∷ []) = [ begin n ]
+    start _ = [ malformed ]
+    handle : List Value → List Mark
+    handle (_ ∷ aggregate _ zero (next_value (int M.u16 (pos g)) no_values) ∷ []) = [ arrive g ]
+    handle _ = [ malformed ]
+
+abbrev receipt : Value → List Mark
+receipt (aggregate _ zero (next_value (bool sent) (next_value (int M.u8 (pos a))
+    (next_value (int M.u8 (pos h)) (next_value (int M.u8 (pos s))
+    (next_value (int M.u8 (pos r)) (next_value (int M.u16 (pos c)) no_values))))))) =
+    [ finish sent a h s r c ]
+receipt _ = [ malformed ]
+
+abbrev closing : ℕ → List Value → Value → List Mark
+closing id args v =
+    cond (eqb id order) (receipt v)
+    (cond (eqb id reserve) (reserved args v)
+    (cond (eqb id dispatch) (shipped args v)
+    (cond (eqb id release) (freed v)
+    (cond (eqb id carrier) (choice v)
+    (cond (eqb id fulfill_poll) (pause v)
+    (cond (eqb id request_poll) (received v)
+    (cond (eqb id request_drop) (completed v) [])))))))
+
+  where
+    -- Observe the return, after the destructor and all nested calls.
+    completed : Value → List Mark
+    completed unit = [ dropped ]
+    completed _ = [ malformed ]
+    reserved : List Value → Value → List Mark
+    reserved (_ ∷ int M.u8 (pos n) ∷ []) (int M.u16 (pos g)) = [ reply (O.reserve n) g ]
+    reserved _ _ = [ malformed ]
+    shipped : List Value → Value → List Mark
+    shipped (_ ∷ int M.u16 (pos c) ∷ []) unit = [ reply (O.dispatch c) tt ]
+    shipped _ _ = [ malformed ]
+    freed : Value → List Mark
+    freed unit = [ reply O.release tt ]
+    freed _ = [ malformed ]
+    choice : Value → List Mark
+    choice (aggregate _ zero no_values) = [ refused ]
+    choice (aggregate _ (suc zero) (next_value (int M.u16 (pos c)) no_values)) = [ decided c ]
+    choice _ = [ malformed ]
+    pause : Value → List Mark
+    pause (aggregate _ zero no_values) = [ parked ]
+    pause (aggregate _ (suc zero) (next_value (bool _) no_values)) = []
+    pause _ = [ malformed ]
+    received : Value → List Mark
+    received (aggregate _ zero no_values) = []
+    received (aggregate _ (suc zero) (next_value (int M.u16 (pos c)) no_values)) = [ delivered c ]
+    received _ = [ malformed ]
+
+abbrev capture : List Value → Option Pointer
+capture (_ ∷ ptr p ∷ []) = some p
+capture _ = none
+
+abbrev pub read : List Invocation → Option Pointer → List T.Event → List Mark
+read [] none [] = []
+read _ _ [] = [ malformed ]
+read stack p (T.invoke (call k args ty) ∷ rest) =
+    opening p stack k.id args ++
+      read (call k args ty ∷ stack) (cond (eqb k.id place) (capture args) p) rest
+read [] _ (T.reply _ ∷ _) = [ malformed ]
+read (call k args _ ∷ stack) p (T.reply v ∷ rest) =
+    closing k.id args v ++ read stack (cond (eqb k.id place) none p) rest
+read stack p (T.access _ _ ∷ rest) = read stack p rest
+
+abbrev encode : List O.Event → List Mark
+encode [] = []
+encode (E.publish (O.quote g) ∷ xs) = issue (O.quote g) ∷ parked ∷ arrive g ∷ encode xs
+encode (E.publish i ∷ xs) = issue i ∷ encode xs
+encode (E.reply (O.quote _) c ∷ xs) = decided c ∷ answered c ∷ delivered c ∷ encode xs
+encode (E.reply i v ∷ xs) = reply i v ∷ encode xs
+encode (E.canceled (O.quote _) ∷ xs) = refused ∷ dropped ∷ encode xs
+encode (E.mutation _ _ ∷ xs) = encode xs
+encode (E.relay _ ∷ xs) = encode xs
+encode (_ ∷ xs) = malformed ∷ encode xs
+
+abbrev pub episode : ℕ → List Mark
+episode n =
+    let o = O.order n in
+    let b = o.1.0 in
+    begin n ∷ (encode o.1.1 ++ [ finish o.0 b.available b.held b.shipped b.released b.freight ])
+
+abbrev pub expected : List Mark
+expected = episode 4 ++ episode 5 ++ episode 9
+
+abbrev pub requests : List Mark → ℕ
+requests [] = 0
+requests (issue _ ∷ xs) = suc (requests xs)
+requests (_ ∷ xs) = requests xs
+
+abbrev pub replies : List Mark → ℕ
+replies [] = 0
+replies (reply _ _ ∷ xs) = suc (replies xs)
+replies (delivered _ ∷ xs) = suc (replies xs)
+replies (_ ∷ xs) = replies xs
+
+pub totals : requests expected ≡ 7 × replies expected ≡ 6
+totals = (refl, refl)
+
+-- A different allocation may reuse the same address. Matching addresses
+-- alone would admit the first control. Matching only allocation identity
+-- would admit the second. A missing scope cannot authorize release.
+abbrev location : ℕ → ℕ → Pointer
+location a b = record { address = a; provenance = to_block b }
+
+pub wrong_loan :
+    stock (some (location 8192 1)) [ ptr (location 8192 2), int M.u8 (pos 4) ] ≡ [ malformed ] ×
+    ship (some (location 8192 1)) [ ptr (location 8193 1), int M.u16 (pos 475) ] ≡ [ malformed ] ×
+    free none [ ptr (location 8192 1) ] ≡ [ malformed ]
+wrong_loan = (refl, refl, refl)

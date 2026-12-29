@@ -29,14 +29,21 @@ From `rattle/` with the native compiler, matching core and logic artifacts,
 request extractor, AnTT and antt-core built, run
 
 ```sh
+work=$(mktemp -d)
 python3 -Bu tests/native_effects/continuations/source/freight.py \
-    --mutations --kernels --native "$(mktemp -d)/freight"
+    --mutations --kernels --native "$work/freight"
+python3 -Bu tests/native_effects/continuations/source/freight_history.py \
+    "$work/freight" "$work/history" --mutations
 ```
 
 Set `ANTT_CORE` if the checker lives outside `build/cargo/release`.
-Omit `--native` to run only the emission, route and C1 checks. The native
-command keeps the MIR, frame inventories, generated companion, audit logs
-and both executables under the chosen new directory.
+For the emission, route and C1 checks alone, run only `freight.py` and
+omit `--native`. The native command keeps the MIR, frame inventories,
+generated companion, audit logs and both executables. The second command
+replays the linked program and checks its machine history. Adding
+`--kernels` there requests a separate, much larger replay of the linked
+proof and its dependencies. The first command's kernel pass covers the
+C1 and grammar modules.
 
 The [focused results](freight-evidence.txt) include the tool hashes,
 statement hashes and executable digest. The recorded native check reused
@@ -69,10 +76,33 @@ the scratch directory. The command above builds that dependency anew.
   and check the save and restore mapping for that receiver. Release
   traces back to the matching argument of `place`.
 
+## What actually ran
+
+[FreightHistory.antt](FreightHistory.antt) constructs a terminating
+execution of the linked program from its initial memory and projects
+the calls from that same machine path. [FreightTrace.antt](FreightTrace.antt)
+compares these calls with the C1 traces for the three native orders.
+
+Every stock request must use the address **and allocation identity**
+passed into `place`. For both parcels that reach the carrier, the
+projection observes the write of `Asked` inside the request future,
+then `fulfill` returning `Pending`. Replacing the same `Asked` value
+inside the waiting loop does not count as a second publication.
+
+- Acceptance checks the callback result, the write of `Answered`, the
+  value returned by the request future and the price sent to dispatch.
+- Refusal checks that the request future's destructor returns before
+  the direct release call. The rejected request has no reply.
+- Insufficient stock returns zero grams without asking the carrier.
+
+Together the three orders publish seven requests and receive six replies.
+The machine's external platform trace is empty. The counts come from
+internal calls on this execution. They are independent of any executable
+request policy.
+
 This is a closed client. Reconstructing its syntax does not prove a general
-interpretation of Rattle source. The receiver checks concern static MIR
-provenance. The three native observations test final receipts, leaving the
-dynamic correspondence of every intermediate MIR step with C1 open. The
-publication totals are C1 results, with no executable request policy.
-The dual-kernel option covers the C1 and grammar module tree. The compiler
-verdict and receiver extension are separate native checks.
+interpretation of Rattle source. The abstract invariant covers all input
+quantities. The [linked replay](freight-history-evidence.txt) establishes
+one execution of the three cases in `main`. The projection compares
+operation boundaries and final receipts, omitting individual stock writes
+and the abstract forwarding notices.
