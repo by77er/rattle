@@ -1,0 +1,70 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- One legal placement and a complete finite execution, including stack
+-- allocation, access history, calls, returns, and freeing each object.
+abbrev block : Pointer
+block = pointer_into 0 4096
+abbrev base : Pointer
+base = pointer_into 1 8192
+abbrev caller : Pointer
+caller = pointer_into 2 12288
+
+abbrev block_ok : I.Address linked.declarations.target block
+block_ok = record { positive = omega; small = omega }
+abbrev base_ok : I.Address linked.declarations.target base
+base_ok = record { positive = omega; small = omega }
+abbrev caller_ok : I.Address linked.declarations.target caller
+caller_ok = record { positive = omega; small = omega }
+
+abbrev frame : I.Frame linked.declarations
+frame = F.frame linked.declarations captures block base caller block_ok base_ok caller_ok
+
+abbrev events : List Steps.Event
+events = T.one (T.main linked) R.status (T.main_trace linked frame
+    (T.callback_trace linked (state frame) (valid frame))) []
+
+abbrev action_bytes : Bytes
+action_bytes = I.pointer_bytes linked.declarations I.action frame.inner block
+
+abbrev wrapper_bytes : Bytes
+wrapper_bytes = I.pointer_bytes linked.declarations I.wrapper frame.outer base
+
+pub statics_empty : linked.statics ≡ []
+statics_empty = refl
+
+pub readback : (s : I.Frame linked.declarations) →
+    (valid s).memory.bytes ≡ from_offset s.inner.offset (I.action_bytes linked.declarations s) ×
+    (valid s).memory.field.offset ≡ s.inner.offset
+unfolding valid
+readback s = ((install linked.declarations s).1 (state s).b refl refl).1
+
+pub observed : O.matches checked frame events
+observed = refl
+
+pub script : World.accesses events ≡ World.script action_bytes wrapper_bytes
+script = rw ((readback frame).0, (readback frame).1) refl
+
+pub execution : MayEnd linked (T.main linked) (returned R.status) []
+execution =
+    let memory = World.verified linked.declarations.target refl action_bytes wrapper_bytes in
+    E.execution linked (T.main linked) R.status events (World.final action_bytes wrapper_bytes)
+       statics_empty refl refl (thread block base caller block_ok base_ok caller_ok)
+       (subst⁻¹ (λ xs. World.replay linked.declarations.target xs World.initial
+          (World.final action_bytes wrapper_bytes)) script memory)
+
+-- One witness, with identical events in the call and memory projections.
+-- MayEnd quantifies over a legal run. This is not a universal refinement.
+pub correspondence :
+    T.completed linked frame (T.callback_trace linked (state frame) (valid frame)) ×
+    O.matches checked frame events ×
+    World.replay linked.declarations.target (World.accesses events)
+        World.initial (World.final action_bytes wrapper_bytes) ×
+    map (λ (b : Block). b.live) (World.final action_bytes wrapper_bytes).memory ≡ [ false, false, false ] ×
+    length (World.final action_bytes wrapper_bytes).history.accesses ≡ 11 ×
+    MayEnd linked (T.main linked) (returned R.status) []
+correspondence =
+    (thread block base caller block_ok base_ok caller_ok, observed,
+     subst⁻¹ (λ xs. World.replay linked.declarations.target xs World.initial
+       (World.final action_bytes wrapper_bytes)) script
+       (World.verified linked.declarations.target refl action_bytes wrapper_bytes),
+     (World.released action_bytes wrapper_bytes).0, (World.released action_bytes wrapper_bytes).1,
+     execution)

@@ -70,7 +70,7 @@ def quote(unit, origins):
             f"    {seq(rows)} {seq(scopes)}\n    {seq(observed)})")
 
 
-def generate(provider_text, app_text, namespace="direct"):
+def generate(provider_text, app_text, namespace="direct", *, transparent=False):
     provider = LocalProgram(provider_text, 'input')
     app = LocalProgram(app_text, 'app', [provider.summary()])
     origins = {}
@@ -91,7 +91,7 @@ from std.List use [], ◌∷◌
 from std.Path use refl
 from {namespace}.StackSource use Pair, derived, one, {"around, " if len(values) > 1 else ""}unit, site, scope
 
-pub checked : Pair
+{"abbrev " if transparent else ""}pub checked : Pair
   {q(provider_text)}
   {q(app_text)}
   {q(provider.emit())}

@@ -1,0 +1,62 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleDenotation.Program use Program
+from RattleDenotation.Operations use Invocation, plain
+from RattleLanguage.Target use Target
+from RattleLanguage.Value use Value
+from RattleMachine.Machine use State, Steps, no_steps, first_step, running, halted, schedules, moves,
+    performs, halts, returned, MayEnd
+from RattleMachine.Statics use Placement
+from RattleMachine.Thread use Thread, ThreadStep, at_node, calls, returns, reserves, chooses, new_thread
+from RattleMachine.World use World
+from RattleTrees.Tree use ret
+from Rattle.Steps use Trace, step, done, external, Event, observe
+from Rattle.World use accesses, replay, initial
+from std.List use List, [], ◌∷◌
+from std.Path use refl, ◌≡◌, subst
+
+abbrev empty : (t : Target) → Placement t
+empty t = record {
+    of_static = λ _. 0; of_nans = λ _. 0;
+    of_function = λ _ _. (0, omega);
+    of_table = λ _ _. (0, omega)
+}
+
+mod _ (p : Program) where
+  unchanged : {a b : Thread} (s : ThreadStep p a b) (xs : List Event)
+      → accesses (observe p s xs) ≡ accesses xs
+  unchanged (calls _ _ _) xs = refl
+  unchanged (returns _ _ _) xs = refl
+  unchanged (reserves _ _ _) xs = refl
+  unchanged (chooses _ _ _ _) xs = refl
+
+  pub schedule : {a b : Thread} {xs : List Event} → Trace p a b xs →
+      (w end : World) → w.sleepers ≡ [] →
+      replay p.declarations.target (accesses xs) w end →
+      Steps p (running [ a ] w) (running [ b ] end)
+  schedule (done t) w end awake same = rw (same) (no_steps (running [ t ] end))
+  schedule (step {a} {b} {end = final} {xs} move rest) w end awake log =
+      first_step (schedules [ a ] w 0 a refl (rw (awake) refl) (moves move))
+        (schedule rest w end awake
+          (subst (λ script. replay p.declarations.target script w end) (unchanged move xs) log))
+  schedule (external m answer k stack rest) w end awake log =
+      first_step (schedules [ _ ] w 0 _ refl (rw (awake) refl)
+                   (performs (plain m) k stack log.0 answer log.1 log.2))
+        (schedule rest log.1 end log.3 log.4)
+
+  append : {a b c : State} → Steps p a b → Steps p b c → Steps p a c
+  append (no_steps _) more = more
+  append (first_step s rest) more = first_step s (append rest more)
+
+  pub execution : (target : Invocation) (value : Value) (xs : List Event) (end : World) →
+      p.statics ≡ [] → end.sleepers ≡ [] → end.trace ≡ [] →
+      Trace p (new_thread target) (at_node (ret value) []) xs →
+      replay p.declarations.target (accesses xs) initial end →
+      MayEnd p target (returned value) []
+  execution target value xs end statics awake clean trace log =
+      let first = running [ new_thread target ] initial in
+      let last = at_node (ret value) [] in
+      (first, (empty p.declarations.target, rw (statics) refl),
+       append (schedule trace initial end refl log)
+           (first_step (schedules [ last ] end 0 last refl (rw (awake) refl)
+               (halts last (returned value) refl))
+             (rw (clean) (no_steps (halted (returned value) [])))))

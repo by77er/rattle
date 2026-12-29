@@ -522,6 +522,12 @@ now checks the seven entry contexts and both closure layouts. The
 uses synchronized world memory through a save and reload. P1–P6 remain
 open until these results compose across the accepted language.
 
+The [cross-crate execution](rattle/tests/native_effects/continuations/local/README.md#a-complete-execution-of-the-cross-crate-read)
+now has one checked Rattle machine run. The seven calls and eleven memory
+operations use the same event trace. All three allocations are released.
+Four false claims fail verification. This establishes `MayEnd` for a
+single placement. Universal preservation and the final release are open.
+
 Current evidence includes the [translation audit](rattle/compiler/cli/scoped/suspendcheck.py),
 [linked channels](rattle/compiler/cli/requests/Channels.antt.in),
 [poll transitions](rattle/compiler/cli/requests/Calls.antt.in) and

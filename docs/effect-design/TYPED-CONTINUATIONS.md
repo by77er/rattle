@@ -542,6 +542,15 @@ changing a resume target without changing the final output.
   checks the seven entry contexts and uses the installed capture bytes
   for the callback. Keep actual allocation and readback as explicit
   obligations. Replay the composed verdict after adding the return path.
+- [x] `a6f186edf`, `bd5a799d4` and `dbd5b6fe2` cover client returns,
+  thread steps and physical memory. The [combined verdict](../../rattle/tests/native_effects/continuations/local/Machine.antt.in)
+  checks a legal execution of the linked Rattle main, including calls,
+  replies, reads, frees and exit status. The original and augmented
+  executables have SHA-256
+  `afdea6deb14e9207c0dbd8ae61e5f25bb4d1ef146f7fe2eed2629cd8d02ea002`.
+  Four mutations failed. Independent kernel replay is in progress.
+  This proves existence for one uncharged source pair, leaving the
+  universal and nested cases open.
 - [ ] Discharge the C3 input assumptions for each reachable arm. Relate
   the compiler's move analysis to dynamic initialization, prove untouched
   flags survive intervening instructions, and derive the storage premises

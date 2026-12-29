@@ -203,3 +203,42 @@ record the earlier checks before the full installation and entry proofs.
 The latter proofs require a fresh replay. The installation trace describes
 the memory requests and their expected answers. It does not prove that the
 allocator succeeds or that arbitrary interference preserves those answers.
+
+## A complete execution of the cross-crate read
+
+The [machine verdict](Machine.antt.in) proves `MayEnd` for the linked
+Rattle `main`. This is an existence result on the specified input and
+target. It does not quantify over every allocation, all executions,
+or Linux process startup.
+
+1. [The thread proof](Thread.antt.in) follows the actual function table,
+   frame and table reservations, calls, and returns. Each return resumes
+   the caller on the top of Rattle's thread stack. The handler supplies
+   41, the parser returns 42 and the client returns zero.
+2. [The call projection](Observation.antt) reconstructs completed calls
+   from that stack. It checks all seven invocations, type arguments,
+   payloads and results against the literal in the two-unit source proof.
+   A leftover caller or an unmatched reply fails the check.
+3. [The memory replay](../source/World.antt) starts with empty memory.
+   The closure for the arm occupies a zero-sized block at 4096. The action
+   and wrapper occupy eight bytes each at 8192 and 12288. Both loads
+   read the bytes written by installation. All three blocks are dead
+   after the eleventh memory operation.
+4. [The scheduler proof](Execution.antt) turns the same thread events
+   and memory responses into Rattle machine steps, from the initial call
+   through termination with no external platform events.
+
+Retain the proof directory to exercise the negative controls. With the
+fixtures and tools above, run
+
+```sh
+python3 -B "$dir/link.py" "$fixtures/handled" --provider "$fixtures/input" \
+    --source "$src/input.rt" "$src/handled.rt" --work "$fixtures/proof" --kernels
+python3 -B "$dir/controls.py" "$fixtures/proof" "$fixtures/input" "$fixtures/handled"
+```
+
+The combined verdict passed and the executable was byte-identical to the
+original. The compiler rejected four additional claims against the same
+program. These substitute 40 for 41 in the source, duplicate the entire
+event trace, exchange the two pointer encodings, or identify two distinct
+addresses. The combined kernel replay is tracked separately.

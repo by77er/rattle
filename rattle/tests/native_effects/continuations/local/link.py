@@ -71,13 +71,13 @@ def with_source(src, originals, emitted, libraries, groups):
     client = LocalProgram(app, 'app', [program.summary()])
     if [program.emit().encode(), client.emit().encode()] != [p.read_bytes() for p in emitted]:
         raise ValueError('lowered units changed before source verification')
-    modules = generate(provider, app, namespace='TreeBudget')
+    modules = generate(provider, app, namespace='TreeBudget', transparent=True)
     modules['Spans'] = (HERE/'Spans.antt').read_text()
     modules['Receivers'] = (HERE.parent/'source/Receivers.antt').read_text()
     modules['Call'] = (HERE.parent/'erasure/poll/Call.antt').read_text()
-    for module in ('Parse', 'Callback', 'Install', 'Frame'):
+    for module in ('Parse', 'Callback', 'Install', 'Frame', 'Return', 'World'):
         modules[module] = (HERE.parent/'source'/(module+'.antt')).read_text().replace('Rattle.', 'TreeBudget.')
-    for module in ('Reply', 'Publication', 'Boundary', 'Bindings', 'Walk', 'Witness'):
+    for module in ('Reply', 'Publication', 'Boundary', 'Bindings', 'Walk', 'Witness', 'Steps', 'Trace', 'Execution', 'Observation'):
         modules[module] = (HERE/(module+'.antt')).read_text().replace('Rattle.', 'TreeBudget.')
     with (src/'Lib.antt').open('a') as lib:
         for name, body in modules.items():
@@ -149,7 +149,7 @@ bodies = ((refl, refl, refl), (refl, refl, refl), tt, tt, tt)
 
 pub walk : W.success linked.declarations {calls}
 walk = W.verified linked.declarations {calls} bodies dispatch callback
-""" + (HERE/'Client.antt.in').read_text()
+""" + (HERE/'Client.antt.in').read_text() + (HERE/'Thread.antt.in').read_text() + (HERE/'Machine.antt.in').read_text()
 
 
 def linked(work, source, theorem, binary, deps=(), *, kernels=False, providers=(), originals=(),
@@ -183,6 +183,18 @@ def linked(work, source, theorem, binary, deps=(), *, kernels=False, providers=(
                  'use TreeBudget.Frame as F\n'
                  'from RattleLanguage.Value use Pointer\n'
                  'use TreeBudget.Witness as H\n'
+                 'use TreeBudget.Return as R\n'
+                 'use TreeBudget.Trace as T\n'
+                 'use TreeBudget.Steps as Steps\n'
+                 'use TreeBudget.World as World\n'
+                 'use TreeBudget.Execution as E\n'
+                 'from RattleMachine.Machine use MayEnd, returned\n'
+                 'from RattleMemory.Memory use pointer_into, Block\n'
+                 'from native.List use length\n'
+                 'from RattleLanguage.Bytes use Bytes, from_offset\n'
+                 'use TreeBudget.Observation as O\n'
+                 'from RattleDenotation.Denotation use run_function\n'
+                 'from std.Option use get\n'
                  'use TreeBudget.Boundary as D\n'
                  'from RattleLanguage.Value use ptr\n'
                  'from RattleLanguage.Types use instance_of, to_args\n'

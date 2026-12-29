@@ -1,0 +1,56 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- A completed call records its exact target, type arguments, arguments
+-- and reply. Any return without a caller or unfinished call is invalid.
+from Prim.Native.Nat use ℕ, ◌+◌
+from Prim.Native.String use String
+from RattleDenotation.Operations use Invocation, call
+from RattleLanguage.Value use Value, ptr, aggregate, to_values
+from RattleLanguage.Types use instance_of, to_args, Declarations
+from Rattle.Steps use Event, invoke, reply, access
+use Rattle.Bindings as B
+use Rattle.Callback as C
+use Rattle.Install as I
+use Rattle.Parse as Q
+use Rattle.Publication as P
+use Rattle.StackSource as S
+from native.Bool use eqb
+from std.Bool use false, cond
+from std.List use List, [], ◌∷◌
+from std.Option use Option, some, none
+from std.Path use ◌≡◌
+
+abbrev Calls : Type 0
+Calls = List (Invocation × Value)
+
+abbrev completed : List Invocation → List Event → Option Calls
+completed [] [] = some []
+completed (_ ∷ _) [] = none
+completed stack (access _ _ ∷ rest) = completed stack rest
+completed stack (invoke target ∷ rest) = completed (target ∷ stack) rest
+completed [] (reply _ ∷ _) = none
+completed (target ∷ stack) (reply v ∷ rest) =
+    elim (completed stack rest) [ none ↦ none | some xs ↦ some ((target, v) ∷ xs) ]
+
+abbrev expected : {d : Declarations} → I.Frame d → ℕ → Calls
+expected s v =
+    let response = Q.answer (B.result B.byte) 0 (Q.byte v) in
+    let output = Q.answer (B.result B.word) 0 (Q.word (v + 1)) in
+    let code = Q.byte (cond (eqb (v + 1) 42) 0 1) in
+    let request = C.request B.pair B.operation in
+    let option = instance_of 17723169604853152851 (to_args [ B.byte ]) in
+    let tuple = instance_of 17940755541278097690 (to_args [ B.cancel ]) in
+    [ (call (C.callee 10294421056709116343) [ ptr s.block, C.tuple tuple ] option,
+       aggregate option 1 (to_values [ Q.byte v ])),
+      (call (C.callee 347262102031846756) [ ptr s.base, request ] (B.result B.byte), response),
+      (call P.adapter [ ptr s.base, request ] (B.result B.byte), response),
+      (call B.next [ ptr s.base ] (B.result B.byte), response),
+      (call B.target [ ptr s.base ] (B.result B.word), output),
+      (call (C.callee 14704648383345694918) [ ptr s.caller, Value.unit ] (B.result B.word), output),
+      (call (C.callee 12930405624297993497) [] B.byte, code) ]
+
+-- This certificate covers a single uncharged read. A second source scope
+-- requires a second matching invocation, even when its answer is discarded.
+abbrev pub matches : {d : Declarations} {a b x y : String} {p q : S.Unit} →
+    S.Pair a b x y p q → I.Frame d → List Event → Type 0
+matches (S.derived false (S.one v) _) s events = completed [] events ≡ some (expected s v)
+matches _ _ _ = ⊥
