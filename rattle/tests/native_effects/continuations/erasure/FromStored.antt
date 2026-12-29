@@ -1,0 +1,61 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Combine pre-erasure equality with a certificate over the linked program.
+-- The two language-item maps need only agree on this particular lowering.
+from Prim.Native.Nat use ℕ
+from Prim.Native.String use String
+from Rattle.body.specs.Types.FunctionCoroutine use Coroutine
+from Rattle.body.specs.Syntax use Coroutine as Typed
+from Rattle.body.specs.Erasure use LangItems
+from Rattle.body.specs.Coroutines use lower_coroutine
+from Rattle.lower.specs.Known use Known
+from Rattle.lower.specs.Lang use lang_of
+from Rattle.lower.specs.Lowers use typed_coroutine_with, coroutine_lowering, coroutine_lowering_with
+use Rattle.Entry
+use Rattle.Cleanup
+use Rattle.Dispatch
+from Rattle.Locate use check, located, complete, fully_linked
+from RattleDenotation.Platform use SystemCall
+from RattleGuarantees.Crates use CrateCode
+from RattleGuarantees.Guarantee use Claim
+from RattleGuarantees.Verified use Loader, IsVerified
+from RattleLanguage.Limits use CompilationConfig
+from RattleLanguage.Target use Target
+from std.List use List, []
+from std.Option use Option
+from std.Path use ◌≡◌, sym, subst
+
+mod _ (crates : List CrateCode) (creator : ℕ) (known : Known) (raw : Coroutine) where
+  abbrev actual : Typed
+  actual = typed_coroutine_with known raw []
+
+  abbrev env : LangItems
+  env = lang_of known raw.function.table
+
+  pub transfer : (lang : LangItems) (body : Typed)
+      → actual ≡ body
+      → coroutine_lowering known raw ≡ lower_coroutine lang body
+      → check crates creator lang body
+      → check crates creator env actual
+  unfolding coroutine_lowering_with
+  transfer lang body typed machine placed =
+      let lowered = subst (located crates creator lang body) (sym machine) placed in
+      subst (λ c. located crates creator env c (coroutine_lowering known raw)) (sym typed) lowered
+
+  pub initial {κ μ} : {target : Target} {limits : CompilationConfig}
+      {system : String → Option SystemCall} {Input : Type 0} {loader : Loader Input}
+      {main : ℕ} {claim : Input → Claim {κ, μ}}
+      (v : IsVerified target limits system loader crates main claim)
+      (lang : LangItems) (body : Typed)
+      → actual ≡ body
+      → coroutine_lowering known raw ≡ lower_coroutine lang body
+      → check crates creator lang body
+      → (binding : complete crates creator env actual target limits system) ×
+        Entry.claim_for crates creator env actual v binding ×
+        Cleanup.claim_for crates creator env actual v binding ×
+        Dispatch.claim_for crates creator env actual v binding
+  initial v lang body typed machine placed =
+      let h = transfer lang body typed machine placed in
+      let binding = fully_linked crates creator env actual _ _ _ v h in
+      (binding, Entry.linked crates creator env actual v binding,
+       Cleanup.from_verdict crates creator env actual v binding,
+       Dispatch.linked crates creator env actual v binding)
