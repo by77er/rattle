@@ -41,12 +41,15 @@ counter = pointer_into 0 4096
 abbrev adapter : ℕ
 adapter = 9433403617509275079
 
-abbrev expected : ℕ → List Counter.Action
-expected n =
+abbrev expected_at : Pointer → ℕ → List Counter.Action
+expected_at counter n =
     let empty = byte 0 no_provenance in
     let used = byte n no_provenance in
     [ Counter.begin counter, Counter.write counter empty, Counter.read counter empty,
       Counter.write counter used, Counter.publish, Counter.read counter used, Counter.release counter ]
+
+abbrev expected : ℕ → List Counter.Action
+expected = expected_at counter
 
 pub accounting : Counter.timeline adapter script ≡ expected (X.source checked).quantity
 unfolding TreeBudget.base.specs.Item.child_id
@@ -147,21 +150,41 @@ start = running [ new_thread (T.main linked) ] W.initial
 abbrev fee : Invocation → ℕ
 fee (call k _ _) = cond (eqb k.id adapter) 1 0
 
+pub detailed : (xs : Slots.Cells) →
+    (n : ℕ) × (log : List Step.Event) × agrees (Step.completed [] log) ×
+    Meter.charge fee (F.visible log) ≡ (X.source checked).quantity ×
+    ((q : Pointer) × Counter.timeline adapter log ≡ expected_at q (X.source checked).quantity) ×
+    ((tape : F.Tape) → Tape.maps linked R.status tape xs →
+       F.full linked R.status n log tape start)
+unfolding TreeBudget.base.specs.Item.child_id
+detailed xs =
+    let h = Tape.choose linked.declarations.target refl xs in
+    let proof = scheduled h.0 h.1 in
+    (F.span linked R.status proof, events h.0 h.1, matched h.0 h.1, refl, (Slots.address h.0 0, refl),
+      λ tape maps.
+        F.certify linked R.status proof W.initial (Physical.finish h.0) refl refl tape
+          (subst⁻¹ (λ ops. F.script linked R.status ops W.initial (Physical.finish h.0) tape)
+              (physical h.0 h.1) (Tape.replay linked R.status refl xs h.0 h.1 h.2 tape maps))
+          (Tape.clean h.0))
+
 pub certify : (xs : Slots.Cells) →
     (n : ℕ) × (log : List Step.Event) × agrees (Step.completed [] log) ×
     Meter.charge fee (F.visible log) ≡ (X.source checked).quantity ×
     ((tape : F.Tape) → Tape.maps linked R.status tape xs →
        F.valid linked R.status n (F.visible log) tape start)
-unfolding TreeBudget.base.specs.Item.child_id
 certify xs =
-    let h = Tape.choose linked.declarations.target refl xs in
-    let proof = scheduled h.0 h.1 in
-    (F.span linked R.status proof, events h.0 h.1, matched h.0 h.1, refl,
-      λ tape maps.
-        F.prepend linked R.status proof W.initial (Physical.finish h.0) refl refl tape
-          (subst⁻¹ (λ ops. F.script linked R.status ops W.initial (Physical.finish h.0) tape)
-              (physical h.0 h.1) (Tape.replay linked R.status refl xs h.0 h.1 h.2 tape maps))
-          (Tape.clean h.0))
+    let h = detailed xs in
+    (h.0, h.1, h.2, h.3, λ tape maps. (h.1, refl, h.5 tape maps))
+
+pub every_update : (v : Value) (tr : List Platform) (run : Steps linked start (halted (returned v) tr)) →
+    (q : Pointer) × Counter.timeline adapter (F.history linked R.status run []) ≡
+        expected_at q (X.source checked).quantity
+every_update v tr run =
+    let tape = F.choices linked R.status run in
+    let c = detailed (Tape.raw tape) in
+    let fin = F.exact linked R.status c.0 run c.1 (c.5 tape (Tape.same linked R.status tape)) in
+    let same = ap (F.history linked R.status run) (sym fin.4.2) ∙ fin.3 in
+    (c.4.0, ap (Counter.timeline adapter) same ∙ c.4.1)
 
 pub limit : (n : ℕ) × ((end : State) (run : Steps linked start end) → F.active linked R.status run ≤ n)
 limit = Tape.uniform linked R.status start refl (λ xs.

@@ -106,7 +106,9 @@ passed both kernels on 799,496 items. The 17 selected statements
 reported no axioms. The later `budget` theorem counts entry into each
 of the two read methods on every finite machine path. Even a call
 waiting for its reply consumes a unit. The [focused checks](world-evidence.txt)
-cover the general argument. Linked replay of the stronger theorem is pending.
+cover the general argument. [Both kernels](direct-path-kernels.txt) also passed
+the linked budget proof at `7ce0528cd` on 799,615 items. All 22
+selected statements reported no axioms.
 
 ### Passing the measured result back
 

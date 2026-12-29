@@ -72,11 +72,21 @@ feed (plain (allocate_stack _ _)) c tail = c ∷ tail
 feed _ _ tail = tail
 
 mod _ (p : Program) (v : Value) where
-  abbrev reply : (State → Type 0) → (r : Request) → (RequestAnswer r → Computation) →
+  abbrev access : (r : Request) → RequestAnswer r → T.Log
+  access (plain m) a xs = T.access m a ∷ xs
+  access _ _ xs = xs
+
+  abbrev emitted : {ts : List Thread} {w : World} {i : ℕ} {a : Thread} {b : State} →
+      StepBy p ts w i a b → T.Log
+  emitted (performs r _ _ _ a _ _) = access r a
+  emitted _ = λ xs. xs
+
+  abbrev reply : (List T.Event → State → Type 0) → List T.Event → (r : Request) → (RequestAnswer r → Computation) →
       List Caller → Result (RequestAnswer r × World) → Type 0
-  reply valid r k stack (done (a, w)) = valid (running [ at_node (root (k a)) stack ] w)
-  reply _ _ _ _ impossible = Unit
-  reply _ _ _ _ undefined = ⊥
+  reply next pending r k stack (done (a, w)) =
+      (rest : List T.Event) × access r a rest ≡ pending × next rest (running [ at_node (root (k a)) stack ] w)
+  reply _ _ _ _ _ impossible = Unit
+  reply _ _ _ _ _ undefined = ⊥
 
   abbrev before : {ts : List Thread} {w : World} {i : ℕ} {a : Thread} {b : State} →
       StepBy p ts w i a b → Tape → Tape
@@ -92,28 +102,28 @@ mod _ (p : Program) (v : Value) where
   choices (no_steps _) = []
   choices (first_step s rest) = prior s (choices rest)
 
-  abbrev head : List T.Event → Tape → (Tape → State → Type 0) → World → Thread → Type 0
-  head pending tape valid w (at_node (ret u) []) = u ≡ v × clean w × pending ≡ []
-  head pending tape valid w (at_node (ret u) (k ∷ stack)) = valid tape (running [ at_node (root (k u)) stack ] w)
-  head pending tape valid w (at_node (op (inr c) k) stack) =
-      valid tape (running [ at_node (root (enter p c)) (k ∷ stack) ] w)
-  head pending tape valid w (at_node (op (inl (reserve _)) k) stack) =
-      valid tape (running [ at_node (root (k tt)) stack ] w)
-  head pending tape valid w (at_node (op (inl (on_world r)) k) stack) =
-      (choice : RequestChoice r) (tail : Tape) → feed r choice tail ≡ tape → reply (valid tail) r k stack (perform p.declarations.target 0 r choice w)
-  head pending tape valid w (at_node (choose (fin zero) k) stack) =
-      (a : Choice (fin zero)) → valid tape (running [ at_node (root (k a)) stack ] w)
+  abbrev head : List T.Event → Tape → (List T.Event → Tape → State → Type 0) → World → Thread → Type 0
+  head pending tape full w (at_node (ret u) []) = u ≡ v × clean w × pending ≡ []
+  head pending tape full w (at_node (ret u) (k ∷ stack)) = full pending tape (running [ at_node (root (k u)) stack ] w)
+  head pending tape full w (at_node (op (inr c) k) stack) =
+      full pending tape (running [ at_node (root (enter p c)) (k ∷ stack) ] w)
+  head pending tape full w (at_node (op (inl (reserve _)) k) stack) =
+      full pending tape (running [ at_node (root (k tt)) stack ] w)
+  head pending tape full w (at_node (op (inl (on_world r)) k) stack) =
+      (choice : RequestChoice r) (tail : Tape) → feed r choice tail ≡ tape → reply (λ xs. full xs tail) pending r k stack (perform p.declarations.target 0 r choice w)
+  head pending tape full w (at_node (choose (fin zero) k) stack) =
+      (a : Choice (fin zero)) → full pending tape (running [ at_node (root (k a)) stack ] w)
   head _ _ _ _ _ = ⊥
 
-  abbrev pub valid : ℕ → List T.Event → Tape → State → Type 0
-  valid _ pending _ (halted out tr) = tr ≡ [] × allowed v out × finished out pending
-  valid (suc n) pending tape (running (a ∷ []) w) =
+  abbrev pub full : ℕ → List T.Event → Tape → State → Type 0
+  full _ pending _ (halted out tr) = tr ≡ [] × allowed v out × finished out pending
+  full (suc n) pending tape (running (a ∷ []) w) =
       w.sleepers ≡ [] × w.trace ≡ [] × (rest : List T.Event) ×
-      mark a rest ≡ pending × head rest tape (valid n rest) w a
-  valid _ _ _ _ = ⊥
+      mark a rest ≡ pending × head rest tape (full n) w a
+  full _ _ _ _ = ⊥
 
   internal : (tape : Tape) (pending : List T.Event) {a b : Thread} (n : ℕ) (w : World) → ThreadStep p a b →
-      head pending tape (valid n pending) w a → valid n pending tape (running [ b ] w)
+      head pending tape (full n) w a → full n pending tape (running [ b ] w)
   internal tape pending n w (calls _ _ _) h = h
   internal tape pending n w (returns _ _ _) h = h
   internal tape pending n w (reserves _ _ _) h = h
@@ -121,7 +131,7 @@ mod _ (p : Program) (v : Value) where
   internal tape pending n w (chooses _ _ _ _) h = absurd h
 
   finish : (tape : Tape) (pending : List T.Event) (a : Thread) (n : ℕ) (w : World) (out : Outcome) →
-      ending 0 a ≡ some out → head pending tape (valid n pending) w a → allowed v out × finished out pending
+      ending 0 a ≡ some out → head pending tape (full n) w a → allowed v out × finished out pending
   finish tape pending (at_node (ret u) []) n w out eq h =
       subst (λ o. allowed v o × finished o pending) (some-injective (returned u) out eq) (h.0, h.2)
   finish tape pending (at_node (ret u) (_ ∷ _)) n w out eq h = absurd (none-ne-some out eq)
@@ -147,14 +157,15 @@ mod _ (p : Program) (v : Value) where
   complete _ = tt
 
   scheduled : (tape : Tape) (pending : List T.Event) {a : Thread} {b : State} (n : ℕ) (w : World) →
-      (step : StepBy p [ a ] w 0 a b) → w.trace ≡ [] → head pending (before step tape) (valid n pending) w a → valid n pending tape b
-  scheduled tape pending n w (moves step) tr h = internal tape pending n w step h
-  scheduled tape pending n w (halts a out eq) tr h = (tr, (finish tape pending a n w out eq h).0, (finish tape pending a n w out eq h).1)
+      (step : StepBy p [ a ] w 0 a b) → w.trace ≡ [] → head pending (before step tape) (full n) w a →
+      (rest : List T.Event) × emitted step rest ≡ pending × full n rest tape b
+  scheduled tape pending n w (moves step) tr h = (pending, refl, internal tape pending n w step h)
+  scheduled tape pending n w (halts a out eq) tr h = (pending, refl, (tr, (finish tape pending a n w out eq h).0, (finish tape pending a n w out eq h).1))
   scheduled tape pending n w (performs r k stack choice ans after eq) tr h =
-      subst (reply (valid n pending tape) r k stack) eq (h choice tape refl)
+      subst (reply (λ xs. full n xs tape) pending r k stack) eq (h choice tape refl)
   scheduled tape pending n w (violates r k stack choice eq) tr h =
-      absurd (subst (reply (valid n pending tape) r k stack) eq (h choice tape refl))
-  scheduled tape pending n w (exhausts {kind} a eq) tr h = (tr, shortage a kind eq, complete kind {xs = pending})
+      absurd (subst (reply (λ xs. full n xs tape) pending r k stack) eq (h choice tape refl))
+  scheduled tape pending n w (exhausts {kind} a eq) tr h = (pending, refl, (tr, shortage a kind eq, complete kind {xs = pending}))
   scheduled tape pending n w (cleans_up u i o eq) tr h = absurd (none-ne-some o (sym (h.1.0 i) ∙ eq))
   scheduled tape pending n w (calls_platform _ _ _ _ _ _ _ _) tr h = absurd h
   scheduled tape pending n w (misuses_platform _ _ _ _ _ _) tr h = absurd h
@@ -162,20 +173,21 @@ mod _ (p : Program) (v : Value) where
   scheduled tape pending n w (spawn_fails _ _ _) tr h = absurd h
 
   select : (tape : Tape) (pending : List T.Event) {b : State} (n : ℕ) (ts : List Thread) (w : World) (i : ℕ) (a : Thread) →
-      get_elem? ts i ≡ some a → (step : StepBy p ts w i a b) → valid (suc n) pending (before step tape) (running ts w) →
-      (rest : List T.Event) × mark a rest ≡ pending × valid n rest tape b
+      get_elem? ts i ≡ some a → (step : StepBy p ts w i a b) → full (suc n) pending (before step tape) (running ts w) →
+      (rest : List T.Event) × mark a (emitted step rest) ≡ pending × full n rest tape b
   select tape pending n [] w i a eq step ok = absurd ok
   select tape pending n (x ∷ _ ∷ _) w i a eq step ok = absurd ok
   select tape pending {b} n (x ∷ []) w zero a eq step ok =
       subst (λ t. (move : StepBy p [ x ] w 0 t b) →
-            valid (suc n) pending (before move tape) (running [ x ] w) →
-            (rest : List T.Event) × mark t rest ≡ pending × valid n rest tape b)
+            full (suc n) pending (before move tape) (running [ x ] w) →
+            (rest : List T.Event) × mark t (emitted move rest) ≡ pending × full n rest tape b)
           (some-injective x a eq)
-          (λ move h. (h.2, h.3, scheduled tape h.2 n w move h.1 h.4)) step ok
+          (λ move h. let next = scheduled tape h.2 n w move h.1 h.4 in
+                 (next.0, ap (mark x) next.1 ∙ h.3, next.2)) step ok
   select tape pending n (x ∷ []) w (suc i) a eq step ok = absurd (none-ne-some a eq)
 
   awake : (tape : Tape) (pending : List T.Event) (n : ℕ) (ts : List Thread) (w : World) (i : ℕ) →
-      is_asleep w i ≡ true → valid n pending tape (running ts w) → ⊥
+      is_asleep w i ≡ true → full n pending tape (running ts w) → ⊥
   awake tape pending zero _ _ _ _ bad = bad
   awake tape pending (suc _) [] _ _ _ bad = bad
   awake tape pending (suc _) (x ∷ _ ∷ _) _ _ _ bad = bad
@@ -195,9 +207,17 @@ mod _ (p : Program) (v : Value) where
   events (no_steps _) xs = xs
   events (first_step s rest) xs = watch s (events rest xs)
 
+  abbrev pub detailed : {a b : State} → Step p a b → T.Log
+  detailed (schedules _ _ _ a _ _ s) xs = mark a (emitted s xs)
+  detailed _ xs = xs
+
+  abbrev pub history : {a b : State} → Steps p a b → T.Log
+  history (no_steps _) xs = xs
+  history (first_step s rest) xs = detailed s (history rest xs)
+
   pub advance : (tape : Tape) {a b : State} (n : ℕ) (s : Step p a b) (xs : List T.Event) →
-      valid n xs (prior s tape) a → (m : ℕ) × m + cost s ≡ n ×
-      (rest : List T.Event) × watch s rest ≡ xs × valid m rest tape b
+      full n xs (prior s tape) a → (m : ℕ) × m + cost s ≡ n ×
+      (rest : List T.Event) × detailed s rest ≡ xs × full m rest tape b
   advance tape n (pauses _) xs ok = (n, omega, xs, refl, ok)
   advance tape n (wakes_up ts w i h) xs ok = absurd (awake tape xs n ts w i h ok)
   advance tape zero (schedules _ _ _ _ _ _ _) xs bad = absurd bad
@@ -209,35 +229,35 @@ mod _ (p : Program) (v : Value) where
   active (no_steps _) = 0
   active (first_step s rest) = cost s + active rest
 
-  pub bounded : {a b : State} (n : ℕ) (path : Steps p a b) (xs : List T.Event) →
-      valid n xs (choices path) a → (m : ℕ) × m + active path ≡ n ×
-      (rest : List T.Event) × events path rest ≡ xs × valid m rest [] b
-  bounded n (no_steps _) xs ok = (n, omega, xs, refl, ok)
-  bounded n (first_step s rest) xs ok =
+  pub exact : {a b : State} (n : ℕ) (path : Steps p a b) (xs : List T.Event) →
+      full n xs (choices path) a → (m : ℕ) × m + active path ≡ n ×
+      (rest : List T.Event) × history path rest ≡ xs × full m rest [] b
+  exact n (no_steps _) xs ok = (n, omega, xs, refl, ok)
+  exact n (first_step s rest) xs ok =
       let first = advance (choices rest) n s xs ok in
-      let tail = bounded first.0 rest first.2 first.4 in
-      (tail.0, omega (first.1, tail.1), tail.2, ap (watch s) tail.3 ∙ first.3, tail.4)
+      let tail = exact first.0 rest first.2 first.4 in
+      (tail.0, omega (first.1, tail.1), tail.2, ap (detailed s) tail.3 ∙ first.3, tail.4)
 
-  pub released : (n : ℕ) (xs : List T.Event) (tape : Tape) (u : Value) (w : World) →
-      valid n xs tape (running [ at_node (ret u) [] ] w) →
+  pub retired : (n : ℕ) (xs : List T.Event) (tape : Tape) (u : Value) (w : World) →
+      full n xs tape (running [ at_node (ret u) [] ] w) →
       u ≡ v × w.trace ≡ [] × clean w
-  released zero _ _ _ _ bad = absurd bad
-  released (suc _) _ _ _ _ h = (h.4.0, h.1, h.4.1)
+  retired zero _ _ _ _ bad = absurd bad
+  retired (suc _) _ _ _ _ h = (h.4.0, h.1, h.4.1)
 
   recorded : {a b : Thread} (s : ThreadStep p a b) (xs : List T.Event) →
-      mark a (visible xs) ≡ visible (T.observe p s xs)
+      mark a xs ≡ T.observe p s xs
   recorded (calls _ _ _) _ = refl
   recorded (returns _ _ _) _ = refl
   recorded (reserves _ _ _) _ = refl
   recorded (chooses _ _ _ _) _ = refl
 
   earlier : (tape : Tape) (pending : List T.Event) {a b : Thread} (n : ℕ) (w : World) (s : ThreadStep p a b) →
-      T.fixed p s → valid n pending tape (running [ b ] w) → head pending tape (valid n pending) w a
+      T.fixed p s → full n pending tape (running [ b ] w) → head pending tape (full n) w a
   earlier tape pending n w (calls _ _ _) _ ok = ok
   earlier tape pending n w (returns _ _ _) _ ok = ok
   earlier tape pending n w (reserves _ _ _) _ ok = ok
   earlier tape pending n w (chooses (fin zero) k stack a) _ ok = λ b.
-      subst (λ c. valid n pending tape (running [ at_node (root (k c)) stack ] w))
+      subst (λ c. full n pending tape (running [ at_node (root (k c)) stack ] w))
           (Σ_prop_path (λ (k : ℕ). le_prop {n = suc k} {m = 1}) {u = a} {v = b} (omega (a.1, b.1))) ok
   earlier tape pending n w (chooses _ _ _ _) bad _ = absurd bad
 
@@ -260,27 +280,27 @@ mod _ (p : Program) (v : Value) where
       (stack : List Caller) (next : World) (n : ℕ) (xs : List T.Event) (tail : Tape)
       (result : Result (MemoryAnswer m × World)) (ts : Tape) →
       (result ≡ impossible) ⊎ (result ≡ done (a, next) × ts ≡ tail) →
-      valid n xs tail (running [ at_node (root (k a)) stack ] next) →
-      reply (valid n xs ts) (plain m) k stack result
+      full n xs tail (running [ at_node (root (k a)) stack ] next) →
+      reply (λ ys. full n ys ts) (T.access m a ∷ xs) (plain m) k stack result
   accept m a k stack next n xs tail result ts (inl bad) ok = rw (bad) tt
-  accept m a k stack next n xs tail result ts (inr good) ok = rw (good.0, good.1) ok
+  accept m a k stack next n xs tail result ts (inr good) ok = rw (good.0, good.1) (xs, refl, ok)
 
-  pub prepend : {a : Thread} {xs : List T.Event} (path : T.Trace p a (at_node (ret v) []) xs) →
+  pub certify : {a : Thread} {xs : List T.Event} (path : T.Trace p a (at_node (ret v) []) xs) →
       (w end : World) → w.sleepers ≡ [] → w.trace ≡ [] →
       (tape : Tape) → script (W.accesses xs) w end tape →
-      clean end → valid (span path) (visible xs) tape (running [ a ] w)
-  prepend (T.done _) w end awake quiet tape same released =
+      clean end → full (span path) xs tape (running [ a ] w)
+  certify (T.done _) w end awake quiet tape same released =
       (awake, quiet, [], refl, (refl, rw (same) released, refl))
-  prepend (T.step {xs = xs} move fixed rest) w end awake quiet tape log released =
-      let tail = prepend rest w end awake quiet tape
+  certify (T.step {xs = xs} move fixed rest) w end awake quiet tape log released =
+      let tail = certify rest w end awake quiet tape
           (subst (λ ops. script ops w end tape) (E.unchanged p move xs) log) released in
-      (awake, quiet, visible xs, recorded move xs, earlier tape (visible xs) (span rest) w move fixed tail)
-  prepend (T.external m a k stack {xs = xs} rest) w end awake quiet tape log released =
+      (awake, quiet, xs, recorded move xs, earlier tape xs (span rest) w move fixed tail)
+  certify (T.external m a k stack {xs = xs} rest) w end awake quiet tape log released =
       let one = E.visible p.declarations.target [ (m, a) ] w log.1 (log.0, log.1, log.3, refl) in
       let still : log.1.trace ≡ [] = one.0 ∙ ap (refusals m a) quiet ∙ log.4 in
-      let tail = prepend rest log.1 end (one.1 ∙ awake) still log.2 log.6 released in
-      (awake, quiet, visible xs, refl, λ choice ts eq.
-          accept m a k stack log.1 (span rest) (visible xs) log.2
+      let tail = certify rest log.1 end (one.1 ∙ awake) still log.2 log.6 released in
+      (awake, quiet, T.access m a ∷ xs, refl, λ choice ts eq.
+          accept m a k stack log.1 (span rest) xs log.2
             (perform_plain p.declarations.target 0 m choice w) ts
             (elim (log.5 choice ts eq) [
               inl bad ↦ inl bad
@@ -303,6 +323,63 @@ mod _ (p : Program) (v : Value) where
   deterministic ((find_static a, u) ∷ xs) w end log mode tape =
       (log.0, log.1, tape, log.2, refl, (λ d ts eq. inr (refl, eq)), deterministic xs log.1 end log.3 mode tape)
   deterministic _ _ _ _ bad _ = absurd bad
+
+  -- Existing clients observe only invocations and replies. Their
+  -- certificate hides the complete memory transcript existentially.
+  abbrev pub valid : ℕ → List T.Event → Tape → State → Type 0
+  valid n xs tape a = (ys : List T.Event) × visible ys ≡ xs × full n ys tape a
+
+  abbrev pub post : ℕ → List T.Event → Tape → State → Type 0
+  post n xs tape (halted out tr) = full n xs tape (halted out tr)
+  post n xs tape (running ts w) = valid n xs tape (running ts w)
+
+  project : (n : ℕ) (xs : List T.Event) (b : State) →
+      full n xs [] b → post n (visible xs) [] b
+  project n xs (running _ _) ok = (xs, refl, ok)
+  project n xs (halted (returned _) _) ok = (ok.0, ok.1, ap visible ok.2)
+  project n xs (halted _ _) ok = (ok.0, ok.1, tt)
+
+  silent : {ts : List Thread} {w : World} {i : ℕ} {a : Thread} {b : State} →
+      (s : StepBy p ts w i a b) (xs : List T.Event) → visible (emitted s xs) ≡ visible xs
+  silent (performs (plain _) _ _ _ _ _ _) _ = refl
+  silent (performs _ _ _ _ _ _ _) _ = refl
+  silent _ _ = refl
+
+  marked : (a : Thread) (xs : List T.Event) → visible (mark a xs) ≡ mark a (visible xs)
+  marked (at_node (op (inr _) _) _) _ = refl
+  marked (at_node (ret _) (_ ∷ _)) _ = refl
+  marked _ _ = refl
+
+  observed : {a b : State} (s : Step p a b) (xs : List T.Event) →
+      visible (detailed s xs) ≡ watch s (visible xs)
+  observed (schedules _ _ _ t _ _ s) xs = marked t (emitted s xs) ∙ ap (mark t) (silent s xs)
+  observed _ _ = refl
+
+  pub projected : {a b : State} (run : Steps p a b) (xs : List T.Event) →
+      visible (history run xs) ≡ events run (visible xs)
+  projected (no_steps _) _ = refl
+  projected (first_step s rest) xs =
+      observed s (history rest xs) ∙ ap (watch s) (projected rest xs)
+
+  pub bounded : {a b : State} (n : ℕ) (path : Steps p a b) (xs : List T.Event) →
+      valid n xs (choices path) a → (m : ℕ) × m + active path ≡ n ×
+      (rest : List T.Event) × events path rest ≡ xs × post m rest [] b
+  bounded {b = b} n path xs ok =
+      let fin = exact n path ok.0 ok.2 in
+      (fin.0, fin.1, visible fin.2, sym (projected path fin.2) ∙ ap visible fin.3 ∙ ok.1,
+       project fin.0 fin.2 b fin.4)
+
+  pub released : (n : ℕ) (xs : List T.Event) (tape : Tape) (u : Value) (w : World) →
+      post n xs tape (running [ at_node (ret u) [] ] w) →
+      u ≡ v × w.trace ≡ [] × clean w
+  released n xs tape u w ok = retired n ok.0 tape u w ok.2
+
+  pub prepend : {a : Thread} {xs : List T.Event} (path : T.Trace p a (at_node (ret v) []) xs) →
+      (w end : World) → w.sleepers ≡ [] → w.trace ≡ [] →
+      (tape : Tape) → script (W.accesses xs) w end tape →
+      clean end → valid (span path) (visible xs) tape (running [ a ] w)
+  prepend {xs = xs} path w end awake quiet tape log live =
+      (xs, refl, certify path w end awake quiet tape log live)
 
   abbrev pub guarantee : State → List T.Event → Type 0
   guarantee start expected = (n : ℕ) ×

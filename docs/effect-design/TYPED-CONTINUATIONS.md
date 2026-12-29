@@ -614,11 +614,13 @@ changing a resume target without changing the final output.
   on every finite prefix to the script. Both kernels passed 8,058 items
   with 11 axiom-free statements and 11 rejected controls. The native
   verdict checks every normal return of the direct example for one
-  static placement. Linked kernel replay is pending.
+  static placement. [Both kernels](../../rattle/tests/native_effects/continuations/source/direct-path-kernels.txt)
+  checked the linked path and entry budget at `7ce0528cd` on 799,615
+  items with 22 axiom-free statements.
 - [x] The cross-crate read now follows the actual allocation choices
   on every machine path. [Both kernels](../../rattle/tests/native_effects/continuations/source/world-evidence.txt)
-  checked the allocation and path arguments on 8,197 items with 21
-  axiom-free statements. All 20 controls failed as expected. The
+  checked the allocation and path arguments on 8,228 items with 24
+  axiom-free statements. All 21 controls failed as expected. The
   compiler accepted `safety` and `every_return` on eight linked bodies
   with an unchanged executable. Independent linked replay is pending.
   The native verdict also checks a uniform non-pause step bound for
@@ -632,7 +634,8 @@ changing a resume target without changing the final output.
   behavior and whole-program frame consumption remain open.
 - [x] [Charged client](../../rattle/tests/native_effects/continuations/source/charged-client.md)
   connects the typed counter update to 17 machine memory operations
-  and proves the source request bound on every finite path. The
+  on every returning schedule and proves the source request bound on
+  every finite path. The
   independent memory checks at `2649407f9` passed 8,363 items and
   nine axiom-free statements. The native verdict checked all four
   allocation choices and normal returns. Linked kernel replay is pending.

@@ -69,6 +69,7 @@ def mutations(root):
             ('Forced', 'missing invocation', '= T.invoke c ∷ xs', '= xs', 'recorded'),
             ('Forced', 'missing reply', '= T.reply u ∷ xs', '= xs', 'recorded'),
             ('Forced', 'charge scheduler pause', 'cost (pauses _) = 0', 'cost (pauses _) = 1', 'advance'),
+            ('Forced', 'missing physical access', '= T.access m a ∷ xs', '= xs', 'accept'),
             ('Legal', 'unaligned fallback', 'inr bad ↦ (8,', 'inr bad ↦ (9,', 'second'),
             ('Legal', 'colliding fallback', 'range 24 8', 'range 8 8', 'spare'),
             ('Legal', 'reject before stores', 'bad (W.d', 'bad (W.a', 'third'),
@@ -77,7 +78,7 @@ def mutations(root):
              'fixed (chooses _ _ _ _) = Unit', 'earlier'),
             ('Meter', 'forget subsequent requests', 'price c + charge xs', 'price c', 'thread'),
             ('Limit', 'drop upper endpoint', 'f 0 + prev.0, step', 'prev.0, step', 'bound'),
-            ('Forced', 'allow live stack on exit', 'clean w × pending', 'idle w × pending', 'released'),
+            ('Forced', 'allow live stack on exit', 'clean w × pending', 'idle w × pending', 'retired'),
             ('Choices', 'ignore first address', 'first (x ∷ _) = x', 'first (x ∷ _) = 0', 'select')]:
         source = root / f'src/{module}.antt'
         original = source.read_text()
@@ -104,6 +105,7 @@ if __name__ == '__main__':
             kernels(root, ['Rattle.World.run', 'Rattle.World.retired', 'Rattle.World.addresses',
                            'Rattle.World.verified', 'Rattle.World.released',
                            'Rattle.Execution.visible', 'Rattle.Execution.execution',
+                           'Rattle.Forced.exact', 'Rattle.Forced.certify', 'Rattle.Forced.projected',
                            'Rattle.Forced.released', 'Rattle.Forced.advance', 'Rattle.Forced.bounded',
                            'Rattle.Forced.all_paths', 'Rattle.Forced.projection',
                            'Rattle.Legal.choose', 'Rattle.Choices.replay', 'Rattle.Choices.clean',

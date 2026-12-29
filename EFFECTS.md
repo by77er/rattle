@@ -547,15 +547,19 @@ modeled caller's resume condition. At that one static placement every normally r
 agrees on the result, ordered replies and charge. Stack or table exhaustion
 may stop execution early, and scheduler pauses are unbounded. Both kernels
 checked the [general path proof](rattle/tests/native_effects/continuations/source/world-evidence.txt).
-Independent replay of its linked instance is pending.
+Both also passed the [linked budget proof](rattle/tests/native_effects/continuations/source/direct-path-kernels.txt)
+at `7ce0528cd`. The later caller proof awaits independent replay.
 
 The nested compiled read client also reaches a machine return with nine stack
-blocks released at one placement. Neither result covers arbitrary mixed MIR.
+blocks released. At `e3cff1346` the compiler checked reply order and
+stack retirement across all returning schedules of both nested clients.
+Neither result covers arbitrary mixed MIR.
 
 The [charged cross-crate client](rattle/tests/native_effects/continuations/source/charged-client.md)
 ties a caller-owned byte to the source charge. The compiler checked
-a complete execution with the write before dispatch and a uniform
-request bound over all legal placements. The cancellation driver
+the order of all 17 memory operations on every returning path,
+including the write before dispatch. Every prefix respects the request
+bound over all legal placements. The cancellation driver
 also has a complete linked execution and eight driver cases. These
 examples leave general preservation open. Linked kernel replays are
 in progress.

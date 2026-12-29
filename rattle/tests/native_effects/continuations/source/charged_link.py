@@ -93,7 +93,7 @@ def reject(work, folder):
     entered = 'Counter.write counter used, Counter.publish'
     need(original.count(entered) == 1, 'missing counter update')
     late = original[
-        original.index('abbrev expected :'):original.index('pub accounting :')]
+        original.index('abbrev expected_at :'):original.index('pub accounting :')]
     controls = []
     for name, replacement in [
             ('late', 'Counter.publish, Counter.write counter used'),
@@ -126,7 +126,7 @@ def kernels(work, folder):
     proof = (work / 'src/Coverage.antt').read_text()
     goals = re.findall(r'^ *pub (\w+) :', proof, re.M)
     need({'routes', 'found', 'calls', 'thread', 'memory', 'machine', 'accounting', 'responses',
-          'physical', 'replay', 'scheduled', 'matched', 'certify', 'limit', 'budget', 'safety',
+          'physical', 'replay', 'scheduled', 'detailed', 'every_update', 'matched', 'certify', 'limit', 'budget', 'safety',
           'every_return', 'released', 'unique_start'} <= set(goals),
          'missing charged proof goals')
     caches = [folder / name for name in ('input.contracts.cache', 'input.theorem.cache', 'handled.theorem.cache')]

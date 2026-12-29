@@ -74,8 +74,10 @@ Every normal return agrees with the source on the handler reply, parser
 result and exit status. No live stack blocks remain at the final return
 node. The number of non-pause steps is bounded independently of these
 choices. The machine can still exhaust stack or table space or pause
-forever. The byte-level timeline above uses the concrete witness.
-The all-paths observation projects calls and replies.
+forever. On every returning schedule, `every_update` checks the same
+ordered byte accesses and dispatch against the addresses actually
+chosen by the machine. This rules out a late or duplicate write even
+when the final byte and the reply would still agree.
 
 The compiler accepted the combined proof. Both executables have
 SHA-256 `afdea6deb14e9207c0dbd8ae61e5f25bb4d1ef146f7fe2eed2629cd8d02ea002`.
