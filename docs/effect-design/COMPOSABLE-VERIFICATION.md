@@ -65,7 +65,7 @@ git diff -U0 49d9e3b59 HEAD -- '*.rt' '*.antt' '*.antt.in' | grep -E '^\+.*\b(ax
 The second command is a search aid. An empty result does not establish
 soundness. Review new dependencies and generated obligations too.
 
-## Recheck the model and two applications
+## Recheck the model and three applications
 
 The [kernel summaries](evidence/composable/kernels-21ff97050.txt) record
 the checked revision, input tool and executable hashes, and the statement
@@ -79,12 +79,16 @@ theorem caches. Install the Rust toolchain specified in `../antt`.
 ```sh
 export CARGO_TARGET_DIR="$PWD/build/cargo"
 (cd ../antt && cargo build --release --locked -p antt-core)
-bash tests/native_effects/semantics/recheck.sh /var/tmp/effects-kernels --native
+bash tests/native_effects/semantics/recheck.sh /var/tmp/effects-kernels --all
 ```
 
-Omit `--native` to check only the model. Set `ANTT` or `ANTT_CORE`
-if the tools are outside their default locations. Choose a fresh output
-directory. The script retains both listings, summaries, caches, executables
+Run in a clean tree with a new output directory outside the checkout.
+Use `--native` for the nested coroutine and reservation, `--checkout`
+for the deterministic checkout and its four linked quotas, or `--all`
+for both groups. All modes recheck the model. Omitting the flag selects
+only the model. The checkout mode retains the policy, compiles the
+same emitted source again and requires an identical executable. Set `ANTT` or `ANTT_CORE`
+if the tools are outside their default locations. The script retains both listings, summaries, caches, executables
 and the tool hashes for inspection. The application checks use the typing
 modules produced by the verdict under its final limits. The standalone
 typing modules can have different limits and are checked separately by

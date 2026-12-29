@@ -1,12 +1,19 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
-# Recheck the model and, on request, the nested coroutine verdict with both kernels.
+# Recheck the model and, on request, the example verdicts with both kernels.
 set -euo pipefail
 cd "$(dirname "$0")/../../.."
-if (( $# < 1 || $# > 2 )) || [[ ${2:-} != "" && $2 != --native ]]; then
-    echo "usage: bash tests/native_effects/semantics/recheck.sh NEW_OUTPUT [--native]" >&2
+if (( $# < 1 || $# > 2 )) || [[ ${2:-} != "" && $2 != --native && $2 != --checkout && $2 != --all ]]; then
+    echo "usage: bash tests/native_effects/semantics/recheck.sh NEW_OUTPUT [--native|--checkout|--all]" >&2
     exit 2
 fi
+clean_sources() {
+    if [[ -n $(git status --porcelain --untracked-files=all) ]]; then
+        echo 'rechecking a recorded revision requires a clean tree' >&2
+        exit 1
+    fi
+}
+clean_sources
 mkdir -- "$1"
 out=$(realpath "$1")
 antt=$(realpath -e "${ANTT:-build/antt}")
@@ -35,7 +42,7 @@ check abstract 4 --allow-native-ext nat --show effects.Lower.correct \
     --show effects.Suspension.exact --show effects.Suspension.verified \
     --show effects.Suspension.cancel_all "$out/model"
 
-if [[ ${2:-} == --native ]]; then
+if [[ ${2:-} == --native || ${2:-} == --all ]]; then
     # The same input and proof module paths as correspondence/check.sh.
     mkdir -p "$out/input"/{src,proofs}
     cp "$dir/resumable/nested.rt" "$out/input/src/"
@@ -81,5 +88,37 @@ PYTHON
         --show Rattle-refinement-crate-proofs.refine \
         --show Rattle-refinement-crate-proofs.transaction-returns
 fi
+if [[ ${2:-} == --checkout || ${2:-} == --all ]]; then
+    # Recompile the exact checked input to retain the application and
+    # verdict caches, which the policy command normally discards.
+    src=$dir/checkout/src/main.rt
+    driver=(python3 -B compiler/cli/scoped/check.py --core --infer-allowances)
+    "${driver[@]}" --policy "$dir/checkout/deterministic.json" -o "$out/policy" "checkout=$src"
+    "${driver[@]}" -o "$out/direct" "checkout=$src"
+    cmp "$out/policy/checkout/src/main.rt" "$out/direct/checkout/src/main.rt"
+    mapfile -t logic <compiler/cli/requests/tests/logic.args
+    host=("${logic[@]:0:${#logic[@]}-2}" --logic RattleLinuxHost=logic/linux/host/src
+          --checked-logic bazel-bin/bazel/checked_linux_logic)
+    host[1]=bazel-bin/bazel/linux_logic.hashes
+    build/effects verdict --threads 2 --crate-name checkout --output "$out/checkout" \
+        --antt "Lib.antt=$out/policy/checked/Lib.antt" "${host[@]}" \
+        bazel-bin/library/core/core.theorem "$out/direct/checkout/checkout.theorem" \
+        2>"$out/checkout.log" || { tail -c 1200 "$out/checkout.log" >&2; exit 1; }
+    grep -Fxq 'note: request proof checked without additional axioms' "$out/checkout.log"
+    [[ ! -e "$out/checkout.axioms" ]]
+    cmp "$out/checkout" "$out/policy/checked/app"
+    timeout 15 "$out/checkout"
+    sha256sum build/effects bazel-bin/compiler/cli/requests/requests "$out/checkout" \
+        "$out/policy/checked/Lib.antt" >>"$out/tools"
+    check checkout 5 -j "${JOBS:-2}" --process-memory "${PROCESS_MEMORY:-9GiB}" \
+        --step-limit 400000000000 --memory-limit 256GiB --arena-nodes 4000000000 \
+        --allow-native-ext nat,char,string --allow-axioms Prim.Axiom.lem,Prim.Axiom.ac \
+        --show Program.theorem --show TreeBudget.linux0 --show TreeBudget.linux1 \
+        --show TreeBudget.linux2 --show TreeBudget.linux3 \
+        bazel-bin/bazel/checked_linux_logic bazel-bin/library/core/core.{contracts,theorem}.cache \
+        "$out/direct/checkout/checkout.theorem.cache" "$out/checkout.cache"
+fi
+clean_sources
+sha256sum --check --quiet "$out/tools"
 git rev-parse HEAD | cmp - "$out/revision"
 cp "$out/revision" "$out/passed"
