@@ -27,7 +27,7 @@ mod _ (p : Program) (v : Value) where
   pick w size align raw a = (raw ≡ a) ⊎
       (perform_plain p.declarations.target 0 (allocate_stack size align) raw w ≡ impossible)
 
-  select : (w : World) (size align : ℕ) (tape : F.Tape) (a : ℕ) →
+  pub select : (w : World) (size align : ℕ) (tape : F.Tape) (a : ℕ) →
       pick w size align (first tape) a → (d : ℕ) (ts : F.Tape) → d ∷ ts ≡ tape →
       (perform_plain p.declarations.target 0 (allocate_stack size align) d w ≡ impossible) ⊎
       (d ≡ a × ts ≡ later tape)
