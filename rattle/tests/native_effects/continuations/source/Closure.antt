@@ -1,0 +1,109 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Ask the kernel to check a call tree with one equality. Each node
+-- contributes its own concrete type to a dependent tuple. In
+-- particular event lists include the memory arguments and bytes.
+from RattleDenotation.Context use Context
+use TreeBudget.Auto as A
+use TreeBudget.CallTree as C
+use TreeBudget.Replay as R
+use TreeBudget.Return as D
+from TreeBudget.Steps use Runs
+from RattleDenotation.Operations use Invocation, Op, Call, call
+from RattleDenotation.Denotation use context_of, can_start, check_result
+from RattleDenotation.Program use Program, enter
+from RattleLanguage.Syntax use Function
+from RattleLanguage.Types use Concrete
+from RattleLanguage.Value use Callee, Value
+from RattleTrees.Tree use Tree, ◌⊕◌
+from std.Bool use true, false, false≢true
+from std.List use List, []
+from std.Option use Option, some, none
+from std.Path use ◌≡◌, ap
+
+pub record Test : Type 1 where
+  pub kind : Type 0
+  pub actual : kind
+  pub required : kind
+
+abbrev pub holds : Test → Type 0
+holds t = t.actual ≡ t.required
+
+abbrev pub compare : {X : Type 0} → X → X → Test
+compare {X} x y = record { kind = X; actual = x; required = y }
+
+abbrev pub pair : Test → Test → Test
+pair a b = record { kind = a.kind × b.kind; actual = (a.actual, b.actual);
+                     required = (a.required, b.required) }
+
+pub split : (a b : Test) → holds (pair a b) → holds a × holds b
+split a b h = (ap (λ x. x.0) h, ap (λ x. x.1) h)
+
+abbrev pub invalid : Test
+invalid = compare false true
+
+abbrev run : {t : Tree (Op ⊕ Call) Value} → Option (R.Run R.Inputs t) → List D.Event → Value → Test
+run none _ _ = invalid
+run (some r) events v = pair (compare r.rest [])
+    (pair (compare r.steps events) (compare r.value v))
+
+verified : {t : Tree (Op ⊕ Call) Value} (r : Option (R.Run R.Inputs t)) (events : List D.Event) (v : Value)
+    → holds (run r events v) → R.verdict r events v
+verified none _ _ bad = absurd (false≢true bad)
+verified (some r) events v h =
+    let x = split (compare r.rest []) (pair (compare r.steps events) (compare r.value v)) h in
+    let y = split (compare r.steps events) (compare r.value v) x.1 in
+    (x.0, y.0, y.1)
+
+mod _ (p : Program) where
+  mod _ (k : Callee) (args : List Value) (ty : Concrete) (v : Value) (steps : List C.Cue) where
+    abbrev c : Context
+    c = C.ctx p k.id k.generic_args
+
+    abbrev start : Function → Test
+    start f = pair (compare (context_of p.declarations f k.generic_args) (some c))
+        (pair (compare (can_start c f) true) (compare (check_result c f ty) (some tt)))
+
+    abbrev eval : Function → Test
+    eval f = run (R.function c f args (C.inputs steps)) (C.events steps) v
+
+    abbrev entry : Option Function → Test
+    entry none = invalid
+    entry (some f) = pair (start f) (eval f)
+
+    accepts : (f : Option Function) → holds (entry f) → C.accepts p k args ty v steps f
+    accepts none bad = absurd (false≢true bad)
+    accepts (some f) h =
+        let outer = split (start f) (eval f) h in
+        let room = compare (can_start c f) true in
+        let result = compare (check_result c f ty) (some tt) in
+        let init = split (compare (context_of p.declarations f k.generic_args) (some c))
+                         (pair room result) outer.0 in
+        let inner = split room result init.1 in
+        ((init.0, inner.0, inner.1),
+         verified (R.function c f args (C.inputs steps)) (C.events steps) v outer.1)
+
+  abbrev pub check : A.Plan → Test
+  check A.end = compare true true
+  check (A.access _ _ rest) = check rest
+  check (A.invoke (call k args ty) v child rest) =
+      pair (entry k args ty v (A.cues child) (p.functions k.id))
+        (pair (check child) (check rest))
+
+  pub checked : (plan : A.Plan) → holds (check plan) → A.checks p plan
+  checked A.end _ = tt
+  checked (A.access _ _ rest) h = checked rest h
+  checked (A.invoke (call k args ty) v child rest) h =
+      let top = split (entry k args ty v (A.cues child) (p.functions k.id))
+                      (pair (check child) (check rest)) h in
+      let children = split (check child) (check rest) top.1 in
+      (accepts k args ty v (A.cues child) (p.functions k.id) top.0,
+       checked child children.0, checked rest children.1)
+
+  abbrev pub valid : Invocation → Value → A.Plan → Type 0
+  valid i v child = holds (check (A.invoke i v child A.end))
+
+  pub expand : (i : Invocation) (v : Value) (child : A.Plan)
+      → valid i v child → Runs p (enter p i) v (C.log (A.cues child))
+  expand (call k args ty) v child h =
+      let ok = checked (A.invoke (call k args ty) v child A.end) h in
+      C.expand p k args ty v (A.cues child) ok.0 (A.ready p child ok.1)
