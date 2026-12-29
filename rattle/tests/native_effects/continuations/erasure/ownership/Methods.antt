@@ -1,0 +1,64 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Check lookup in the program certified by this verdict, including
+-- the ordinary callers and the two task context helpers.
+from Prim.Native.Nat use ℕ
+use TreeBudget.Helpers as H
+from RattleDenotation.Denotation use context_of
+from RattleDenotation.Expressions use read_callee
+from RattleLanguage.Value use Callee
+from RattleLanguage.Options use ◌>>=◌
+from std.List use [], ◌∷◌
+from RattleDenotation.Program use Program
+from RattleGuarantees.Guarantee use Claim
+from RattleGuarantees.Verified use IsCorrectForAllInputs
+from RattleLinuxInputs.Inputs use Inputs, linux_loader
+from package.Program use theorem as compiled_program
+from std.Path use refl, ◌≡◌
+use TreeBudget.Source as S
+from TreeBudget.body.specs.Lowering use lower_function
+from TreeBudget.body.specs.Coroutines use lower_coroutine
+from TreeBudget.Published use poll_id
+from std.Option use Option, some, none
+use RattleLanguage.Syntax as M
+
+abbrev checked_program {κ μ} : {p : Program} {entry : ℕ} {claim : Inputs → Claim {κ, μ}}
+    → IsCorrectForAllInputs linux_loader p entry claim → Program
+checked_program {p = p} _ = p
+
+abbrev linked : Program
+linked = checked_program (compiled_program {0}).correct
+
+pub run : linked.functions 17206952677255285355 ≡
+    lower_function S.lang_17206952677255285355 S.typed_17206952677255285355
+run = refl
+
+pub drive : linked.functions 6996351594143522028 ≡
+    lower_function S.lang_6996351594143522028 S.typed_6996351594143522028
+drive = refl
+
+pub exchange : (elim (lower_coroutine S.lang_778220812208187969 S.typed_778220812208187969) [
+    none ↦ ⊥ | some m ↦ linked.functions 778220812208187969 ≡ some m.create ×
+      linked.functions (poll_id 778220812208187969) ≡ some m.poll ])
+unfolding TreeBudget.base.specs.Item.child_id
+exchange = (refl, refl)
+
+pub noop : H.noop (linked.functions 14505186541439797204)
+noop = (refl, refl, refl, refl, refl)
+
+pub from_waker : H.from_waker (linked.functions 8054391545307867896)
+from_waker = (refl, refl, refl, refl)
+
+-- Resolve the actual generics at the two call sites via the program's
+-- instantiated tables. None of the callee expressions reads a local.
+abbrev resolved : Option Callee
+resolved = do
+  outer ← linked.functions 17206952677255285355
+  ctx ← context_of linked.declarations outer []
+  driver ← read_callee ctx (λ _. none) (M.function 6996351594143522028 [ M.known 8, M.known 9, M.known 10 ])
+  body ← linked.functions driver.id
+  inner ← context_of linked.declarations body driver.generic_args
+  read_callee inner (λ _. none) (M.method (M.known 1) 5828525242193335279 0 [])
+
+pub poll : (elim resolved [ none ↦ ⊥ | some callee ↦ callee.id ≡ poll_id 778220812208187969 ])
+unfolding TreeBudget.base.specs.Item.child_id
+poll = refl

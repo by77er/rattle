@@ -406,3 +406,25 @@ iterations and whole-machine scheduling remain outside this proof.
 selected statements reported no axioms. All 43 mutations failed,
 including changing the loop threshold, the context write and the
 method index of the poll call.
+
+## Looking up the callees in the linked program
+
+Run the separate linked check with the same environment as the planner.
+
+```sh
+python3 -B tests/native_effects/continuations/erasure/ownership/linked.py --kernels
+```
+
+`Methods.antt` reads the program from the application verdict. It checks
+the lowered bodies of `run`, `drive`, the `exchange` constructor and
+its poll method, plus the helper instructions used in the waker proofs.
+`context_of` and `read_callee` instantiate the generic call to `drive`
+and resolve its method call to that same poll ID. These checks identify
+the functions independently of the conditional execution proof above.
+They do not construct its starting world or derive all typing premises.
+
+[Both kernels](linked-evidence.txt) checked 799,019 items. The application
+theorem and the six lookup statements reported no axioms. The executable
+passed all eight completion and cancellation cases. The verdict uses
+`--untracked`, so the test checks these lookup statements against the
+compiled program without establishing a source-level contract for the log.

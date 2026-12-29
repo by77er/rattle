@@ -1,0 +1,47 @@
+linked.py --kernels --stdlib <matching-bootstrap-interfaces>
+SHA-256
+d0c5009a2caf3a12c0257a93821281ee17e197efe77560d6b2658cbfbcccb6fe  antt
+7dc6c5ac38c66ef2ab1375c87dc6c7b1833734944ae881728f1d9ea022078783  effects
+eeaae7dcb2a071323c1d20c9e89b950165b7c3408f8baf635ec1a1262f391253  antt-core
+0d13b61fb7e873fde7595f43e273784f81e87c4c88d1103cc4b6e14962ea34fc  extractor
+448e77e864cbc3d484fef4f92f3b9fbc8c8d1accf29a20ce0ebb184908fc7a00  linked.py
+92af3e0d00acdb009f77c73b9284f8220108183fbfd243ea3e7dfb97f9b539c6  planner.py
+7fe5974ee93985417d3689ab5d6793af9cb885b47ec2a9c293d12b2ba9e1155c  exercise.py
+bc5add257eaf895e290fce3cfdb85d7fcbe5ab11c2f6907287553319b43ce39c  ../placement.py
+b68b4d9f32bb91e52c0f4f8ec3d237b28002703aa5f2e19ee948a56dc2b2ec0f  Methods.antt
+42233639e638d9d35c2e3480595c224a4a536888ab3ac4d7e03175523cd4ed8d  Helpers.antt
+1beb3687f4d7fc2a0ce54e1176842a2277b97dccf5c52191a019c558c40c6d90  partial.rt
+
+71a1c77ed1408e4169da0eaf9db17c20918f03c8c54cb36377ac62078054ebc3 reader
+c349b360d112ece567ffd933da0469d35a5d726424802dfb6d679f3f91ef0613 Source.antt
+43185d29a704f074eec6d80b27a8db8f579b462e9f4315658c2ca35af5d4be69 app.theorem
+e1a48fb962f772d83ebb0b022d0cba048c7ea14630091dcc949670e599e52606 checked
+PASS caller lookup and all eight completion/cancellation traces
+kernel: new
+"bazel-bin/bazel/checked_linux_logic": 1564 modules checked; not checked: 0 files with statements alone, 0 second files with the same items; not read: 4 other files, the folder "bazel-bin/bazel/checked_linux_logic/carried", the folder "bazel-bin/bazel/checked_linux_logic/records"
+"bazel-bin/library/core/core.contracts.cache": 599 modules checked; not checked: 0 files with statements alone, 0 second files with the same items; not read: 0 other files
+"bazel-bin/library/core/core.theorem.cache": 1260 modules checked; not checked: 0 files with statements alone, 0 second files with the same items; not read: 0 other files
+"<work>/app.theorem.cache": 41 modules checked; not checked: 0 files with statements alone, 0 second files with the same items; not read: 0 other files
+"<work>/checked.cache": 39 modules checked; not checked: 0 files with statements alone, 0 second files with the same items; not read: 1 other file, the folder "<work>/checked.cache/records"
+kernel: proved
+"bazel-bin/bazel/checked_linux_logic": 1564 modules checked; not checked: 0 files with statements alone, 0 second files with the same items; not read: 4 other files, the folder "bazel-bin/bazel/checked_linux_logic/carried", the folder "bazel-bin/bazel/checked_linux_logic/records"
+"bazel-bin/library/core/core.contracts.cache": 599 modules checked; not checked: 0 files with statements alone, 0 second files with the same items; not read: 0 other files
+"bazel-bin/library/core/core.theorem.cache": 1260 modules checked; not checked: 0 files with statements alone, 0 second files with the same items; not read: 0 other files
+"<work>/app.theorem.cache": 41 modules checked; not checked: 0 files with statements alone, 0 second files with the same items; not read: 0 other files
+"<work>/checked.cache": 39 modules checked; not checked: 0 files with statements alone, 0 second files with the same items; not read: 1 other file, the folder "<work>/checked.cache/records"
+checked: 799019 items
+-- content hash of the statement of "Program.theorem": 0f8246b5dab08c4e8865107d3b7916c486b8318e08a35d00e295788ddd51e607; 1 level parameter
+-- it rests on 31255 other items; items that took an answer from native code: 15846; axioms: none
+-- content hash of the statement of "TreeBudget.Coverage.run": dd7fd07a20fb9bb5c6c6ffa17faba24c39d5849a3901316226db1e1b95ceb178; 0 level parameters
+-- it rests on 31409 other items; items that took an answer from native code: 15938; axioms: none
+-- content hash of the statement of "TreeBudget.Coverage.drive": c7e40867c737263c812e5bd2217d3e6c80d227a3dd8f8a44d1c08e4ca0f33f33; 0 level parameters
+-- it rests on 31409 other items; items that took an answer from native code: 15938; axioms: none
+-- content hash of the statement of "TreeBudget.Coverage.exchange": 5de7bf61a067ca12f1c311cd000e60d381472301e7ee0b17aa795a0567efc997; 0 level parameters
+-- it rests on 31476 other items; items that took an answer from native code: 15979; axioms: none
+-- content hash of the statement of "TreeBudget.Coverage.noop": 53440af81c96d8c78d16354ab9283c228e8e52cea1150395afcce81cec305f7a; 0 level parameters
+-- it rests on 31262 other items; items that took an answer from native code: 15852; axioms: none
+-- content hash of the statement of "TreeBudget.Coverage.from_waker": 0997ce277ed9c74476360c13360d51709eb7ec345456148aa87a30a2909707c8; 0 level parameters
+-- it rests on 31261 other items; items that took an answer from native code: 15851; axioms: none
+-- content hash of the statement of "TreeBudget.Coverage.poll": 1290914e70ab195d9e0d91f932f3fd66fa9e35806688a737a5e6a957548406a1; 0 level parameters
+-- it rests on 31271 other items; items that took an answer from native code: 15858; axioms: none
+passed
