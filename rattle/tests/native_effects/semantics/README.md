@@ -575,3 +575,18 @@ drop behavior and cancellation preconditions as inputs. In particular,
 It doesn't derive that list from the constructor. Showing that compiled
 frames supply those inputs and that executable polls have the recorded
 causes remains a separate obligation.
+
+## A single outstanding reply
+
+[Permit](src/Permit.antt) follows one dynamic suspension. A poll can leave
+it pending, a reply transfers control, and cancellation requires a
+disposable permit. The two directions of the trace proof characterize
+every successful sequence as pending polls at one address followed by at
+most one transfer. No action succeeds after that transfer. A mandatory
+permit can leave the live state only by returning a typed reply.
+
+The argument concerns finite traces. It allows the handler to wait
+indefinitely. Each new request needs a fresh permit, even when a loop
+reuses the same frame address. Establishing that the implementation
+issues fresh permits and discharges the cancellation contract still
+requires the concrete ownership proof.

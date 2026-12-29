@@ -41,7 +41,7 @@ check() {
         tee "$out/$name.summary"
 }
 
-check abstract 47 --allow-native-ext nat --show effects.Lower.correct \
+check abstract 54 --allow-native-ext nat --show effects.Lower.correct \
     --show effects.Suspension.exact --show effects.Suspension.verified \
     --show effects.Suspension.cancel_all \
     --show effects.Direct.checked --show effects.Mixed.resume_checked \
@@ -73,6 +73,13 @@ check abstract 47 --allow-native-ext nat --show effects.Lower.correct \
     --show effects.Observations.order \
     --show effects.Observations.project \
     --show effects.Observations.direct_releases \
+    --show effects.Permit.terminal \
+    --show effects.Permit.once \
+    --show effects.Permit.accepts \
+    --show effects.Permit.must_resume \
+    --show effects.Permit.twice \
+    --show effects.Permit.stale \
+    --show effects.Permit.moved \
     --show effects.FramePlan.initial \
     --show effects.FramePlan.example \
     --show effects.FrameCheck.sound \

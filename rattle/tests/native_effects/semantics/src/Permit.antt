@@ -1,0 +1,112 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- A permit names one dynamic suspension. A loop can issue a new permit
+-- at the same site. Moving the handle cannot change the frame address.
+from Prim.Native.Nat use ℕ
+from native.Bool use eqb, eqb-eq-true_iff
+from std.Bool use Bool, true, false, cond, false≢true
+from std.List use List, [], ◌∷◌
+from std.Option use Option, none, some, none-ne-some, some-injective
+from std.Path use refl, ◌≡◌, ap
+
+pub data Mode : Type 0 where
+  mandatory : Mode
+  disposable : Mode
+
+pub data Action (R : Type 0) : Type 0 where
+  pending : Action R
+  reply : R → Action R
+  cancel : Action R
+
+pub data State (R : Type 0) : Type 0 where
+  live : State R
+  handed : R → State R
+  disposed : State R
+
+mod _ {R : Type 0} where
+  abbrev pub step : Mode → State R → Action R → Option (State R)
+  step _ live pending = some live
+  step _ live (reply r) = some (handed r)
+  step mandatory live cancel = none
+  step disposable live cancel = some disposed
+  step _ (handed _) _ = none
+  step _ disposed _ = none
+
+  -- The register becomes unavailable immediately after either transfer.
+  abbrev pub run : ℕ → Mode → State R → List (ℕ × Action R) → Option (State R)
+  run base m s [] = some s
+  run base m s ((p, op) ∷ xs) = elim (step m s op) [
+    | none ↦ none
+    | some t ↦ cond (eqb base p) (run base m t xs) none
+  ]
+
+  pub terminal : (base : ℕ) (m : Mode) (s : State R) (p : ℕ) (op : Action R)
+      (xs : List (ℕ × Action R)) → (s ≡ live → ⊥) → run base m s ((p, op) ∷ xs) ≡ none
+  terminal base m live p op xs h = absurd (h refl)
+  terminal base m (handed r) p op xs h = refl
+  terminal base m disposed p op xs h = refl
+
+  valid : (a b : ℕ) (x : Option (State R)) (s : State R) →
+      cond (eqb a b) x none ≡ some s → a ≡ b × x ≡ some s
+  valid a b x s = cases (eqb a b) refl
+    where
+      cases : (q : Bool) → eqb a b ≡ q → cond q x none ≡ some s → a ≡ b × x ≡ some s
+      cases false h bad = absurd (none-ne-some s bad)
+      cases true h ok = ((eqb-eq-true_iff a b).0 h, ok)
+
+  -- An independent normal form. Only pending polls may precede the
+  -- unique transfer. The address is fixed by the initial frame.
+  pub data History (base : ℕ) (m : Mode) : List (ℕ × Action R) → State R → Type 0 where
+    idle : History base m [] live
+    delay : {xs : List (ℕ × Action R)} {s : State R} → History base m xs s
+        → History base m ((base, pending) ∷ xs) s
+    returned : (r : R) → History base m ((base, reply r) ∷ []) (handed r)
+    dropped : m ≡ disposable → History base m ((base, cancel) ∷ []) disposed
+
+  pub once : (base : ℕ) (m : Mode) (xs : List (ℕ × Action R)) (s : State R)
+      → run base m live xs ≡ some s → History base m xs s
+  once base m [] s h = rw (← some-injective _ _ h) idle
+  once base m ((p, pending) ∷ xs) s h =
+      let ok = valid base p (run base m live xs) s h in
+      rw (← ok.0) (delay (once base m xs s ok.1))
+  once base m ((p, reply r) ∷ []) s h =
+      let ok = valid base p (some (handed r)) s h in
+      rw (← ok.0, ← some-injective _ _ ok.1) (returned r)
+  once base m ((p, reply r) ∷ (q, op) ∷ xs) s h =
+      absurd (none-ne-some s (valid base p none s h).1)
+  once base mandatory ((p, cancel) ∷ xs) s h = absurd (none-ne-some s h)
+  once base disposable ((p, cancel) ∷ []) s h =
+      let ok = valid base p (some disposed) s h in
+      rw (← ok.0, ← some-injective _ _ ok.1) (dropped refl)
+  once base disposable ((p, cancel) ∷ (q, op) ∷ xs) s h =
+      absurd (none-ne-some s (valid base p none s h).1)
+
+  pub accepts : (base : ℕ) (m : Mode) {xs : List (ℕ × Action R)} {s : State R}
+      → History base m xs s → run base m live xs ≡ some s
+  accepts base m idle = refl
+  accepts base m (delay h) = rw ((eqb-eq-true_iff base base).1 refl) (accepts base m h)
+  accepts base m (returned r) = rw ((eqb-eq-true_iff base base).1 refl) refl
+  accepts base m (dropped h) = rw (h, (eqb-eq-true_iff base base).1 refl) refl
+
+  abbrev may_drop : Mode → Bool
+  may_drop mandatory = false
+  may_drop disposable = true
+
+  issued : (base : ℕ) {xs : List (ℕ × Action R)} {s : State R}
+      → History base mandatory xs s → (s ≡ live → ⊥) → (r : R) × s ≡ handed r
+  issued base idle done = absurd (done refl)
+  issued base (delay h) done = issued base h done
+  issued base (returned r) done = (r, refl)
+  issued base (dropped h) done = absurd (false≢true (ap may_drop h))
+
+  pub must_resume : (base : ℕ) (xs : List (ℕ × Action R)) (s : State R)
+      → run base mandatory live xs ≡ some s → (s ≡ live → ⊥) → (r : R) × s ≡ handed r
+  must_resume base xs s h done = issued base (once base mandatory xs s h) done
+
+pub twice : run {R = ℕ} 3 disposable live ((3, reply 7) ∷ (3, reply 8) ∷ []) ≡ none
+twice = refl
+
+pub stale : run {R = ℕ} 3 disposable live ((3, cancel) ∷ (3, reply 7) ∷ []) ≡ none
+stale = refl
+
+pub moved : run {R = ℕ} 3 disposable live ((3, pending) ∷ (4, reply 7) ∷ []) ≡ none
+moved = refl
