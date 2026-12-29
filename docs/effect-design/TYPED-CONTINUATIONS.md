@@ -112,6 +112,28 @@ aliased live slots, changed instance identities and invalid cross-crate
 summaries. Map every accepted construct or issue a diagnostic before
 certification. These are the source and binding obligations of P1 and P2.
 
+- [x] `3746608c2` reconstructs the [suspension input](../../rattle/compiler/cli/scoped/source_inventory.py)
+  from producer sources. All 97 scoped tests passed, including a dependency
+  that changed the instance but preserved the signature.
+- [x] `d53ded494` proves [initial binding](../../rattle/tests/native_effects/semantics/src/FrameCheck.antt)
+  **given** resolved tag tables and source and linked block lists. The checker
+  constructs the certificate and rejects aliases even if the lists agree.
+  [Both kernels](evidence/composable/model-d53ded494.txt) checked 6,087 items.
+  All 47 selected statements reported no axioms.
+- [x] `1af922734` rejects clobbering a restored local even when the matching
+  save uses the same local. The nested program passed and the damaged
+  transition failed in the linked verdict.
+- [x] `758a65cd7` checks [typed linked sites](../../rattle/tests/native_effects/correspondence/README.md#checking-generated-polls-at-link-time).
+  Five nested polls and seven reservation polls passed focused checks.
+  Both executables matched the existing binaries. Changing recovery tags
+  to zero failed the linked equality. The poll list still comes from MIR.
+- [ ] Reconstruct ordinary awaits and their storage from typed bodies.
+  Associate each source site with the actual linked recovery and cleanup
+  blocks. Account for linear futures that omit a drop method.
+- [ ] Derive the type and provenance tables used by the certificate and
+  check coverage across crates. Establish the link to the source program
+  or diagnose unsupported forms before certification.
+
 ### C3. Verify one-shot ownership and disposal
 
 Depends on C2. Model the right to reply or cancel as a consumed capability.
