@@ -1,0 +1,7 @@
+compiler 7dc6c5ac38c66ef2ab1375c87dc6c7b1833734944ae881728f1d9ea022078783
+running contracts
+PASS contracts 39.42s 120368277 6966ff12c939ffcb18666de66bd60e65bc813832cebc05ad4c1ce64b2ee8a0b3
+running theorem
+PASS theorem 327.29s 127517532 d1e478a6338d20ab9ee764ca84a600d4cdc32c6148c7a55f1cfa4be965f1785d
+running typing
+PASS typing 14.78s 128914301 1ba91cc44cae951eced83b8bb157bcae20de11a8ef7843d58f5eca01ba8086fe
