@@ -148,6 +148,10 @@ replies in the saturated client still require the right receiver and write.
 The [nested reader](rattle/tests/native_effects/continuations/source/TypedSites.md)
 now checks arbitrary-depth allocation and retirement on the six-layer
 client, with a bound on active steps over all starts.
+Both linked call trees passed independent replay at `f6b9b7b8b`.
+The [eight-read](rattle/tests/native_effects/continuations/source/values-linked-kernels.txt)
+and [twelve-read](rattle/tests/native_effects/continuations/source/extended-linked-kernels.txt)
+runs each checked 31 statements without axiom dependencies.
 
 ## Next acceptance work
 

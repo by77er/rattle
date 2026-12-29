@@ -829,6 +829,11 @@ changing a resume target without changing the final output.
   retirement of 18 blocks and a uniform bound on active steps.
 - [x] `a6c413a4d` checked [the arithmetic reader](../../rattle/tests/native_effects/continuations/source/ArithmeticTape.md)
   across all stack choices including address reuse. Seven mutations failed.
+- [x] At `f6b9b7b8b`, both kernels checked the linked
+  [eight-read](../../rattle/tests/native_effects/continuations/source/values-linked-kernels.txt)
+  and [twelve-read](../../rattle/tests/native_effects/continuations/source/extended-linked-kernels.txt)
+  clients on 800,598 and 800,651 items. Each passed 31 axiom-free claims.
+  These runs cover all schedules at one placement.
 - [x] `9958173a1` checks transformed exits on four reader clients. Both
   kernels passed 6,063 items with 12 axiom-free statements. All 12
   mutations failed. At `5ba42adbb` the inventory covers 33 families,
