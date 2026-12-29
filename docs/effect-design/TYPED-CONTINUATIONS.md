@@ -752,6 +752,9 @@ changing a resume target without changing the final output.
   Both kernels checked 7,061 items and 33 axiom-free statements.
   The linked verdict joins the caller's resume condition to the
   observed action result and all eight reads at one placement.
+  [Both kernels](../../rattle/tests/native_effects/continuations/source/direct-action-kernels.txt)
+  passed the linked check at `a003ae2ae` on 800,198 items with 31
+  axiom-free statements.
 - [x] [Mixed paths](../../rattle/tests/native_effects/continuations/source/Service.md#suspended-callers)
   preserve reservations and actual spending in both directions between
   the action evaluator and the suspension model. Both kernels checked

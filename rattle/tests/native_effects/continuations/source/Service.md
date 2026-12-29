@@ -153,8 +153,11 @@ The caller can resume with the observed result and that counter.
 [Focused evidence](direct-action-evidence.txt) includes both kernels on
 7,220 items and 54 statements without axiom dependencies. All 34 source
 and action mutations and seven linked controls failed. The native
-verdict preserved the executable. Independent replay of the new linked
-claims is pending.
+verdict preserved the executable. [Both kernels](direct-action-kernels.txt)
+checked the linked action result at `a003ae2ae` on 800,198 items. All
+31 statements reported no axiom dependencies. For `action_dispatch`,
+14,463 of 29,073 supporting items used native answers. This replay
+predates the method cursor proofs below.
 
 ### Suspended callers
 

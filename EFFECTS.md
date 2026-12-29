@@ -556,6 +556,8 @@ The [mixed action table](rattle/tests/native_effects/continuations/source/Direct
 preserves direct contracts, charges and ordered mutations with arbitrary
 suspended entries. The linked eight-read service checks this result at
 one placement. Its caller and counter remain modeled.
+[Linked replay](rattle/tests/native_effects/continuations/source/direct-action-kernels.txt)
+passed both kernels at `a003ae2ae`.
 The [caller proof](rattle/tests/native_effects/continuations/source/ActionMixed.antt)
 matches finite paths in both directions, including cancellation during
 a wait. It preserves the reply, state and budgets at dispatch boundaries.
