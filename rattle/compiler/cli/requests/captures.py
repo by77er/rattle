@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Connect a borrowed adapter's receiver operand to its closure initializer."""
+"""Connect an adapter's receiver operand to its closure initializer."""
 from collections import defaultdict
 from pathlib import Path
 import re
@@ -57,9 +57,7 @@ def checks(routes, rows, events):
             raise ValueError(f'{parent}: callback count disagrees with linked projection')
         for offset, ordinal in zip(sorted(sites), sorted(by_ordinal), strict=True):
             child, mode, target, arity = by_ordinal[ordinal]
-            # FnOnce can consume its environment instead of borrowing it.
-            if mode == 'FnOnce':
-                continue
+            by_value = 'true' if mode == 'FnOnce' else 'false'
             key = types[f'{parent}::closure-{ordinal}']
             stops = sequence(str(n) for n, _ in locals_[owner].values())
             for index, route in sites[offset]:
@@ -68,7 +66,7 @@ def checks(routes, rows, events):
                     raise ValueError(f'{parent}: incorrect adapter target or argument')
                 term, _ = lookup_mir(route, arguments[owner], locals_[owner])
                 name = f'captured_receiver_{index}'
-                proof.append(f'pub {name} : linked_capture {stops} (executable_program.functions {owner}) '
+                proof.append(f'pub {name} : linked_capture {by_value} {stops} (executable_program.functions {owner}) '
                              f'(executable_program.functions {child}) {key} {target} {position} ≡ {term}\n'
                              f'{name} = refl\n')
     if not proof:

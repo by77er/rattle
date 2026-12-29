@@ -96,6 +96,12 @@ if [[ ${1:-} == --native ]]; then
 fi
 example tails "${native[@]}" middleware="$dir/middleware.rt" app="$dir/tails.rt"
 example exclusive "${native[@]}" middleware="$dir/middleware.rt" app="$dir/exclusive.rt"
+example consumed "${native[@]}" app="$dir/consumed.rt"
+sed 's/^    authorize()$/    authorize(); authorize()/' "$dir/consumed.rt" >"$out/reuse.rt"
+reject reuse 'may have been moved' app="$out/reuse.rt"
+if [[ ${1:-} == --native ]]; then
+    python3 -B "$dir/reject_once.py" "$out/consumed"
+fi
 sed 's/\&mut right)/\&mut left)/' "$dir/exclusive.rt" >"$out/shared-mutation.rt"
 reject shared-mutation 'mutably borrowed while it is already borrowed' \
     middleware="$dir/middleware.rt" app="$out/shared-mutation.rt"

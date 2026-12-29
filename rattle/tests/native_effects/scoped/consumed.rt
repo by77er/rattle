@@ -1,0 +1,28 @@
+// SPDX-License-Identifier: Apache-2.0
+effect Ticket {
+    fn take(&mut self) -> u8;
+}
+
+#[derive(Drop)]
+struct Slot { byte: u8 }
+handler Ticket for Slot {
+    fn take(&mut self) -> u8 {
+        let n = self.byte;
+        self.byte = 0;
+        n
+    }
+}
+
+fn consume<F: FnOnce() -> u8>(authorize: F) -> u8
+    requires { F-FnOnce.pre authorize tt }
+{
+    authorize()
+}
+fn authorize() -> u8 { perform Ticket.take() }
+fn redeem() -> u8 { consume(authorize) }
+
+fn main() -> u8 {
+    let mut slot = Slot { byte: 42 };
+    let used = handle { redeem() } with { Ticket => &mut slot };
+    if used == 42 && slot.byte == 0 { 0 } else { 1 }
+}

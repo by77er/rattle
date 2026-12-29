@@ -52,29 +52,44 @@ from_capture (copy i ∷ _) env zero = env i
 from_capture (_ ∷ _) _ zero = none
 from_capture (_ ∷ args) env (suc slot) = from_capture args env slot
 
+-- By-value adapters must receive the same named closure type that the
+-- parent constructed. Extracting the fields does not borrow a pointer.
+abbrev pub consumes_environment : Function → ℕ → Bool
+consumes_environment child key =
+  elim child.parameters [
+    (generic t ∷ _) ↦ capture_type child.generics t key
+  | _ ↦ false
+  ]
+
 -- Track loads and reborrows from self through a straight-line adapter.
 -- Other assignments invalidate the corresponding temporary. No second
 -- call or control-flow join is accepted.
-abbrev pub adapter_call : Generics → ℕ → List (Option ℕ) → ℕ → ℕ →
+abbrev pub adapter_call : Bool → Generics → ℕ → List (Option ℕ) → ℕ → ℕ →
     Body → (ℕ → Option ℕ) → Option ℕ
-adapter_call _ _ _ _ _ (assign zero _ ⨾ _) _ = none
-adapter_call g key fields target slot
+adapter_call _ _ _ _ _ _ (assign zero _ ⨾ _) _ = none
+adapter_call by_value g key fields target slot
     (assign d (address_of (deref (copy i) _)) ⨾ rest) env =
-  adapter_call g key fields target slot rest (λ x. cond (eqb d x) (env i) (env x))
-adapter_call g key fields target slot
+  adapter_call by_value g key fields target slot rest (λ x. cond (eqb d x) (env i) (env x))
+adapter_call true g key fields target slot
+    (assign d (extract (copy zero) zero i) ⨾ rest) env =
+  adapter_call true g key fields target slot rest
+    (λ x. cond (eqb d x) (input_origin fields local_id i) (env x))
+adapter_call false g key fields target slot
     (assign d (load (field_of (deref (copy zero) (generic t)) zero i)) ⨾ rest) env =
   let src = cond (capture_type g t key) (input_origin fields local_id i) none in
-  adapter_call g key fields target slot rest (λ x. cond (eqb d x) src (env x))
-adapter_call g key fields target slot (assign d _ ⨾ rest) env =
-  adapter_call g key fields target slot rest (λ x. cond (eqb d x) none (env x))
-adapter_call _ _ _ target slot (call d (function id _) args ⨾ return (copy r) ⨾ skip) env =
+  adapter_call false g key fields target slot rest (λ x. cond (eqb d x) src (env x))
+adapter_call by_value g key fields target slot (assign d _ ⨾ rest) env =
+  adapter_call by_value g key fields target slot rest (λ x. cond (eqb d x) none (env x))
+adapter_call _ _ _ _ target slot (call d (function id _) args ⨾ return (copy r) ⨾ skip) env =
   cond (eqb id target && eqb d r) (from_capture args env slot) none
-adapter_call _ _ _ _ _ _ _ = none
+adapter_call _ _ _ _ _ _ _ _ = none
 
-abbrev pub linked_capture : List ℕ → Option Function → Option Function → ℕ → ℕ → ℕ → Option ℕ
-linked_capture stops (some f) (some child) key target slot =
+abbrev pub linked_capture : Bool → List ℕ → Option Function → Option Function → ℕ → ℕ → ℕ → Option ℕ
+linked_capture by_value stops (some f) (some child) key target slot =
   elim (capture_sites f.generics key stops f.body local_id) [
-    (fields ∷ []) ↦ adapter_call child.generics key fields target slot child.body (λ _. none)
+    (fields ∷ []) ↦
+      cond (cond by_value (consumes_environment child key) true)
+        (adapter_call by_value child.generics key fields target slot child.body (λ _. none)) none
   | _ ↦ none
   ]
-linked_capture _ _ _ _ _ _ = none
+linked_capture _ _ _ _ _ _ _ = none
