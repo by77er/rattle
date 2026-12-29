@@ -1,0 +1,103 @@
+-- SPDX-License-Identifier: Apache-2.0
+from Prim.Native.Nat use ℕ
+from Prim.Native.String use String
+from Rattle.body.specs.Erasure use LangItems
+from Rattle.body.specs.Syntax use Coroutine, Declaration
+from Rattle.body.specs.Types use term_at, named
+use Rattle.body.specs.Coroutines as C
+from Rattle.FrameMethods use functions_of
+from Rattle.FrameTypes use read, effective
+from Rattle.Published use poll_id, local, verified_local
+from RattleDenotation.Platform use SystemCall
+from RattleGuarantees.Crates use CrateCode, all_code, link, with_id
+from RattleGuarantees.Guarantee use Claim
+from RattleGuarantees.Verified use Loader, IsVerified
+from RattleLanguage.Limits use CompilationConfig
+use RattleLanguage.Syntax as M
+from RattleLanguage.Target use Target
+from native.Bool use eqb
+from std.Bool use Bool, true, false, cond
+from std.List use List, [], ◌∷◌, ◌++◌
+from std.Option use Option, some, none
+from std.Path use ap, refl, ◌≡◌, ◌∙◌
+
+abbrev Functions : Type 0
+Functions = List (ℕ × M.Function)
+
+-- Read the frame identity from the typed table before erasure.
+abbrev pub frame : Coroutine → Option ℕ
+frame c = elim (term_at c.function.table c.frame) [
+    some (named id _) ↦ some id
+  | _ ↦ none ]
+
+abbrev at_frame : {A : Type 0} → Coroutine → (ℕ → Option A) → Option A
+at_frame c f = elim (frame c) [ some id ↦ f id | none ↦ none ]
+
+abbrev after : Functions → Functions → Functions
+after [] fs = fs
+after (_ ∷ more) [] = []
+after (_ ∷ more) (_ ∷ fs) = after more fs
+
+mod _ (id : ℕ) where
+  abbrev seek : Functions → Functions × Functions
+  seek [] = ([], [])
+  seek (f ∷ fs) =
+      let rest = seek fs in
+      cond (eqb f.0 id) ([], f ∷ fs) (f ∷ rest.0, rest.1)
+
+  pub split : (fs : Functions) → fs ≡ (seek fs).0 ++ (seek fs).1
+  split [] = refl
+  split (f ∷ fs) =
+      inspect (eqb f.0 id) (split fs)
+    where
+      inspect : (b : Bool) → fs ≡ (seek fs).0 ++ (seek fs).1
+          → let s = cond {A = Functions × Functions} b ([], f ∷ fs) (f ∷ (seek fs).0, (seek fs).1) in
+            f ∷ fs ≡ s.0 ++ s.1
+      inspect true h = refl
+      inspect false h = ap (λ xs. f ∷ xs) h
+
+mod _ (crates : List CrateCode) (creator : ℕ) (lang : LangItems) (c : Coroutine) where
+  abbrev rows : Functions × Functions
+  rows = seek (poll_id creator) (all_code crates).functions
+
+  abbrev pub located : Option C.StateMachine → Type 0
+  located none = ⊥
+  located (some m) =
+      let emitted = functions_of creator m in
+      (rows.1 ≡ emitted ++ after emitted rows.1) ×
+      (at_frame c (with_id (all_code crates).types) ≡ some m.frame)
+
+  abbrev pub check : Type 0
+  check = located (C.lower_coroutine lang c)
+
+  mod _ (target : Target) (limits : CompilationConfig) (system : String → Option SystemCall) where
+    abbrev pub corresponds : Type 0
+    corresponds =
+        let p = link target limits system crates in
+        let poll = p.functions (poll_id creator) in
+        (machine : C.StateMachine) × (C.lower_coroutine lang c ≡ some machine ×
+          (poll ≡ some machine.poll ×
+            (((x : ℕ) (d : Declaration) → read c.function.variables x ≡ some d
+              → local poll (C.local_of lang c x) ≡ some (effective lang c d)) ×
+             (at_frame c p.declarations.types ≡ some machine.frame))))
+
+    pub sound {κ μ} : {Input : Type 0} {loader : Loader Input}
+        {main : ℕ} {claim : Input → Claim {κ, μ}}
+        → IsVerified target limits system loader crates main claim
+        → check → corresponds
+    sound verdict h = inspect (C.lower_coroutine lang c) refl h
+      where
+        inspect : (m : Option C.StateMachine) → C.lower_coroutine lang c ≡ m → located m → corresponds
+        inspect none eq impossible = absurd impossible
+        inspect (some m) eq placed =
+            let emitted = functions_of creator m in
+            let proof = verified_local target limits system crates verdict creator lang c m
+                  rows.0 [] emitted (after emitted rows.1) eq refl
+                  (split (poll_id creator) (all_code crates).functions ∙ ap (λ fs. rows.0 ++ fs) placed.0) in
+            (m, (eq, (proof.0, (proof.1, placed.1))))
+
+  abbrev pub claim_for {κ μ} : {target : Target} {limits : CompilationConfig}
+      {system : String → Option SystemCall} {Input : Type 0} {loader : Loader Input}
+      {main : ℕ} {claim : Input → Claim {κ, μ}}
+      → IsVerified target limits system loader crates main claim → Type 0
+  claim_for {target = t} {limits = l} {system = s} _ = corresponds t l s

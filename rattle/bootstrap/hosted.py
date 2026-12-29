@@ -52,7 +52,7 @@ STATEMENTS = {
                  'effects.FrameCheck.reused_label',
                  'effects.FrameCheck.changed_instance'],
     'erasure': ['Rattle.FrameTypes.machine_local', 'Rattle.FrameTypes.witness_targets',
-                'Rattle.Published.verified_local'],
+                'Rattle.Published.verified_local', 'Rattle.Locate.sound'],
     'application': ['Program.theorem', 'Rattle-app-crate-proofs.Bridge.match_tree',
                     'Rattle-app-crate-proofs.Bridge.bounded', 'TreeBudget.sites_8531378633731166868',
                     'TreeBudget.port_operand_2', 'TreeBudget.channel_pair_4',

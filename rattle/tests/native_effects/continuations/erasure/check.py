@@ -22,7 +22,7 @@ def project(out):
     (out/'antt-project.json').write_text(json.dumps({
         'name': 'Rattle', 'mounts': mounts, 'native-extensions': ['nat', 'char', 'string']
     }))
-    (src/'Lib.antt').write_text('pub mod base\npub mod body\npub mod FrameTypes\npub mod FrameMethods\npub mod FrameIndex\npub mod Published\n')
+    (src/'Lib.antt').write_text('pub mod base\npub mod body\npub mod FrameTypes\npub mod FrameMethods\npub mod FrameIndex\npub mod Published\npub mod Locate\n')
     for crate, modules in [('base', ['Text', 'Item']),
                            ('body', ['Types', 'Syntax', 'Moves', 'Intrinsics', 'Erasure',
                                      'Lowering', 'Coroutines'])]:
@@ -64,6 +64,7 @@ from std.Option use some, none
     parts = parts.replace('entry, find, find_along, insert, insert_along', 'entry, find_along, insert_along')
     (src/'FrameIndex.antt').write_text(parts.replace('  finds_it :', '  pub finds_it :'))
     (src/'Published.antt').write_text((HERE/'Published.antt').read_text())
+    (src/'Locate.antt').write_text((HERE/'Locate.antt').read_text())
     return src
 
 
@@ -85,10 +86,11 @@ def main():
                 checker, '--kernel', 'both', '--hashes', '--allow-native-ext', 'nat,char,string',
                 '--show', 'Rattle.FrameTypes.machine_local',
                 '--show', 'Rattle.FrameTypes.witness_targets',
-                '--show', 'Rattle.Published.verified_local', cache], text=True)
+                '--show', 'Rattle.Published.verified_local',
+                '--show', 'Rattle.Locate.sound', cache], text=True)
             lines = output.splitlines()
             if (not {'kernel: new', 'kernel: proved', 'passed'} <= set(lines)
-                    or sum(s.endswith('; axioms: none') for s in lines) != 3):
+                    or sum(s.endswith('; axioms: none') for s in lines) != 4):
                 raise ValueError('incomplete kernel evidence')
             for line in lines:
                 if line.startswith(('kernel:', 'checked:', '-- content hash of the statement of ',
