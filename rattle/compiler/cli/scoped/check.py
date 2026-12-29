@@ -123,8 +123,13 @@ def check(output, inputs, policy, core, suspend=False, native=False, infer_allow
             projections = prove(stage,sources,libs,programs,suspend,infer_branches, _support)
         routes = [r for p in programs for r in (p.direct if suspend else p).routes]
         if suspend:
-            import ports
-            routes.extend(r for p in programs for r in ports.validate(p.suspended, p.code))
+            import source_inventory
+            sites = source_inventory.inventory(programs)
+            for p, (_, src) in zip(programs, sources[1:], strict=True):
+                if src.read_text() != p.code:
+                    raise Diagnostic(f'{src}: staged suspension output changed')
+                routes.extend(sites['crates'][p.direct.crate]['routes'])
+            (stage/'suspensions.json').write_text(json.dumps(sites, indent=2)+'\n')
         (stage/'routes.json').write_text(json.dumps(routes, indent=2)+'\n')
         if policy:
             if json.loads(policy.read_text())['root'] != sources[-1][0]+'::main':

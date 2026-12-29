@@ -147,6 +147,16 @@ before suspension and `binding_byte` gives its final position. The driver
 checks five ordinary uses against linked operands in this example. Three
 uses captured inside suspended code require separate checks.
 
+With `--suspend`, open `suspensions.json` to find the call that introduced
+a port. Each crate lists its operations and the declarations behind their
+instance names. Each function lists its calls, nested scopes and exits.
+The character and UTF-8 byte offsets refer to the suspension pass input,
+after direct handler expansion and any branch inference. The driver
+rebuilds this inventory from the supplied crate sources in dependency
+order and compares the emitted text with the staged file. The inventory
+doesn't describe ordinary awaits or prove where the compiler stores a
+local in the linked frame.
+
 In `routes.json`, `suspension: true` marks a port use. Its source offset
 refers to the input of the suspension pass. Before checking routes, the
 driver reads the suspended declarations again, including the payload,
