@@ -212,3 +212,43 @@ test covers only the uncharged input parser.
 [Recorded results](parse-evidence.txt) cover both kernels and five wrong
 lowerings, including a changed reader and an incorrect return variant on
 each path.
+
+## Executing the installed callback
+
+The [handled client](../../resumable/handled.rt) answers with
+`Some(41)`. [Callback.antt](Callback.antt) checks the MIR of all three
+functions involved. Its `chain` claim starts at `run_function`, including
+the parameter and return checks. It records the actual continuation at
+each call or load and supplies the next function's result to that
+continuation.
+
+| Stage | Observable step |
+|---|---|
+| Mutable adapter | Calls the shared method with the same receiver pointer and request tuple |
+| Shared method | Reads the captured arm pointer from field zero, then calls the arm with the unit payload |
+| Arm | Returns `Some(41)` directly |
+| Shared continuation | Maps that value to `Ok(41)` and returns |
+| Adapter continuation | Forwards `Ok(41)` unchanged |
+
+The load uses the field's offset from the closure layout and the target's
+pointer width and alignment. Its response must agree on those bytes with
+the encoding of a non-null, representable pointer. The proof derives
+the decoded address and provenance using Rattle's byte lemmas. It does
+not assume that decoding returned the intended pointer.
+
+The claim is conditional on instantiated function contexts, the
+generic aggregate and pointer layout checks, and the capture's layout
+and memory contents. Establishing that installation wrote those bytes
+and that they remain readable at the call is a separate obligation.
+Frame reservation and linking the three contexts into a running program
+are also outside this claim. The body equations concern the particular
+uncharged handler, not every possible user-defined arm.
+
+Run `python3 -B callback.py --kernels --mutations` with the same tools
+as the parser check. The driver lowers both crates, builds the provider
+interface, then quotes the three application functions and checks their
+MIR through the compiler's lowering definition.
+
+[Recorded results](callback-evidence.txt) cover both kernels and reject
+changes to an adapter operand, the capture slot, the literal, and the
+two returned variants.

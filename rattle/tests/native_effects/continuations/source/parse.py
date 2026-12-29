@@ -25,7 +25,11 @@ def unit(root, key):
     path.write_bytes(LocalProgram(original, 'input').emit().encode())
     raw = render.collect(path, crate='input', stack=True)
     group, = [g for g in render.bodies(raw, header='stack') if g['stack'][0][0] == key]
-    quote = render.PRELUDE + 'use Rattle.body.specs.Lowering as L\n' + render.quote(group)
+    return quoted(root, [group])
+
+
+def quoted(root, groups):
+    quote = render.PRELUDE + 'use Rattle.body.specs.Lowering as L\n' + ''.join(map(render.quote, groups))
     src = project(root)
     config = root / 'antt-project.json'
     settings = json.loads(config.read_text())

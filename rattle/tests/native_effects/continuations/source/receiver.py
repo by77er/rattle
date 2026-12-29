@@ -86,6 +86,16 @@ def examples():
     yield 'Triple', generate(provider, third)
 
 
+def interface(root):
+    core = ROOT / 'bazel-bin/library/core/core'
+    subprocess.run([os.environ.get('RATTLE', ROOT / 'build/effects'), 'interface', '--threads', '1',
+                    '--crate-name', 'input', '--library-crates', 'core',
+                    '--interface', str(core) + '.rti', '--codegen-interface', str(core) + '.rtc',
+                    '--output', root / 'input.rti', '--codegen-output', root / 'input.rtc',
+                    root / 'input.rt'], check=True)
+    return root / 'input'
+
+
 def write(root):
     src = project(root)
     names = []
@@ -95,13 +105,7 @@ def write(root):
                              if line.strip().startswith('"')]
         (root / 'input.rt').write_bytes(left.encode())
         (root / 'app.rt').write_bytes(right.encode())
-        core = ROOT / 'bazel-bin/library/core/core'
-        input_stem = root / 'input'
-        subprocess.run([os.environ.get('RATTLE', ROOT / 'build/effects'), 'interface', '--threads', '1',
-                        '--crate-name', 'input', '--library-crates', 'core',
-                        '--interface', str(core) + '.rti', '--codegen-interface', str(core) + '.rtc',
-                        '--output', root / 'input.rti', '--codegen-output', root / 'input.rtc',
-                        root / 'input.rt'], check=True)
+        input_stem = interface(root)
         provider = render.collect(root / 'input.rt', crate='input', stack=True)
         app = render.collect(root / 'app.rt', stack=True, dependencies=[input_stem])
         text = claims(src, modules, render.bodies(provider, header='stack'), render.bodies(app, header='stack'))

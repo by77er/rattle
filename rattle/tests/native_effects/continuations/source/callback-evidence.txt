@@ -1,0 +1,31 @@
+kernel: new
+kernel: proved
+checked: 9475 items
+-- content hash of the statement of "Rattle.Callback.decoded": 56412f12d92cec34f1d708bf9c8745a8c89c220e241e7f50181632f752c5e34f; 0 level parameters
+-- it rests on 1381 other items; items that took an answer from native code: 129; axioms: none
+-- content hash of the statement of "Rattle.Callback.sends": 2b8d46cfb8cc4905edd8ae4ec09950aa7e4fa695f09bb45a0c6b8ca5fe29a3d9; 0 level parameters
+-- it rests on 1008 other items; items that took an answer from native code: 429; axioms: none
+-- content hash of the statement of "Rattle.Callback.loads": 9f1056abee75a66dacb7e77f7d662a0351bc8bc12e83a2ce123055831edec3c8; 0 level parameters
+-- it rests on 1013 other items; items that took an answer from native code: 438; axioms: none
+-- content hash of the statement of "Rattle.Callback.calls_arm": cf58032b54f3e6f8e9aa3a4a7666477458308ba5a54f9444ccd0dd90efd022fd; 0 level parameters
+-- it rests on 2145 other items; items that took an answer from native code: 530; axioms: none
+-- content hash of the statement of "Rattle.Callback.constant": e317fc3a76cb18ad999e65bfe9ab65aae86d74b108ae35a8a213833bce229b62; 0 level parameters
+-- it rests on 998 other items; items that took an answer from native code: 424; axioms: none
+-- content hash of the statement of "Rattle.Callback.maps_result": b37a955dcea376700fe7475a3abc77cc546f571892e68fb20317fe5080560576; 0 level parameters
+-- it rests on 1007 other items; items that took an answer from native code: 431; axioms: none
+-- content hash of the statement of "Rattle.Callback.forwards": a58cba247514e3a2ef42fd04869e1b09eca3da76e8a161c2363e355e1340bc2c; 0 level parameters
+-- it rests on 996 other items; items that took an answer from native code: 423; axioms: none
+-- content hash of the statement of "Rattle.Callback.complete": 9fc3b817ae5fdba0bd37727161f5df874ef26e924d1e856e3bef884c2d325eed; 0 level parameters
+-- it rests on 2193 other items; items that took an answer from native code: 565; axioms: none
+-- content hash of the statement of "Rattle.Callback.verified": 1540a75933b5a513ca2d4b50ab1e4c03f434b476110a957b39303ebca9776ccc; 0 level parameters
+-- it rests on 2203 other items; items that took an answer from native code: 571; axioms: none
+-- content hash of the statement of "Rattle.Proof.exact": 3385c619a4b7e20c80d69f26a3a3cfa2be3d39f040a3351c0c5d5e1513adc837; 0 level parameters
+-- it rests on 423 other items; items that took an answer from native code: 151; axioms: none
+-- content hash of the statement of "Rattle.Proof.callback": c1462adb3733c0c07523449846483cb0e5238e64982336903a7eca7d374e7723; 0 level parameters
+-- it rests on 2364 other items; items that took an answer from native code: 667; axioms: none
+passed
+rejected adapter changes operand
+rejected wrong capture slot
+rejected changed literal
+rejected wrong arm result
+rejected wrong action result
