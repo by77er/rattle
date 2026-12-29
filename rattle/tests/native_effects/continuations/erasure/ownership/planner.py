@@ -1,0 +1,310 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
+"""Check parked inventories from the elaborator's last move-analysis pass."""
+import argparse
+from collections import defaultdict
+from copy import deepcopy
+from itertools import product
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent))
+from check import ROOT, project
+from quote.render import PRELUDE, bodies, collect, quote, seq
+
+
+def build(work, std):
+    # Only the reader sees this diagnostic copy. No compiler crate or
+    # interface in the workspace is replaced.
+    source = work / 'elaborate'
+    shutil.copytree(ROOT / 'compiler/elaborate/src', source)
+    subprocess.run(['patch', '-p1', '-F0', '-i', HERE / 'planner.patch'], cwd=source, check=True)
+    bin_dir = ROOT / 'bazel-bin'
+    compiler = bin_dir / 'compiler'
+    library = bin_dir / 'library'
+    bootstrap = os.environ.get('RATTLE_BOOTSTRAP', ROOT / 'build/rattle')
+    libraries = 'core,os,access,global,alloc,heap,std'
+
+    def files(directory, ext):
+        return [p for p in sorted(directory.rglob('*.' + ext))
+                if not p.name.endswith('.crate.' + ext)]
+    exports = files(compiler, 'rtg') + files(std or library, 'rtg')
+    objects = [p for p in files(compiler, 'rts') + files(library, 'rts') if p.name != 'elaborate.rts']
+    for name, main, deps in [
+        ('elaborate', source / 'lib.rt', 'backend/abi/ffi/foreign base base/stack base/walk body '
+         'limits syntax traits traits/held typeck types'),
+        ('probe', HERE.parent / 'quote/src/main.rt', 'base body cli driver pool types'),
+    ]:
+        args = ['--threads', '1', '--crate-name', name]
+        stems = [compiler / dep / Path(dep).name for dep in deps.split()]
+        stems += [(std or library / lib) / lib for lib in ('core', 'std')]
+        headers = [arg for key, ext in [('--interface', '.rti'), ('--codegen-interface', '.rtc')]
+                   for path in stems for arg in (key, path.with_suffix(ext))]
+        body = work / (name + '.rtb')
+        obj = work / (name + '.rts')
+        subprocess.run([bootstrap, 'bodies', *args, *headers, '--library-crates', libraries,
+                        '--output', body, main], check=True)
+        subprocess.run([bootstrap, 'object', *args, '--output', obj, body,
+                        *(p for p in exports if p.stem != name)], check=True)
+        objects.append(obj)
+    reader = work / 'reader'
+    subprocess.run([bootstrap, 'link', '--threads', '1', '--crate-name', 'probe', '--unproved',
+                    '--output', reader, '--image', compiler / 'cli/rattle/rattle_image', *objects],
+                   check=True)
+    return reader
+
+
+def inspect(reader, source, work):
+    expected = collect(source)
+    out = work / 'body'
+    core = ROOT / 'bazel-bin/library/core/core'
+    run = subprocess.run([reader, 'mir', '--threads', '1', '--crate-name', 'app',
+                          '--library-crates', 'core', '--interface', core.with_suffix('.rti'),
+                          '--codegen-interface', core.with_suffix('.rtc'), '--output', out, source],
+                         check=True, stdout=subprocess.PIPE, text=True)
+    if out.read_text() != expected:
+        raise ValueError('instrumentation changed the typed body')
+    batches = defaultdict(list)
+    for line in run.stdout.splitlines():
+        op, *fields = line.split()
+        if op == 'body':
+            [creator] = fields
+            batches[creator].append([])
+        elif op == 'pass':
+            # Loop convergence and early drop insertion can rerun Flow.
+            batches[creator][-1].clear()
+        elif op in ('at', 'pick', 'skip', 'map', 'park', 'close'):
+            batches[creator][-1].append((op, fields))
+        else:
+            raise ValueError('unexpected planner record ' + line)
+    for rows in bodies(expected):
+        creator = rows['frame'][0][0]
+        first, *again = batches[creator]
+        if any(trace != first for trace in again):
+            raise ValueError('inconsistent repeated elaboration')
+        yield rows, first
+
+
+def plans(trace):
+    # Flow.release sees even moved-out places. Plan.mark_drops considers
+    # every nonempty part, retaining only those with a Drop witness.
+    states = [row for op, row in trace if op == 'at' and row[2] != '0']
+    answers = [(op, row) for op, row in trace if op in ('pick', 'skip')]
+    emitted = [row for op, row in trace if op == 'map']
+    chosen = []
+    for (pos, part, state), (kind, row) in zip(states, answers, strict=True):
+        if row[:2] != [pos, part] or state not in ('1', '2'):
+            raise ValueError('plan missed a live release')
+        if kind == 'pick':
+            if row[3] != str(state == '2').lower():
+                raise ValueError('plan changed fullness')
+            chosen.append((int(pos), part, row[2], state == '2'))
+    typed = []
+    for (pos, part, witness, guarded), (p, w, place, ty) in zip(chosen, emitted, strict=True):
+        if (part, witness) != (p, w):
+            raise ValueError('different plan entry at emission')
+        typed.append((pos, place, ty, guarded))
+    start = None
+    for op, row in trace:
+        if op == 'park':
+            if start is not None:
+                raise ValueError('nested cleanup region')
+            start = int(row[0])
+        elif op == 'close':
+            stop = int(row[0])
+            if start is None or start >= stop:
+                raise ValueError('bad cancellation extent')
+            if any(start < int(fields[0]) < stop for op, fields in trace if op == 'skip'):
+                raise ValueError('unwitnessed live release in parked arm')
+            yield [(p, w, g) for at, p, w, g in typed if start < at < stop]
+            start = None
+    if start is not None:
+        raise ValueError('unclosed cancellation region')
+
+
+def items(rows, plan):
+    # Use the ordinary type numbering and place renderer. Appending these
+    # references after all real statements cannot renumber an existing
+    # witness. The synthetic rows are never put into the checked program.
+    synthetic = deepcopy(rows)
+    statements = synthetic['stmt']
+    start = len(statements)
+    for p, w, _ in plan:
+        statements.append([str(len(statements)+1), '0', '0', '""', 'drop', p, w])
+    synthetic['frame'][0][8:] = [str(start), str(len(statements))]
+    body = quote(synthetic).split('  on_cancel = ')[1]
+    found = re.findall(r'\(S\.drop (\(.+\)) (\d+)\) ', body)
+    if len(found) != len(plan):
+        raise ValueError('unrecognized quoted plan item')
+    return [f'({p}, {w})' for p, w in found]
+
+
+def arms(rows, trace):
+    awaits = [s for s in rows['stmt'] if s[4] == 'await']
+    flags = [p for p, in rows['flag']]
+    for index, (site, plan) in enumerate(zip(awaits, plans(trace), strict=True)):
+        start, stop = map(int, site[10:12])
+        drops = [s[5:7] for s in rows['stmt'][start:stop] if s[4] == 'drop']
+        if drops != [[p, w] for p, w, _ in plan]:
+            raise ValueError('typed cancellation differs from plan')
+        if any(guarded and p not in flags for p, _, guarded in plan):
+            raise ValueError('missing runtime flag')
+        if rows['frame'][0][5] == 'true':
+            if plan:
+                raise ValueError('unexpected drop plan for linear fixture')
+            continue
+        entries = items(rows, plan)
+        guarded = sum(g for _, _, g in plan)
+        if guarded > 5:
+            raise ValueError('fixture exceeds exhaustive bit enumeration')
+        for variant, values in enumerate(product((False, True), repeat=guarded)):
+            choices = iter(values)
+            bits, due = [], []
+            for (place, _, conditional), entry in zip(plan, entries, strict=True):
+                live = next(choices) if conditional else True
+                if live:
+                    due.append(entry)
+                # The elaborator can share a flag across different release
+                # sites. A definitely-full release must have its flag set.
+                if place in flags and live:
+                    x = len(rows['var']) + flags.index(place)
+                    bits.append(f'(λ n. eqb n {x})')
+                else:
+                    bits.append('(λ _. false)')
+            yield index, variant, bits, due
+
+
+def reject_changes(rows, trace, split):
+    def reject(label, body, events, reason):
+        try:
+            list(arms(body, events))
+        except ValueError as error:
+            if str(error) == reason:
+                print('PASS rejected', label)
+                return
+            raise
+        raise ValueError('accepted ' + label)
+    events = deepcopy(trace)
+    next(row for op, row in events if op == 'at' and row[2] == '2')[2] = '1'
+    reject('lost conditionality', rows, events, 'plan changed fullness')
+    if split:
+        # Both components of the pair reach a single release. Only one
+        # remains owned by the parent when the first await is parked.
+        events = deepcopy(trace)
+        start = next(int(row[0]) for op, row in events if op == 'park')
+        stop = next(int(row[0]) for op, row in events if op == 'close')
+        full = {row[0] for op, row in events if op == 'at' and row[2] == '1'}
+        [moved] = [row for op, row in events if op == 'at' and start < int(row[0]) < stop
+                   and row[0] in full and row[2] == '0']
+        moved[2] = '1'
+        reject('resurrected moved part', rows, events, 'plan missed a live release')
+    changed = deepcopy(rows)
+    [flag] = changed['flag']
+    changed['flag'].remove(flag)
+    reject('missing flag', changed, trace, 'missing runtime flag')
+    changed = deepcopy(rows)
+    site = next(s for s in changed['stmt'] if s[4] == 'await')
+    start, stop = map(int, site[10:12])
+    first, second, *_ = [s for s in changed['stmt'][start:stop] if s[4] == 'drop']
+    first[5:], second[5:] = second[5:], first[5:]
+    reject('reordered releases', changed, trace, 'typed cancellation differs from plan')
+
+
+def fixture(reader, work):
+    definitions = ["""from Prim.Native.Nat use ℕ
+from std.List use List
+from std.Bool use Bool
+use Rattle.Order as O
+""", PRELUDE]
+    goals = []
+    controls = []
+    for source in [HERE / 'partial.rt', HERE.parents[2] / 'correspondence/layout.rt']:
+        count = 0
+        for rows, trace in inspect(reader, source, work):
+            creator = rows['frame'][0][0]
+            definitions.append(quote(rows))
+            if rows['flag']:
+                reject_changes(rows, trace, source.name == "partial.rt")
+            for index, variant, bits, due in arms(rows, trace):
+                name = f'{creator}_{index}_{variant}'
+                definitions.append(f"""
+abbrev bits_{name} : List (ℕ → Bool)
+bits_{name} = {seq(bits)}
+abbrev due_{name} : List O.Item
+due_{name} = {seq(due)}
+pub order_{name} : O.right lang_{creator} typed_{creator} {index} bits_{name} due_{name}
+order_{name} = O.exact lang_{creator} typed_{creator} {index} bits_{name} due_{name} refl refl
+""")
+                goals.append('order_' + name)
+                if variant and len(due) >= 2:
+                    controls.append((name, due))
+                count += 1
+        if not count:
+            raise ValueError(f'no cancellable cases for {source}')
+        print(f'{source.name} checked {count} inventories')
+    if len(controls) != 3:
+        raise ValueError('expected both guarded parent sites and conditional')
+    return ''.join(definitions), goals, controls
+
+
+def check(work, reader, kernels):
+    text, goals, controls = fixture(reader, work)
+    src = project(work)
+    config = work / 'antt-project.json'
+    data = json.loads(config.read_text())
+    data['mounts']['RattleTrees'] = str(ROOT / 'logic/semantics/trees')
+    config.write_text(json.dumps(data))
+    with (src / 'Lib.antt').open('a') as lib:
+        for module in ['Restore', 'Order']:
+            lib.write(f'pub mod {module}\n')
+            file = module + '.antt'
+            (src / file).write_text((HERE.parent / file).read_text())
+        lib.write('pub mod Planned\n')
+    proof = src / 'Planned.antt'
+    proof.write_text(text)
+    cache = work / 'cache'
+    env = dict(os.environ, ANTT_CACHE_DIR=str(cache))
+    cmd = [os.environ.get('ANTT', ROOT / 'build/antt'), 'check', '-j', '1', src]
+    subprocess.run(cmd, env=env, check=True)
+    if kernels:
+        core = os.environ.get('ANTT_CORE', ROOT / 'build/cargo/release/antt-core')
+        wanted = ['Rattle.Planned.' + key for key in goals]
+        output = subprocess.check_output([core, '--kernel', 'both', '--hashes',
+                    '--allow-native-ext', 'nat,char,string',
+                    *(arg for key in wanted for arg in ('--show', key)), cache], text=True)
+        lines = output.splitlines()
+        names = [line.split('"')[1] for line in lines if line.startswith('-- content hash of the statement of ')]
+        if (names != wanted or not {'kernel: new', 'kernel: proved', 'passed'} <= set(lines)
+                or sum(s.endswith('; axioms: none') for s in lines) != len(wanted)):
+            raise ValueError('incomplete planned inventory evidence')
+        for line in lines:
+            if line.startswith(('kernel:', 'checked:', '-- content hash of the statement of ',
+                                '-- it rests on ', 'passed')):
+                print(line)
+    for (name, due), mutation in zip(controls, ['reorder', 'duplicate', 'omit'], strict=True):
+        altered = {'reorder': due[::-1], 'duplicate': due + due[:1], 'omit': due[:-1]}[mutation]
+        key = f'due_{name} = '
+        proof.write_text(text.replace(key + seq(due), key + seq(altered)))
+        run = subprocess.run(cmd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        if run.returncode != 1 or not any(
+                'Planned.antt:' in line and f'in `order_{name}`' in line and 'TypeMismatch:' in line
+                for line in run.stdout.splitlines()):
+            raise ValueError('unexpected mutation result\n' + run.stdout[-3600:])
+        print(f'PASS rejected {mutation} in order_{name}')
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--kernels', action='store_true')
+    parser.add_argument('--stdlib', type=Path, help='flat bootstrap standard library interfaces and exports')
+    options = parser.parse_args()
+    with tempfile.TemporaryDirectory() as directory:
+        work = Path(directory)
+        check(work, build(work, options.stdlib), options.kernels)

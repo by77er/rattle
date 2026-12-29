@@ -95,3 +95,39 @@ the compiler's emitted code and be well typed. Other instructions must
 preserve the reserved flag local, and the save and restore require valid
 frame storage. Deriving this sequence and those premises for every execution
 of a linked program remains open. The history check adds eight mutations.
+
+## Where the live inventory comes from
+
+```sh
+python3 -B tests/native_effects/continuations/erasure/ownership/planner.py --kernels
+```
+
+The elaborator discards its drop plan before publishing a typed body.
+`planner.py` builds a temporary quotation reader with a diagnostic copy of
+`compiler/elaborate/src`. It requires the compiler and library objects,
+interfaces, exports and image under `bazel-bin`. Set `RATTLE_BOOTSTRAP`
+to override `build/rattle`. If that binary needs older library interfaces,
+`--stdlib DIR` selects a flat directory of its matching library interfaces
+and exports. `TYPED_QUOTE` selects the ordinary reader for comparison.
+The test rejects a change in the ordinary typed listing.
+
+The diagnostic copy records each part seen by `Flow.release` on the final
+analysis pass. Empty parts are excluded. Full parts are due unconditionally.
+For a part that can be either, the test checks both flag values.
+`Plan.mark_drops` supplies the witness. The emitter supplies the translation
+from draft places and witnesses to typed IDs and the boundaries of each
+parked arm. The test checks the resulting order against the typed drops
+before generating proofs. It rejects a parked live release without a witness.
+
+`Order.exact` checks consumption and separation for each resulting list.
+The two children of the pair in `partial.rt` reach one release, where the
+moved field is already empty. In `correspondence/layout.rt`, the guard
+may have been consumed before suspension. The linear coroutine has no
+parked destructor and is excluded from the seven cancellable inventories.
+
+This comparison does not rely on the handwritten lists in `order.py`.
+The diagnostic trace and its mapping into typed IDs are test inputs. The
+kernels check the resulting lists against quoted arms. They do not prove
+that the elaborator classified every part correctly, or that every flag
+valuation is reachable. Relating that classification to all executed
+histories still requires a proof.

@@ -1,0 +1,49 @@
+--- a/emit.rt
++++ b/emit.rt
+@@ -152,2 +152,3 @@
+         cx.memory.recycle_draft(replace(&mut self.draft, draft));
++        println!("body {}", item.id().to_bits());
+         self.plan.make(cx, &mut self.draft);
+@@ -660,6 +661,6 @@
+         while let Some(planned) = self.plan.next_drop(self.position) {
+-            let statement = Statement::Drop(
+-                self.place(cx, planned.place),
+-                self.ty(cx, planned.witness),
+-            );
++            let place = self.place(cx, planned.place);
++            let witness = self.ty(cx, planned.witness);
++            println!("map {} {} {} {}", planned.place.index(), planned.witness.index(), place.index(), witness.index());
++            let statement = Statement::Drop(place, witness);
+             self.push(statement);
+--- a/emit/nesting.rt
++++ b/emit/nesting.rt
+@@ -133,2 +133,3 @@
+             } => {
++                println!("park {}", self.position);
+                 let result = self.begin_await(cx, site, destination, future, polled, witness, live);
+@@ -189,2 +190,3 @@
+             Open::Await(destination, output) => {
++                println!("close {}", self.position);
+                 self.builder.end();
+--- a/drops.rt
++++ b/drops.rt
+@@ -231,4 +231,6 @@
+             let Some(witness) = cx.witness(LangItem::Drop, draft.places().ty(place)) else {
++                println!("skip {} {}", found.position, place.index());
+                 continue;
+             };
++            println!("pick {} {} {} {}", found.position, place.index(), witness.index(), found.needs_flag);
+             self.drops.push(PlannedDrop {
+--- a/drops/moves.rt
++++ b/drops/moves.rt
+@@ -368,2 +368,3 @@
+     {
++        println!("pass");
+         self.has_grown = false;
+@@ -516,2 +517,6 @@
+             let fullness = self.state.get(part as usize);
++            let state = match fullness {
++                Fullness::Empty => 0u8, Fullness::Full => 1u8, Fullness::Either => 2u8,
++            };
++            println!("at {} {} {}", position, place.index(), state);
+             if fullness != Fullness::Empty {
