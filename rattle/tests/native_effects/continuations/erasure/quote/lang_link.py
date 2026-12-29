@@ -21,6 +21,7 @@ from Rattle.body.specs.Coroutines use lower_coroutine
 from Rattle.body.specs.Erasure use LangItems
 from Rattle.typed_link.specs.Lang use lang_of
 use Rattle.typed_link.specs.Labels
+use Rattle.typed_link.specs.Packing
 use Rattle.typed_link.specs.FromStored
 use Rattle.typed_link.specs.Locate
 from Prim.Native.Nat use ℕ
@@ -96,6 +97,11 @@ pub labels_{id} : Labels.check actual_{id} (typed_coroutine_with known_{id} raw_
 unfolding function_{id} child_id
 labels_{id} = subst (Labels.check actual_{id}) (sym link_{id}) (refl, refl)
 
+pub packing_{id} : Packing.faithful actual_{id} Q.typed_{id}
+    (Packing.states actual_{id} Q.typed_{id})
+unfolding function_{id} child_id
+packing_{id} = Packing.sound actual_{id} Q.typed_{id} (Packing.states actual_{id} Q.typed_{id}) refl
+
 pub checked_{id} {{κ μ}} : {{target : Target}} {{limits : CompilationConfig}}
     {{system : String → Option SystemCall}} {{Input : Type 0}} {{loader : Loader Input}}
     {{main : ℕ}} {{claim : Input → Claim {{κ, μ}}}} (crates : List CrateCode)
@@ -153,6 +159,8 @@ def check(work, headers, negative, kernels, *, facts=None):
         check_kernels(work, ['Rattle-typed_link-specs.StorageLink.stored_bindings',
                              'Rattle-typed_link-specs.StorageLink.from_crate',
                              'Rattle-typed_link-specs.FromStored.initial',
+                             'Rattle-typed_link-specs.Packing.sound',
+                             'Rattle-typed_link-specs.Packing.aliased',
                              *('Rattle-typed_link-specs.Raw.' + name for name in names)])
     if negative:
         changed, poll, finish = substitute_poll(facts)

@@ -1,0 +1,107 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Resolve each layout from the typed coroutine. Only states which coexist
+-- need distinct slots. An absent field can never stand for tag zero.
+from Prim.Native.Nat use ℕ, ◌+◌
+from Rattle.body.specs.Erasure use LangItems
+from Rattle.body.specs.Syntax use Coroutine, Body, statements
+use Rattle.body.specs.Coroutines as C
+from Rattle.FramePlan use Slot, slot, distinct, fresh, packed, bound, pack
+from RattleLanguage.Options use bind, is_some
+from native.Bool use eqb, ltb
+from native.List use length
+from std.Bool use Bool, false, true, not, false≢true, ◌&&◌
+from std.List use List, [], ◌∷◌
+from std.Option use Option, some, none
+from std.Path use refl, ◌≡◌
+
+both : (a b : Bool) → a && b ≡ true → a ≡ true × b ≡ true
+both true b h = (refl, h)
+both false b h = absurd (false≢true h)
+
+invert : (b : Bool) → not b ≡ true → b ≡ false
+invert false h = refl
+invert true h = absurd (false≢true h)
+
+abbrev pub vacant : ℕ → ℕ → List Slot → Bool
+vacant _ _ [] = true
+vacant x f (slot y g _ ∷ rest) = not (eqb x y) && (not (eqb f g) && vacant x f rest)
+
+free : (x f : ℕ) (xs : List Slot) → vacant x f xs ≡ true → fresh x f xs
+free _ _ [] h = tt
+free x f (slot y g b ∷ rest) h =
+    let p = both _ _ h in
+    let q = both _ _ p.1 in
+    (invert _ p.0, (invert _ q.0, free x f rest q.1))
+
+abbrev pub unique : List Slot → Bool
+unique [] = true
+unique (slot x f _ ∷ rest) = vacant x f rest && unique rest
+
+separate : (xs : List Slot) → unique xs ≡ true → distinct xs
+separate [] h = tt
+separate (slot x f b ∷ xs) h =
+    let p = both _ _ h in (free x f xs p.0, separate xs p.1)
+
+pub aliased : unique (slot 2 1 true ∷ slot 3 1 false ∷ []) ≡ false
+aliased = refl
+
+mod _ (lang : LangItems) (c : Coroutine) where
+  abbrev field : ℕ → ℕ
+  field i = C.field_of c.function.parameter_count (C.slots lang c) i + 1
+
+  abbrev at : ℕ → Option ℕ
+  at x = C.position x (C.slots lang c)
+
+  abbrev index : Option ℕ → ℕ
+  index none = 0
+  index (some i) = field i
+
+  abbrev pub layout : List ℕ → List Slot
+  layout [] = []
+  layout (x ∷ rest) = slot x (index (at x)) (not (ltb x (length c.function.variables))) ∷ layout rest
+
+  abbrev present : List ℕ → Bool
+  present [] = true
+  present (x ∷ rest) = is_some (at x) && present rest
+
+  abbrev fields : List ℕ → Type 0
+  fields [] = Unit
+  fields (x ∷ rest) =
+      C.field_for lang c x ≡ some (C.frame_field lang c (index (at x))) × fields rest
+
+  registered : (xs : List ℕ) → present xs ≡ true → fields xs
+  registered [] h = tt
+  registered (x ∷ rest) h =
+      let p = both _ _ h in (found (at x) p.0, registered rest p.1)
+    where
+      found : (s : Option ℕ) → is_some s ≡ true →
+          bind s (λ i. some (C.frame_field lang c (field i))) ≡ some (C.frame_field lang c (index s))
+      found none h = absurd (false≢true h)
+      found (some i) h = refl
+
+  abbrev pub states : List (List ℕ × Body)
+  states = (C.parameters lang c, c.on_cancel) ∷ C.awaits (statements c.function.body)
+
+  abbrev pub check : List (List ℕ × Body) → Bool
+  check [] = true
+  check ((kept, _) ∷ rest) =
+      let xs = C.with_flags lang c kept in
+      present xs && (unique (layout xs) && check rest)
+
+  abbrev pub faithful : List (List ℕ × Body) → Type 1
+  faithful [] = Unit
+  faithful ((kept, _) ∷ rest) =
+      let xs = C.with_flags lang c kept in
+      let slots = layout xs in
+      (fields xs × distinct slots) ×
+        (((Value : ℕ → Type 0) (env : (x : ℕ) → Value x)
+            → bound Value env slots (pack Value env slots)) × faithful rest)
+
+  pub sound : (ss : List (List ℕ × Body)) → check ss ≡ true → faithful ss
+  sound [] h = tt
+  sound ((kept, b) ∷ rest) h =
+      let xs = C.with_flags lang c kept in
+      let p = both _ _ h in
+      let q = both _ _ p.1 in
+      let ok = separate (layout xs) q.0 in
+      ((registered xs p.0, ok), ((λ v env. packed v env (layout xs) ok), sound rest q.1))

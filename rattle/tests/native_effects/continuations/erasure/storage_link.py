@@ -30,12 +30,14 @@ def prepare(work):
         modules[name] = (lower/'specs'/f'{name}.antt').read_text()
     for name in ('FrameTypes', 'FrameIndex', 'Published', 'Locate', 'Cleanup', 'Entry', 'Dispatch', 'Labels'):
         modules[name] = (work/'src'/f'{name}.antt').read_text()
+    modules['FramePlan'] = (HERE.parents[1]/'semantics/src/FramePlan.antt').read_text()
+    modules['Packing'] = (HERE/'Packing.antt').read_text()
     modules['StorageLink'] = (HERE/'StorageLink.antt').read_text()
     modules['FromStored'] = (HERE/'FromStored.antt').read_text()
     for name, source in modules.items():
         source = source.replace('Rattle.FrameMethods', 'Rattle.lower.specs.Lowers')
         source = source.replace('Rattle.lower.', 'Rattle.typed_link.')
-        for local in ('FrameTypes', 'FrameIndex', 'Published', 'Locate', 'Cleanup', 'Entry', 'Dispatch', 'Labels'):
+        for local in ('FramePlan', 'Packing', 'FrameTypes', 'FrameIndex', 'Published', 'Locate', 'Cleanup', 'Entry', 'Dispatch', 'Labels'):
             source = source.replace(f'Rattle.{local}', f'Rattle.typed_link.specs.{local}')
         (work/f'{name}.antt').write_text(source)
     (work/'Lib.antt').write_text(''.join(f'pub mod {name}\n' for name in modules))
@@ -103,7 +105,9 @@ def check(work, headers, kernels, negative):
     if kernels:
         check_kernels(work, ['Rattle-typed_link-specs.StorageLink.stored_bindings',
                              'Rattle-typed_link-specs.StorageLink.from_crate',
-                             'Rattle-typed_link-specs.FromStored.initial'])
+                             'Rattle-typed_link-specs.FromStored.initial',
+                             'Rattle-typed_link-specs.Packing.sound',
+                             'Rattle-typed_link-specs.Packing.aliased'])
 
     if negative:
         spec = work/'StorageLink.antt'
