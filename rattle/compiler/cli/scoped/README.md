@@ -46,9 +46,11 @@ of the same value still identify different installations.
 and checks that it precedes the use in traversal order. Rattle checks
 initialization and ownership along actual paths.
 
-A closure field or a parameter moved by coroutine conversion can lose
-its source name. Those cases get the
-lexical check before coroutine conversion and a separate linked trace.
+For a borrowed callback adapter, `captured_receiver_N` checks the named
+closure constructor in the parent and follows the corresponding field
+through the adapter to its target argument. This applies to direct
+`Fn` and `FnMut` adapters. A callback that consumes its environment or
+moves into a coroutine still has separate lexical and linked checks.
 The frontend still identifies sites, spells their keys and collects frames.
 
 The [body check](bodycheck.py) walks the original free functions and their
@@ -131,6 +133,21 @@ borrow remains valid across the await. Direct and suspended requirements
 have separate sections in the exported summary. Use one backend for all
 sources in an invocation. The driver reserves `resumable` for the channel
 library and rejects conflicting crate names.
+
+The [mixed example with local scopes](../../../tests/native_effects/scoped/mixed_ordinary.rt)
+also calls a direct helper before and after the suspended block. The driver
+relocates those argument tokens across the suspension edits. It records
+both offsets when a binding moves. `direct_binding_byte` gives the offset
+before suspension and `binding_byte` gives its final position. The driver
+checks five ordinary uses against linked operands in this example. Three
+uses captured inside suspended code require separate checks.
+
+In `routes.json`, `suspension: true` marks a port use. Its source offset
+refers to the input of the suspension pass. The driver checks the channel
+split, borrowed port, handler clause and forwarding destination. For a
+relay the lookup starts outside the forwarding scope. AnTT checks each
+projected lookup. This does not track every port through the fields of
+a suspended task.
 
 `--native` asks for a linked executable and rejects conditional verdicts.
 `--policy` additionally checks request costs. It always requires a native

@@ -54,14 +54,23 @@ does not establish that two memory locations have the same contents.
 
 Python still identifies the source sites, argument names, call matching
 and projections. Equal candidate calls can be matched in a different
-order. The linking equation excludes closure captures and mixed coroutine
-lowering. The extractor assumes ordinary variable numbering for unexpanded
-bodies. Only variables held in locals qualify. Those paths retain separate lexical and
-linked checks.
+order. The extractor assumes ordinary variable numbering for unexpanded
+bodies. Only variables held in locals qualify. In mixed code the driver
+relocates unchanged ordinary arguments through the recorded text edits.
+For direct borrowed adapters the [capture check](../../rattle/compiler/cli/requests/Captures.antt.in)
+resolves the named closure type at its constructor and in the adapter,
+then compares the field read at the target call with the captured
+receiver. This does not establish which calls a higher-order client makes.
+
+Consuming adapters and uses inside suspended code still have separate
+lexical and linked checks. The [port audit](../../rattle/compiler/cli/scoped/ports.py)
+reconstructs each request, forwarding port and handler connection before
+coroutine conversion. A correspondence proof for all resulting captures
+and control flow remains open.
 
 ## Changes to trusted components
 
-The audit through `790316c4d` compares against `49d9e3b59`. The kernels,
+The audit through `cc0b5e709` compares against `49d9e3b59`. The kernels,
 program logic, standard library and core compiler sources are unchanged.
 The native request tooling has the following changes.
 
