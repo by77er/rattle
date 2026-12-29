@@ -28,7 +28,7 @@ abbrev checked_program {κ μ} : {p : Program} {entry : ℕ} {claim : Inputs →
     → IsCorrectForAllInputs linux_loader p entry claim → Program
 checked_program {p = p} _ = p
 
-abbrev linked : Program
+abbrev pub linked : Program
 linked = checked_program (compiled_program {0}).correct
 
 pub linked_poll : (elim (lower_coroutine S.lang_778220812208187969 S.typed_778220812208187969) [
@@ -48,7 +48,7 @@ pub parent_body : (elim (lower_coroutine S.lang_778220812208187969 S.typed_77822
 unfolding TreeBudget.base.specs.Item.child_id
 parent_body = (refl, refl)
 
-abbrev resolved : Option Callee
+abbrev pub resolved : Option Callee
 resolved =
   let lang = S.lang_778220812208187969 in
   let c = S.typed_778220812208187969 in
@@ -76,7 +76,7 @@ replace = (refl, refl, refl, refl, refl, refl, refl)
 pub set : O.setter (linked.functions 5136462543255861942)
 set = (refl, refl, refl, refl, refl)
 
-abbrev contexts : Option (Context × Context)
+abbrev pub contexts : Option (Context × Context)
 contexts = do
   mark ← linked.functions 521110214662392824
   outer ← context_of linked.declarations mark []
@@ -95,7 +95,7 @@ pub types : (elim contexts [
         callee_too_deep pair.1 (λ _. none) name ≡ false ])
 types = (refl, refl, refl)
 
-abbrev cleanup : Option Callee
+abbrev pub cleanup : Option Callee
 cleanup = do
   pair ← contexts
   read_callee pair.1 (λ _. none) name
@@ -131,7 +131,7 @@ child_context = do
   drop ← linked.functions target.id
   context_of linked.declarations drop target.generic_args
 
-abbrev mark_from_child : Option Callee
+abbrev pub mark_from_child : Option Callee
 mark_from_child =
   let lang = S.lang_9299471302419613807 in
   let c = S.typed_9299471302419613807 in

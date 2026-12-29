@@ -1,0 +1,19 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Each incorrect replay still predicts a unit return from the mark.
+pub wrong_receiver : checked linked mark [ ptr cell ] (scalar M.unit) unit mark_ops
+wrong_receiver = ((refl, refl, refl), (refl, refl, refl))
+
+pub wrong_old : checked linked replace [ ptr cell, number 143 ] u (number 143) replace_ops
+wrong_old = ((refl, refl, refl), (refl, refl, refl))
+
+pub wrong_drop : checked linked setter [ ptr cell, number 143 ] (scalar M.unit) unit
+    [ external (allocate_stack 4 4) scratch,
+      nested (call replace [ ptr cell, number 143 ] u) (number 14) (log replace_ops),
+      external (store scratch 4 4 (bytes 14)) tt,
+      nested (call discard [ ptr cell ] (scalar M.unit)) unit (log []),
+      external (free_stack scratch 4) tt ]
+wrong_drop = ((refl, refl, refl), (refl, refl, refl))
+
+pub stale_log : read_number little_endian 4 (read_at new_log 8192 4) ≡ some 14
+stale_log = refl

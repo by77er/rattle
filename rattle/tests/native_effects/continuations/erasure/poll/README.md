@@ -300,6 +300,39 @@ even though each destructor updates that same log.
   the old value is a u32. Its drop resolves within the depth limit
   to the unit-return body executed by `Setter.trivial`.
 
+## Following the calls in one machine execution
+
+On the second suspension with the optional mark present, the first
+two marks append 1 and 4. The optional mark should then turn 14 into
+143. `MarkRun.verified` checks this third step on the linked program.
+
+The starting world has a mark at address 4096 with digit 3 at offset
+eight, a log at 8192 containing 14 and an empty access history. Both
+parent and child lookup resolve to the checked destructor. The proof
+starts at entry to that destructor with the specified receiver.
+It leaves the caller stack unchanged on return.
+
+| Linked body | What the machine does |
+| --- | --- |
+| `Mark::drop` | Loads the shared log pointer twice. |
+| `Cell::get` | Loads 14 from the cell. |
+| `saturating_mul` | Returns 140. |
+| `Mark::drop` | Loads digit 3 from the receiver. |
+| `saturating_add` | Returns 143. |
+| `Cell::set` | Allocates four bytes at 12288. |
+| `Cell::replace` | Reads 14, writes 143, returns 14. |
+| `Cell::set` | Stores 14 in the temporary. |
+| u32 drop | Returns unit. |
+| `Cell::set` | Frees the temporary and returns unit. |
+
+`CallTree.expand` fills all six helper calls with executions of
+their linked bodies. `World.replay` checks the nine memory operations
+against `perform_plain`, including the access history.
+`Execution.schedule` combines the two into machine steps. A final
+read of the cell decodes to 143, the temporary is dead and the
+external trace is empty. The theorem does not start from `main` or
+show that the caller constructs these particular blocks.
+
 ## Proof boundary
 
 The structural proof starts at a well-formed typed coroutine and
@@ -337,10 +370,11 @@ The machine replay ends at cleanup entry. The chain theorem continues
 in the MIR denotation with retained roots, directly addressable drops,
 inert notes and refreshes of retained frame variables. It assumes
 valid addresses, resolved callees within the depth limit, and normal
-unit replies. The mark and helper proofs are separate executions.
-The setter exposes allocation and free as requests. A fresh pointer,
-a valid scratch write, preservation of the log across cleanup and
-the connection between the individual call trees remain premises.
+unit replies. The generic setter and helper proofs require a fresh
+pointer, a valid scratch write and preservation of the log across
+cleanup. The linked machine proof discharges these premises for one
+concrete mark invocation. Connecting its starting world to each
+reachable frame and cancellation path remains open.
 The child replay requires the publication, address and argument
 premises above. It does not derive them by running `release` to Pending.
 The guard-slot result leaves duplicate unguarded calls, general
@@ -394,7 +428,10 @@ python3 -B tests/native_effects/continuations/erasure/poll/check_mark.py
 
 This uses the same native compiler, core caches and Linux logic as
 `ownership/linked.py`. Pass an existing `partial.rt` application
-theorem as a positional argument to reuse it. The verdict also runs
-all eight cases in the executable. The poll evidence covers the
-standalone proofs. Replaying the native verdict in both kernels
-requires a separate `check_mark.py --kernels` run.
+theorem as a positional argument to reuse it. The command checks
+the linked lookup and machine proofs, runs all eight cases in the
+executable, then rejects four altered claims about the receiver,
+replacement reply, old-value drop pointer and final log.
+The poll evidence covers the standalone proofs. Replaying the
+native verdict in both kernels requires a separate
+`check_mark.py --kernels` run.

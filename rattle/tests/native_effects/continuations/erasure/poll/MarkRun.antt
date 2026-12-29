@@ -1,0 +1,208 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- A complete linked run of the optional mark on second suspension.
+-- After digits 1 and 4, dropping digit 3 appends to the same log.
+from Prim.Native.Nat use ℕ
+from TreeBudget.Coverage use linked, contexts, cleanup, resolved, mark_from_child
+from TreeBudget.CallTree use Cue, external, nested, checked, expand, log
+from TreeBudget.Steps use Runs, done as stop
+from TreeBudget.Execution use schedule
+from RattleMachine.Machine use Steps, running
+from RattleMachine.Thread use Caller, at_node
+from RattleTrees.Tree use root, ret
+from TreeBudget.Callback use callee
+from TreeBudget.Install use padding
+from RattleDenotation.Operations use call
+from RattleDenotation.Expressions use read_callee
+from RattleDenotation.Program use enter
+from RattleLanguage.MemoryOp use load, store, allocate_stack, free_stack
+from RattleLanguage.Types use Concrete, scalar
+from RattleLanguage.Value use Value, Pointer, ptr, int, unit, Callee, no_provenance
+from RattleLanguage.Bytes use Bytes, number_bytes, overwrite, range, from_offset, read_number
+from RattleMemory.Memory use Block, load_bytes
+from RattleMemory.Result use done
+from RattleMachine.World use World
+from std.Bool use true, false
+from native.List use length, get_elem?
+use TreeBudget.World as W
+from RattleLanguage.Target use little_endian
+from RattleMemory.Memory use pointer_into
+from RattleIntegers.Integer use pos
+use RattleLanguage.Syntax as M
+from std.List use List, [], ◌∷◌
+from std.Option use some, none
+from std.Path use refl, ◌≡◌
+
+abbrev u : Concrete
+u = scalar (M.int M.u32)
+
+abbrev number : ℕ → Value
+number n = int M.u32 (pos n)
+
+abbrev bytes : ℕ → Bytes
+bytes n = number_bytes little_endian 4 n no_provenance
+
+abbrev receiver : Pointer
+receiver = pointer_into 0 4096
+
+abbrev digit : Pointer
+digit = pointer_into 0 4104
+
+abbrev cell : Pointer
+cell = pointer_into 1 8192
+
+abbrev scratch : Pointer
+scratch = pointer_into 2 12288
+
+abbrev mark_block : Block
+mark_block = record (W.block 4096 16) {
+    contents = overwrite (range 4104 4) (bytes 3)
+        (overwrite (range 4096 8) (number_bytes little_endian 8 cell.address cell.provenance) padding) }
+
+abbrev old_log : Block
+old_log = record (W.block 8192 4) { contents = overwrite (range 8192 4) (bytes 14) padding }
+
+abbrev new_log : Block
+new_log = record old_log { contents = overwrite (range 8192 4) (bytes 143) old_log.contents }
+
+abbrev read_at : Block → ℕ → ℕ → Bytes
+read_at b p size = overwrite (range 0 size) (from_offset p b.contents) padding
+
+abbrev pointer : Bytes
+pointer = read_at mark_block 4096 8
+
+abbrev getter : Callee
+getter = record { id = 3307330067152784311; generic_args = [ u ] }
+
+abbrev replace : Callee
+replace = record { id = 3940835048488218954; generic_args = [ u ] }
+
+abbrev mul : Callee
+mul = callee 7452615276899768601
+
+abbrev add : Callee
+add = callee 10859791371785502130
+
+abbrev setter : Callee
+setter = elim contexts [
+    none ↦ callee 0
+  | some pair ↦ elim (read_callee pair.0 (λ _. none)
+      (M.function 5136462543255861942 [ M.known 1, M.known 2 ])) [
+        none ↦ callee 0 | some target ↦ target ] ]
+
+abbrev discard : Callee
+discard = elim cleanup [ none ↦ callee 0 | some target ↦ target ]
+
+abbrev get_ops : List Cue
+get_ops = [ external (load cell 4 4) (read_at old_log 8192 4) ]
+
+abbrev replace_ops : List Cue
+replace_ops = [ external (load cell 4 4) (read_at old_log 8192 4), external (store cell 4 4 (bytes 143)) tt ]
+
+abbrev set_ops : List Cue
+set_ops = [ external (allocate_stack 4 4) scratch,
+    nested (call replace [ ptr cell, number 143 ] u) (number 14) (log replace_ops),
+    external (store scratch 4 4 (bytes 14)) tt,
+    nested (call discard [ ptr scratch ] (scalar M.unit)) unit (log []),
+    external (free_stack scratch 4) tt ]
+
+abbrev mark_ops : List Cue
+mark_ops = [ external (load receiver 8 8) pointer, external (load receiver 8 8) pointer,
+    nested (call getter [ ptr cell ] u) (number 14) (log get_ops),
+    nested (call mul [ number 14, number 10 ] u) (number 140) (log []),
+    external (load digit 4 4) (read_at mark_block 4104 4),
+    nested (call add [ number 140, number 3 ] u) (number 143) (log []),
+    nested (call setter [ ptr cell, number 143 ] (scalar M.unit)) unit (log set_ops) ]
+
+abbrev mark : Callee
+mark = callee 521110214662392824
+
+pub read : checked linked getter [ ptr cell ] u (number 14) get_ops
+read = ((refl, refl, refl), (refl, refl, refl))
+
+pub times : checked linked mul [ number 14, number 10 ] u (number 140) []
+times = ((refl, refl, refl), (refl, refl, refl))
+
+pub plus : checked linked add [ number 140, number 3 ] u (number 143) []
+plus = ((refl, refl, refl), (refl, refl, refl))
+
+pub swap : checked linked replace [ ptr cell, number 143 ] u (number 14) replace_ops
+swap = ((refl, refl, refl), (refl, refl, refl))
+
+pub dispose : checked linked discard [ ptr scratch ] (scalar M.unit) unit []
+dispose = ((refl, refl, refl), (refl, refl, refl))
+
+pub write : checked linked setter [ ptr cell, number 143 ] (scalar M.unit) unit set_ops
+write = ((refl, refl, refl), (refl, refl, refl))
+
+pub drop : checked linked mark [ ptr receiver ] (scalar M.unit) unit mark_ops
+drop = ((refl, refl, refl), (refl, refl, refl))
+
+pub complete : Runs linked (enter linked (call mark [ ptr receiver ] (scalar M.unit))) unit (log mark_ops)
+complete =
+    let observed = expand linked getter [ ptr cell ] u (number 14) get_ops read tt in
+    let product = expand linked mul [ number 14, number 10 ] u (number 140) [] times tt in
+    let sum = expand linked add [ number 140, number 3 ] u (number 143) [] plus tt in
+    let old = expand linked replace [ ptr cell, number 143 ] u (number 14) replace_ops swap tt in
+    let ended = expand linked discard [ ptr scratch ] (scalar M.unit) unit [] dispose tt in
+    let stored = expand linked setter [ ptr cell, number 143 ] (scalar M.unit) unit set_ops write
+                    (old, (ended, tt)) in
+    expand linked mark [ ptr receiver ] (scalar M.unit) unit mark_ops drop
+      (observed, (product, (sum, (stored, tt))))
+
+
+-- Replay every memory request. The two existing blocks model a
+-- readable receiver and its shared log at entry to the destructor.
+abbrev initial : World
+initial = record W.initial { memory = [ mark_block, old_log ] }
+
+abbrev a : World
+a = W.changed initial initial.memory 0 4096 8 false
+abbrev b : World
+b = W.changed a a.memory 0 4096 8 false
+abbrev c : World
+c = W.changed b b.memory 1 8192 4 false
+abbrev d : World
+d = W.changed c c.memory 0 4104 4 false
+abbrev e : World
+e = W.changed d [ mark_block, old_log, W.block 12288 4 ] 2 12288 4 true
+abbrev f : World
+f = W.changed e e.memory 1 8192 4 false
+abbrev g : World
+g = W.changed f [ mark_block, new_log, W.block 12288 4 ] 1 8192 4 true
+abbrev prior : Block
+prior = record (W.block 12288 4) { contents = overwrite (range 12288 4) (bytes 14) padding }
+abbrev h : World
+h = W.changed g [ mark_block, new_log, prior ] 2 12288 4 true
+abbrev final : World
+final = W.changed h [ mark_block, new_log, W.dead prior ] 2 12288 4 true
+
+pub physical : W.replay linked.declarations.target (W.accesses (log mark_ops [])) initial final
+physical =
+    (tt, a, refl, (tt, b, refl, (tt, c, refl, (tt, d, refl,
+    (12288, e, refl, (tt, f, refl, (tt, g, refl, (tt, h, refl, (tt, final, refl, refl)))))))))
+
+pub visible : load_bytes final.memory cell 4 4 ≡ done (read_at new_log 8192 4)
+     × read_number little_endian 4 (read_at new_log 8192 4) ≡ some 143
+     × length final.history.accesses ≡ 9 × final.trace ≡ []
+visible = (refl, refl, refl, refl)
+
+
+-- The destructor can be entered with a caller waiting for its unit
+-- result. Its own calls have all returned to that same caller stack.
+pub machine : (stack : List Caller) → Steps linked
+    (running [ at_node (root (enter linked (call mark [ ptr receiver ] (scalar M.unit)))) stack ] initial)
+    (running [ at_node (ret unit) stack ] final)
+machine stack =
+    let last = at_node (ret unit) stack in
+    schedule linked (complete stack last [] (stop last)) initial final refl physical
+
+pub verified : (stack : List Caller)
+    → resolved ≡ some mark × mark_from_child ≡ some mark ×
+      Steps linked
+        (running [ at_node (root (enter linked (call mark [ ptr receiver ] (scalar M.unit)))) stack ] initial)
+        (running [ at_node (ret unit) stack ] final) ×
+      load_bytes final.memory cell 4 4 ≡ done (read_at new_log 8192 4) ×
+      read_number little_endian 4 (read_at new_log 8192 4) ≡ some 143 ×
+      get_elem? final.memory 2 ≡ some (W.dead prior) ×
+      length final.history.accesses ≡ 9 × final.trace ≡ []
+verified stack = (refl, refl, machine stack, visible.0, visible.1, refl, visible.2, visible.3)
