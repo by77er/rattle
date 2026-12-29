@@ -11,7 +11,8 @@ import tempfile
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[3]
 GOALS = ['Recovery.Loans.' + name for name in
-         ('alive', 'retain', 'resume', 'cancel', 'checked', 'unpolled', 'parked')]
+         ('alive', 'retain', 'resume', 'cancel', 'checked', 'unpolled', 'parked',
+          'consumed', 'unavailable', 'no_second_drop', 'no_reborrow', 'after_drop', 'after_finish')]
 
 
 def check(work, kernels):
@@ -46,6 +47,8 @@ def check(work, kernels):
         ('is_alive P canceled region', 'is_alive P canceled []', 'alive'),
         ('found no_binding canceled.variables x\n  cancel', 'found no_binding canceled.variables 0\n  cancel', 'cancel'),
         ('d.parameters d.on_cancel)', 'd.parameters d.steps)', 'unpolled'),
+        ('(drop_pinned x type next) spent', '(drop_pinned x type next) s', 'no_second_drop'),
+        ('(borrow_pinned dst k key x) spent', '(borrow_pinned dst k key x) s', 'no_reborrow'),
         ('measured false it.on_cancel', 'measured true it.on_cancel', 'parked'),
     ]:
         if original.count(before) != 1:

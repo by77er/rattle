@@ -4,7 +4,12 @@
 mod Loans {𝓁} where
 from Prim.Native.Nat use ℕ
 from RattleChecker.Async.Rules {𝓁} use saved_state, resumed_state, saved_locals, with_argument, with_whole, may_set_aside, await_rule
-from RattleChecker.Tests use Passes, refusal
+from RattleChecker.Rules.StepRules {𝓁} use pin_rule, unpin_rule, is_all_there, dropped_kind
+from RattleChecker.Places {𝓁} use with_each_case, binding_of, is_free
+from RattleChecker.Steps {𝓁} use DropCall, Case, finish_pinned, drop_pinned, borrow_pinned
+from native.Bool use eqb-eq-true_iff
+from std.Bool use true≢false
+from RattleChecker.Tests use Passes, refusal, for_every
 from RattleChecker.Proofs.Tests {𝓁} use Listed, not_refused, for_listed
 from RattleChecker.Async.Function {𝓁} use check_cancel, check_drop, drop_tables, check_start, check_task
 from RattleChecker.Async.States {𝓁} use suspensions, Suspension
@@ -14,12 +19,12 @@ from RattleChecker.Places {𝓁} use no_binding, is_alive
 from RattleChecker.Proofs.Keyed {𝓁} use changed_list, picking, told_apart, found, found_in, found_with, found_after, found_elsewhere
 from RattleChecker.Rules.Keyed use Keyed, list_for, those_with, with_entry, without
 from RattleChecker.Steps {𝓁} use Await, Binding, State, Label, Variable, binding, a_case
-from RattleChecker.Tables {𝓁} use Tables, Region, Starring, if_debts, kind
+from RattleChecker.Tables {𝓁} use Tables, Region, Starring, if_debts, kind, Kind
 from RattleTyping.Loans {𝓁} use has_key, moved_out
 from native.Bool use eqb
 from std.Bool use true, false
 from std.Option use Option, some, none
-from std.Path use refl, ◌≡◌, ap, ◌∙◌, sym
+from std.Path use refl, ◌≡◌, ap, ◌∙◌, sym, subst
 
 abbrev separate : Option Starring → ℕ → Type 0
 separate none x = Unit
@@ -108,3 +113,51 @@ mod _ (d : AsyncDerivation) (measured : Label → List Variable) where
       let all = (not_refused 0 (check_drop d measured) h).1 in
       (for_listed (check_cancel (drop_tables d) measured)
         (suspensions (poll_outcome d measured).exits) it all list).1
+
+-- A real branch supplies a case. An impossible branch can have none.
+-- Both finishing and dropping use the same consuming transition.
+mod _ (P : Tables) (s : State) (x : ℕ) (it : DropCall) where
+  abbrev spent : State
+  spent = (unpin_rule P x it s).after
+
+  abbrev prior : List Case
+  prior = (binding_of s.variables x).cases
+
+  pub consumed : (binding_of spent.variables x) ≡
+      with_each_case (λ _. moved_out) (binding (dropped_kind P it) true prior)
+  consumed =
+      let new = with_each_case (λ _. moved_out) (binding (dropped_kind P it) true prior) in
+      let updated = found_after no_binding 1 (x, new) s.variables x in
+      let original = found no_binding (without x s.variables) x in
+      let same = (eqb-eq-true_iff x x).1 refl in
+      ap (λ t. t.1) (sym updated ∙ ap (λ q. picking no_binding q new original) same)
+
+  pub unavailable : (one : Case) (more : List Case) → prior ≡ one ∷ more
+      → Passes (is_all_there P x spent) → ⊥
+  unavailable one more branch again =
+      let empty : (binding_of spent.variables x) ≡
+            with_each_case (λ _. moved_out) (binding (dropped_kind P it) true (one ∷ more)) =
+              consumed ∙ ap (λ rows. with_each_case (λ _. moved_out) (binding (dropped_kind P it) true rows)) branch in
+      let checks = again.1.1 in
+      let impossible : Passes (is_free moved_out) =
+          (subst (λ (b : Binding). Passes (for_every (λ (c : Case). is_free c.loans) b.cases)) empty checks).0 in
+      true≢false impossible
+
+  pub no_second_drop : (one : Case) (more : List Case) → prior ≡ one ∷ more
+      → (type : ℕ) (next : DropCall)
+      → Passes (pin_rule P (drop_pinned x type next) spent).test → ⊥
+  no_second_drop one more branch type next again =
+      unavailable one more branch again.1.0.0
+
+  pub no_reborrow : (one : Case) (more : List Case) → prior ≡ one ∷ more
+      → (dst : ℕ) (k : Kind) (key : ℕ)
+      → Passes (pin_rule P (borrow_pinned dst k key x) spent).test → ⊥
+  no_reborrow one more branch dst k key again =
+      unavailable one more branch again.0.0.0
+
+  pub after_drop : (type : ℕ) → (pin_rule P (drop_pinned x type it) s).after ≡ spent
+  after_drop type = refl
+
+mod _ (P : Tables) (s : State) (it : DropCall) where
+  pub after_finish : (pin_rule P (finish_pinned it) s).after ≡ (unpin_rule P it.address it s).after
+  after_finish = refl

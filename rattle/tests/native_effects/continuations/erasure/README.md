@@ -139,3 +139,9 @@ flag value. The inventory check accepts notes and drops in parked arms.
 It rejects unsupported statements and missing or surplus flag snapshots.
 It assumes each invoked destructor fulfills its contract. The order check
 does not infer the set of owned places or prove that a destructor returns.
+
+The checker also uses the same consuming transition for finishing a pinned
+value and dropping it. `Loans.consumed` recovers the newly stored binding
+from the checker's keyed tree. It has a move mark in every branch. On a
+reachable branch the same local cannot immediately be dropped again or
+borrowed as pinned. A later initialization creates a new obligation.
