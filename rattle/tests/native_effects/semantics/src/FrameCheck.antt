@@ -1,0 +1,192 @@
+-- SPDX-License-Identifier: Apache-2.0
+from Prim.Native.Nat use ℕ
+from native.Bool use eqb, eqb-eq-true_iff
+from std.Bool use Bool, true, false, false≢true, cond
+from std.List use List, [], ◌∷◌
+from std.Path use ◌≡◌, refl, subst, ap, ap₂
+from effects.FramePlan use Slot, slot, Site, site, Block, entry, suspended, returned, canceled, consumed
+from effects.FramePlan use Certificate, checked, Matches, pair, end, fresh, distinct, unused, emit, initial, bound, pack, ready
+
+-- Success carries the actual evidence needed by the layout theorem.
+pub data Test {ℓ} (P : Type ℓ) : Type ℓ where
+  pass : P → Test P
+  fail : Test P
+
+abbrev pub bind {ℓ κ} : {P : Type ℓ} {Q : Type κ} → Test P → (P → Test Q) → Test Q
+bind fail k = fail
+bind (pass x) k = k x
+
+abbrev pub ok {ℓ} : {P : Type ℓ} → Test P → Bool
+ok fail = false
+ok (pass _) = true
+
+abbrev extract {ℓ} : {P : Type ℓ} → (t : Test P) → ok t ≡ true → P
+extract fail h = absurd (false≢true h)
+extract (pass p) h = p
+
+abbrev want : (b : Bool) → Test (b ≡ true)
+want false = fail
+want true = pass refl
+
+abbrev deny : (b : Bool) → Test (b ≡ false)
+deny false = pass refl
+deny true = fail
+
+abbrev nat : (x y : ℕ) → Test (x ≡ y)
+nat x y = bind (want (eqb x y)) λ h. pass ((eqb-eq-true_iff x y).0 h)
+
+abbrev flag : (x y : Bool) → Test (x ≡ y)
+flag false false = pass refl
+flag true true = pass refl
+flag _ _ = fail
+
+abbrev eqList : {A : Type 0} → ((x y : A) → Test (x ≡ y)) → (xs ys : List A) → Test (xs ≡ ys)
+eqList cmp [] [] = pass refl
+eqList cmp (x ∷ xs) (y ∷ ys) =
+    bind (cmp x y) λ h. bind (eqList cmp xs ys) λ t. pass (ap₂ (λ a b. a ∷ b) h t)
+eqList cmp _ _ = fail
+
+abbrev eqSlot : (x y : Slot) → Test (x ≡ y)
+eqSlot (slot x f b) (slot y g c) =
+    bind (nat x y) λ p. bind (nat f g) λ q. bind (flag b c) λ r.
+    pass (λ i. slot (p i) (q i) (r i))
+
+-- The linked block list is independently supplied, including the three
+-- terminal states. A missing, duplicated or reordered row fails equality.
+abbrev eqBlock : (a b : Block ℕ) → Test (a ≡ b)
+eqBlock (entry c d args) (entry e f other) =
+    bind (nat c e) λ p. bind (nat d f) λ q. bind (eqList eqSlot args other) λ r.
+    pass (λ i. entry (p i) (q i) (r i))
+eqBlock (suspended id label op src dst field saved loans handlers cleanup)
+        (suspended id2 label2 op2 src2 dst2 field2 saved2 loans2 handlers2 cleanup2) =
+    bind (nat id id2) λ a. bind (nat label label2) λ b. bind (nat op op2) λ c.
+    bind (nat src src2) λ d. bind (nat dst dst2) λ e. bind (nat field field2) λ f.
+    bind (eqList eqSlot saved saved2) λ g. bind (eqList nat loans loans2) λ h.
+    bind (eqList nat handlers handlers2) λ j. bind (eqList nat cleanup cleanup2) λ k.
+    pass (λ i. suspended (a i) (b i) (c i) (d i) (e i) (f i) (g i) (h i) (j i) (k i))
+eqBlock returned returned = pass refl
+eqBlock canceled canceled = pass refl
+eqBlock consumed consumed = pass refl
+eqBlock _ _ = fail
+
+abbrev free : (x f : ℕ) (xs : List Slot) → Test (fresh x f xs)
+free x f [] = pass tt
+free x f (slot y g _ ∷ rest) =
+    bind (deny (eqb x y)) λ p. bind (deny (eqb f g)) λ q.
+    bind (free x f rest) λ h. pass (p, (q, h))
+
+abbrev unique : (id label : ℕ) (xs : List (Site ℕ)) → Test (unused id label xs)
+unique id label [] = pass tt
+unique id label (site j l _ _ _ _ _ _ _ _ ∷ rest) =
+    bind (deny (eqb id j)) λ p. bind (deny (eqb label l)) λ q.
+    bind (unique id label rest) λ h. pass (p, (q, h))
+
+-- Type tags index the same resolved type table on both sides. Absence
+-- never matches, even if both sides omitted the type.
+pub data Tag : Type 0 where
+  absent : Tag
+  known : ℕ → Tag
+
+mod _ (decode : ℕ → Type 0) where
+  abbrev pub ty : Tag → Type 0
+  -- Totalize unused local identifiers without requiring a value of ⊥.
+  -- Both same and slots reject absence before using the type.
+  ty absent = Unit
+  ty (known i) = decode i
+
+  abbrev same : (a b : Tag) → Test (ty a ≡ ty b)
+  same (known x) (known y) = bind (nat x y) λ p. pass (ap decode p)
+  same _ _ = fail
+
+  mod _ (payload reply local : ℕ → Tag) where
+    abbrev pub P : ℕ → Type 0
+    P i = ty (payload i)
+    abbrev pub R : ℕ → Type 0
+    R i = ty (reply i)
+    abbrev pub V : ℕ → Type 0
+    V i = ty (local i)
+
+    abbrev slots : (xs : List Slot) → Test (distinct xs)
+    slots [] = pass tt
+    slots (slot x f _ ∷ rest) =
+        bind (same (local x) (local x)) λ _.
+        bind (free x f rest) λ a. bind (slots rest) λ b. pass (a, b)
+
+    abbrev sites : (xs : List (Site ℕ)) → Test (Matches P R V xs (emit xs))
+    sites [] = pass end
+    sites (site id label i x y f saved loans handlers cleanup ∷ xs) =
+        bind (same (local x) (payload i)) λ a.
+        bind (same (local y) (reply i)) λ b.
+        bind (unique id label xs) λ c.
+        bind (slots saved) λ d.
+        bind (free y f saved) λ e.
+        bind (sites xs) λ tail.
+        pass (pair id label i x y f saved loans handlers cleanup a b c d e tail)
+
+    abbrev pub check : (crate body : ℕ) (args : List Slot) (xs : List (Site ℕ))
+        (linked : List (Block ℕ)) → Test (Certificate P R V crate body args xs linked)
+    check crate body args xs linked =
+        bind (slots args) λ a. bind (sites xs) λ b.
+        bind (eqList eqBlock (entry crate body args ∷ emit xs) linked) λ p.
+        pass (subst (Certificate P R V crate body args xs) p (checked a b))
+
+    pub sound : (crate body : ℕ) (args : List Slot) (xs : List (Site ℕ)) (linked : List (Block ℕ))
+        → ok (check crate body args xs linked) ≡ true
+        → (env : (x : ℕ) → V x)
+        → (entry crate body args ∷ emit xs) ≡ linked ×
+          (bound V env args (pack V env args) × ready P R V xs)
+    sound crate body args xs linked valid =
+        initial P R V crate body args xs (extract (check crate body args xs linked) valid)
+
+-- A numeric payload and a Boolean reply, with a different saved slot.
+abbrev types : ℕ → Type 0
+types i = cond (eqb i 1) Bool ℕ
+
+abbrev locals : ℕ → Tag
+locals i = cond (eqb i 2) (known 1) (known 0)
+
+abbrev args : List Slot
+args = slot 0 5 false ∷ slot 1 8 true ∷ []
+
+abbrev inventory : List (Site ℕ)
+inventory = site 6 9 17 0 2 4 args (1 ∷ []) (5 ∷ []) (8 ∷ []) ∷ []
+
+abbrev trial : (ℕ → Tag) → List (Block ℕ) → Bool
+trial env blocks = ok (check types (λ _. known 0) (λ _. known 1) env 7 12 args inventory blocks)
+
+abbrev rows : List (Block ℕ)
+rows = entry 7 12 args ∷ suspended 6 9 17 0 2 4 args (1 ∷ []) (5 ∷ []) (8 ∷ []) ∷
+       returned ∷ canceled ∷ consumed ∷ []
+
+pub accepted : trial locals rows ≡ true
+accepted = refl
+
+pub missing_site : trial locals (entry 7 12 args ∷ returned ∷ canceled ∷ consumed ∷ []) ≡ false
+missing_site = refl
+
+pub unknown_local : trial (λ i. cond (eqb i 1) absent (locals i)) rows ≡ false
+unknown_local = refl
+
+-- Even perfect agreement between both inventories cannot justify an
+-- ill-typed or aliased layout.
+abbrev self_check : List (Site ℕ) → Bool
+self_check xs = ok (check types (λ _. known 0) (λ _. known 1) locals
+    7 12 args xs (entry 7 12 args ∷ emit xs))
+
+pub aliased_home : self_check
+    (site 6 9 17 0 2 4 (slot 0 5 false ∷ slot 1 5 true ∷ []) [] [] [] ∷ []) ≡ false
+aliased_home = refl
+
+pub overwritten_reply : self_check (site 6 9 17 0 2 8 args [] [] [] ∷ []) ≡ false
+overwritten_reply = refl
+
+pub bad_reply : self_check (site 6 9 17 0 3 4 args [] [] [] ∷ []) ≡ false
+bad_reply = refl
+
+pub reused_label : self_check (site 7 9 17 0 2 4 args [] [] [] ∷ inventory) ≡ false
+reused_label = refl
+
+pub changed_instance : trial locals
+    (entry 7 12 args ∷ suspended 6 9 18 0 2 4 args (1 ∷ []) (5 ∷ []) (8 ∷ []) ∷
+     returned ∷ canceled ∷ consumed ∷ []) ≡ false
+changed_instance = refl

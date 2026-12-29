@@ -1,0 +1,155 @@
+-- SPDX-License-Identifier: Apache-2.0
+from Prim.Native.Nat use ℕ
+from native.Bool use eqb, eqb-eq-true_iff
+from std.Bool use Bool, true, false, cond
+from std.List use List, [], ◌∷◌
+from std.Path use ◌≡◌, refl, ap
+
+-- Local identifiers are scoped to a body. A distinct layout can reuse
+-- a physical field, but never for two simultaneously live locals.
+pub data Slot : Type 0 where
+  slot : (local field : ℕ) (drop_flag : Bool) → Slot
+
+abbrev pub fresh : ℕ → ℕ → List Slot → Type 0
+fresh x f [] = Unit
+fresh x f (slot y g _ ∷ rest) =
+    eqb x y ≡ false × (eqb f g ≡ false × fresh x f rest)
+
+abbrev pub distinct : List Slot → Type 0
+distinct [] = Unit
+distinct (slot x f _ ∷ rest) = fresh x f rest × distinct rest
+
+mod _ (Value : ℕ → Type 0) where
+  pub data Cell : Type 0 where
+    empty : Cell
+    stored : (x : ℕ) → Value x → Bool → Cell
+
+  abbrev pub Memory : Type 0
+  Memory = ℕ → Cell
+
+  abbrev pub write : ℕ → Cell → Memory → Memory
+  write f v mem g = cond (eqb f g) v (mem g)
+
+  mod _ (env : (x : ℕ) → Value x) where
+    abbrev pub pack : List Slot → Memory
+    pack [] = λ _. empty
+    pack (slot x f flag ∷ rest) = write f (stored x (env x) flag) (pack rest)
+
+    abbrev pub bound : List Slot → Memory → Type 0
+    bound [] mem = Unit
+    bound (slot x f flag ∷ rest) mem =
+        mem f ≡ stored x (env x) flag × bound rest mem
+
+    pub unchanged : (x f : ℕ) (v : Cell) (mem : Memory) (xs : List Slot)
+        → fresh x f xs → bound xs mem → bound xs (write f v mem)
+    unchanged x f v mem [] h ok = tt
+    unchanged x f v mem (slot y g flag ∷ xs) h ok =
+        (rw (h.1.0) ok.0, unchanged x f v mem xs h.1.1 ok.1)
+
+    pub packed : (xs : List Slot) → distinct xs → bound xs (pack xs)
+    packed [] h = tt
+    packed (slot x f flag ∷ xs) h =
+        (rw ((eqb-eq-true_iff f f).1 refl) refl,
+         unchanged x f (stored x (env x) flag) (pack xs) xs h.0 (packed xs h.1))
+
+    pub vacant : (x f : ℕ) (xs : List Slot) → fresh x f xs → pack xs f ≡ empty
+    vacant x f [] h = refl
+    vacant x f (slot y g flag ∷ xs) h =
+        let different : eqb g f ≡ false = grind_qf (h.1.0) in
+        rw (different) (vacant x f xs h.1.1)
+
+-- A site is local to the resolved crate and body. The request index
+-- identifies the instance, operation and payload. Labels are normalized
+-- resume blocks, not source offsets. Loans, handler entries and cleanup
+-- paths are ordered inventories of resolved identifiers.
+pub data Site (I : Type 0) : Type 0 where
+  site : (id label : ℕ) (request : I) (operand destination field : ℕ)
+      (saved : List Slot) (loans handlers cleanup : List ℕ) → Site I
+
+pub data Block (I : Type 0) : Type 0 where
+  entry : (crate body : ℕ) (args : List Slot) → Block I
+  suspended : (id label : ℕ) (request : I) (operand destination field : ℕ)
+      (saved : List Slot) (loans handlers cleanup : List ℕ) → Block I
+  returned : Block I
+  canceled : Block I
+  consumed : Block I
+
+mod _ {I : Type 0} where
+  abbrev pub unused : ℕ → ℕ → List (Site I) → Type 0
+  unused id label [] = Unit
+  unused id label (site j l _ _ _ _ _ _ _ _ ∷ xs) =
+      eqb id j ≡ false × (eqb label l ≡ false × unused id label xs)
+
+  abbrev pub emit : List (Site I) → List (Block I)
+  emit [] = returned ∷ canceled ∷ consumed ∷ []
+  emit (site id label i x y f saved loans handlers cleanup ∷ xs) =
+      suspended id label i x y f saved loans handlers cleanup ∷ emit xs
+
+  mod _ (Payload Reply : I → Type 0) (Value : ℕ → Type 0) where
+    -- The type equations are obligations, not casts from erased tags.
+    -- Each proof constructor consumes one source and one linked site.
+    pub data Matches : List (Site I) → List (Block I) → Type 1 where
+      end : Matches [] (returned ∷ canceled ∷ consumed ∷ [])
+      pair : (id label : ℕ) (i : I) (x y f : ℕ) (saved : List Slot)
+          (loans handlers cleanup : List ℕ) {xs : List (Site I)} {bs : List (Block I)}
+          → Value x ≡ Payload i → Value y ≡ Reply i
+          → unused id label xs → distinct saved → fresh y f saved
+          → Matches xs bs
+          → Matches (site id label i x y f saved loans handlers cleanup ∷ xs)
+              (suspended id label i x y f saved loans handlers cleanup ∷ bs)
+
+    pub exact : {xs : List (Site I)} {bs : List (Block I)} → Matches xs bs → emit xs ≡ bs
+    exact end = refl
+    exact (pair id label i x y f saved loans handlers cleanup _ _ _ _ _ tail) =
+        ap (λ rest. suspended id label i x y f saved loans handlers cleanup ∷ rest) (exact tail)
+
+    -- This statement quantifies over a fresh environment per suspension.
+    -- It does not require the initial state to contain future local values.
+    abbrev pub ready : List (Site I) → Type 1
+    ready [] = Unit
+    ready (site id label i x y f saved loans handlers cleanup ∷ xs) =
+        (Value x ≡ Payload i) × ((Value y ≡ Reply i) × (unused id label xs ×
+          (((env : (local : ℕ) → Value local) →
+              bound Value env saved (pack Value env saved) × pack Value env saved f ≡ empty)
+           × ready xs)))
+
+    pub prepared : {xs : List (Site I)} {bs : List (Block I)} → Matches xs bs → ready xs
+    prepared end = tt
+    prepared (pair _ _ _ _ y f saved _ _ _ payload reply labels ok free tail) =
+        (payload, (reply, (labels, ((λ env. (packed Value env saved ok, vacant Value env y f saved free)),
+          prepared tail))))
+
+    pub data Certificate (crate body : ℕ) (args : List Slot) (xs : List (Site I))
+        : List (Block I) → Type 1 where
+      checked : {bs : List (Block I)} → distinct args → Matches xs bs
+          → Certificate crate body args xs (entry crate body args ∷ bs)
+
+    pub initial : (crate body : ℕ) (args : List Slot) (xs : List (Site I))
+        {linked : List (Block I)} → Certificate crate body args xs linked
+        → (env : (local : ℕ) → Value local)
+        → (entry crate body args ∷ emit xs) ≡ linked ×
+          (bound Value env args (pack Value env args) × ready xs)
+    initial crate body args xs (checked ok sites) env =
+        (ap (λ bs. entry crate body args ∷ bs) (exact sites),
+         (packed Value env args ok, prepared sites))
+
+-- The saved input and guard occupy fields 8 and 3. The Boolean reply
+-- goes into field 4, which must still be vacant at suspension.
+abbrev pub inputs : List Slot
+inputs = slot 0 8 false ∷ slot 1 3 true ∷ []
+
+abbrev pub source : List (Site Bool)
+source = site 6 9 true 0 2 4 inputs (1 ∷ []) (5 ∷ []) (3 ∷ []) ∷ []
+
+abbrev pub linked : List (Block Bool)
+linked = entry 7 12 inputs ∷ suspended 6 9 true 0 2 4 inputs (1 ∷ []) (5 ∷ []) (3 ∷ []) ∷
+    returned ∷ canceled ∷ consumed ∷ []
+
+abbrev pub local : ℕ → Type 0
+local x = cond (eqb x 2) Bool ℕ
+
+pub example : Certificate (λ _. ℕ) (λ _. Bool) local 7 12 inputs source linked
+example =
+    let ok : distinct inputs = ((refl, (refl, tt)), (tt, tt)) in
+    checked ok (pair 6 9 true 0 2 4 inputs (1 ∷ []) (5 ∷ []) (3 ∷ [])
+        refl refl tt ok (refl, (refl, (refl, (refl, tt)))) end)

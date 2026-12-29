@@ -41,7 +41,7 @@ check() {
         tee "$out/$name.summary"
 }
 
-check abstract 36 --allow-native-ext nat --show effects.Lower.correct \
+check abstract 47 --allow-native-ext nat --show effects.Lower.correct \
     --show effects.Suspension.exact --show effects.Suspension.verified \
     --show effects.Suspension.cancel_all \
     --show effects.Direct.checked --show effects.Mixed.resume_checked \
@@ -72,7 +72,18 @@ check abstract 36 --allow-native-ext nat --show effects.Lower.correct \
     --show effects.Observations.silent \
     --show effects.Observations.order \
     --show effects.Observations.project \
-    --show effects.Observations.direct_releases "$out/model"
+    --show effects.Observations.direct_releases \
+    --show effects.FramePlan.initial \
+    --show effects.FramePlan.example \
+    --show effects.FrameCheck.sound \
+    --show effects.FrameCheck.accepted \
+    --show effects.FrameCheck.missing_site \
+    --show effects.FrameCheck.unknown_local \
+    --show effects.FrameCheck.aliased_home \
+    --show effects.FrameCheck.overwritten_reply \
+    --show effects.FrameCheck.bad_reply \
+    --show effects.FrameCheck.reused_label \
+    --show effects.FrameCheck.changed_instance "$out/model"
 
 if [[ ${2:-} == --native || ${2:-} == --all ]]; then
     # The same input and proof module paths as correspondence/check.sh.
