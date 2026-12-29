@@ -540,10 +540,20 @@ no statement-only files. It printed hashes for `Program.theorem` and all
 
 All 72 statements reported zero axiom dependencies. The replay enables
 the native natural number, character and string extensions. Of the 28,947
-items supporting `correspondence`, 14,581 used native answers. The
-linked proofs over arbitrary placements have native verdict evidence
-for both clients. The independent replay of those linked proofs remains
-open.
+items supporting `correspondence`, 14,581 used native answers.
+
+The [arbitrary-placement replay](shadow-protocol-kernels.txt) uses
+the nested proof inputs at `bcdbe6bd8`. Reproduce it at that revision
+with the same commands and `--original-kernels`. Both kernels checked
+802,028 items. No files were checked as statements alone.
+`Program.theorem` and all 87 public coverage statements have hashes
+and zero axiom dependencies. The replay includes `trace_prefix`,
+`trace_complete`, `every_history`, `uniform`, `released` and `budget`.
+Of the 29,178 items supporting `trace_prefix`, 14,714 used native
+answers, with the same three extensions enabled.
+
+The swapped client and the later linked proofs for individual handler
+budgets and `preservation` have native verdict evidence only.
 
 ### Replaying arbitrary nested allocations
 
