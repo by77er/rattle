@@ -534,3 +534,35 @@ constructor arguments. An intervening write of the same value would
 also fail this check. These facts apply to the eight isolated schedules.
 They do not establish the borrow checker's abstract loan environment
 for arbitrary programs or placements.
+
+## Inspecting the checker's loan state
+
+```sh
+python3 -B tests/native_effects/continuations/erasure/ownership/linked.py --arms --agreement --derivation
+python3 -B tests/native_effects/continuations/erasure/ownership/derivation.py
+```
+
+`--derivation` loads two more proofs while checking the application
+theorem. This is where AnTT can inspect the proof generator's actual
+`AsyncDerivation` records. The later linked verdict uses that theorem.
+
+The compiler reserves locals 0 and 1 for the poll arguments. Scratch
+therefore has checker local 7, corresponding to body variable 5. At the
+first suspension, the sole live loan key is 2 and the checker records
+`lent_to 2` on scratch. At the second, only key 3 remains and the writer
+is `lent_to 3`. The children occupy locals 14 and 21 in turn. Both point
+to the same slot 7, which becomes field 8 after the state tag.
+
+The checker records the move of the pair's first field. It ties the
+optional mark to flag 24, copied to slot 5. At the branch join it treats
+the mark as moved until the flag establishes that it is present.
+`Derivation.held` proves that every retained binding survives save,
+resume and cancellation. `Derivation.cancellation` checks unpolled and
+parked cleanup on both generated functions. The same suspension list
+and successful poll and drop checks hold for every argument model.
+
+The second command changes the loan key, moved field, tie, guard and shared slot
+independently and checks that AnTT rejects each false equation. These
+checker facts and the physical observations above concern one fixture.
+Connecting the abstract binding representation to arbitrary machine
+states still requires a general simulation proof.

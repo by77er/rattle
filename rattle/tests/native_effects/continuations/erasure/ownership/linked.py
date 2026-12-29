@@ -88,7 +88,24 @@ def agreement_modules(src, original):
     ) for key in keys.split()]
 
 
-def check(work, stdlib, replay, boot=False, driver=False, agreement=False, arms=False):
+def theorem_modules(work, derivation):
+    # Only the theorem project can name crate.needs. Keep the baseline
+    # proof files and receipt byte-for-byte unchanged unless requested.
+    if not derivation:
+        return ['--antt', 'Lib.antt=effects/proofs/Lib.antt'], []
+    lib = work / 'Lib.antt'
+    lib.write_text((ROOT / 'effects/proofs/Lib.antt').read_text() +
+                   '\npub mod Loans\npub mod Derivation\n')
+    files = (lib, HERE.parent / 'Loans.antt', HERE / 'Derivation.antt')
+    goals = [f'Rattle-app-crate-proofs.Derivation.{name}' for name in (
+        'exchange', 'scratch', 'pair', 'extra', 'flag', 'future', 'release', 'slots',
+        'awaits', 'held', 'cancellation', 'instances', 'checked', 'guard',
+    )]
+    return [arg for p in files for arg in ('--antt', f'{p.name}={p}')], goals
+
+
+def check(work, stdlib, replay, boot=False, driver=False, agreement=False, arms=False,
+          derivation=False):
     driver = driver or agreement or arms
     reader = build(work, stdlib)
     original = SOURCE.read_bytes()
@@ -112,10 +129,14 @@ def check(work, stdlib, replay, boot=False, driver=False, agreement=False, arms=
     if arms:
         extra.extend(arm_modules(src))
     logic = (ROOT / 'compiler/cli/requests/tests/logic.args').read_text().splitlines()
+    proofs, claims = theorem_modules(work, derivation)
     subprocess.run(['build/effects', 'theorem', *HEADERS, '--untracked', *logic,
                     '--contracts', 'bazel-bin/library/core/core.contracts',
-                    '--antt', 'Lib.antt=effects/proofs/Lib.antt',
-                    '--output', work / 'app.theorem', SOURCE], cwd=ROOT, check=True)
+                    *proofs, '--output', work / 'app.theorem', SOURCE], cwd=ROOT, check=True)
+    if claims:
+        if not (work / 'app.theorem.cache/Rattle-app-crate-proofs.Derivation.oantt').is_file():
+            raise ValueError('missing derivation proof module')
+        print('PASS checker suspension bindings, saved loans and cancellation rules')
     if SOURCE.read_bytes() != original:
         raise ValueError('partial.rt changed during quotation or theorem generation')
     result = verdict(work, src, 'checked')
@@ -140,7 +161,7 @@ def check(work, stdlib, replay, boot=False, driver=False, agreement=False, arms=
     if arms:
         print("PASS parked frame ownership, saved loans and flag histories")
     if replay:
-        kernels(work, goals=(), coverage_goals=goals, extra_goals=extra)
+        kernels(work, goals=(), coverage_goals=goals, extra_goals=extra + claims)
 
 
 if __name__ == '__main__':
@@ -154,6 +175,9 @@ if __name__ == '__main__':
                         help='compare the complete application replay with the typed release model')
     parser.add_argument('--arms', action='store_true',
                         help='check physical cancellation entries and typed move histories')
+    parser.add_argument('--derivation', action='store_true',
+                        help='instantiate the async checker rules on the actual theorem derivations')
     options = parser.parse_args()
     with tempfile.TemporaryDirectory() as tmp:
-        check(Path(tmp), options.stdlib, options.kernels, options.boot, options.driver, options.agreement, options.arms)
+        check(Path(tmp), options.stdlib, options.kernels, options.boot, options.driver, options.agreement,
+              options.arms, options.derivation)

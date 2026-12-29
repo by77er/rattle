@@ -1,0 +1,147 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Run the actual checker on the proof generator's two derivations.
+-- The declarations, argument models and hidden child type stay abstract.
+from RattleGenerated.Prelude use ThisTarget
+from Rattle.app.contracts use release-future-Hidden
+mod Derivation {𝓁} ⦃this_target : ThisTarget⦄ ⦃the-release-future : release-future-Hidden {𝓁}⦄ where
+use Rattle.app.crate.needs {𝓁} as N
+from RattleOwnership.Model use Model
+from RattleLanguage.Types use Declarations
+from Rattle.app.contracts {𝓁} use exchange-future-impl-Future-poll-Generics, release-future-impl-Future-poll-Generics
+from RattleChecker.Places {𝓁} use binding_of, no_binding
+from RattleChecker.Rules.Flags {𝓁} use flag_tested
+from RattleChecker.Steps {𝓁} use copied, pointing, Case, a_case, a_tie, tied_case
+from RattleTyping.Loans {𝓁} use has_key, lent_to, clean, moved_out, on_field, node, marks
+from std.Path use ◌≡◌, refl
+from Prim.Native.Nat use ℕ
+from RattleChecker.Async.Hidden {𝓁} use AsyncDerivation, poll_outcome, measured_at
+from RattleChecker.Async.Rules {𝓁} use saved_locals, saved_state, resumed_state, with_argument, await_rule
+from RattleChecker.Async.States {𝓁} use Suspension, suspensions
+from RattleChecker.Async.Function {𝓁} use check_drop, check_poll, check_task, drop_tables, check_start
+from RattleChecker.Tests use refusal, Passes, for_every
+from std.Option use none
+from std.Bool use Bool, true, false
+from RattleChecker.Proofs.Tests {𝓁} use Listed, for_listed, not_refused
+from RattleChecker.Proofs.Keyed {𝓁} use found
+use Rattle.app.crate.proofs.Loans {𝓁} as L
+from std.List use List, [], ◌∷◌, map
+
+abbrev d : AsyncDerivation
+d = N.exchange-derivation
+
+abbrev stops : List Suspension
+stops = suspensions (poll_outcome d (λ _. [])).exits
+
+-- Poll reserves locals 0 and 1. The body variables start at 2.
+-- The loan key changes while the address of local 7 stays fixed.
+pub exchange : map {B = ℕ × ℕ × List ℕ × List ℕ} (λ s. (s.at.state, s.at.future, s.before.alive, saved_locals s.at)) stops ≡
+    [ (1, 14, [ 2 ], [ 3, 5, 7, 8, 14, 24 ]), (2, 21, [ 3 ], [ 5, 7, 8, 21, 24 ]) ]
+exchange = refl
+
+abbrev sample : ℕ → List (List Case)
+sample i = map (λ s. (binding_of s.before.variables i).cases) stops
+
+abbrev repeated : Case → List (List Case)
+repeated c = [ [ c ], [ c ] ]
+
+pub scratch : sample 7 ≡ [ [ a_case [] (lent_to 2) ], [ a_case [] (lent_to 3) ] ]
+scratch = refl
+pub pair : sample 5 ≡ repeated (a_case [] (on_field 0 0 (λ _. moved_out) clean))
+pair = refl
+-- The join conservatively marks the value moved. The tie records that
+-- once flag 24 is known set, there is no damage to the optional mark.
+pub extra : sample 8 ≡ repeated (tied_case [] [ a_tie 24 [] clean ] moved_out)
+extra = refl
+pub flag : sample 24 ≡ repeated (a_case [] clean)
+flag = refl
+pub future : map (λ s. (binding_of s.before.variables s.at.future).cases) stops ≡ repeated (a_case [] clean)
+future = refl
+
+abbrev child : AsyncDerivation
+child = N.release-derivation
+
+abbrev child_stops : List Suspension
+child_stops = suspensions (poll_outcome child (λ _. [])).exits
+pub release : map {B = ℕ × ℕ × List ℕ × List ℕ}
+    (λ s. (s.at.state, s.at.future, s.before.alive, saved_locals s.at)) child_stops ≡
+    [ (1, 7, [], [ 3, 4, 7 ]) ]
+release = refl
+-- Slots are zero based. In physical storage the state tag precedes them.
+pub slots : map (λ s. s.at.kept) child_stops ≡
+      [ [ copied 3 1, pointing 4 0, pointing 7 2 ] ] ×
+    map (λ s. s.at.kept) stops ≡ [
+      [ copied 3 1, pointing 5 0, pointing 7 3, pointing 8 4, pointing 14 7, copied 24 5 ],
+      [ pointing 5 0, pointing 7 3, pointing 8 4, pointing 21 7, copied 24 5 ] ]
+slots = (refl, refl)
+
+-- Check every derivation-listed suspension, even when one await is
+-- visited on multiple paths. The principal test is the entire binding,
+-- including cases and ties, after all three state transitions.
+mod _ (a : AsyncDerivation) where
+  abbrev wait : Suspension → RattleChecker.Tests.Test
+  wait s = (await_rule a.tables s.at s.before).test
+
+  abbrev all : List Suspension
+  all = suspensions (poll_outcome a (λ _. [])).exits
+
+  abbrev valid : Type 0
+  valid = refusal 0 (for_every wait all) ≡ none × refusal 0 (check_drop a (λ _. [])) ≡ none
+
+  abbrev holds : Type 0
+  holds = (s : Suspension) → Listed s all →
+      (x : ℕ) → has_key (saved_locals s.at) x ≡ true →
+      let initial = found no_binding s.before.variables x in
+      let saved = saved_state a.tables s.at s.before in
+      initial ≡ found no_binding saved.variables x ×
+      initial ≡ found no_binding (resumed_state a.tables s.at s.before).variables x ×
+      initial ≡ found no_binding (with_argument a.tables 0 saved).variables x
+
+  abbrev can_drop : Type 0
+  can_drop = Passes (check_start (drop_tables a) (λ _. []) false a.parameters a.on_cancel) ×
+      ((s : Suspension) → Listed s all →
+        Passes (check_task (drop_tables a) (λ _. []) false s.on_cancel
+          (with_argument a.tables 0 (saved_state a.tables s.at s.before))))
+
+  retain : valid → holds
+  retain passed s listed =
+      let ok = not_refused 0 (for_every wait all) passed.0 in
+      L.checked a.tables s.at s.before (for_listed wait all s ok listed)
+
+  cancel : valid → can_drop
+  cancel passed = (L.unpolled a (λ _. []) passed.1, L.parked a (λ _. []) passed.1)
+
+pub awaits : valid d × valid child
+awaits = ((refl, refl), (refl, refl))
+
+pub held : holds d × holds child
+held = (retain d awaits.0, retain child awaits.1)
+
+pub cancellation : can_drop d × can_drop child
+cancellation = (cancel d awaits.0, cancel child awaits.1)
+
+-- The actual measure information gives the very same observations.
+mod _ (D : Declarations) (p : exchange-future-impl-Future-poll-Generics)
+    (c : release-future-impl-Future-poll-Generics) where
+  pub instances : (m : Model) →
+    suspensions (poll_outcome (N.exchange-function D p).derivation (measured_at (N.exchange-function D p) m)).exits ≡ stops ×
+    suspensions (poll_outcome (N.release-function D c).derivation (measured_at (N.release-function D c) m)).exits ≡ child_stops
+  instances m = (refl, refl)
+
+  pub checked : (m : Model) →
+    refusal 0 (check_poll d (measured_at (N.exchange-function D p) m)) ≡ none ×
+    refusal 0 (check_drop d (measured_at (N.exchange-function D p) m)) ≡ none ×
+    refusal 0 (check_poll child (measured_at (N.release-function D c) m)) ≡ none ×
+    refusal 0 (check_drop child (measured_at (N.release-function D c) m)) ≡ none
+  checked m = (refl, refl, refl, refl)
+
+-- Start at the checker's cancellation entry, then inspect the two
+-- alternatives for the flag stored at byte 72 in the linked frame.
+abbrev selected : Bool → Suspension → List Case
+selected bit s =
+    let saved = saved_state d.tables s.at s.before in
+    let parked = with_argument d.tables 0 saved in
+    (binding_of (flag_tested 8 24 bit parked).variables 8).cases
+
+pub guard : map (selected true) stops ≡ repeated (a_case [ (24, true) ] (node (marks clean) clean clean clean)) ×
+            map (selected false) stops ≡ repeated (a_case [ (24, false) ] moved_out)
+guard = (refl, refl)
