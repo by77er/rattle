@@ -89,7 +89,8 @@ clean bootstrap and compiler-wide kernel checks in E24 outstanding. See the
 The [dependency-ordered implementation plan](docs/effect-design/TYPED-CONTINUATIONS.md)
 defines C0–C8, including separate async and effect adapters, proof obligations
 and rollout measurements. [Progress](docs/effect-design/TYPED-CONTINUATIONS.md#progress)
-is tracked separately from E24. C0 through C3 passed. C4 and C5 are active. Run focused checks during
+is tracked separately from E24. C0 through C5 passed within their stated scope.
+C6 is active. Run focused checks during
 implementation and defer the full release verification to C8.
 
 The [local one-shot path](rattle/tests/native_effects/continuations/local/README.md)

@@ -18,7 +18,7 @@ is no general handler-facing continuation primitive there today.
 
 ## Progress
 
-**4 of 9 deliverables accepted.** Implementation and focused checks proceed
+**6 of 9 deliverables accepted.** Implementation and focused checks proceed
 together. Full compiler verification, the clean bootstrap, optimized byte
 comparison and release-wide kernel checks run once the implementation is
 ready at C8. Existing release criteria still apply. The [E24 tracker](../../EFFECTS.md)
@@ -30,9 +30,9 @@ records the separate source preservation obligations.
 | C1 Semantics | C0 | [Accepted](evidence/composable/model-d025c77fe.txt) | Checked rules and distinguishing traces |
 | C2 Frame plan | C1 | [Accepted](#c2-extract-the-shared-frame-representation) | Complete site inventory and binding relation |
 | C3 Ownership | C2 | [Accepted](#c3-verify-one-shot-ownership-and-disposal) | Consumption, loans, pinning, cleanup and negative controls |
-| C4 Async | C3 | In progress | Existing future semantics and library compatibility |
-| C5 Effects | C3 | In progress | Local one-shot transfer and protocol cost checks |
-| C6 Preservation | C4, C5 | Pending | Composed proof over linked code and P1–P6 evidence |
+| C4 Async | C3 | [Accepted](#c4-route-existing-async-through-the-shared-representation) | Existing future semantics and library compatibility |
+| C5 Effects | C3 | [Accepted](#c5-implement-native-one-shot-effect-dispatch) | Local one-shot transfer and protocol cost checks |
+| C6 Preservation | C4, C5 | In progress | Composed proof over linked code and P1–P6 evidence |
 | C7 Resume | C6 | Pending | Typed answer return, cancellation and scoped borrowing |
 | C8 Release | C6, C7 | Deferred until implementation | Verified optimization, performance gates and full release evidence |
 
@@ -405,7 +405,10 @@ the compiler changes before enabling this path by default.
 
 - [x] `b206d8f48` uses a borrowed frame site for resume, suspend and
   cancellation. The focused emitter trial passed with callees using the
-  original contracts. The trial alone does not produce a compiler theorem.
+  original contracts. The [non-trial emitter theorem and typing](../../rattle/tests/native_effects/continuations/async/emitter/README.md)
+  followed at `0e9ca852f` and `b0576033b`. Both kernels checked 630,134
+  items and all eight selected statements were axiom-free. The full
+  compiler release verdict remains at C8.
 
 ### C5. Implement native one-shot effect dispatch
 
@@ -460,7 +463,19 @@ request count.
 - [x] Follow typed closure field projections and helper operands to the
   original receiver. Swapping two equal-signature arguments in the
   quotation fails the inventory check.
-- [ ] Complete the protocol counters and depth sweep.
+- [x] `a170ac81b` and `ef8e26517` complete the [protocol sweep](../../rattle/tests/native_effects/continuations/local/sweep/README.md).
+  All 36 instrumented bursts matched the expected events. Immediate
+  replies used zero channels, protocol polls, wakes and allocations.
+  All 12 mixed timing rows passed. The 1, 4 and 16 handler reply ratios
+  were 0.109, 0.138 and 0.151 relative to the channel path.
+
+C5 covers synchronous one-shot decisions. Each reply returns to its caller
+before the next loop iteration. Forwarding uses stack proportional to the
+lexical depth. The counted review proof assumes a finite handler chain
+with the observed decision. The external control waits in an ordinary
+future before the synchronous burst. A handler that parks during the
+operation still needs the coroutine backend. C6 owns the general
+translation proof. Neither adapter has been made the new default.
 
 ### C6. Prove composition and the linked implementation
 
@@ -477,6 +492,10 @@ frontend correctness. Keep P1–P6 open until their actual statements are
 met. Test losing a reservation, swapping two same-typed responses and
 changing a resume target without changing the final output.
 
+- [x] `15f7285b1` checks [direct source witnesses](../../rattle/tests/native_effects/continuations/source/)
+  for shared handlers and acyclic helpers. The two kernels checked
+  5,530 items and the negative suite rejected eleven mutations. This
+  covers a subset of the accepted language.
 - [ ] Discharge the C3 input assumptions for each reachable arm. Relate
   the compiler's move analysis to dynamic initialization, prove untouched
   flags survive intervening instructions, and derive the storage premises
