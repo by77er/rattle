@@ -1,0 +1,198 @@
+-- SPDX-License-Identifier: Apache-2.0
+from Prim.Native.Nat use ℕ, ◌+◌
+from Prim.Native.String use String
+from Rattle.body.specs.Erasure use LangItems
+from Rattle.body.specs.Syntax use Body, Coroutine, statements, home_of, in_frame
+use Rattle.body.specs.Coroutines as C
+use Rattle.body.specs.Lowering as L
+from Rattle.body.specs.Lowering use ◌+++◌, ◌≔◌
+from Rattle.FrameMethods use functions_of, method_id
+from Rattle.FrameTypes use machine_poll
+from Rattle.Published use agrees
+from Rattle.Locate use complete
+from Rattle.Cleanup use slots, arms, invert, lowered, exact
+from RattleDenotation.Coroutine use entries
+from RattleDenotation.Platform use SystemCall
+from RattleGuarantees.Crates use CrateCode, link
+from RattleGuarantees.Guarantee use Claim
+from RattleGuarantees.Verified use Loader, IsVerified
+from RattleLanguage.Limits use CompilationConfig
+from RattleLanguage.Options use traverse
+use RattleLanguage.Syntax as M
+from RattleLanguage.Syntax use ◌⨾◌
+from RattleLanguage.Target use Target
+from RattleLemmas.Text use codes
+from native.List use get_elem?, take, drop as all_but
+from std.Bool use cond
+from std.List use List, [], ◌∷◌, ◌++◌, map
+from std.Option use Option, none, some, some-injective
+from std.Path use refl, ◌≡◌, ap, sym, ◌∙◌
+
+mod _ (lang : LangItems) (c : Coroutine) where
+  -- The same field, local and access mode must be used on both sides.
+  -- Pinned values stay put. Other values are spilled and loaded.
+  abbrev store : ℕ → M.Place → M.Ty → M.Body
+  store x field ty = elim (home_of c.function x) [
+      some in_frame ↦ M.skip
+    | _ ↦ C.cursor lang c ≔ M.address_of field
+        +++ L.single (M.store (M.deref (M.copy (C.cursor lang c)) ty) (M.copy (C.local_of lang c x))) ]
+
+  abbrev reload : ℕ → M.Place → M.Ty → M.Body
+  reload x field ty = elim (home_of c.function x) [
+      some in_frame ↦ C.local_of lang c x ≔ M.address_of field
+    | _ ↦ C.cursor lang c ≔ M.address_of field
+        +++ C.local_of lang c x ≔ M.load (M.deref (M.copy (C.cursor lang c)) ty) ]
+
+  abbrev pub paired : List ℕ → M.Body → M.Body → Type 0
+  paired [] saves loads = saves ≡ M.skip × loads ≡ M.skip
+  paired (x ∷ xs) saves loads =
+      (field : M.Place) × (ty : M.Ty) × (after_save : M.Body) × (after_load : M.Body) ×
+        (C.field_for lang c x ≡ some field ×
+         get_elem? (C.locals lang c) x ≡ some ty ×
+         saves ≡ store x field ty +++ after_save ×
+         loads ≡ reload x field ty +++ after_load ×
+         paired xs after_save after_load)
+
+  save_eq : (x : ℕ) (field : M.Place) (ty : M.Ty) → C.field_for lang c x ≡ some field
+      → get_elem? (C.locals lang c) x ≡ some ty → C.save lang c x ≡ some (store x field ty)
+  save_eq x field ty loc type_eq = rw (loc, type_eq) refl
+
+  load_eq : (x : ℕ) (field : M.Place) (ty : M.Ty) → C.field_for lang c x ≡ some field
+      → get_elem? (C.locals lang c) x ≡ some ty → C.restore lang c x ≡ some (reload x field ty)
+  load_eq x field ty loc type_eq = rw (loc, type_eq) refl
+
+  pub pair_slots : (xs : List ℕ) (loads : M.Body) → slots lang c xs loads
+      → (saves : M.Body) × (L.in_order (map (C.save lang c) xs) ≡ some saves ×
+          L.in_order (map (C.restore lang c) xs) ≡ some loads × paired xs saves loads)
+  pair_slots [] loads h = (M.skip, (refl, ap some (sym h), (refl, h)))
+  pair_slots (x ∷ xs) loads h =
+      let field = h.0 in
+      let ty = h.1 in
+      let rest = pair_slots xs h.3 h.4.1.1.1.1 in
+      let put = save_eq x field ty h.4.0 h.4.1.0 in
+      let get = load_eq x field ty h.4.0 h.4.1.0 in
+      let eq = h.4.1.1.1.0 ∙ ap (λ b. b +++ h.3) (some-injective _ _ (sym h.4.1.1.0 ∙ get)) in
+      (store x field ty +++ rest.0,
+        (rw (put, rest.1.0) refl, rw (get, rest.1.1, eq) refl,
+          (field, ty, rest.0, h.3, (h.4.0, h.4.1.0, refl, eq, rest.1.2))))
+
+  abbrev pub binding : List ℕ → M.Body → Type 0
+  binding kept loads =
+      let xs = C.with_flags lang c kept in
+      (saves : M.Body) × (L.in_order (map (C.save lang c) xs) ≡ some saves ×
+          C.restore_all lang c kept ≡ some loads × paired xs saves loads)
+
+  -- These are the actual pending and resumption fragments of lower_await.
+  -- The state passed by a caller is shared by the store and the label.
+  abbrev pub branches : List ℕ → M.Body → Type 0
+  branches kept loads = (pair : binding kept loads) ×
+      ((state : ℕ) →
+        C.if_pending lang c state (L.in_order (map (C.save lang c) (C.with_flags lang c kept)))
+          ≡ some (pair.0 +++ (C.set_state lang c state +++ (C.return_poll lang c 0 [] +++ M.skip))) ×
+        C.if_resumed lang c state kept ≡ some (L.single (M.Statement.cond (M.constant M.bool 0)
+          (L.single (M.label state) +++ (loads +++ M.skip)) M.skip)))
+
+  abbrev pub waits : (state : ℕ) (sites : List (List ℕ × Body)) (dispatch : M.Arms)
+      → arms lang c state sites dispatch → Type 0
+  waits state [] dispatch h = Unit
+  waits state ((kept, _) ∷ rest) dispatch h =
+      branches kept h.0 × waits (state + 1) rest h.2 h.3.1.1.1
+
+  from_arms : (state : ℕ) (sites : List (List ℕ × Body)) (dispatch : M.Arms)
+      (h : arms lang c state sites dispatch) → waits state sites dispatch h
+  from_arms state [] dispatch h = tt
+  from_arms state ((kept, cleanup) ∷ rest) dispatch h =
+      let pair = pair_slots (C.with_flags lang c kept) h.0 h.3.0 in
+      ((pair, λ label. (rw (pair.1.0) refl, rw (pair.1.1) refl)),
+       from_arms (state + 1) rest h.2 h.3.1.1.1)
+
+  -- The constructor copies precisely the captures in the typed prefix,
+  -- writes a zero tag and blanks the rest of the concrete frame.
+  abbrev pub constructor : C.StateMachine → Type 0
+  constructor m =
+      let n = c.function.parameter_count in
+      let ty = C.mir_ty lang c c.frame in
+      (fields : List M.Ty) ×
+        (m.frame.variants ≡ [ C.u32 ∷ fields ] ×
+         m.create.parameters ≡ take n (C.locals lang c) ×
+         m.create.body ≡ (n ≔ M.construct ty 0
+            (M.constant C.u32 0 ∷ map M.copy (C.parameters lang c)
+              ++ map (λ t. M.constant t 0) (all_but n fields)) +++ L.single (M.return (M.copy n))))
+
+  created : (m : C.StateMachine) → C.lower_coroutine lang c ≡ some m → constructor m
+  created m h =
+      let fields = invert (traverse (C.field_type lang c) (C.unshared lang c)) _ m h in
+      let poll = invert (C.poll lang c) _ m fields.1.1 in
+      let d = invert (C.drop lang c) _ m poll.1.1 in
+      rw (← some-injective _ _ d.1.1) (_, (refl, refl, refl))
+
+  abbrev pub entry : M.Function → M.Body → Type 0
+  entry poll loads =
+      let tag = C.tag lang c in
+      (body : M.Body) ×
+        (L.lower_body lang c.function (C.convention lang c) c.function.body ≡ some body ×
+          poll.body ≡ (M.assign tag (M.load (C.frame_field lang c 0))
+            ⨾ M.switch (M.copy tag) (entries (L.single (M.label 0) +++ (loads +++ (body +++ M.skip)))
+                (C.finished lang c)) ⨾ M.skip))
+
+  starts : (poll : M.Function) (loads : M.Body) → C.poll lang c ≡ some poll
+      → C.restore_all lang c (C.parameters lang c) ≡ some loads → entry poll loads
+  starts poll loads h initial =
+      let source = L.lower_body lang c.function (C.convention lang c) c.function.body in
+      let restore = C.restore_all lang c (C.parameters lang c) in
+      let both = invert (L.in_order [ restore, source ]) _ poll h in
+      let first = invert restore _ both.0 both.1.0 in
+      let next = invert (L.in_order [ source ]) _ both.0 first.1.1 in
+      let body = invert source _ next.0 next.1.0 in
+      (body.0, (body.1.0,
+        rw (← some-injective _ _ both.1.1, ← some-injective _ _ next.1.1,
+            ← some-injective _ _ body.1.1, some-injective _ _ (sym first.1.0 ∙ initial)) refl))
+
+  -- Tie initial restoration and all later saves and restores to the
+  -- very same loads as the cancellation arms, including on a linear
+  -- frame whose drop body is checked but never published.
+  abbrev pub layout : C.StateMachine → Type 0
+  layout m =
+      (d : M.Function) × (cleanup : exact lang c d) ×
+        (m.drop ≡ cond c.is_linear none (some d) × constructor m ×
+         binding (C.parameters lang c) cleanup.1.1.0 × entry m.poll cleanup.1.1.0 ×
+         waits 1 (C.awaits (statements c.function.body)) cleanup.1.1.2 cleanup.1.1.3.1.1.1)
+
+  pub storage : (m : C.StateMachine) → C.lower_coroutine lang c ≡ some m → layout m
+  storage m h =
+      let d = lowered lang c m h in
+      let cleanup = d.1.1 in
+      let zero = cleanup.1.1 in
+      let pair = pair_slots (C.with_flags lang c (C.parameters lang c)) zero.0 zero.3.0 in
+      (d.0, cleanup,
+        (d.1.0, created m h, pair, starts m.poll zero.0 (machine_poll lang c m h) pair.1.1,
+         from_arms 1 (C.awaits (statements c.function.body)) zero.2 zero.3.1.1.1))
+
+mod _ (lookup : ℕ → Option M.Function) (creator : ℕ) (m : C.StateMachine) where
+  creator_lookup : agrees lookup (functions_of creator m) → lookup creator ≡ some m.create
+  creator_lookup methods = inspect m.drop methods.1.1
+    where
+      inspect : (drop : Option M.Function) → agrees lookup
+          (elim drop [ some f ↦ (method_id creator (codes "impl-Drop") (codes "drop"), f) ∷ []
+                     | none ↦ [] ] ++ ((creator, m.create) ∷ []))
+          → lookup creator ≡ some m.create
+      inspect none rest = rest.0
+      inspect (some _) rest = rest.1.0
+
+mod _ (crates : List CrateCode) (creator : ℕ) (lang : LangItems) (c : Coroutine) where
+  abbrev pub claim_for {κ μ} : {target : Target} {limits : CompilationConfig} {system : String → Option SystemCall}
+      {Input : Type 0} {loader : Loader Input} {main : ℕ} {claim : Input → Claim {κ, μ}}
+      → IsVerified target limits system loader crates main claim
+      → complete crates creator lang c target limits system → Type 0
+  claim_for {target = t} {limits = l} {system = s} _ proof =
+      let m = proof.0.0 in
+      (link t l s crates).functions creator ≡ some m.create × layout lang c m
+
+  pub linked {κ μ} : {target : Target} {limits : CompilationConfig} {system : String → Option SystemCall}
+      {Input : Type 0} {loader : Loader Input} {main : ℕ} {claim : Input → Claim {κ, μ}}
+      (v : IsVerified target limits system loader crates main claim)
+      (proof : complete crates creator lang c target limits system)
+      → claim_for v proof
+  linked {target = t} {limits = l} {system = s} v proof =
+      (creator_lookup (link t l s crates).functions creator proof.0.0 proof.1,
+       storage lang c proof.0.0 proof.0.1.0)

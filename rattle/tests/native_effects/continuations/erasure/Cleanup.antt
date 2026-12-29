@@ -24,7 +24,7 @@ from std.List use List, [], ◌∷◌, ◌++◌, map
 from std.Option use Option, none, some, none-ne-some, some-injective
 from std.Path use refl, ◌≡◌, ap, sym, subst
 
-invert : {A B : Type 0} → (ma : Option A) (f : A → Option B) (b : B)
+pub invert : {A B : Type 0} → (ma : Option A) (f : A → Option B) (b : B)
     → bind ma f ≡ some b → (a : A) × (ma ≡ some a × f a ≡ some b)
 invert none f b h = absurd (none-ne-some b h)
 invert (some a) f b h = (a, (refl, h))
@@ -90,7 +90,7 @@ mod _ (lang : LangItems) (c : Coroutine) where
         (method.body ≡ (C.tag lang c ≔ M.load (C.frame_field lang c 0)
              +++ L.single (M.switch (M.copy (C.tag lang c)) dispatch)) × arms 0 sites dispatch)
 
-  lowered : (machine : C.StateMachine) → C.lower_coroutine lang c ≡ some machine
+  pub lowered : (machine : C.StateMachine) → C.lower_coroutine lang c ≡ some machine
       → (d : M.Function) × (machine.drop ≡ cond c.is_linear none (some d) × exact d)
   lowered machine h =
       let fields = invert (traverse (C.field_type lang c) (C.unshared lang c)) _ machine h in

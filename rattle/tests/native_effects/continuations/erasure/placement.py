@@ -35,6 +35,7 @@ from package.Program use theorem as compiled_program
 from TreeBudget.Locate use check, complete_for, fully_linked
 use TreeBudget.Source as S
 use TreeBudget.Cleanup as D
+use TreeBudget.Entry as E
 from std.Path use refl
 """
     for creator in identifiers(quote):
@@ -49,6 +50,9 @@ bound_{creator} = fully_linked {args} _ _ _ (compiled_program {{0}}) placed_{cre
 
 pub cleanup_{creator} : D.claim_for {args} (compiled_program {{0}}) bound_{creator}
 cleanup_{creator} = D.from_verdict {args} (compiled_program {{0}}) bound_{creator}
+
+pub entry_{creator} : E.claim_for {args} (compiled_program {{0}}) bound_{creator}
+entry_{creator} = E.linked {args} (compiled_program {{0}}) bound_{creator}
 """
     return source
 
@@ -90,7 +94,7 @@ def kernels(work, *, goals=('same_verdict', 'placement', 'lowered_tick', 'lowere
     statements = ['Program.theorem', *['TreeBudget.Placement.' + key for key in goals]]
     statements.extend(f'TreeBudget.Coverage.{name}_{key}'
                       for key in identifiers((work/'src/Source.antt').read_text())
-                      for name in ('bound', 'cleanup'))
+                      for name in ('bound', 'cleanup', 'entry'))
     cmd = [os.environ.get('ANTT_CORE', 'build/cargo/release/antt-core'),
            '--kernel', 'both', '--hashes', '-j', '1', '--process-memory', '6GiB',
            '--step-limit', '400000000000', '--memory-limit', '256GiB',
