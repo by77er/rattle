@@ -5,7 +5,7 @@ use Rattle.Save as S
 use Rattle.Restore as R
 use Rattle.More as F
 use Rattle.Operations as O
-from RattleDenotation.Context use Context, has_type
+from RattleDenotation.Context use Context, has_type, concrete
 from RattleDenotation.Expressions use Locals, update, read as operand
 from RattleDenotation.Denotation use normally, returning, run_body, run_statement, finish_with, and_then
 use RattleLanguage.Syntax as M
@@ -128,3 +128,24 @@ replace ctx before after put cell location old fresh env types first arg raw poi
     (run_body ctx types store d,
       (ap (R.advance before 1) (start ∙ left ∙ right) ∙ loaded,
        written ∙ ap (λ t. some (after, t)) (next ∙ last ∙ exit)))
+
+-- A later getter is a different function and may have a different
+-- generic environment. Only the written cell must survive intervening
+-- cleanup. The read value follows from the bytes of the earlier store.
+pub again : (writer ctx : Context) (before after final : R.Snapshot) (put : S.Writer)
+    (cell location : Pointer) (fresh : Value) (env : Locals) (types : List M.Ty)
+    → env 0 ≡ some (ptr cell)
+    → get_elem? types 3 ≡ some M.raw_pointer
+    → get_elem? types 2 ≡ some M.raw_pointer
+    → get_elem? types 1 ≡ some (M.generic 0)
+    → R.FieldAt ctx cell (M.generic 1) 0 location
+    → (w : S.Writable writer (M.generic 0) location fresh put before after after)
+    → ctx.declarations ≡ writer.declarations → concrete ctx (M.generic 0) ≡ some w.own
+    → final location w.layout.size w.layout.align ≡ after location w.layout.size w.layout.align
+    → has_type ctx (ptr location) M.raw_pointer ≡ true
+    → has_type ctx fresh (M.generic 0) ≡ true
+    → R.advance final 1 (run_body ctx types O.get env) ≡ some (pure (returning fresh))
+again writer ctx before after final put cell location fresh env types first raw pointer ty h w dec known intact valid fits =
+    get ctx final cell location fresh env types first raw pointer ty h
+        (record { own = w.own; known = known; layout = w.layout; sized = rw (dec) w.sized;
+                  bytes = w.bytes; valid = intact ∙ w.visible; decoded = w.decoded }) valid fits

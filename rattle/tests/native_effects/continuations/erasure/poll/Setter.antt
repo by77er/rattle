@@ -1,0 +1,223 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Cell::set saves the old value in a fresh stack slot, drops it there,
+-- then frees that slot. The setter receives unit from the destructor.
+from Rattle.Cleanup use invert
+use Rattle.Call as A
+use Rattle.Restore as R
+use Rattle.Save as S
+use Rattle.Operations as O
+from RattleDenotation.Context use Context, concrete, has_type
+from RattleDenotation.Denotation use run_statement, run_body, run_action,
+    normally, returning, Flow, or_fault, and_then, write
+from RattleDenotation.Expressions use
+    Locals, read_callee, callee_too_deep, begin_storage, end_storage, update
+from RattleDenotation.Operations use Op, Call, call, on_memory, on_world, plain
+from RattleLanguage.Layout use Layout, layout_of
+from RattleLanguage.MemoryOp use allocate_stack, store, free_stack
+from RattleLanguage.Types use Concrete, scalar, lookup
+from RattleLanguage.Options use bind
+from RattleLanguage.Value use Pointer, ptr, unit, Value, Callee
+use RattleLanguage.Syntax as M
+from RattleLanguage.Syntax use ◌⨾◌
+from RattleTrees.Tree use Tree, Node, node, op, root, pure, graft, ◌>>=◌, ◌⊕◌
+from RattleTrees.Proofs.Tree use pure-bind, node-bind, root-node, root-bind, bind_assoc
+from native.List use get_elem?
+from std.Bool use true, false
+from std.Logic use inl, inr
+from std.List use List, [], ◌∷◌
+from std.Option use some, some-injective, none-ne-some
+from std.Path use refl, ◌≡◌, ap, ◌∙◌
+
+abbrev Trace : Type 0 → Type 0
+Trace X = Tree (Op ⊕ Call) X
+
+abbrev Head : Type 0 → Type 0
+Head X = Node (Op ⊕ Call) X (Trace X)
+
+-- A store in an inner scope preserves the pending exit continuation.
+pub lift : (put : S.Writer) (before after : R.Snapshot) (t next : Trace Flow) (k : Flow → Trace Flow)
+    → S.drain put 1 before t ≡ some (after, next)
+    → S.drain put 1 before (t >>= k) ≡ some (after, next >>= k)
+lift put before after t next k h =
+    let start = invert (S.drain_one put before (root t)) _ (after, next) h in
+    let changed = start.1.0 ∙ ap some (some-injective _ _ start.1.1) in
+    rw (root-bind t k) (through (root t) changed)
+  where
+    through : (head : Head Flow)
+        → S.drain_one put before head ≡ some (after, next)
+        → bind {B = R.Snapshot × Trace Flow} (S.drain_one put before (graft (λ a. root (k a)) (λ u. u >>= k) head))
+            (λ pair. some (pair.0, pair.1)) ≡ some (after, next >>= k)
+    through (op (inl (on_world (plain (store p n a bs)))) reply) stored =
+        let out = invert (put before p n a bs) _ (after, next) stored in
+        let same = some-injective _ _ out.1.1 in
+        rw (out.1.0) (ap (λ (pair : R.Snapshot × Trace Flow). some (pair.0, pair.1 >>= k)) same)
+    through _ stored = absurd (none-ne-some _ stored)
+
+abbrev ty : M.Ty
+ty = M.generic 0
+
+abbrev rest : M.Body
+rest = M.return (M.constant M.unit 0) ⨾ M.skip
+
+abbrev pub body : M.Body
+body = M.with_storage 2 ty O.inner ⨾ rest
+
+abbrev cleanup : M.FunctionRef
+cleanup = M.method (M.known 1) 13506221361873095196 0 []
+
+abbrev call_drop : M.Body
+call_drop = M.call 8 cleanup [ M.copy 4 ] ⨾ M.skip
+
+abbrev address : M.Body
+address = M.assign 4 (M.address_of (M.deref (M.copy 2) ty)) ⨾ call_drop
+
+abbrev save : M.Body
+save = M.store (M.deref (M.copy 2) ty) (M.copy 3) ⨾ address
+
+abbrev pub locals : List M.Ty → Type 0
+locals types = get_elem? types 2 ≡ some M.non_null × get_elem? types 3 ≡ some ty ×
+    get_elem? types 4 ≡ some M.non_null × get_elem? types 8 ≡ some M.unit
+
+mod _ (ctx : Context) (types : List M.Ty) (env : Locals) where
+  abbrev exit : Value → Flow → Trace Flow
+  exit pointer flow = run_action (end_storage ctx ty pointer) >>= λ _. pure flow
+
+  abbrev more : Flow → Trace Flow
+  more = and_then (run_body ctx types rest)
+
+  abbrev enter : Value → Trace Flow
+  enter pointer =
+      or_fault (write ctx types env 2 pointer) >>= λ inner.
+          run_body ctx types O.inner inner >>= exit pointer
+
+  abbrev pub allocated : Pointer → Trace Flow
+  allocated p = enter (ptr p) >>= more
+
+  pub request : (own : Concrete) (layout : Layout)
+      → concrete ctx ty ≡ some own → layout_of ctx.declarations own ≡ some layout
+      → root (run_body ctx types body env)
+          ≡ op (inl (on_memory (allocate_stack layout.size layout.align))) allocated
+  request own layout known sized =
+      let req = on_memory (allocate_stack layout.size layout.align) in
+      let first : Head Value = op (inl req) (λ p. pure (ptr p)) in
+      let second : Head Flow = op (inl req) (λ p. pure (ptr p) >>= enter) in
+      let third : Head Flow = op (inl req) (λ p. (pure (ptr p) >>= enter) >>= more) in
+      let start : run_action (begin_storage ctx ty) ≡ node first = rw (known, sized) refl in
+      let statement : run_statement ctx types (M.with_storage 2 ty O.inner) env ≡ node second =
+          rw (start) (node-bind first enter) in
+      let called : run_body ctx types body env ≡ node third =
+          rw (statement) (node-bind second more) in
+      ap root called ∙ root-node third ∙ ap (λ k. op (inl req) k)
+          (λ i p. pure-bind (ptr p) enter i >>= more)
+
+  mod _ (p : Pointer) where
+    abbrev release : Flow → Trace Flow
+    release flow = exit (ptr p) flow >>= more
+
+    abbrev placed : Locals
+    placed = update env 2 (ptr p)
+
+    abbrev pub replaced : Value → Trace Flow
+    replaced v = A.reply ctx types placed 3 save v >>= release
+
+    pub exchange : (own : Concrete) (cell : Pointer) (fresh : Value)
+        → locals types → has_type ctx (ptr p) M.non_null ≡ true
+        → concrete ctx ty ≡ some own → env 0 ≡ some (ptr cell) → env 1 ≡ some fresh
+        → root (allocated p) ≡ op (inr (call
+            (record { id = 3940835048488218954; generic_args = [ own ] }) [ ptr cell, fresh ] own)) replaced
+    exchange own cell fresh exact valid known self value =
+        let start : enter (ptr p) ≡ (run_body ctx types O.inner placed >>= exit (ptr p)) =
+            rw (exact.0, valid) (pure-bind placed (λ e. run_body ctx types O.inner e >>= exit (ptr p))) in
+        let arg : lookup ctx.environment 0 ≡ some own = known in
+        let called = A.invoke ctx types placed 3 (M.function 3940835048488218954 [ M.known 0 ])
+            [ M.copy 0, M.copy 1 ] save (record { id = 3940835048488218954; generic_args = [ own ] })
+            [ ptr cell, fresh ] own refl refl (rw (arg) refl) (rw (self, value) refl) (rw (exact.1, known) refl) in
+        rw (start, bind_assoc (run_body ctx types O.inner placed) (exit (ptr p)) more,
+            root-bind (run_body ctx types O.inner placed) release, called) refl
+
+    mod _ (old : Value) where
+      abbrev saved : Locals
+      saved = update placed 3 old
+
+      abbrev cursor : Locals
+      cursor = update saved 4 (ptr p)
+
+      abbrev pub dropped : Value → Trace Flow
+      dropped v = A.reply ctx types cursor 8 M.skip v >>= release
+
+      pub preserve : (put : S.Writer) (before after : R.Snapshot)
+          → locals types → has_type ctx old ty ≡ true
+          → S.Writable ctx ty p old put before after after
+          → S.drain put 1 before (replaced old) ≡
+              some (after, run_body ctx types address saved >>= release)
+      preserve put before after exact valid writable =
+          let accepted = A.accept ctx types placed 3 save old (ty, (exact.1, valid)) in
+          let written = S.send ctx types put before after after saved 2 3 ty p old address 0 refl refl writable in
+          rw (accepted) (lift put before after _ _ release written)
+
+      pub destroy : (own : Concrete) (target : Callee)
+          → locals types → has_type ctx (ptr p) M.non_null ≡ true
+          → concrete ctx ty ≡ some own
+          → callee_too_deep ctx cursor cleanup ≡ false → read_callee ctx cursor cleanup ≡ some target
+          → root (run_body ctx types address saved >>= release) ≡
+              op (inr (call target [ ptr p ] (scalar M.unit))) dropped
+      destroy own target exact valid known shallow found =
+          let start = R.address ctx types saved 4 (M.deref (M.copy 2) ty) p call_drop
+                (rw (known) refl) (M.non_null, (exact.2, valid)) in
+          let called = A.invoke ctx types cursor 8 cleanup [ M.copy 4 ] M.skip
+                target [ ptr p ] (scalar M.unit) refl shallow found refl (rw (exact.3) refl) in
+          rw (start, root-bind (run_body ctx types call_drop cursor) release, called) refl
+
+      pub finish : (own : Concrete) (layout : Layout)
+          → locals types → concrete ctx ty ≡ some own
+          → layout_of ctx.declarations own ≡ some layout
+          → root (dropped unit) ≡
+              op (inl (on_memory (free_stack p layout.size))) (λ _. pure (returning unit))
+      finish own layout exact known sized =
+          let done = normally (update cursor 8 unit) in
+          let req = on_memory (free_stack p layout.size) in
+          let first : Head Value = op (inl req) (λ _. pure unit) in
+          let second : Head Flow = op (inl req) (λ _. pure unit >>= λ _. pure done) in
+          let third : Head Flow = op (inl req) (λ _. (pure unit >>= λ _. pure done) >>= more) in
+          let start : run_action (end_storage ctx ty (ptr p)) ≡ node first =
+              rw (known, sized) refl in
+          let exit_step : exit (ptr p) done ≡ node second =
+              rw (start) (node-bind first (λ _. pure done)) in
+          let end : release done ≡ node third =
+              rw (exit_step) (node-bind second more) in
+          let finished : ((pure unit >>= λ _. pure done) >>= more) ≡ pure (returning unit) =
+              rw (pure-bind unit (λ _. pure done), pure-bind done more)
+                  (pure-bind (returning unit) (and_then (run_body ctx types M.skip))) in
+          let accepted = A.accept ctx types cursor 8 M.skip unit (M.unit, (exact.3, refl)) in
+          rw (accepted, pure-bind done release, end, root-node third)
+              (ap (λ t. op (inl req) (λ _. t)) finished)
+
+      -- The allocation and its free use precisely the layout which the
+      -- old-value store uses. The writer starts after replace returns.
+      pub sequence : (put : S.Writer) (before after : R.Snapshot) (target : Callee)
+          (cell : Pointer) (fresh : Value)
+          → locals types → has_type ctx (ptr p) M.non_null ≡ true → has_type ctx old ty ≡ true
+          → env 0 ≡ some (ptr cell) → env 1 ≡ some fresh
+          → (w : S.Writable ctx ty p old put before after after)
+          → callee_too_deep ctx cursor cleanup ≡ false → read_callee ctx cursor cleanup ≡ some target
+          → (tail : Trace Flow) × (
+              root (run_body ctx types body env) ≡
+                op (inl (on_memory (allocate_stack w.layout.size w.layout.align))) allocated ×
+              root (allocated p) ≡ op (inr (call
+                (record { id = 3940835048488218954; generic_args = [ w.own ] })
+                [ ptr cell, fresh ] w.own)) replaced ×
+              S.drain put 1 before (replaced old) ≡ some (after, tail) ×
+              root tail ≡ op (inr (call target [ ptr p ] (scalar M.unit))) dropped ×
+              root (dropped unit) ≡ op (inl (on_memory (free_stack p w.layout.size)))
+                  (λ _. pure (returning unit)))
+      sequence put before after target cell fresh exact valid typed self value w shallow found =
+          (run_body ctx types address saved >>= release,
+           (request w.own w.layout w.known w.sized,
+            exchange w.own cell fresh exact valid w.known self value,
+            preserve put before after exact typed w,
+            destroy w.own target exact valid w.known shallow found,
+            finish w.own w.layout exact w.known w.sized))
+
+pub trivial : (ctx : Context) (types : List M.Ty) (env : Locals)
+    → run_body ctx types (M.return (M.constant M.unit 0) ⨾ M.skip) env ≡ pure (returning unit)
+trivial ctx types env = pure-bind (returning unit) (and_then (run_body ctx types M.skip))

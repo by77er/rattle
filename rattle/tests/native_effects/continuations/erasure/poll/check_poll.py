@@ -42,7 +42,7 @@ def check_poll(work, kernels, fixture):
             from check_mark import quotation
             lib.write('pub mod MarkBody\n')
             (src/'MarkBody.antt').write_text(quotation())
-            for module in ('DropBounds', 'More', 'Operations', 'Cell', 'Digits', 'Mark'):
+            for module in ('DropBounds', 'More', 'Operations', 'Cell', 'Setter', 'Digits', 'Mark'):
                 lib.write(f'pub mod {module}\n')
                 file = f'{module}.antt'
                 (src/file).write_text((HERE/'poll'/file).read_text())
@@ -99,7 +99,9 @@ def check_poll(work, kernels, fixture):
             goals += ['Rattle.DropBounds.' + name for name in
                       ('direct', 'projection', 'positive', 'protected', 'first', 'second')]
             goals += ['Rattle.' + name for name in
-                      ('More.fetch', 'More.field', 'Cell.get', 'Cell.replace',
+                      ('More.fetch', 'More.field', 'Cell.get', 'Cell.replace', 'Cell.again',
+                       'Setter.lift', 'Setter.request', 'Setter.exchange', 'Setter.preserve',
+                       'Setter.destroy', 'Setter.finish', 'Setter.sequence', 'Setter.trivial',
                        'Digits.result', 'Digits.paths', 'Mark.checked', 'Mark.execute')]
             goals += ['Rattle.DropCases.' + name for name in ('checked', 'first', 'second', 'repeated')]
             goals += ['Rattle.Sites.' + name for name in
@@ -197,6 +199,12 @@ def check_poll(work, kernels, fixture):
             (src/'Digits.antt', '1430 1432', '1430 1423', 'paths'),
             (src/'Cell.antt', 'some (after, pure (returning old))',
              'some (after, pure (returning fresh))', 'replace'),
+            (src/'Setter.antt', 'S.drain put 1 before (replaced old) ≡ some (after, tail)',
+             'S.drain put 0 before (replaced old) ≡ some (after, tail)', 'sequence'),
+            (src/'Setter.antt', 'root tail ≡ op (inr (call target [ ptr p ]',
+             'root tail ≡ op (inr (call target [ ptr cell ]', 'sequence'),
+            (src/'Setter.antt', 'free_stack p w.layout.size', 'free_stack cell w.layout.size', 'sequence'),
+            (src/'Cell.antt', 'R.advance final 1', 'R.advance before 1', 'again'),
             (src/'DropCases.antt', 'result env 0 12 b', 'result env 0 19 b', 'first'),
             (src/'DropCases.antt', 'result env 1 19 b', 'result env 1 19 true', 'second'),
             (src/'DropCases.antt', 'tail 9) extra ≡ false', 'tail 9) extra ≡ true', 'repeated'),

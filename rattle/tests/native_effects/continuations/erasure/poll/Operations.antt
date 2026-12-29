@@ -52,4 +52,8 @@ inner =
 
 abbrev pub setter : Option M.Function → Type 0
 setter none = ⊥
-setter (some f) = f.body ≡ M.with_storage 2 (M.generic 0) inner ⨾ M.return (M.constant M.unit 0) ⨾ M.skip
+setter (some f) =
+    let types = M.local_types f in
+    f.body ≡ M.with_storage 2 (M.generic 0) inner ⨾ M.return (M.constant M.unit 0) ⨾ M.skip ×
+    get_elem? types 2 ≡ some M.non_null × get_elem? types 3 ≡ some (M.generic 0) ×
+    get_elem? types 4 ≡ some M.non_null × get_elem? types 8 ≡ some M.unit

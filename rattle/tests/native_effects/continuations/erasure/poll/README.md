@@ -249,11 +249,19 @@ even though each destructor updates that same log.
   stores the new value and returns the old one. `Digits.result` runs
   the binary helper, and `Digits.paths` checks every decimal step
   used by the fixture against saturating u32 arithmetic.
+* `Setter.sequence` follows `Cell::set` through a stack allocation,
+  the `replace` call, a store of its old-value reply, a drop of that
+  slot and the matching free. A unit reply and successful free produce
+  unit. The same layout determines allocation, store and free.
+  `Cell.again` derives the next getter's result from the replacement
+  bytes if cleanup leaves that location intact.
 * The application verdict checks in `MarkLookup.antt` tie the poll
   and destructor quotations to linked functions. They resolve
   witness 9 in the poll's instantiated context to `Mark::drop` and
   check the linked bodies of both arithmetic functions and all three
-  cell helpers, including the `set` wrapper.
+  cell helpers, including the `set` wrapper. In that wrapper's context
+  the old value is a u32. Its drop resolves within the depth limit
+  to the unit-return body executed by `Setter.trivial`.
 
 ## Proof boundary
 
@@ -290,8 +298,10 @@ in the MIR denotation with retained roots, directly addressable drops,
 inert notes and refreshes of retained frame variables. It assumes
 valid addresses, resolved callees within the depth limit, and normal
 unit replies. The mark and helper proofs are separate executions.
-They do not yet compose memory across calls, execute the stack
-allocation and old-value drop in `set`, or run the child destructor.
+The setter exposes allocation and free as requests. A fresh pointer,
+a valid scratch write, preservation of the log across cleanup and
+the connection between the individual call trees remain premises.
+The child destructor is outside the mark execution.
 The guard-slot result leaves duplicate unguarded calls, general
 aliasing outside the three receiver ranges, arbitrary cleanup control flow,
 exclusive consumption of the frame and exactly-once destruction
@@ -307,7 +317,7 @@ and the core interfaces.
 Omit `--fixture` to check just the general proofs and MIR controls.
 
 The script uses the parent erasure project's compiler specification
-slice, an empty temporary cache and both independent kernels. Sixty
+slice, an empty temporary cache and both independent kernels. Sixty-four
 negative controls include dropping reloads, passing the frame as
 context, losing an enclosing continuation, omitting loop reinstatement,
 forgetting the initial label, hiding a stack local, accepting a duplicate
@@ -326,7 +336,9 @@ protected slot or observed calls. The fixture controls select the wrong
 child, ignore the optional mark, permit a repeated drop or select
 the wrong slot. They also substitute the log for the digit, write
 the old value, miscompute the last digit or return the new value
-from `replace`. Each must fail in the named theorem.
+from `replace`. Setter controls skip the old-value write, substitute
+the cell as drop or free target, or read the pre-write snapshot.
+Each must fail in the named theorem.
 
 For linked lookup run the following from the Rattle project directory.
 

@@ -49,7 +49,7 @@ def check(work, theorem, replay):
     print('PASS linked destructor and helper lookups, eight traces')
     if replay:
         kernels(work, goals=(), caches=[Path(str(theorem)+'.cache')],
-                coverage_goals=('linked_poll', 'linked_mark', 'called', 'get', 'mul', 'add', 'replace', 'set'))
+                coverage_goals=('linked_poll', 'linked_mark', 'called', 'get', 'mul', 'add', 'replace', 'set', 'types', 'old_value'))
 
 
 if __name__ == '__main__':

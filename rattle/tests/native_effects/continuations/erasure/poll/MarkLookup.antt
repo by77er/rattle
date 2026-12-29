@@ -2,7 +2,10 @@
 from Prim.Native.Nat use ℕ
 use TreeBudget.Operations as O
 from RattleDenotation.Denotation use context_of
-from RattleDenotation.Expressions use read_callee
+from RattleDenotation.Expressions use read_callee, callee_too_deep
+from RattleDenotation.Context use Context
+from RattleLanguage.Types use lookup, scalar
+from std.Bool use false
 from RattleLanguage.Value use Callee
 from RattleLanguage.Options use ◌>>=◌
 from std.List use [], ◌∷◌
@@ -60,4 +63,34 @@ pub replace : O.replacing (linked.functions 3940835048488218954)
 replace = (refl, refl, refl, refl, refl, refl, refl)
 
 pub set : O.setter (linked.functions 5136462543255861942)
-set = refl
+set = (refl, refl, refl, refl, refl)
+
+abbrev contexts : Option (Context × Context)
+contexts = do
+  mark ← linked.functions 521110214662392824
+  outer ← context_of linked.declarations mark []
+  setter ← read_callee outer (λ _. none) (M.function 5136462543255861942 [ M.known 1, M.known 2 ])
+  body ← linked.functions setter.id
+  inner ← context_of linked.declarations body setter.generic_args
+  some (outer, inner)
+
+abbrev name : M.FunctionRef
+name = M.method (M.known 1) 13506221361873095196 0 []
+
+pub types : (elim contexts [
+    none ↦ ⊥ | some pair ↦
+        lookup pair.0.environment 1 ≡ some (scalar (M.int M.u32)) ×
+        lookup pair.1.environment 0 ≡ some (scalar (M.int M.u32)) ×
+        callee_too_deep pair.1 (λ _. none) name ≡ false ])
+types = (refl, refl, refl)
+
+abbrev cleanup : Option Callee
+cleanup = do
+  pair ← contexts
+  read_callee pair.1 (λ _. none) name
+
+pub old_value : (elim cleanup [
+    none ↦ ⊥
+  | some target ↦ elim (linked.functions target.id) [
+      none ↦ ⊥ | some f ↦ f.body ≡ M.seq (M.return (M.constant M.unit 0)) M.skip ] ])
+old_value = refl
