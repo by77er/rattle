@@ -93,8 +93,9 @@ is tracked separately from E24. C0 through C3 passed. C4 and C5 are active. Run 
 implementation and defer the full release verification to C8.
 
 The [local one-shot path](rattle/tests/native_effects/continuations/local/README.md)
-is opt-in at `be902648f`. The stage 5 settlement application theorem passes
-on its generated source. Same-signature instance swaps, wrong payloads,
+is opt-in at `be902648f`. The [settlement clients](rattle/tests/native_effects/continuations/local/README.md#what-changed-in-the-settlement-application)
+passed their application proofs and linked verdicts. Both ran faster on
+the measured inputs and generated more proof answers. Same-signature instance swaps, wrong payloads,
 a lost mutation and an extra charge fail focused checks. The reference
 path remains the default. See the [C5 checklist](docs/effect-design/TYPED-CONTINUATIONS.md#c5-implement-native-one-shot-effect-dispatch)
 for outstanding work. These results leave the E24-P count unchanged.

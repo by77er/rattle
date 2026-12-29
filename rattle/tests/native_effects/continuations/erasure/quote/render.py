@@ -319,15 +319,15 @@ lowers_{creator} = refl
 '''
 
 
-def bodies(text):
+def bodies(text, *, header='frame'):
     groups = []
     for line in text.splitlines():
         kind, *row = line.split()
-        if kind == 'frame':
+        if kind == header:
             groups.append(defaultdict(list))
         groups[-1][kind].append(row)
     if not groups:
-        raise ValueError('no coroutine')
+        raise ValueError('no coroutine' if header == 'frame' else 'no stack body')
     return groups
 
 
@@ -335,7 +335,7 @@ def render(text):
     return PRELUDE + ''.join(map(quote, bodies(text)))
 
 
-def collect(source, *, tool=None, crate="app", dependencies=(), std=False):
+def collect(source, *, tool=None, crate="app", dependencies=(), std=False, stack=False):
     """Read one crate using the specified .rti/.rtc stems and return its raw records."""
     binary = tool or os.environ.get('TYPED_QUOTE', TOOL)
     libs = ['core', 'os', 'access', 'global', 'alloc', 'heap', 'std'] if std else ['core']
@@ -344,7 +344,7 @@ def collect(source, *, tool=None, crate="app", dependencies=(), std=False):
         headers.extend(['--interface', f'{stem}.rti', '--codegen-interface', f'{stem}.rtc'])
     with tempfile.TemporaryDirectory(prefix='quote-body-') as directory:
         facts = Path(directory) / 'body'
-        subprocess.run([binary, 'mir', '--threads', '1', '--crate-name', crate,
+        subprocess.run([binary, *(['--stack'] if stack else []), 'mir', '--threads', '1', '--crate-name', crate,
                         '--library-crates', ','.join(libs), *headers, '--output', facts, source],
                        check=True)
         return facts.read_text()

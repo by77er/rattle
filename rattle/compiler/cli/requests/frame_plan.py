@@ -185,3 +185,64 @@ def reconstruct(rows):
     return Frame(nat(root), nat(poll), nat(finish), None if drop == '-' else nat(drop), nat(reserved),
                  nat(params), initial, (nat(start), nat(end)), boolean(sensitive), variables, flags,
                  origins, tuple(sorted(sites, key=lambda s:s.label)))
+
+
+@dataclass(frozen=True)
+class StackTransfer:
+    """An immediate site in a normal function or closure.
+
+    Points and types use the same creator-local coordinates as Suspension.
+    The two ranges select arms in the typed body. The call returns directly,
+    so the ordinary stack retains locals and no spill slots are allocated.
+    """
+    point: int
+    span: tuple[int, int]
+    destination: int
+    reply_type: int
+    witness: int
+    resume: tuple[int, int]
+    cleanup: tuple[int, int]
+    receiver_place: int
+    instance_type: int
+    payload: int
+    forwarding: bool
+
+
+def stack_transfer(rows, point, instance, access, forwarding):
+    """Resolve a tagged action in a quotation of an ordinary typed body."""
+    statements = rows['stmt']
+    types = rows['type']
+    variables = rows['var']
+    places = rows['place']
+    check(3 <= point < len(statements) - 1, 'truncated local transfer')
+
+    def variable(n):
+        return types[nat(variables[nat(n)][0])]
+
+    call = statements[point]
+    end, start, length, _, op, dst, witness, _, method, _, *args = call
+    check(nat(end) == point + 1 and op == 'method' and method == '0', 'invalid action')
+    check(len(args) == 4 and args[::2] == ['move', 'move'], 'invalid action arguments')
+    receiver, tag, pair = [s[4:] for s in statements[point-3:point]]
+    check(receiver[:3] == ['borrow', args[1], access], 'wrong action loan')
+    check(len(tag) == 3 and tag[0] == 'construct' and tag[2] == '0', 'missing nominal argument')
+    check(variable(tag[1]) == ['named', instance, '[]'], 'wrong action instance')
+    check(len(pair) == 7 and pair[:5] == ['construct', args[3], '0', 'move', tag[1]]
+          and pair[5] in ('copy', 'move'), 'invalid payload tuple')
+    tup = variable(args[3])
+    check(tup[0] == 'tuple' and tup[3:] == [variables[nat(n)][0] for n in (tag[1], pair[6])],
+          'wrong payload type')
+    result = variable(dst)
+    check(result[0] == 'named' and len(result) == 5, 'missing action result')
+    branch = statements[point+1][4:]
+    check(len(branch) == 10 and branch[0] == 'switch'
+          and branch[6] == '[0,]' and branch[9] == '[1,]', 'invalid action exits')
+    check(places[nat(branch[1])][1:] == ['variable', dst], 'wrong decision operand')
+    yes = tuple(map(nat, branch[4:6]))
+    no = tuple(map(nat, branch[7:9]))
+    check(point+2 == yes[0] < yes[1] == no[0] < no[1] == nat(branch[2])
+          and no[1] < nat(branch[3]) <= len(statements), 'invalid action ranges')
+    check(statements[no[1]][4:] == ['unreachable'], 'unexpected decision default')
+    return StackTransfer(point, (nat(start), nat(start)+nat(length)), nat(dst),
+                         nat(result[3]), nat(witness), yes, no, nat(receiver[3]),
+                         nat(instance), nat(pair[6]), forwarding)

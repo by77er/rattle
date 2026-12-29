@@ -394,7 +394,14 @@ the compiler changes before enabling this path by default.
 - [x] `d37a27ad7` records [complete MIR and frame inventories](../../rattle/tests/native_effects/continuations/LIBRARIES.md#compare-compiler-revisions)
   on nine pinned crates and clients. Two runs of the same compiler
   matched exactly on 49 frames, 62 suspensions and 117 loan origins.
-  The comparison with a changed emitter is pending.
+  The [candidate compiler and extractor](../../rattle/tests/native_effects/continuations/async/candidate-frames.json)
+  were relinked separately with the same new lower object. Relinking
+  the originals reproduced both baseline tools byte for byte. All nine
+  complete MIR, projection and inventory hashes matched the baseline.
+- [x] `1303be53c` and `d52a65874` compare [layouts, allocations and traces](../../rattle/tests/native_effects/continuations/async/README.md).
+  The four ordinary binaries and two diagnostic binaries matched exactly.
+  Across 31 runs per workload the two diagnostics kept the same trace,
+  four allocations during polling and two wake callbacks each.
 
 ### C5. Implement native one-shot effect dispatch
 
@@ -426,10 +433,23 @@ request count.
   The unmodified stage 5 settlement workload passed the application
   theorem with the original authorization, attempts, cancellation and
   refund contracts. These are checks on generated Rattle.
-- [ ] Finish linked differential runs, the protocol counters and depth
-  sweep, charge and progress proofs, and the bounded-stack stress test.
-  Connect the local call sites to the shared typed plan and discharge
-  the generated-code correspondence in C6.
+- [x] `bash tests/native_effects/resumable/check.sh --local-only` passed
+  all six linked clients, including a cross-crate provider, and four
+  negative controls. The million-request client also returned zero with
+  a 256 KiB stack limit.
+- [x] `76295e5e9` proves [finite dispatch and one charge](../../rattle/tests/native_effects/semantics/src/LocalTransfer.antt)
+  assuming terminating callbacks. Both kernels checked 6,317 items.
+  All 73 selected statements were axiom-free. Six mutations failed.
+- [x] [Matched settlement comparisons](../../rattle/tests/native_effects/continuations/local/README.md#what-changed-in-the-settlement-application)
+  passed the linked verdicts, trace oracles and timing gate. The local
+  path took 0.346× and 0.463× channel time over 30 pairs per workload.
+  Each timed client generated 21 additional named answers.
+- [x] The shared frame inventory resolves 17 stack transfers from six
+  compiler quotations. Five mutations to the typed actions failed.
+  The inventory checks static sites. C6 must relate closure environments
+  and the dynamic behavior of the linked program to the source.
+- [ ] Complete the protocol counters and depth sweep and check actual
+  charge arithmetic against the finite dispatch model.
 
 ### C6. Prove composition and the linked implementation
 

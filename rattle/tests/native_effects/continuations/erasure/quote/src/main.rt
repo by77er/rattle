@@ -21,7 +21,8 @@ fn main() -> ExitCode {
 
 #[unconfined]
 fn run(words: &[String]) -> Result<(), String> {
-    let args = Arguments::parse(words)?;
+    let stack = words.first().is_some_and(|s| s.as_str() == "--stack");
+    let args = Arguments::parse(if stack { &words[1..] } else { words })?;
     if !matches!(args.step, Step::Mir) { return Err(String::from("expected mir")); }
     let pool = Pool::new(1);
     let mut session = cli::steps::open(&args, &pool)?;
@@ -33,11 +34,17 @@ fn run(words: &[String]) -> Result<(), String> {
                 .map_err(|e| cli::render::errors(&session, &e))?
             else { continue };
             for (id, body) in typed.bodies() {
+                if stack {
+                    if body.coroutine().is_none() {
+                        emit(id.to_bits(), session.items(), typed.items(), body.ranged(), None, &mut out)?;
+                    }
+                    continue;
+                }
                 let Some(c) = body.coroutine() else { continue };
                 let Some(frame) = RangedCoroutine::over(body.ranged(), c) else {
                     return Err(String::from("invalid frame"));
                 };
-                emit(id.to_bits(), session.items(), typed.items(), frame, &mut out)?;
+                emit(id.to_bits(), session.items(), typed.items(), body.ranged(), Some(frame), &mut out)?;
             }
         }
     }
@@ -85,10 +92,11 @@ fn find<'a>(items: &'a Items, local: &'a [Item], id: ItemId) -> Option<&'a Item>
     items.find(id)
 }
 
-fn statement(items: &Items, local: &[Item], f: Ranged<'_>, s: Statement) -> Result<String, String> {
+fn statement(items: &Items, local: &[Item], f: Ranged<'_>, s: Statement, stack: bool) -> Result<String, String> {
     Ok(match s {
         Statement::Scope(v, b) => format!("scope {}{}", extent(b), variables(f.variables(v))),
         Statement::Return(o) => format!("return {}", operand(o)),
+        Statement::Assign(v, Rvalue::BorrowStatic(item)) if stack => format!("static {} {}", v.index(), item.to_bits()),
         Statement::Assign(v, Rvalue::Borrow(a, p)) => format!("borrow {} {:?} {}", v.index(), a, p.index()),
         Statement::Assign(v, Rvalue::Read(p)) => format!("read {} {}", v.index(), p.index()),
         Statement::Assign(v, Rvalue::Take(p)) => format!("take {} {}", v.index(), p.index()),
@@ -163,15 +171,19 @@ fn statement(items: &Items, local: &[Item], f: Ranged<'_>, s: Statement) -> Resu
     })
 }
 
-fn emit(id: u64, items: &Items, local: &[Item], frame: RangedCoroutine<'_>, out: &mut String) -> Result<(), String> {
-    let f = frame.function();
+fn emit(id: u64, items: &Items, local: &[Item], f: Ranged<'_>, frame: Option<RangedCoroutine<'_>>, out: &mut String) -> Result<(), String> {
     if !f.has_names() { return Err(String::from("expected named body")); }
     if !f.generics().defaults().is_empty() || !f.generics().maybe_sized().is_empty() {
         return Err(String::from("unsupported parameter defaults or unsized types"));
     }
-    out.push_str(&format!("frame {id} {} {} {} {} {} {} {}\n",
-        f.parameter_count(), f.result().index(), frame.frame().index(), frame.poll().index(),
-        frame.coroutine().is_linear(), extent(f.body()), extent(f.on_cancel())));
+    if let Some(c) = frame {
+        out.push_str(&format!("frame {id} {} {} {} {} {} {} {}\n",
+            f.parameter_count(), f.result().index(), c.frame().index(), c.poll().index(),
+            c.coroutine().is_linear(), extent(f.body()), extent(f.on_cancel())));
+    } else {
+        out.push_str(&format!("stack {id} {} {} {} {}\n",
+            f.parameter_count(), f.result().index(), extent(f.body()), extent(f.on_cancel())));
+    }
     out.push_str(&format!("freezes {}\n", f.has_freezes()));
     for n in f.generics().lifetimes() { out.push_str(&format!("lifetime {:?}\n", n.as_str())); }
     out.push_str(&format!("inherited {}\n", f.generics().inherited()));
@@ -194,8 +206,10 @@ fn emit(id: u64, items: &Items, local: &[Item], frame: RangedCoroutine<'_>, out:
     {
         if let Some(item) = items.lang(k) { out.push_str(&format!("lang {:?} {}\n", k, item.to_bits())); }
     }
-    out.push_str(&format!("fields{}\n", variables(frame.fields())));
-    for (ty, group) in frame.shared() { out.push_str(&format!("shared {}{}\n", ty.index(), variables(group))); }
+    if let Some(c) = frame {
+        out.push_str(&format!("fields{}\n", variables(c.fields())));
+        for (ty, group) in c.shared() { out.push_str(&format!("shared {}{}\n", ty.index(), variables(group))); }
+    }
     for p in f.flagged() { out.push_str(&format!("flag {}\n", p.index())); }
     for p in f.must_move() { out.push_str(&format!("linear {}\n", p.index())); }
     for n in 0..f.variable_count() {
@@ -226,15 +240,16 @@ fn emit(id: u64, items: &Items, local: &[Item], frame: RangedCoroutine<'_>, out:
                 if let Some(trait_id) = In::new(View::new(items, local), table, f.generics()).shows(t) {
                     let Some(item) = items.find(trait_id) else { return Err(String::from("missing part trait")) };
                     let ItemKind::Trait(info) = item.kind() else { return Err(String::from("invalid part trait")) };
-                    if info.is_marker() { return Err(String::from("unsupported marker projection")); }
+                    if frame.is_some() && info.is_marker() { return Err(String::from("unsupported marker projection")); }
                 }
                 format!("part {index}")
             }
             Head::Parameter(index) => format!("parameter {index}"),
+            Head::Binding(index) if frame.is_none() => format!("binding {index}"),
             Head::Bound { has_self: true, binds: 0, trait_id } => {
                 let Some(item) = items.find(trait_id) else { return Err(String::from("missing bound trait")) };
                 let ItemKind::Trait(info) = item.kind() else { return Err(String::from("invalid bound trait")) };
-                if info.is_marker() { return Err(String::from("unsupported marker bound")); }
+                if frame.is_some() && info.is_marker() { return Err(String::from("unsupported marker bound")); }
                 format!("bound {}", trait_id.to_bits())
             }
             Head::Tuple => {
@@ -282,7 +297,7 @@ fn emit(id: u64, items: &Items, local: &[Item], frame: RangedCoroutine<'_>, out:
     }
     for n in 0..f.on_cancel().end().index() {
         let p = Point::from_index(n);
-        out.push_str(&format!("stmt {} {} {}\n", f.end_of(p).index(), site(f, f.site(p)), statement(items, local, f, *f.statement(p))?));
+        out.push_str(&format!("stmt {} {} {}\n", f.end_of(p).index(), site(f, f.site(p)), statement(items, local, f, *f.statement(p), frame.is_none())?));
     }
     Ok(())
 }
