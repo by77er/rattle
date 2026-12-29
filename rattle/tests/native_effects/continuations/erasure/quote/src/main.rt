@@ -1,0 +1,165 @@
+// SPDX-License-Identifier: Apache-2.0
+//! Read real elaborated bodies while typed places, witnesses, suspension
+//! points and cancellation subtrees are still available to the compiler.
+//! The Python renderer normalizes the type table and emits AnTT syntax.
+#![targets("x86_64-linux")]
+use cli::arguments::{Arguments, Step};
+use pool::Pool;
+use std::process::ExitCode;
+use body::{
+    Body, Callee, Note, Operand, Place, Point, Ranged, RangedCoroutine, Rvalue, Site,
+    Statement, Step as Projection, Variable,
+};
+use types::{Head, Implementation, ItemKind, Items, LangItem, Ty};
+
+#[unconfined]
+fn main() -> ExitCode {
+    let words: Vec<String> = std::env::args().skip(1).collect();
+    cli::finish(run(&words))
+}
+
+#[unconfined]
+fn run(words: &[String]) -> Result<(), String> {
+    let args = Arguments::parse(words)?;
+    if !matches!(args.step, Step::Mir) { return Err(String::from("expected mir")); }
+    let pool = Pool::new(1);
+    let mut session = cli::steps::open(&args, &pool)?;
+    let batches = session.check(&pool).map_err(|e| cli::render::errors(&session, &e))?;
+    let mut out = String::new();
+    for batch in &batches {
+        for function in batch.functions() {
+            let Some((typed, _)) = session.try_typed_bodies(function.id())
+                .map_err(|e| cli::render::errors(&session, &e))?
+            else { continue };
+            for (id, body) in typed.bodies() {
+                let Some(c) = body.coroutine() else { continue };
+                let Some(frame) = RangedCoroutine::over(body.ranged(), c) else {
+                    return Err(String::from("invalid frame"));
+                };
+                emit(id.to_bits(), session.items(), frame, &mut out)?;
+            }
+        }
+    }
+    cli::disk::write(args.output, out.as_bytes())
+}
+
+fn variables(xs: &[Variable]) -> String {
+    let mut s = String::new();
+    for x in xs { s.push_str(&format!(" {}", x.index())); }
+    s
+}
+
+fn site(f: Ranged<'_>, at: Site) -> String {
+    format!("{} {} {:?}", at.span().start(), at.span().len(), f.name(at))
+}
+
+fn extent(b: Body) -> String {
+    format!("{} {}", b.start().index(), b.end().index())
+}
+
+fn operand(o: Operand) -> String {
+    match o {
+        Operand::Copy(v) => format!("copy {}", v.index()),
+        Operand::Move(v) => format!("move {}", v.index()),
+        Operand::Constant(t, n) => format!("constant {} {n}", t.index()),
+    }
+}
+
+fn statement(items: &Items, f: Ranged<'_>, s: Statement) -> Result<String, String> {
+    Ok(match s {
+        Statement::Scope(v, b) => format!("scope {}{}", extent(b), variables(f.variables(v))),
+        Statement::Return(o) => format!("return {}", operand(o)),
+        Statement::Assign(v, Rvalue::Borrow(a, p)) => format!("borrow {} {:?} {}", v.index(), a, p.index()),
+        Statement::Write(p, o) => format!("write {} {}", p.index(), operand(o)),
+        Statement::Call(v, id, args) => {
+            let Callee::Function(target, terms) = f.callee(id) else { return Err(String::from("expected direct call")) };
+            if !f.operands(args).is_empty() || !f.terms(terms).is_empty() || !f.lifetimes(terms).is_empty() {
+                return Err(String::from("expected a nullary call"));
+            }
+            // Quoted LangItems has no intrinsic expansion. Restrict the
+            // supported calls to ordinary functions with written bodies.
+            let Some(item) = items.find(target) else { return Err(String::from("unknown function")) };
+            let ItemKind::Function(sig) = item.kind() else { return Err(String::from("not a function")) };
+            if !matches!(sig.implementation(), Implementation::Written) {
+                return Err(String::from("expected a written function"));
+            }
+            format!("call {} {}", v.index(), target.to_bits())
+        }
+        Statement::Branch(o, yes, no) => format!("branch {} {} {}", extent(yes), extent(no), operand(o)),
+        Statement::Note(Note::Ends(v)) => format!("ends {}", v.index()),
+        Statement::Await(a, b) => format!("await {} {} {} {} {} {}{}", a.destination.index(),
+            a.future.index(), a.polled.index(), a.witness.index(), a.state, extent(b), variables(f.variables(a.kept))),
+        Statement::Drop(p, t) => format!("drop {} {}", p.index(), t.index()),
+        _ => return Err(format!("unsupported statement {:?}", s)),
+    })
+}
+
+fn emit(id: u64, items: &Items, frame: RangedCoroutine<'_>, out: &mut String) -> Result<(), String> {
+    let f = frame.function();
+    if !f.has_names() || !f.generics().parameters().is_empty() || !f.generics().outlives().is_empty() {
+        return Err(String::from("expected named monomorphic body without outlives bounds"));
+    }
+    out.push_str(&format!("frame {id} {} {} {} {} {} {} {}\n",
+        f.parameter_count(), f.result().index(), frame.frame().index(), frame.poll().index(),
+        frame.coroutine().is_linear(), extent(f.body()), extent(f.on_cancel())));
+    for n in f.generics().lifetimes() { out.push_str(&format!("lifetime {:?}\n", n.as_str())); }
+    for k in [LangItem::Drop, LangItem::Future, LangItem::RefSlice, LangItem::MutSlice,
+        LangItem::RefDyn, LangItem::MutDyn, LangItem::BoxDyn, LangItem::NonNull, LangItem::Table,
+        LangItem::Simd, LangItem::DynFree]
+    {
+        if let Some(item) = items.lang(k) { out.push_str(&format!("lang {:?} {}\n", k, item.to_bits())); }
+    }
+    out.push_str(&format!("fields{}\n", variables(frame.fields())));
+    for (ty, group) in frame.shared() { out.push_str(&format!("shared {}{}\n", ty.index(), variables(group))); }
+    for p in f.flagged() { out.push_str(&format!("flag {}\n", p.index())); }
+    for p in f.must_move() { out.push_str(&format!("linear {}\n", p.index())); }
+    for n in 0..f.variable_count() {
+        let d = f.declaration(Variable::from_index(n));
+        out.push_str(&format!("var {} {} {} {:?} {}\n", d.ty.index(), d.is_mutable, d.is_pinned, d.home, site(f, d.site)));
+    }
+    let places = f.places();
+    for n in 0..places.len() {
+        let p = Place::from_index(n);
+        out.push_str(&format!("place {} ", places.ty(p).index()));
+        match places.split(p) {
+            None => out.push_str(&format!("variable {}\n", places.root(p).index())),
+            Some((parent, Projection::Deref)) => out.push_str(&format!("deref {}\n", parent.index())),
+            _ => return Err(String::from("unsupported place")),
+        }
+    }
+    let table = f.table();
+    for n in 0..table.len() {
+        let t = Ty::from_index(n);
+        let kind = match table.head_at(t) {
+            Head::Named(x) => format!("named {}", x.to_bits()),
+            Head::Reference(a) => format!("reference {:?}", a),
+            Head::Scalar(s) => format!("scalar {:?}", s),
+            Head::Impl(x) => {
+                let Some(item) = items.find(x) else { return Err(String::from("missing impl")) };
+                let ItemKind::Impl(def) = item.kind() else { return Err(String::from("expected impl")) };
+                let Some(bound) = def.implements() else { return Err(String::from("missing bound")) };
+                let Head::Bound { trait_id, .. } = item.table().head_at(bound) else { return Err(String::from("invalid bound")) };
+                let Some(tr) = items.find(trait_id) else { return Err(String::from("missing trait")) };
+                let ItemKind::Trait(info) = tr.kind() else { return Err(String::from("expected trait")) };
+                if info.is_marker() { return Err(String::from("marker witness")); }
+                for (i, method) in info.methods().iter().enumerate() {
+                    let Some(m) = items.find(*method) else { return Err(String::from("missing method")) };
+                    let member = x.child(m.name());
+                    if def.members().contains(&member) {
+                        out.push_str(&format!("method {} {i} {}\n", x.to_bits(), member.to_bits()));
+                    }
+                }
+                format!("impl {}", x.to_bits())
+            }
+            other => return Err(format!("unsupported type {:?}", other)),
+        };
+        out.push_str(&format!("type {kind} {:?}", table.lifetimes_at(t)));
+        for child in table.children_at(t) { out.push_str(&format!(" {}", child.index())); }
+        out.push_str("\n");
+    }
+    for n in 0..f.on_cancel().end().index() {
+        let p = Point::from_index(n);
+        out.push_str(&format!("stmt {} {} {}\n", f.end_of(p).index(), site(f, f.site(p)), statement(items, f, *f.statement(p))?));
+    }
+    Ok(())
+}

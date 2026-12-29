@@ -1,0 +1,213 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Quote a small monomorphic fragment of the typed body, before erasure."""
+from collections import defaultdict
+import os
+from pathlib import Path
+import re
+import subprocess
+import tempfile
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[4]
+TOOL = ROOT / 'bazel-bin' / HERE.relative_to(ROOT) / 'typed_body_quote'
+
+
+PRELUDE = '''use Rattle.body.specs.Syntax as S
+use Rattle.body.specs.Types as T
+use Rattle.body.specs.Coroutines as C
+from Rattle.body.specs.Erasure use LangItems
+use RattleLanguage.Syntax as M
+from native.Bool use eqb
+from std.List use [], ◌∷◌
+from std.Bool use true, false, cond, ◌&&◌
+from std.Option use some, none
+from std.Path use ◌≡◌, refl
+'''
+
+
+def seq(values):
+    return '(' + ' ∷ '.join([*values, '[]']) + ')'
+
+
+def site(start, length, name):
+    if not re.fullmatch(r'"\w*"', name):
+        raise ValueError('unsupported site name')
+    return f'record {{ start = {start}; length = {length}; name = {name} }}'
+
+
+def quote(rows):
+    [(creator, count, result, frame, poll, linear, lo, hi, start, end)] = rows['frame']
+    table = rows['type']
+    lang = dict(rows['lang'])
+    bare = [lang[k] for k in ('NonNull', 'Table') if k in lang]
+    unused = str(2**64 + sum(int(r[1]) for r in table if r[0] == 'named'))
+    fields = ['drop', 'future', 'ref_slice', 'mut_slice', 'ref_dyn', 'mut_dyn', 'box_dyn']
+    names = ['Drop', 'Future', 'RefSlice', 'MutSlice', 'RefDyn', 'MutDyn', 'BoxDyn']
+    constants = ''.join(f'{k} = {lang.get(n, unused)}; ' for k, n in zip(fields, names))
+    methods = 'none'
+    for impl, index, member in rows['method']:
+        methods = f'(cond (eqb x {impl} && eqb i {index}) (some {member}) {methods})'
+
+    # Order.antt lists distinct source terms, including those that erase alike.
+    # This fragment has no markers, type parameters or built-in witnesses.
+    used = []
+    def visit(t):
+        if t in used:
+            return
+        head, ident, _, *children = table[int(t)]
+        if head in ('impl', 'named') and ident not in bare:
+            for child in children:
+                visit(child)
+        used.append(t)
+
+    def value(t):
+        if table[int(t)][0] not in ('reference', 'scalar'):
+            visit(t)
+
+    value(result)
+    for t, *_ in rows['place']:
+        value(t)
+    for _, _, _, _, op, *args in rows['stmt']:
+        if op == 'await':
+            visit(args[3])
+        elif op == 'drop':
+            visit(args[1])
+    visit(frame)
+    visit(poll)
+    for t, *_ in rows['shared']:
+        value(t)
+    order = used + [str(i) for i in range(len(table)) if str(i) not in used]
+    num = {t:str(i) for i, t in enumerate(order)}.__getitem__
+
+    def term(t):
+        head, name, lifetime, *children = table[int(t)]
+        if lifetime == '[]':
+            lives = []
+        elif lifetime == '[Inferred]':
+            lives = ['T.inferred']
+        elif m := re.fullmatch(r'\[Declared\((\d+)\)\]', lifetime):
+            lives = ['(T.declared ' + m[1] + ')']
+        else:
+            raise ValueError('unsupported lifetimes')
+        if head == 'scalar':
+            scalar = {'Unit':'M.unit', 'Int(U8)':'(M.int M.u8)', 'Bool':'M.bool'}[name]
+            return f'(T.scalar {scalar})'
+        if head == 'reference':
+            [life], [child] = lives, children
+            return f'(T.reference {life} T.{name.lower()} {num(child)})'
+        if head not in ('named', 'impl'):
+            raise ValueError(head)
+        return f'(T.{head} {name} (record {{ lifetimes = {seq(lives)}; terms = {seq(map(num, children))} }}))'
+
+    home = {'InLocal':'in_local', 'InFrame':'in_frame', 'OnStack':'on_stack'}
+    variables = seq(f'(record {{ site = {site(*at)}; ty = {num(t)}; is_mutable = {mutable}; '
+                    f'is_pinned = {pinned}; home = S.{home[h]} }})'
+                    for t, mutable, pinned, h, *at in rows['var'])
+    places = {}
+    for i, (t, kind, index) in enumerate(rows['place']):
+        places[str(i)] = f'(S.variable {index})' if kind == 'variable' else f'(S.deref {places[index]} {num(t)})'
+
+    def operand(op, index, *rest):
+        if op == 'constant':
+            [bits] = rest
+            return f'(S.constant {num(index)} {bits})'
+        return f'(S.{op} {index})'
+
+    def statement(op, x, *a):
+        if op == 'scope':
+            return f'S.scope {seq(a[1:])} {body(x,a[0])}'
+        if op == 'borrow':
+            access, p = a
+            return f'S.assign {x} (S.borrow T.{access.lower()} {places[p]})'
+        if op == 'return':
+            return f'S.return {operand(x,*a)}'
+        if op == 'write':
+            return f'S.write {places[x]} {operand(*a)}'
+        if op == 'call':
+            [target] = a
+            return f'S.call {x} (S.function {target} (record {{ lifetimes = []; terms = [] }})) []'
+        if op == 'branch':
+            return f'S.branch {operand(*a[3:])} {body(x,a[0])} {body(*a[1:3])}'
+        if op == 'await':
+            future, polled, witness, state, first, last, *kept = a
+            return f'S.await {x} {future} {polled} {num(witness)} {state} {seq(kept)} {body(first,last)}'
+        if op == 'drop':
+            return f'S.drop {places[x]} {num(a[0])}'
+        if op == 'ends':
+            return f'S.note (S.ends {x})'
+        raise ValueError(op)
+
+    def body(first, last):
+        i, stop = int(first), int(last)
+        prefix = []
+        while i < stop:
+            nxt, pos, size, name, *args = rows['stmt'][i]
+            if not i < int(nxt) <= stop:
+                raise ValueError('inconsistent statement extent')
+            prefix.append(f'(S.seq ({site(pos,size,name)}) ({statement(*args)}) ')
+            i = int(nxt)
+        return '\n      '.join(prefix) + 'S.skip' + ')' * len(prefix)
+
+    return f'''
+abbrev pub lang_{creator} : LangItems
+lang_{creator} = record {{
+  {constants}
+  bare_pointers = {seq(bare)};
+  vectors = {seq([lang['Simd']] if 'Simd' in lang else [])};
+  free_dyn = {lang.get('DynFree',unused)};
+  own_method = λ x i. {methods};
+  intrinsics = λ _. none
+}}
+
+abbrev pub typed_{creator} : S.Coroutine
+typed_{creator} = record {{
+  function = record {{
+    table = record {{
+      lifetimes = {seq(x for x, in rows['lifetime'])};
+      parameters = []; outlives = [];
+      terms = {seq(map(term,order))};
+      in_mir = {len(used)}
+    }};
+    parameter_count = {count};
+    result = {num(result)};
+    variables = {variables};
+    flagged = {seq(places[p] for p, in rows['flag'])};
+    must_move = {seq(places[p] for p, in rows['linear'])};
+    body = {body(lo,hi)}
+  }};
+  frame = {num(frame)}; poll = {num(poll)};
+  fields = {seq(rows['fields'][0])};
+  shared = {seq(f'({num(t)}, {seq(vs)})' for t,*vs in rows['shared'])};
+  is_linear = {linear};
+  on_cancel = {body(start,end)}
+}}
+
+pub lowers_{creator} : (elim (C.lower_coroutine lang_{creator} typed_{creator}) [
+    none ↦ false | some _ ↦ true ]) ≡ true
+lowers_{creator} = refl
+'''
+
+
+def render(text):
+    groups = []
+    for line in text.splitlines():
+        kind, *row = line.split()
+        if kind == 'frame':
+            groups.append(defaultdict(list))
+        groups[-1][kind].append(row)
+    if not groups:
+        raise ValueError('no coroutine')
+    return PRELUDE + ''.join(map(quote, groups))
+
+
+def extract(source, *, tool=None):
+    """Read one core-only application, returning its typed AnTT module."""
+    binary = tool or os.environ.get('TYPED_QUOTE', TOOL)
+    core = ROOT / 'bazel-bin/library/core'
+    with tempfile.TemporaryDirectory(prefix='quote-body-') as directory:
+        facts = Path(directory) / 'body'
+        subprocess.run([binary, 'mir', '--threads', '1', '--crate-name', 'app',
+                        '--library-crates', 'core', '--interface', core / 'core.rti',
+                        '--codegen-interface', core / 'core.rtc', '--output', facts, source],
+                       check=True)
+        return render(facts.read_text())
