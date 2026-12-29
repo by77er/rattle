@@ -56,7 +56,7 @@ def inputs(parent):
             require(git(repo, "cat-file", "-t", f"{pin}:{directory}") == "tree", f"missing {directory}")
 
 
-def commands(project, libraries):
+def commands(project, libraries, *, recorded_output=None):
     # Compare the original argv, including --native and both report links.
     # Keep this deliberately restricted to the runner's literal run statements.
     runner = (RATTLE / "tests/native_effects/check-project.sh").read_text().replace("\\\n", " ")
@@ -65,7 +65,7 @@ def commands(project, libraries):
         if line.lstrip().startswith("run "):
             _, name, *args = shlex.split(line)
             require(name not in expected, f"duplicate suite {name}")
-            expected[name] = [arg.replace("$dir", "tests/native_effects").replace("$out", str(project))
+            expected[name] = [arg.replace("$dir", "tests/native_effects").replace("$out", str(recorded_output or project))
                               .replace("$libraries", str(libraries)) for arg in args]
     require(REQUIRED <= expected.keys(), "runner missing required suites")
     require((project / "passed").read_text().splitlines() == list(expected), "incomplete or reordered suites")

@@ -1,0 +1,80 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
+"""Cross-check an unpacked GitHub Actions report. No bootstrap is implied."""
+import argparse
+import json
+from pathlib import Path
+import re
+import shlex
+
+from release import PINS, commands, library_evidence, require, summarize
+
+STATEMENTS = {
+    'abstract': ['effects.Lower.correct', 'effects.Suspension.exact',
+                 'effects.Suspension.verified', 'effects.Suspension.cancel_all'],
+    'application': ['Program.theorem', 'Rattle-app-crate-proofs.Bridge.match_tree',
+                    'Rattle-app-crate-proofs.Bridge.bounded', 'TreeBudget.sites_8531378633731166868'],
+    'reservation': ['Program.theorem', 'Rattle-refinement-crate-proofs.Endpoint.refine',
+                    'Rattle-refinement-crate-proofs.admission-returns',
+                    'Rattle-refinement-crate-proofs.transaction-returns'],
+    'checkout': ['Program.theorem', *(f'TreeBudget.linux{i}' for i in range(4))],
+}
+
+
+def kernels(folder, revision):
+    for marker in ('revision', 'passed'):
+        require((folder/marker).read_text() == revision + '\n', f'wrong kernel {marker}')
+    summaries = {}
+    for case, expected in STATEMENTS.items():
+        summary = (folder/f'{case}.summary').read_text()
+        lines = summary.splitlines()
+        require(len(lines) == 4 + 2 * len(expected) and lines[:2] == ['kernel: new', 'kernel: proved']
+                and re.fullmatch('checked: [1-9][0-9]* items', lines[2]) and lines[-1] == 'passed',
+                f'{case}: incomplete kernel check')
+        names = []
+        for statement, evidence in zip(lines[3:-1:2], lines[4:-1:2], strict=True):
+            match = re.fullmatch(r'-- content hash of the statement of "([^"]+)": [0-9a-f]{64}; [0-9]+ level parameters?', statement)
+            require(match and re.fullmatch(r'-- it rests on [0-9]+ other items?; items that took an answer from native code: [0-9]+; axioms: none', evidence),
+                    f'{case}: invalid statement or axiom report')
+            names.append(match[1])
+        require(names == expected, f'{case}: unexpected statements {names}')
+        summaries[case] = summary
+    return summaries
+
+
+def verify(report, revision, local=None):
+    project = report/'results'
+    receipt = summarize(project)
+    require(receipt['revision'] == revision, 'unexpected hosted revision')
+    require(json.dumps(receipt, indent=2) + '\n' == (report/'receipt.json').read_text(),
+            'receipt differs from retained evidence')
+    require((report/'library-revisions').read_text().splitlines() ==
+            [f'{name} {pin}' for name, pin in PINS.items()], 'library pins differ')
+    # Extract the runner's path prefix as text. Read only the local copy.
+    last = shlex.split((project/'commands').read_text().splitlines()[-1])
+    root = Path(last[-1]).parents[2]
+    commands(project, root/'effects-libraries', recorded_output=root/'effects-report/results')
+    library_evidence(project, receipt['tool_sha256']['effects'])
+    folder = report/'kernels'
+    summaries = kernels(folder, revision)
+    tools = (folder/'tools').read_text()
+    expected = ['antt', 'antt-core', 'effects', 'requests', 'app', 'app', 'effects',
+                'requests', 'checkout', 'Lib.antt']
+    for name, line in zip(expected, tools.splitlines(), strict=True):
+        digest, path = line.split('  ', 1)
+        key = Path(path).name
+        require(name == key and re.fullmatch('[0-9a-f]{64}', digest), 'bad tool or output hash')
+        if key in ('effects', 'requests', 'antt'):
+            require(digest == receipt['tool_sha256'][key], f'inconsistent {key}')
+    if local:
+        require(kernels(local, revision) == summaries, 'local and hosted kernel summaries differ')
+    return revision + '\n' + tools + ''.join(f'\n{name}\n{summary}' for name, summary in summaries.items())
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('report', type=Path)
+    parser.add_argument('revision', help='full SHA of the dispatched commit')
+    parser.add_argument('--local', type=Path, help='same-revision recheck.sh --all directory')
+    args = parser.parse_args()
+    print(verify(args.report, args.revision, args.local), end='')

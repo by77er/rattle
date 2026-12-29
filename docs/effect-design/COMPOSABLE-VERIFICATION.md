@@ -154,3 +154,23 @@ in the output directory. Look at `project/start` for binary hashes and
 if a command fails. A successful run of this wrapper would still leave
 the formal source correspondence work in E24 open. No complete release
 run is recorded on this branch.
+
+## Checking a downloaded CI report
+
+For the workflow at `918105466`, download the report and check its archive
+digest against the GitHub artifact before extracting it. From `rattle/`,
+pass the extracted report directory, the full commit SHA of the run and
+the local `recheck.sh --all` output directory.
+
+```sh
+python3 -B bootstrap/hosted.py "$report" "$revision" --local "$out"
+```
+
+The command regenerates the project receipt, checks all suite commands,
+validates the five library reports and checks both kernel listings for
+each of the four groups. It requires the generic endpoint theorem and
+both client statements, so earlier reports with just one client fail.
+The local comparison checks the full summaries, including the statement
+hashes and axiom reports. Omit `--local` to check only the downloaded
+report. This verifies consistency of retained evidence. A clean compiler
+release still uses `bootstrap/check-composable.sh`.
