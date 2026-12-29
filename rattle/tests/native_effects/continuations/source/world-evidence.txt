@@ -1,6 +1,6 @@
 kernel: new
 kernel: proved
-checked: 8997 items
+checked: 9065 items
 -- content hash of the statement of "Rattle.World.run": ddfcdfddceb0bae043bc5d17ba53c4b433cfdf375623eb2f23de79eac4c2e370; 0 level parameters
 -- it rests on 369 other items; items that took an answer from native code: 102; axioms: none
 -- content hash of the statement of "Rattle.World.retired": 8914c0a7a4b634f1b11d2043f93787616d6db09223b7e8d66e9a1e6645881f9b; 0 level parameters
@@ -39,6 +39,22 @@ checked: 8997 items
 -- it rests on 1043 other items; items that took an answer from native code: 491; axioms: none
 -- content hash of the statement of "Rattle.SourceRun.charged": d6653231eeec8a732349ed185e198af6aea6285df7617afdff00565aacda6f72; 0 level parameters
 -- it rests on 205 other items; items that took an answer from native code: 19; axioms: none
+-- content hash of the statement of "Rattle.Ledger.seq": 8da685d02ce28a44617549cb5921fa33cfaa3fb56efece16e1edc0515912dc3e; 0 level parameters
+-- it rests on 151 other items; items that took an answer from native code: 10; axioms: none
+-- content hash of the statement of "Rattle.Ledger.delimiter": b8bbbb680650e80c1d55766e8a5a8c5c899394f7750f596596570b30ac33746f; 0 level parameters
+-- it rests on 171 other items; items that took an answer from native code: 19; axioms: none
+-- content hash of the statement of "Rattle.Ledger.source": 55623283ec7d2157b1f5265af2a555ac46c62fa3ef6961502af69641df83429d; 0 level parameters
+-- it rests on 183 other items; items that took an answer from native code: 23; axioms: none
+-- content hash of the statement of "Rattle.Ledger.execute": 892dad1d6e1480804765607b7daedca45ce64a3220bb18a7a07a879eb0d3889b; 0 level parameters
+-- it rests on 131 other items; items that took an answer from native code: 7; axioms: none
+-- content hash of the statement of "Rattle.Ledger.split": e159cbd4d661742eb1a08a6f4e33995cd11a76c65d7c5abbf632ac5a7f3208b8; 0 level parameters
+-- it rests on 150 other items; items that took an answer from native code: 11; axioms: none
+-- content hash of the statement of "Rattle.Ledger.prefixes": 3c0ab49ad29aa55ad59b15c4eb45f01f5424e98156fb7b814b4f1c75fdd15b73; 0 level parameters
+-- it rests on 201 other items; items that took an answer from native code: 35; axioms: none
+-- content hash of the statement of "Rattle.MachineLedger.every": 8757a94ec18d59c026fcf5afdff971f61f9bf5865cac17469f7b88fe39a6b46f; 0 level parameters
+-- it rests on 1089 other items; items that took an answer from native code: 507; axioms: none
+-- content hash of the statement of "Rattle.MachineLedger.covered": 7db1e6d46bf410f34e366c9d5ac4eb1b2459cc31489c4a83f1063cb006baa458; 0 level parameters
+-- it rests on 1150 other items; items that took an answer from native code: 528; axioms: none
 -- content hash of the statement of "Rattle.Cut.stitch": 983c3ba91adefe79199ed4cddc8383a9bc5fa371da6990353c29cbc1e6dd6b12; 0 level parameters
 -- it rests on 978 other items; items that took an answer from native code: 459; axioms: none
 -- content hash of the statement of "Rattle.Cut.every": b03799d75e48fad70ff05aeccb5fe84e6b73e004bfb0c8781b48f7cc77dbdfa3; 0 level parameters
@@ -106,6 +122,10 @@ rejected stale action read
 rejected wrong provenance
 rejected double free
 rejected missing zero-size free
+rejected erase publication
+rejected double relay credit
+rejected skip refusal charge
+rejected swap prefix and suffix
 rejected drop prefix at split
 rejected forget monitor state
 rejected erase history

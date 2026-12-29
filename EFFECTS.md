@@ -124,6 +124,12 @@ stores as well as calls and replies. The cache client instantiates the
 [cut theorem](rattle/tests/native_effects/continuations/source/Cut.antt)
 at every step of its recorded execution.
 
+The [source ledger](rattle/tests/native_effects/continuations/source/Ledger.md)
+covers arbitrary nested C1 programs. A reply, refusal or relay requires
+an outstanding charge. The proof works for every price by operation
+identity. To apply it to a compiled program we still need to check the
+projection of its machine events. P5 remains open for the full language.
+
 ## Next acceptance work
 
 1. Complete [E24-P, continuation preservation](#e24-p--continuation-preservation). Generalize the E24 proofs from typed direct expressions, checked coroutine arms, the nested capture proof and the reservation client to the executable frontend. Direct parameters and installed locals now have linked operand equations. The remaining work includes proving completeness of the source projection, establishing that the static capture and spill equations describe live values on every resume path, and deriving a path and cost bound for each producer.

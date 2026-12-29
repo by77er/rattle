@@ -1,0 +1,57 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- A stateful observer may delay events across as many internal steps as
+-- needed. Its full projection must be the actual source execution.
+from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌
+from RattleDenotation.Program use Program
+from RattleLanguage.Value use Value
+from RattleMachine.Machine use State, Steps
+from std.List use List, [], ◌∷◌, ◌++◌
+from std.Path use ◌≡◌, sym
+use Rattle.Continuations as E
+use Rattle.Steps as T
+use Rattle.Forced as F
+use Rattle.Monitor as M
+use Rattle.Cut as C
+use Rattle.Ledger as L
+
+mod _ {I : Type 0} (R : I → Type 0) (G S : Type 0)
+    {A : Type 0} (body : E.Source R G S A)
+    (ambient : (i : I) → R i) (drop : G → S → S) (s : S) where
+  abbrev Event : Type 0
+  Event = E.Event R G S
+
+  abbrev trace : List Event
+  trace = (E.run R G S ambient drop (E.lower R G S body) s).1.1
+
+  mod _ (Q : Type 0) (step : Q → T.Event → Q × List Event)
+      (close : Q → List Event) (initial : Q) (p : Program) (v : Value) where
+    pub every : {a b : State} (run : Steps p a b) →
+        M.scan Q Event step close initial (F.history p v run []) ≡ trace → (k : ℕ) →
+        let cut = C.split p v run k in
+        let past = M.pending Q Event step initial (F.history p v cut.1 []) in
+        (q : Q) × ((price : I → ℕ) →
+          L.resolved R G S price past ≤ L.issued R G S price past ×
+          ((e : Event) (rest : List Event) →
+            M.scan Q Event step close q (F.history p v cut.2 []) ≡ e ∷ rest →
+            L.resolved R G S price past + L.debit R G S price e ≤ L.issued R G S price past))
+    every run same k =
+        let cut = C.split p v run k in
+        let h = C.every p v Q Event step close initial run trace same k in
+        (h.0, λ price. L.prefixes R G S price body ambient drop s
+            (M.pending Q Event step initial (F.history p v cut.1 []))
+            (M.scan Q Event step close h.0 (F.history p v cut.2 [])) (sym h.1))
+
+    -- An allocator-indexed proof provides the matching path for the
+    -- choices made in the prefix. The prefix itself need not return.
+    pub covered : {a b : State} (run : Steps p a b) (xs : List T.Event) (n : ℕ) →
+        F.full p v n xs (F.choices p v run) a →
+        M.scan Q Event step close initial xs ≡ trace →
+        let past = M.pending Q Event step initial (F.history p v run []) in
+        (future : List Event) × past ++ future ≡ trace × ((price : I → ℕ) →
+          L.resolved R G S price past ≤ L.issued R G S price past ×
+          ((e : Event) (rest : List Event) → future ≡ e ∷ rest →
+            L.resolved R G S price past + L.debit R G S price e ≤ L.issued R G S price past))
+    covered run xs n ok same =
+        let h = M.covered Q Event step close p v run initial xs n trace ok same in
+        (h.0, h.1, λ price. L.prefixes R G S price body ambient drop s
+            (M.pending Q Event step initial (F.history p v run [])) h.0 (sym h.1))

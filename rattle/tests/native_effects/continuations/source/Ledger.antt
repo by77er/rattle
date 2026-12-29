@@ -1,0 +1,157 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Price an operation by its full identity, including instance and payload.
+-- A handler clause may itself be interrupted, so a publication can stay
+-- outstanding even after another operation has canceled its continuation.
+from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌
+from std.Path use ◌≡◌, refl, subst
+from std.List use List, [], ◌∷◌, ◌++◌
+from std.Bool use Bool, true, false
+use Rattle.Continuations as E
+
+mod _ {I : Type 0} (R : I → Type 0) (G S : Type 0) (price : I → ℕ) where
+  abbrev Event : Type 0
+  Event = E.Event R G S
+
+  abbrev pub debit : Event → ℕ
+  debit (E.reply i _) = price i
+  debit (E.canceled i) = price i
+  debit (E.relay i) = price i
+  debit _ = 0
+
+  abbrev credit : Event → ℕ
+  credit (E.publish i) = price i
+  credit (E.relay i) = price i
+  credit _ = 0
+
+  abbrev pub safe : {A : Type 0} → E.Program R G S A → ℕ → Type 0
+  safe (E.done _) _ = Unit
+  safe (E.notice e p) n = (m : ℕ) × debit e + m ≡ n × safe p (m + credit e)
+  safe (E.change _ k) n = (s : S) → safe (k s) n
+  safe (E.dispose _ p) n = safe p n
+  safe (E.request i _ k) n = (m : ℕ) × price i + m ≡ n × ((r : R i) → safe (k r) m)
+
+  add : {A : Type 0} (p : E.Program R G S A) (n d : ℕ) → safe p n → safe p (n + d)
+  add (E.done _) _ _ h = h
+  add (E.notice e p) n d h =
+      (h.0 + d, omega (h.1), subst (safe p) (omega) (add p (h.0 + credit e) d h.2))
+  add (E.change _ k) n d h = λ s. add (k s) n d (h s)
+  add (E.dispose _ p) n d h = add p n d h
+  add (E.request i _ k) n d h = (h.0 + d, omega (h.1), λ r. add (k r) h.0 d (h.2 r))
+
+  pub seq : {A B : Type 0} (p : E.Program R G S A) (gs : List G)
+      (k : A → E.Program R G S B) (n d : ℕ) → safe p n →
+      ((a : A) → safe (k a) d) → safe (E.bind R G S p gs k) (n + d)
+  seq (E.done a) _ k n d _ f = subst (safe (k a)) (omega) (add (k a) d n (f a))
+  seq (E.notice e p) gs k n d h f =
+      (h.0 + d, omega (h.1), subst (safe (E.bind R G S p gs k)) (omega)
+        (seq p gs k (h.0 + credit e) d h.2 f))
+  seq (E.change _ next) gs k n d h f = λ s. seq (next s) gs k n d (h s) f
+  seq (E.dispose _ p) gs k n d h f = seq p gs k n d h f
+  seq (E.request _ _ next) gs k n d h f =
+      (h.0 + d, omega (h.1), λ r. seq (next r) gs k h.0 d (h.2 r) f)
+
+  drained : {B : Type 0} (gs : List G) (b : B) (n : ℕ) → safe (E.drain R G S gs b) n
+  drained [] _ _ = tt
+  drained (_ ∷ gs) b n = drained gs b n
+
+  abbrev accepted : {B : Type 0} (i : I) → E.Route R G S B i → Type 0
+  accepted _ E.forward = Unit
+  accepted _ (E.catch p) = safe p 0
+
+  mod _ {B : Type 0} (i : I) (gs : List G) (k : R i → E.Program R G S B)
+      (m : ℕ) (resumed : (r : R i) → safe (k r) m) where
+    decision : (c : E.Choice R B i) → safe (E.decide R G S i gs k c) (price i + m)
+    decision (E.resume r) = (m, refl, subst (safe (k r)) (omega) (resumed r))
+    decision (E.refuse b) = (m, refl, drained gs b _)
+
+    routed : (route : E.Route R G S B i) → accepted i route →
+        safe (E.select R G S i gs k route) (price i + m)
+    routed E.forward _ = (m, refl, (m, omega, resumed))
+    routed (E.catch clause) ok =
+        subst (safe (E.select R G S i gs k (E.catch clause))) (omega)
+          (seq clause gs (E.decide R G S i gs k) 0 (price i + m) ok decision)
+
+  pub delimiter : {A B : Type 0} (ret : A → E.Program R G S B) (op : (i : I) → E.Route R G S B i)
+      (p : E.Program R G S A) (n : ℕ) → safe p n →
+      ((a : A) → safe (ret a) 0) → ((i : I) → accepted i (op i)) →
+      safe (E.handle R G S ret op p) n
+  delimiter ret op (E.done a) n _ f _ = subst (safe (ret a)) (omega) (add (ret a) 0 n (f a))
+  delimiter ret op (E.notice _ p) n h f g = (h.0, h.1, delimiter ret op p _ h.2 f g)
+  delimiter ret op (E.change _ k) n h f g = λ s. delimiter ret op (k s) n (h s) f g
+  delimiter ret op (E.dispose _ p) n h f g = delimiter ret op p n h f g
+  delimiter ret op (E.request i gs k) n h f g =
+      subst (safe (E.select R G S i gs (λ r. E.handle R G S ret op (k r)) (op i))) h.1
+        (routed i gs (λ r. E.handle R G S ret op (k r)) h.0
+          (λ r. delimiter ret op (k r) h.0 (h.2 r) f g) (op i) (g i))
+
+  clause : {B : Type 0} (i : I) (b : Bool) (f : b ≡ true → E.Program R G S (E.Choice R B i)) →
+      ((h : b ≡ true) → safe (f h) 0) → accepted i (E.route R G S i b f)
+  clause _ false _ _ = tt
+  clause _ true _ h = h refl
+
+  pub source : {A : Type 0} (p : E.Source R G S A) → safe (E.lower R G S p) 0
+  source (E.pure _) = tt
+  source (E.update _ k) = λ s. source (k s)
+  source (E.call i _ k) = (0, refl, (0, omega, λ r. source (k r)))
+  source (E.sequence p gs k) = seq (E.lower R G S p) gs (λ a. E.lower R G S (k a)) 0 0
+      (source p) (λ a. source (k a))
+  source (E.delimit p ret accept ops) =
+      delimiter (λ a. E.lower R G S (ret a))
+        (λ i. E.route R G S i (accept i) (λ h. E.lower R G S (ops i h)))
+        (E.lower R G S p) 0 (source p) (λ a. source (ret a))
+        (λ i. clause i (accept i) (λ h. E.lower R G S (ops i h)) (λ h. source (ops i h)))
+
+  abbrev pub valid : List Event → ℕ → Type 0
+  valid [] _ = Unit
+  valid (e ∷ xs) n = (m : ℕ) × debit e + m ≡ n × valid xs (m + credit e)
+
+  mod _ (ambient : (i : I) → R i) (drop : G → S → S) where
+    pub execute : {A : Type 0} (p : E.Program R G S A) (s : S) (n : ℕ) →
+        safe p n → valid (E.run R G S ambient drop p s).1.1 n
+    execute (E.done _) _ _ _ = tt
+    execute (E.notice e p) s n h = (h.0, h.1, execute p s _ h.2)
+    execute (E.change f k) s n h =
+        (n, omega, execute (k (f s)) (f s) _ (subst (safe (k (f s))) (omega) (h (f s))))
+    execute (E.dispose g p) s n h = (n, omega, execute p (drop g s) _ (subst (safe p) (omega) h))
+    execute (E.request i gs k) s n h =
+        (h.0, h.1, execute (k (ambient i)) s _ (subst (safe (k (ambient i))) (omega) (h.2 (ambient i))))
+
+  abbrev pub issued : List Event → ℕ
+  issued [] = 0
+  issued (E.publish i ∷ xs) = price i + issued xs
+  issued (_ ∷ xs) = issued xs
+
+  abbrev pub resolved : List Event → ℕ
+  resolved [] = 0
+  resolved (E.reply i _ ∷ xs) = price i + resolved xs
+  resolved (E.canceled i ∷ xs) = price i + resolved xs
+  resolved (_ ∷ xs) = resolved xs
+
+  balance : (e : Event) (xs : List Event) →
+      issued (e ∷ xs) + resolved xs + debit e ≡ issued xs + resolved (e ∷ xs) + credit e
+  balance (E.publish _) _ = omega
+  balance (E.reply _ _) _ = omega
+  balance (E.canceled _) _ = omega
+  balance (E.relay _) _ = omega
+  balance (E.mutation _ _) _ = omega
+  balance (E.cleanup _ _ _) _ = omega
+  balance (E.wake _) _ = omega
+
+  pub split : (xs ys : List Event) (n : ℕ) → valid (xs ++ ys) n →
+      (m : ℕ) × resolved xs + m ≡ issued xs + n × valid ys m
+  split [] _ n h = (n, refl, h)
+  split (e ∷ xs) ys n h =
+      let t = split xs ys (h.0 + credit e) h.2 in
+      (t.0, omega (t.1, h.1, balance e xs), t.2)
+
+  pub prefixes : {A : Type 0} (p : E.Source R G S A)
+      (ambient : (i : I) → R i) (drop : G → S → S) (s : S) (xs ys : List Event) →
+      (E.run R G S ambient drop (E.lower R G S p) s).1.1 ≡ xs ++ ys →
+      resolved xs ≤ issued xs ×
+        ((e : Event) (rest : List Event) → ys ≡ e ∷ rest →
+           resolved xs + debit e ≤ issued xs)
+  prefixes p ambient drop s xs ys eq =
+      let h = execute ambient drop (E.lower R G S p) s 0 (source p) in
+      let t = split xs ys 0 (subst (λ zs. valid zs 0) eq h) in
+      (omega (t.1), λ e rest same.
+        let next = subst (λ zs. valid zs t.0) same t.2 in omega (t.1, next.1))

@@ -26,6 +26,7 @@ def prepare(root):
                HERE / 'Legal.antt', HERE / 'Choices.antt',
                HERE / 'Limit.antt', HERE.parent / 'local/Meter.antt', HERE / 'AutoWorld.antt',
                HERE / 'Counter.antt', HERE / 'Protocol.antt', HERE / 'Monitor.antt', HERE / 'Cut.antt',
+               HERE / 'Ledger.antt', HERE / 'MachineLedger.antt',
                HERE / 'ReadProtocol.antt', HERE / 'Preservation.antt',
                HERE / 'Grammar.antt', HERE / 'Projection.antt', HERE / 'StackSource.antt',
                HERE / 'Parse.antt', HERE.parents[1] / 'semantics/src/Continuations.antt',
@@ -72,6 +73,10 @@ def mutations(root):
     source.write_text(original)
 
     for module, label, before, after, claim in [
+            ('Ledger', 'erase publication', 'credit (E.publish i) = price i', 'credit (E.publish i) = 0', 'source'),
+            ('Ledger', 'double relay credit', 'credit (E.relay i) = price i', 'credit (E.relay i) = price i + price i', 'balance'),
+            ('Ledger', 'skip refusal charge', 'debit (E.canceled i) = price i', 'debit (E.canceled i) = 0', 'decision'),
+            ('MachineLedger', 'swap prefix and suffix', 'F.history p v cut.1 []) in', 'F.history p v cut.2 []) in', 'every'),
             ('Cut', 'drop prefix at split', 'cut.1 (F.history p v cut.2 [])', 'cut.1 []', 'stitch'),
             ('Monitor', 'forget monitor state', 'let h = split (step s x).0 xs ys', 'let h = split s xs ys', 'split'),
             ('Recorded', 'erase history', 'F.history p v path [] ≡ xs', 'F.history p v path [] ≡ []', 'run'),
@@ -131,6 +136,9 @@ if __name__ == '__main__':
                            'Rattle.Protocol.remaining', 'Rattle.Protocol.within',
                            'Rattle.ReadProtocol.lexical', 'Rattle.ReadProtocol.receipt', 'Rattle.ReadProtocol.counted',
                            'Rattle.ReadProtocol.conserved', 'Rattle.SourceRun.charged',
+                           'Rattle.Ledger.seq', 'Rattle.Ledger.delimiter', 'Rattle.Ledger.source',
+                           'Rattle.Ledger.execute', 'Rattle.Ledger.split', 'Rattle.Ledger.prefixes',
+                           'Rattle.MachineLedger.every', 'Rattle.MachineLedger.covered',
                            'Rattle.Cut.stitch', 'Rattle.Cut.every',
                            'Rattle.Monitor.split', 'Rattle.Monitor.prefix', 'Rattle.Monitor.covered',
                            'Rattle.Protocol.split', 'Rattle.Protocol.prefix', 'Rattle.Protocol.complete',
