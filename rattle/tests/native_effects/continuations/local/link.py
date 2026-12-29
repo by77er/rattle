@@ -77,7 +77,7 @@ def with_source(src, originals, emitted, libraries, groups):
     for module in ('Receivers', 'TypedSites', 'TypedHistory'):
         modules[module] = (HERE.parent/'source'/(module+'.antt')).read_text()
     modules['Call'] = (HERE.parent/'erasure/poll/Call.antt').read_text()
-    for module in ('Parse', 'Callback', 'Install', 'Frame', 'Return', 'World', 'Choices', 'Legal', 'Limit'):
+    for module in ('ScopedFold', 'OneShot', 'OneShotRead', 'Parse', 'Callback', 'Install', 'Frame', 'Return', 'World', 'Choices', 'Legal', 'Limit'):
         modules[module] = (HERE.parent/'source'/(module+'.antt')).read_text().replace('Rattle.', 'TreeBudget.')
     for module in ('Reply', 'Publication', 'Boundary', 'Bindings', 'Walk', 'Witness', 'Steps', 'Trace', 'Execution', 'Forced', 'Meter', 'SourceRun', 'Observation'):
         modules[module] = (HERE/(module+'.antt')).read_text().replace('Rattle.', 'TreeBudget.')
@@ -125,6 +125,9 @@ typed_tree = (typed_sites, refl)
 
 pub typed_history : Prediction.predict {units(groups)} ≡ some (X.source checked)
 typed_history = Prediction.agrees checked {units(provider)} {units(groups)} typed_tree
+
+pub typed_action : Prediction.predict {units(groups)} ≡ some (Prediction.action checked)
+typed_action = Prediction.dispatched checked {units(provider)} {units(groups)} typed_tree
 
 pub dispatch : P.installed linked.declarations
 dispatch = refl
@@ -261,7 +264,7 @@ def linked(work, source, theorem, binary, deps=(), *, kernels=False, providers=(
         caches = [p.with_suffix(ext) for p in deps for ext in ('.contracts.cache', '.theorem.cache')]
         caches.append(theorem.with_suffix('.theorem.cache'))
         goals = re.findall(r'^pub (\w+) :', proof, re.M)
-        if originals and not {'typed_sites', 'typed_tree', 'typed_history'} <= set(goals):
+        if originals and not {'typed_sites', 'typed_tree', 'typed_history', 'typed_action'} <= set(goals):
             raise ValueError('missing typed site proof')
         if len(goals) < 2 * (1+len(libraries)) + len(all_groups):
             raise ValueError('missing linked statements')

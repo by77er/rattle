@@ -44,15 +44,20 @@ the predicted reply sequence, request count, result and exit status to
 the continuation semantics for any certified pair. This is a static
 prediction for a successful read at each scope.
 
+The `dispatched` theorem compares that prediction to the
+[one-shot action](OneShotRead.antt) which returns a tagged result to
+its caller. It uses the general preservation proof for this action and
+the same certificate as the source comparison. The negative control
+changes a hidden reply and retains the outer result. Both history
+comparisons must fail.
+
 The [independent replay](typed-sites.txt) covers uncharged depths 1, 2,
 3 and 6, plus the charged depth 1. The six layers include replies of
 different widths and three copies of `Some(41)`. Both kernels checked
-7,114 items. All 15 selected statements reported no axiom dependencies.
+7,274 items. All 20 selected statements reported no axiom dependencies.
 Twelve controls retain the original receiver proof and fail the stronger
 one. They include a changed reply, moving the charge site by one byte
-and moving one identical arm's locations onto another arm. A separate
-control checks the projection on its own. Changing the innermost byte
-while keeping the outer byte fixed invalidates the predicted history.
+and moving one identical arm's locations onto another arm.
 
 The recursive check handles the closed reader grammar, with a single
 scope in the charged variant. These are static checks over a typed
@@ -79,7 +84,7 @@ python3 -B "$dir/site_link.py" --provider tests/native_effects/resumable/input.r
 
 Without file arguments the driver uses the six-scope example.
 The [native verdict](site-link-native.txt) checked 28 typed items and
-66 public claims. The executable was byte-identical with and without
+67 public claims. The executable was byte-identical with and without
 the supplemental proof and exited with the status predicted by the source.
 The controls rejected an extra function outside the grammar, a stale
 emission and a changed inner reply paired with the original theorem.

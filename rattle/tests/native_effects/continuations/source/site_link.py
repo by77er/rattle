@@ -114,7 +114,7 @@ publications = refl
 '''
     (src / 'Coverage.antt').write_text(proof)
     goals = re.findall(r'^pub (\w+) :', proof, re.M)
-    need({'typed_sites', 'typed_tree', 'typed_history', 'status', 'publications'} <= set(goals),
+    need({'typed_sites', 'typed_tree', 'typed_history', 'typed_action', 'status', 'publications'} <= set(goals),
          'missing source or typed history claim')
     return src, goals, expected, len(values), len(ids)
 

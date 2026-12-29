@@ -8,7 +8,7 @@ from native.List use get_elem?, length
 from std.Bool use false, true, cond, ◌&&◌
 from std.List use List, [], ◌∷◌
 from std.Option use Option, none, some
-from std.Path use ◌≡◌, refl, ap
+from std.Path use ◌≡◌, refl, ap, ◌∙◌
 from TreeBudget.Spans use Units, parser
 use TreeBudget.body.specs.Syntax as S
 use TreeBudget.body.specs.Types as T
@@ -16,6 +16,7 @@ use TreeBudget.StackSource as X
 use TreeBudget.Receivers as R
 use TreeBudget.TypedSites as Sites
 use TreeBudget.SourceRun as Run
+use TreeBudget.OneShotRead as Action
 
 -- Consecutive writes install an arm, an adapter and a wrapper. Look up
 -- the method on the actual destination type. A duplicate implementation
@@ -92,6 +93,9 @@ outcome h = record { returned = Run.result h; trace = Run.history h [];
 abbrev pub predict : Units → Option Run.Outcome
 predict app = elim (decode app) [ none ↦ none | some h ↦ some (outcome h) ]
 
+abbrev pub action : {a b x y : String} {p q : X.Unit} → X.Pair a b x y p q → Run.Outcome
+action pair = Action.action pair
+
 mod _ {a b x y : String} {p q : X.Unit} (pair : X.Pair a b x y p q) (input app : Units) where
   abbrev pub certificate : Type 0
   certificate = Sites.verified pair input app × decode app ≡ some (expected pair)
@@ -102,3 +106,8 @@ mod _ {a b x y : String} {p q : X.Unit} (pair : X.Pair a b x y p q) (input app :
       equal : {s t u v : String} {i j : X.Unit} (w : X.Pair s t u v i j) →
           outcome (expected w) ≡ Run.source w
       equal (X.derived c h ok) = rw (Run.count h, Run.execute h) refl
+
+  -- The same typed prediction must match the implementation that
+  -- returns a tagged reply to its caller without exposing a continuation.
+  pub dispatched : certificate → predict app ≡ some (action pair)
+  dispatched checked = agrees checked ∙ ap some (Action.checked pair)

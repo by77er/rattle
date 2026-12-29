@@ -32,7 +32,8 @@ def sources(provider, client):
 
 def write(work, cases):
     src = receiver.project(work)
-    for path in (HERE / 'TypedSites.antt', HERE / 'TypedHistory.antt',
+    for path in (HERE / 'TypedSites.antt', HERE / 'TypedHistory.antt', HERE / 'ScopedFold.antt',
+                 HERE / 'OneShot.antt', HERE / 'OneShotRead.antt',
                  HERE.parent / 'local/SourceRun.antt', HERE.parents[1] / 'semantics/src/Continuations.antt'):
         (src / path.name).write_text(path.read_text().replace('Rattle.', 'TreeBudget.'))
     names = []
@@ -65,12 +66,16 @@ certificate = (verified, refl)
 
 pub history : Prediction.predict {receiver.units(app)} ≡ some (X.source checked)
 history = Prediction.agrees checked {receiver.units(provider)} {receiver.units(app)} certificate
+
+pub dispatched : Prediction.predict {receiver.units(app)} ≡ some (Prediction.action checked)
+dispatched = Prediction.dispatched checked {receiver.units(provider)} {receiver.units(app)} certificate
 '''
         (src / f'{name}.antt').write_text(proof)
         names.append(name)
     (src / 'Lib.antt').write_text(''.join(f'pub mod {m}\n' for m in [
         'base', 'body', 'Codes', 'Grammar', 'Projection', 'StackSource', 'Spans',
-        'Receivers', 'TypedSites', 'Continuations', 'SourceRun', 'TypedHistory', *names]))
+        'Receivers', 'TypedSites', 'Continuations', 'SourceRun',
+        'ScopedFold', 'OneShot', 'OneShotRead', 'TypedHistory', *names]))
     return names
 
 
@@ -111,8 +116,8 @@ def changes(src):
     app = texts(duplicate)[3]
     arm = '|_: ()| -> ::core::option::Option<u8> { Some(41) }'
     a, b, _ = [m.start() for m in re.finditer(re.escape(arm.encode()), app.encode())]
-    # Keep even the nominal IDs and the literal equal. Attribute a
-    # sibling's typed arm to a different, byte-identical expression.
+    # Keep even the nominal IDs and the literal equal. Attribute an
+    # inner typed arm to a different, byte-identical expression.
     site = f'start = {b}; length = {len(arm)};'
     yield 'same reply, other owner', duplicate.replace(site, f'start = {a}; length = {len(arm)};')
 
@@ -131,21 +136,24 @@ def reject(work):
         # the hidden replies without touching the outer arm or the source.
         _, changed = next(changes(src))
         head = changed.split('pub certificate :')[0].split('pub verified :')[0]
-        statement = changed.split('pub history : ')[1].splitlines()[0]
+        for goal in ('history', 'dispatched'):
+            statement = changed.split(f'pub {goal} : ')[1].splitlines()[0]
+            head += f'pub stale_{goal} : {statement}\nstale_{goal} = refl\n'
         index.write('pub mod HiddenReply\n')
-        (src / 'HiddenReply.antt').write_text(head + 'pub stale : ' + statement + '\nstale = refl\n')
+        (src / 'HiddenReply.antt').write_text(head)
     result = elaborate(work, capture_output=True, text=True)
     log = result.stdout + result.stderr
     # Every mutant must still type-check the old receivers claim.
     failed = re.findall(r'/(Mutant\d+)\.antt:\d+:\d+: TypeMismatch: in `verified`', log)
     need(result.returncode and sorted(failed) == sorted(x for x, _ in labels)
-         and log.count('TypeMismatch:') == len(labels) + 1
-         and 'TypeMismatch: in `stale`' in log
+         and log.count('TypeMismatch:') == len(labels) + 2
+         and 'TypeMismatch: in `stale_history`' in log
+         and 'TypeMismatch: in `stale_dispatched`' in log
          and all(f'{name}.antt: ' in log for name, _ in labels),
          'unexpected site diagnostics\n' + log[:2500])
     for _, label in labels:
         print('PASS retained receiver path, rejected', label)
-    print('PASS projected history rejects stale hidden reply with unchanged outer byte')
+    print('PASS source and dispatch histories reject a stale hidden reply with unchanged outer byte')
 
 
 def main():
@@ -162,9 +170,9 @@ def main():
         names = write(work, sources(args.provider, args.client))
         result = elaborate(work, capture_output=True, text=True)
         need(not result.returncode, result.stdout + result.stderr)
-        print('PASS original and emitted files, typed sites, receivers, arm results and projected histories:', ', '.join(names))
+        print('PASS original and emitted files, typed sites, receivers, arm results and both source and dispatch histories:', ', '.join(names))
         if args.kernels:
-            receiver.kernels(work, names, claims=('verified', 'certificate', 'history'))
+            receiver.kernels(work, names, claims=('verified', 'certificate', 'history', 'dispatched'))
         if args.mutations:
             reject(work)
 
