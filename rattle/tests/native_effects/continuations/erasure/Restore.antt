@@ -6,28 +6,31 @@ use Rattle.body.specs.Coroutines as C
 from Rattle.body.specs.Lowering use ◌+++◌, ◌≔◌, in_order
 from Rattle.Cleanup use invert
 use Rattle.Entry as E
+use Rattle.Dispatch as D
+from RattleDenotation.Denotation use run_arms
 from RattleDenotation.Context use Context, concrete, gives, performs, has_type
 from RattleDenotation.Expressions use Locals, evaluate, update, offset_by
-from RattleDenotation.Operations use Op, Call, on_world, plain, on_memory
+from RattleDenotation.Tables use late_method
+from RattleDenotation.Operations use for_tables, Op, Call, on_world, plain, on_memory
 from RattleDenotation.Denotation use
-    Flow, normally, run_body, run_statement, finish_with, and_then, or_fault
+    Flow, normally, exiting, returning, reserving, run_body, run_statement, finish_with, and_then, or_fault
 from RattleLanguage.Bytes use Bytes
 from RattleLanguage.Layout use Layout, layout_of, shape_of
 from RattleLanguage.Layout.Shapes use Shape, Field
 from RattleLanguage.MemoryOp use load
-from RattleLanguage.Options use bind
+from RattleLanguage.Options use is_some, bind
 use RattleLanguage.Syntax as M
 from RattleLanguage.Syntax use ◌⨾◌
 from RattleLanguage.Types use Concrete, variants_of
 from RattleLanguage.Value use Pointer, Value, ptr
-from RattleTrees.Proofs.Tree use root-node, node-bind, pure-bind
-from RattleTrees.Tree use Tree, Node, root, node, op, ret, pure, ◌>>=◌, ◌⊕◌
+from RattleTrees.Proofs.Tree use node-root, root-bind, bind_assoc, root-node, node-bind, pure-bind
+from RattleTrees.Tree use Tree, Node, root, node, graft, op, ret, pure, ◌>>=◌, ◌⊕◌
 from native.Bool use eqb
 from native.List use get_elem?, length
 from std.Bool use Bool, true, false
 from std.List use List, [], ◌∷◌, map
 from std.Logic use inl, inr, ◌⊎◌
-from std.Option use Option, none, some, some-injective
+from std.Option use Option, none, some, some-injective, none-ne-some
 from std.Path use refl, ◌≡◌, ap, sym, ◌∙◌
 
 -- A snapshot can refuse a read. The observation accepts only the exact
@@ -293,3 +296,87 @@ mod _ (lang : LangItems) (c : Coroutine) (ctx : Context) (types : List M.Ty)
       → (env : Locals) → env 0 ≡ some (ptr base)
       → restored (C.with_flags lang c kept) loads env
   restore kept loads binding = loop (C.with_flags lang c kept) loads binding.1.1
+
+-- Observe only a prefix of the program. After the restore sequence
+-- the remainder can perform arbitrary operations, including a new await.
+abbrev pub advance : Snapshot → ℕ → Trace → Option Trace
+advance mem zero tree = some tree
+advance mem (suc n) tree = bind (respond mem (root tree)) (advance mem n)
+
+stopped : (r : Readout) (env : Locals)
+    → result r ≡ some env → r ≡ ret (normally env)
+stopped (ret (normally seen)) env h = ap (λ e. ret (normally e)) (some-injective _ _ h)
+stopped _ env h = absurd (none-ne-some env h)
+
+forward : (mem : Snapshot) (r : Readout) (tail : Flow → Trace) (sub : Trace)
+    → respond mem r ≡ some sub
+    → respond mem (graft (λ f. root (tail f)) (λ t. t >>= tail) r) ≡ some (sub >>= tail)
+forward mem (op (inl (on_world (plain (load p size align)))) k) tail sub h =
+    let got = invert (mem p size align) _ sub h in
+    rw (got.1.0) (ap (λ t. some (t >>= tail)) (some-injective _ _ got.1.1))
+forward mem _ tail sub h = absurd (none-ne-some sub h)
+
+pub continue : (mem : Snapshot) (n : ℕ) (tree : Trace) (env : Locals) (tail : Flow → Trace)
+    → replay mem n tree ≡ some env
+    → advance mem n (tree >>= tail) ≡ some (tail (normally env))
+continue mem zero tree env tail h =
+    let done = sym (node-root tree) ∙ ap node (stopped (root tree) env h) in
+    rw (done) (ap some (pure-bind (normally env) tail))
+continue mem (suc n) tree env tail h =
+    let step = invert (respond mem (root tree)) _ env h in
+    let eq = forward mem (root tree) tail step.0 step.1.0 in
+    rw (root-bind tree tail, eq) (continue mem n step.0 env tail step.1.1)
+
+mod _ (ctx : Context) (types : List M.Ty) (body : M.Body) where
+  abbrev then_run : Flow → Trace
+  then_run = and_then (run_body ctx types body)
+
+  pub sequence : (loads : M.Body) (env : Locals)
+      → (run_body ctx types loads env >>= then_run)
+        ≡ run_body ctx types (loads +++ body) env
+  sequence M.skip env = pure-bind (normally env) then_run
+  sequence (first ⨾ rest) env =
+      let start = reserving (is_some (late_method first)) for_tables (run_statement ctx types first env) in
+      bind_assoc start (and_then (run_body ctx types rest)) then_run
+        ∙ ap (λ k. start >>= k) (λ i f. flow (sequence rest) f i)
+    where
+      flow : ((e : Locals) → (run_body ctx types rest e >>= then_run)
+                           ≡ run_body ctx types (rest +++ body) e)
+          → (f : Flow) → (and_then (run_body ctx types rest) f >>= then_run)
+              ≡ and_then (run_body ctx types (rest +++ body)) f
+      flow ih (normally e) = ih e
+      flow ih (returning v) = pure-bind (returning v) then_run
+      flow ih (exiting depth e) = pure-bind (exiting depth e) then_run
+
+mod _ (lang : LangItems) (c : Coroutine) (ctx : Context) (types : List M.Ty)
+    (mem : Snapshot) (base : Pointer) (expected : ℕ → Value) where
+  abbrev pub enters : List ℕ → Trace → M.Body → Type 0
+  enters kept program body =
+      let xs = C.with_flags lang c kept in
+      (final : Locals) ×
+        (advance mem (reads lang c ctx types mem base expected xs) program
+           ≡ some (run_body ctx types body final) ×
+         final 0 ≡ some (ptr base) ×
+         ((y : ℕ) → member y xs → has lang c ctx types mem base expected final y))
+
+  pub resume : (kept : List ℕ) (loads body : M.Body)
+      → E.binding lang c kept loads
+      → ready lang c ctx types mem base expected (C.with_flags lang c kept)
+      → (env : Locals) → env 0 ≡ some (ptr base)
+      → enters kept (run_body ctx types (loads +++ body) env) body
+  resume kept loads body binding ok env frame =
+      let proof = restore lang c ctx types mem base expected kept loads binding ok env frame in
+      let n = reads lang c ctx types mem base expected (C.with_flags lang c kept) in
+      let step = continue mem n (run_body ctx types loads env) proof.0 (then_run ctx types body) proof.1.0 in
+      (proof.0, (ap (advance mem n) (sym (sequence ctx types body loads env)) ∙ step,
+                 proof.1.1, proof.1.2))
+
+  -- Start just after the first poll has read tag zero.
+  pub initial : (m : C.StateMachine) (plan : E.layout lang c m)
+      → ready lang c ctx types mem base expected (C.with_flags lang c (C.parameters lang c))
+      → (env : Locals) → env 0 ≡ some (ptr base)
+      → enters (C.parameters lang c) (run_arms ctx types (D.switch_of m.poll.body) 0 env)
+          (plan.2.3.0 +++ M.skip)
+  initial m plan ok env frame =
+      rw ((D.dispatch lang c m plan ctx types env).0)
+        (resume (C.parameters lang c) plan.1.1.1.0 (plan.2.3.0 +++ M.skip) plan.2.2 ok env frame)

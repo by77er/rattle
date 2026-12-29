@@ -28,7 +28,8 @@ def check_restore(work, kernels):
     subprocess.run(cmd, env=env, check=True)
     if kernels:
         checker = os.environ.get('ANTT_CORE', ROOT/'build/cargo/release/antt-core')
-        goals = ['Rattle.Restore.locate', 'Rattle.Restore.load_from', 'Rattle.Restore.restore']
+        goals = ['Rattle.Restore.locate', 'Rattle.Restore.load_from', 'Rattle.Restore.restore',
+                 'Rattle.Restore.resume', 'Rattle.Restore.initial']
         output = subprocess.check_output(
             [checker, '--kernel', 'both', '--hashes', '--allow-native-ext', 'nat,char,string',
              *(arg for goal in goals for arg in ('--show', goal)), cache], text=True)
@@ -48,6 +49,8 @@ def check_restore(work, kernels):
         ('target ≔ M.load (M.deref (M.copy cursor) ty)',
          'target ≔ M.load (M.deref (M.copy 0) ty)', 'unit'),
         ('→ restored (C.with_flags lang c kept) loads env', '→ restored kept loads env', 'restore'),
+        ('(loads +++ body) env) body', '(loads +++ body) env) M.skip', 'resume'),
+        ('(D.switch_of m.poll.body) 0 env', '(D.switch_of m.poll.body) 1 env', 'initial'),
     ]:
         if text.count(original) != 1:
             raise ValueError('stale restore mutation')
