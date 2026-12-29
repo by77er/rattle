@@ -48,3 +48,29 @@ while the child holds its loan. Completion or cancellation must consume that
 child once and end the loan before reuse. After completion the frame must
 owe no further drops. The eight traces exercise these obligations without
 proving them for arbitrary executions.
+
+## Checked drop guards
+
+```sh
+python3 -B tests/native_effects/continuations/erasure/ownership/flags.py --kernels
+```
+
+`Flags.selects` identifies the flag variable at each position in the
+compiler's flag table. `kept` shows that suspension selects it exactly when
+the corresponding root is kept. `row_guard` uses the declarative body
+well-formedness check to identify the unique MIR guard. `execute` interprets
+the emitted guard with the actual MIR denotation. A true flag runs the
+drop body and sequences its control flow into the remaining code. A false
+flag goes directly to the remaining code.
+
+`partial` proves a separate rule for a flagged direct field of a local.
+Writing the whole selects the field for initialization. Moving a sibling
+leaves its flag alone. Moving or dropping the field selects it for clearing.
+In this fixture only `extra` needs a flag. The pair's split is known at
+compile time. The check establishes coroutine well-formedness for both
+quoted bodies and checks that the flag for `extra` is kept at both awaits
+and tested by the guard. It also rejects four altered theorem statements.
+
+The execution proof assumes the flag already holds a Boolean. Proving that
+its value always matches initialization requires an invariant across the
+writes, transfers, saves and restores that led to that point.

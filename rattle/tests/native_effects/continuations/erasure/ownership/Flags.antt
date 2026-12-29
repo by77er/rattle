@@ -1,0 +1,209 @@
+-- SPDX-License-Identifier: Apache-2.0
+from Prim.Native.Nat use ℕ, suc, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.body.specs.Checking use has_one_flag, is_well_formed, is_owned
+from Rattle.body.specs.Erasure use LangItems
+from Rattle.body.specs.Moves use same_place, empties, fills
+from Rattle.body.specs.Syntax use
+    Function, Operand, Place, assign, deref, drop, element, field, payload, root_of, take, variable, write
+use Rattle.body.specs.Lowering as L
+from Rattle.body.specs.Types use Ty, Witness
+from Rattle.body.specs.Lowering use ◌+++◌
+from RattleDenotation.Context use Context
+from RattleDenotation.Denotation use run_statement, run_body, and_then, normally
+from RattleDenotation.Expressions use Locals
+from RattleLanguage.Value use bool
+from RattleTrees.Proofs.Tree use pure-bind
+from RattleTrees.Tree use ◌>>=◌
+from RattleLanguage.Options use all, any, without, bind
+use RattleLanguage.Syntax as M
+from native.Bool use eqb, eqb-eq-true_iff, eqb-eq-false_iff
+from native.List use length, length-eq-zero_iff
+from native.Nat use suc-ne-zero, suc_inj, le_trans, le_refl, lt_of_lt_of_le, le_of_lt, ne_of_lt
+from std.Bool use Bool, true, false, false≢true, not, cond, ◌&&◌, ◌||◌
+from std.List use List, [], ◌∷◌, ◌++◌
+from std.Option use some, some-injective
+from std.Path use refl, ◌≡◌, ap, sym, ◌∙◌
+
+both : (a b : Bool) → a && b ≡ true → a ≡ true × b ≡ true
+both true b h = (refl, h)
+both false b h = absurd (false≢true h)
+
+singleton : (xs : List ℕ) → length xs ≡ 1 → (x : ℕ) × xs ≡ [ x ]
+singleton [] h = absurd (suc-ne-zero 0 (sym h))
+singleton (x ∷ xs) h = (x, ap (λ ys. x ∷ ys) ((length-eq-zero_iff xs).0 (suc_inj h)))
+
+mod _ (lang : LangItems) (f : Function) (k : L.Convention) where
+  count : (n : ℕ) (ps : List Place) (test : Place → Bool)
+      → length (L.flags_from lang f k n ps test) ≡ length (without (λ p. not (test p)) ps)
+  count n [] test = refl
+  count n (p ∷ ps) test = inspect (test p) (count (n + 1) ps test)
+    where
+      inspect : (b : Bool) → let xs = L.flags_from lang f k (n + 1) ps test in
+          let ys = without (λ p. not (test p)) ps in
+          length xs ≡ length ys →
+          length (cond b [ n ] [] ++ xs) ≡ length (cond (not b) ys (p ∷ ys))
+      inspect true h = ap suc h
+      inspect false h = h
+
+  pub guarded : (p : Place) (body : M.Body)
+      → has_one_flag lang f true p ≡ true
+      → (x : ℕ) × (L.flags lang f k (same_place p) ≡ [ x ] ×
+         L.if_full lang f k p body ≡
+           some (L.single (M.Statement.cond (M.copy (L.local_of lang f k x)) body M.skip)))
+  guarded p body h =
+      let n = (eqb-eq-true_iff _ _).0 (both _ _ h).1 in
+      let one = singleton _ (count (length f.variables) f.flagged (same_place p) ∙ n) in
+      (one.0, (one.1, ap (λ xs. some (elim xs [
+        | [] ↦ body
+        | x ∷ _ ↦ L.single (M.Statement.cond (M.copy (L.local_of lang f k x)) body M.skip)
+      ])) one.1))
+
+-- The number of the flag following a prefix of flagged places.
+abbrev pub slot : ℕ → List Place → ℕ
+slot n [] = n
+slot n (_ ∷ ps) = slot (n + 1) ps
+
+step : (n : ℕ) → n < n + 1
+step n = omega
+
+later : (n : ℕ) (ps : List Place) → n ≤ slot n ps
+later n [] = le_refl n
+later n (_ ∷ ps) = le_trans (le_of_lt (step n)) (later (n + 1) ps)
+
+miss : (x n : ℕ) (xs : List ℕ) (b : Bool) → eqb x n ≡ false
+    → any (eqb x) (cond b [ n ] [] ++ xs) ≡ any (eqb x) xs
+miss x n xs true h = ap (λ b. b || any (eqb x) xs) h
+miss x n xs false h = refl
+
+mod _ (lang : LangItems) (f : Function) (k : L.Convention) where
+  away : (x n : ℕ) (ps : List Place) (test : Place → Bool) → x < n
+      → any (eqb x) (L.flags_from lang f k n ps test) ≡ false
+  away x n [] test less = refl
+  away x n (p ∷ ps) test less =
+      miss x n (L.flags_from lang f k (n + 1) ps test) (test p)
+        ((eqb-eq-false_iff x n).1 (ne_of_lt less))
+      ∙ away x (n + 1) ps test (lt_of_lt_of_le less (le_of_lt (step n)))
+
+  member : (n : ℕ) (pre : List Place) (p : Place) (post : List Place) (test : Place → Bool)
+      → any (eqb (slot n pre)) (L.flags_from lang f k n (pre ++ (p ∷ post)) test) ≡ test p
+  member n [] p post test = inspect (test p)
+    where
+      inspect : (b : Bool)
+          → any (eqb n) (cond b [ n ] [] ++ L.flags_from lang f k (n + 1) post test) ≡ b
+      inspect true = ap (λ b. b || any (eqb n) (L.flags_from lang f k (n + 1) post test))
+          ((eqb-eq-true_iff n n).1 refl)
+      inspect false = away n (n + 1) post test (step n)
+  member n (q ∷ pre) p post test =
+      miss (slot (n + 1) pre) n (L.flags_from lang f k (n + 1) (pre ++ (p ∷ post)) test)
+          (test q) ((eqb-eq-false_iff _ _).1
+            (λ h. ne_of_lt (lt_of_lt_of_le (step n) (later (n + 1) pre)) (sym h)))
+      ∙ member (n + 1) pre p post test
+
+  pub selects : (pre : List Place) (p : Place) (post : List Place)
+      → f.flagged ≡ pre ++ (p ∷ post) → (test : Place → Bool)
+      → any (eqb (slot (length f.variables) pre)) (L.flags lang f k test) ≡ test p
+  selects pre p post row test =
+      ap (λ ps. any (eqb (slot (length f.variables) pre))
+        (L.flags_from lang f k (length f.variables) ps test)) row
+      ∙ member (length f.variables) pre p post test
+
+entry : (test : Place → Bool) (pre : List Place) (p : Place) (post : List Place)
+    → all test (pre ++ (p ∷ post)) ≡ true → test p ≡ true
+entry test [] p post h = (both _ _ h).0
+entry test (_ ∷ pre) p post h = entry test pre p post (both _ _ h).1
+
+only : (x y : ℕ) → any (eqb x) [ y ] ≡ true → x ≡ y
+only x y h = (eqb-eq-true_iff x y).0 (inspect (eqb x y) h)
+  where
+    inspect : (b : Bool) → b || false ≡ true → b ≡ true
+    inspect true h = refl
+    inspect false h = h
+
+mod _ (lang : LangItems) (f : Function) (k : L.Convention) where
+  -- Indexed places are deliberately absent from same_place. Ownership
+  -- rules out such projections along every path to a valid flag.
+  reflexive : (p : Place) → is_owned lang f true p ≡ true → same_place p p ≡ true
+  reflexive (variable x) h = (eqb-eq-true_iff x x).1 refl
+  reflexive (deref p _) h = reflexive p (both _ _ h).0
+  reflexive (field p i _) h =
+      ap (λ b. b && same_place p p) ((eqb-eq-true_iff i i).1 refl) ∙ reflexive p h
+  reflexive (payload p v i _) h =
+      ap (λ b. b && eqb i i && same_place p p) ((eqb-eq-true_iff v v).1 refl)
+      ∙ ap (λ b. true && b && same_place p p) ((eqb-eq-true_iff i i).1 refl)
+      ∙ reflexive p h
+  reflexive (element _ _ _) h = absurd (false≢true h)
+
+  pub row_guard : (pre : List Place) (p : Place) (post : List Place) (body : M.Body)
+      → is_well_formed lang f true ≡ true → f.flagged ≡ pre ++ (p ∷ post)
+      → let x = slot (length f.variables) pre in
+        L.if_full lang f k p body ≡
+          some (L.single (M.Statement.cond (M.copy (L.local_of lang f k x)) body M.skip))
+  row_guard pre p post body wf row =
+      let valid = entry (has_one_flag lang f true) pre p post
+            (sym (ap (all (has_one_flag lang f true)) row)
+              ∙ (both _ _ (both _ _ (both _ _ wf).0).0).0) in
+      let guard = guarded lang f k p body valid in
+      let x = slot (length f.variables) pre in
+      let hit = selects lang f k pre p post row (same_place p)
+            ∙ reflexive p (both _ _ (both _ _ (both _ _ valid).0).0).0 in
+      let id = only x guard.0 (sym (ap (any (eqb x)) guard.1.0) ∙ hit) in
+      guard.1.1 ∙ ap (λ y. some (L.single
+        (M.Statement.cond (M.copy (L.local_of lang f k y)) body M.skip))) (sym id)
+
+  pub kept : (pre : List Place) (p : Place) (post : List Place) (xs : List ℕ)
+      → f.flagged ≡ pre ++ (p ∷ post)
+      → any (eqb (slot (length f.variables) pre)) (L.flags_of lang f k xs)
+        ≡ any (eqb (root_of p)) xs
+  kept pre p post xs row = selects lang f k pre p post row (λ q. any (eqb (root_of q)) xs)
+
+  -- For a direct field of a local, writing the whole fills this flag.
+  -- Moving another field doesn't clear it. Moving or dropping this one does.
+  pub partial : (pre post : List Place) (root i j dst : ℕ) (a b : Ty) (v : Operand) (w : Witness)
+      → eqb i j ≡ false
+      → f.flagged ≡ pre ++ (field (variable root) j b ∷ post)
+      → let x = slot (length f.variables) pre in
+        let hit = λ (test : Place → Bool). any (eqb x) (L.flags lang f k test) in
+        let own = field (variable root) j b in
+        hit (fills (write (variable root) v)) ≡ true ×
+        hit (empties (assign dst (take (field (variable root) i a)))) ≡ false ×
+        hit (empties (assign dst (take own))) ≡ true ×
+        hit (empties (drop own w)) ≡ true
+  partial pre post root i j dst a b v w diff row =
+      let own = field (variable root) j b in
+      let select = selects lang f k pre own post row in
+      let self = (eqb-eq-true_iff root root).1 refl in
+      let whole = ap (λ t. false || t) self in
+      let part = ap (λ t. t && eqb root root) ((eqb-eq-true_iff j j).1 refl) ∙ self in
+      (select (fills (write (variable root) v)) ∙ whole,
+       select (empties (assign dst (take (field (variable root) i a))))
+          ∙ ap (λ t. (t && eqb root root) || false) diff,
+       select (empties (assign dst (take own))) ∙ ap (λ t. t || false) part,
+       select (empties (drop own w)) ∙ part)
+
+  pub execute : (pre : List Place) (p : Place) (post : List Place)
+      (ctx : Context) (types : List M.Ty) (env : Locals) (on_drop code rest : M.Body) (w : Witness) (b : Bool)
+      → is_well_formed lang f true ≡ true → f.flagged ≡ pre ++ (p ∷ post)
+      → L.call_drop lang f k p w ≡ some on_drop
+      → L.lower_statement lang f k (drop p w) ≡ some code
+      → env (L.local_of lang f k (slot (length f.variables) pre)) ≡ some (bool b)
+      → run_body ctx types (code +++ rest) env ≡
+        cond b (run_body ctx types on_drop env >>= and_then (run_body ctx types rest))
+          (run_body ctx types rest env)
+  execute pre p post ctx types env on_drop code rest w b wf row call lowered bit =
+      let x = L.local_of lang f k (slot (length f.variables) pre) in
+      let cond_body = M.Statement.cond (M.copy x) on_drop M.skip in
+      let emitted : L.if_full lang f k p on_drop ≡ some code =
+          sym (ap (λ c. bind c (L.if_full lang f k p)) call) ∙ lowered in
+      let eq = some-injective _ _ (sym emitted ∙ row_guard pre p post on_drop wf row) in
+      let choose = λ (t : Bool). cond t (run_body ctx types on_drop env) (run_body ctx types M.skip env) in
+      let selected : run_statement ctx types cond_body env ≡ choose b =
+          rw (bit) (pure-bind b choose) in
+      rw (eq, selected) (inspect b)
+    where
+      inspect : (b : Bool)
+          → (cond b (run_body ctx types on_drop env) (run_body ctx types M.skip env)
+             >>= and_then (run_body ctx types rest)) ≡
+              cond b (run_body ctx types on_drop env >>= and_then (run_body ctx types rest))
+                (run_body ctx types rest env)
+      inspect true = refl
+      inspect false = pure-bind (normally env) (and_then (run_body ctx types rest))
