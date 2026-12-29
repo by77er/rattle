@@ -244,7 +244,7 @@ mod _ (p : Program) (v : Value) where
   retired zero _ _ _ _ bad = absurd bad
   retired (suc _) _ _ _ _ h = (h.4.0, h.1, h.4.1)
 
-  recorded : {a b : Thread} (s : ThreadStep p a b) (xs : List T.Event) →
+  pub recorded : {a b : Thread} (s : ThreadStep p a b) (xs : List T.Event) →
       mark a xs ≡ T.observe p s xs
   recorded (calls _ _ _) _ = refl
   recorded (returns _ _ _) _ = refl

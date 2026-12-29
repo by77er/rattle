@@ -101,6 +101,13 @@ a lost mutation and an extra charge fail focused checks. The reference
 path remains the default. See the [C5 checklist](docs/effect-design/TYPED-CONTINUATIONS.md#c5-implement-native-one-shot-effect-dispatch)
 for outstanding work. These results leave the E24-P count unchanged.
 
+The [machine history proof](rattle/tests/native_effects/continuations/local/Recorded.antt)
+now constructs an execution recording each call, reply and memory access.
+Both kernels checked it. The [nested client](rattle/tests/native_effects/continuations/source/shadow-protocol-kernels.txt)
+also passed both kernels for ordered prefixes at `bcdbe6bd8`. Later
+native checks extend the shared read theorem to both nested clients.
+These checks cover specific source grammars. P1–P6 remain open.
+
 ## Next acceptance work
 
 1. Complete [E24-P, continuation preservation](#e24-p--continuation-preservation). Generalize the E24 proofs from typed direct expressions, checked coroutine arms, the nested capture proof and the reservation client to the executable frontend. Direct parameters and installed locals now have linked operand equations. The remaining work includes proving completeness of the source projection, establishing that the static capture and spill equations describe live values on every resume path, and deriving a path and cost bound for each producer.

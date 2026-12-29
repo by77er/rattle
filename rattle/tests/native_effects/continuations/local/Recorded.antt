@@ -1,0 +1,42 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Build an actual machine path whose observation is the given thread
+-- trace. A successful exit alone does not determine that observation.
+from RattleDenotation.Program use Program
+from RattleDenotation.Operations use plain
+from RattleLanguage.Value use Value
+from RattleMachine.Machine use running, halted, returned, Steps, no_steps, first_step,
+    schedules, moves, performs, halts
+from RattleMachine.Thread use Thread, at_node
+from RattleMachine.World use World
+from RattleTrees.Tree use ret
+from std.List use List, [], ◌∷◌
+from std.Path use refl, ◌≡◌, subst, ap, ◌∙◌
+use Rattle.Steps as T
+use Rattle.Execution as E
+use Rattle.World as W
+use Rattle.Forced as F
+
+mod _ (p : Program) (v : Value) where
+  pub run : {a : Thread} {xs : List T.Event} →
+      T.Trace p a (at_node (ret v) []) xs →
+      (w end : World) → w.sleepers ≡ [] →
+      W.replay p.declarations.target (W.accesses xs) w end →
+      (path : Steps p (running [ a ] w) (halted (returned v) end.trace)) ×
+        F.history p v path [] ≡ xs
+  run (T.done _) w end awake same =
+      rw (← same)
+        (first_step (schedules [ at_node (ret v) [] ] w 0 _ refl (rw (awake) refl)
+          (halts (at_node (ret v) []) (returned v) refl))
+          (no_steps (halted (returned v) w.trace)), refl)
+  run (T.step {a} {xs = xs} move fixed rest) w end awake log =
+      let tail = run rest w end awake
+          (subst (λ script. W.replay p.declarations.target script w end) (E.unchanged p move xs) log) in
+      (first_step (schedules [ a ] w 0 a refl (rw (awake) refl) (moves move)) tail.0,
+       ap (F.mark a) tail.1 ∙ F.recorded p v move xs)
+  run (T.external m answer k stack rest) w end awake log =
+      let one = E.visible p.declarations.target [ (m, answer) ] w log.1
+          (log.0, log.1, log.2, refl) in
+      let tail = run rest log.1 end (one.1 ∙ awake) log.3 in
+      (first_step (schedules [ _ ] w 0 _ refl (rw (awake) refl)
+          (performs (plain m) k stack log.0 answer log.1 log.2)) tail.0,
+       ap (λ xs. T.access m answer ∷ xs) tail.1)

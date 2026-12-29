@@ -619,8 +619,8 @@ changing a resume target without changing the final output.
   items with 22 axiom-free statements.
 - [x] The cross-crate read now follows the actual allocation choices
   on every machine path. [Both kernels](../../rattle/tests/native_effects/continuations/source/world-evidence.txt)
-  checked the allocation and path arguments on 8,968 items with 42
-  axiom-free statements. All 29 controls failed as expected. The
+  checked the allocation and path arguments on 8,973 items with 43
+  axiom-free statements. All 30 controls failed as expected. The
   compiler accepted `safety` and `every_return` on eight linked bodies
   with an unchanged executable. Independent linked replay is pending.
   The native verdict also checks a uniform non-pause step bound for
@@ -654,6 +654,16 @@ changing a resume target without changing the final output.
   and counting a nonexistent request each failed. This covers the read
   grammar under explicit premises. It leaves the general C6 and E24-P
   obligations open.
+- [x] [Recorded.run](../../rattle/tests/native_effects/continuations/local/Recorded.antt)
+  constructs a machine execution from a thread trace and a replay of its
+  memory operations. The execution records the exact sequence of calls,
+  replies and memory operations. Both kernels checked the lemma in the
+  world suite above. Replacing the recorded history with an empty one failed.
+- [x] At `bcdbe6bd8` [both kernels](../../rattle/tests/native_effects/continuations/source/shadow-protocol-kernels.txt)
+  checked 802,028 items for the nested handler example. All 88 selected
+  statements reported no axiom dependencies. The later native verdicts
+  at `b6f61506d` and `9093a54fe` apply the shared read theorem to the
+  uncharged cross-crate client and both nested clients.
 - [x] `57c0e327f` exercises replies 0, 41 and 255. Main skips its final
   counter load for 0 and 255. The binaries for these two cases are
   identical. Substituting the other client's theorem failed.

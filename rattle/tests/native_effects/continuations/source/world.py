@@ -22,7 +22,8 @@ def prepare(root):
     }))
     modules = [HERE.parent / 'erasure/poll/Call.antt', HERE.parent / 'local/Steps.antt',
                HERE / 'Callback.antt', HERE / 'Install.antt', HERE / 'World.antt',
-               HERE.parent / 'local/Execution.antt', HERE.parent / 'local/Forced.antt', HERE / 'Legal.antt', HERE / 'Choices.antt',
+               HERE.parent / 'local/Execution.antt', HERE.parent / 'local/Forced.antt', HERE.parent / 'local/Recorded.antt',
+               HERE / 'Legal.antt', HERE / 'Choices.antt',
                HERE / 'Limit.antt', HERE.parent / 'local/Meter.antt', HERE / 'AutoWorld.antt',
                HERE / 'Counter.antt', HERE / 'Protocol.antt', HERE / 'ReadProtocol.antt', HERE / 'Preservation.antt',
                HERE / 'Grammar.antt', HERE / 'Projection.antt', HERE / 'StackSource.antt',
@@ -70,6 +71,7 @@ def mutations(root):
     source.write_text(original)
 
     for module, label, before, after, claim in [
+            ('Recorded', 'erase history', 'F.history p v path [] ≡ xs', 'F.history p v path [] ≡ []', 'run'),
             ('Forced', 'missing invocation', '= T.invoke c ∷ xs', '= xs', 'recorded'),
             ('Forced', 'missing reply', '= T.reply u ∷ xs', '= xs', 'recorded'),
             ('Forced', 'charge scheduler pause', 'cost (pauses _) = 0', 'cost (pauses _) = 1', 'advance'),
@@ -127,7 +129,8 @@ if __name__ == '__main__':
                            'Rattle.ReadProtocol.lexical', 'Rattle.ReadProtocol.receipt', 'Rattle.ReadProtocol.counted',
                            'Rattle.ReadProtocol.conserved', 'Rattle.SourceRun.charged',
                            'Rattle.Protocol.split', 'Rattle.Protocol.prefix', 'Rattle.Protocol.complete',
-                           'Rattle.Forced.extends_visible', 'Rattle.Forced.extends', 'Rattle.Counter.split',
+                           'Rattle.Recorded.run', 'Rattle.Forced.extends_visible', 'Rattle.Forced.extends',
+                           'Rattle.Counter.split',
                            'Rattle.Forced.exact', 'Rattle.Forced.certify', 'Rattle.Forced.projected',
                            'Rattle.Forced.released', 'Rattle.Forced.advance', 'Rattle.Forced.bounded',
                            'Rattle.Forced.all_paths', 'Rattle.Forced.projection',
