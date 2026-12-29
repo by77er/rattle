@@ -1,0 +1,62 @@
+// SPDX-License-Identifier: Apache-2.0
+suspend effect Review {
+    fn approve(final_step: bool) -> bool charges calls;
+}
+
+fn decide(recorded: &mut u8) -> bool
+    requires { recorded.old ≡ 0 × calls.old ≡ 0 }
+    ensures { recorded.new ≡ 1 × calls.new ≡ 2 }
+    canceled { recorded.new ≡ 0 × calls.new ≤ 2 }
+{
+    let first = perform Review.approve(false);
+    let final_vote = perform Review.approve(true);
+    *recorded += 1;
+    first && final_vote
+}
+
+fn mandatory(allow: bool, recorded: &mut u8, calls: &mut u8) -> Option<bool>
+    requires { recorded.old ≡ 0 × calls.old ≡ 0 }
+    ensures { recorded.new ≡ 1 × calls.new ≡ 2 × elim result [ None ↦ ⊥ | Some _ ↦ ⊤ ] }
+{
+    handle
+        requires { recorded.old ≡ 0 × calls.old ≡ 0 }
+        ensures { recorded.new ≡ 1 × calls.new ≡ 2 }
+        canceled { recorded.new ≡ 0 × calls.new ≤ 2 }
+    { decide(recorded) } with {
+        Review.approve(last) once k => if last { k.resume(allow) } else { k.resume(true) },
+    }
+}
+
+fn optional(recorded: &mut u8, calls: &mut u8) -> Option<bool>
+    requires { recorded.old ≡ 0 × calls.old ≡ 0 }
+    ensures { calls.new ≤ 2 × elim result [ None ↦ recorded.new ≡ 0 | Some _ ↦ recorded.new ≡ 1 ] }
+{
+    handle
+        requires { recorded.old ≡ 0 × calls.old ≡ 0 }
+        ensures { recorded.new ≡ 1 × calls.new ≡ 2 }
+        canceled { recorded.new ≡ 0 × calls.new ≤ 2 }
+    { decide(recorded) } with {
+        Review.approve(last) => if last { None } else { Some(true) },
+    }
+}
+
+fn main() -> u8 {
+    let mut recorded = 0;
+    let mut calls = 0;
+    match mandatory(false, &mut recorded, &mut calls) {
+        Some(false) if recorded == 1 && calls == 2 => (),
+        _ => return 1,
+    }
+    recorded = 0;
+    calls = 0;
+    match mandatory(true, &mut recorded, &mut calls) {
+        Some(true) if recorded == 1 && calls == 2 => (),
+        _ => return 2,
+    }
+    recorded = 0;
+    calls = 0;
+    match optional(&mut recorded, &mut calls) {
+        None if recorded == 0 && calls == 2 => 0,
+        _ => 3,
+    }
+}

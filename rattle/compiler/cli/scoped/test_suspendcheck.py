@@ -84,6 +84,23 @@ class SuspensionTranslation(unittest.TestCase):
         with self.assertRaisesRegex(Diagnostic, 'suspension translation mismatch'):
             ports.validate(p, p.emit())
 
+    def test_once_callback_cannot_silently_discard_a_reply(self):
+        program = Program("""
+            suspend effect Vote { fn decide() -> bool; }
+            fn ignore_reply(_vote: bool) -> Option<bool> { None }
+            fn run() -> Option<bool> {
+                handle { perform Vote.decide() } with { Vote.decide() once k => k.resume(false) }
+            }
+        """)
+        ports.validate(program.suspended, program.code)
+        for before, after, error in [
+            ('ensures { elim result [ None ↦ ⊥ | Some _ ↦ ⊤ ] }', '', 'translation'),
+            ('::core::option::Option::Some(::resumable::once::answer(',
+             'ignore_reply(::resumable::once::answer(', 'port'),
+        ]:
+            with self.subTest(change=before), self.assertRaisesRegex(Diagnostic, f'suspension {error} mismatch'):
+                ports.validate(program.suspended, program.code.replace(before, after, 1))
+
     def test_forwarder_and_box(self):
         self.check_mutations("""
             suspend effect E { fn read() -> u8; }
