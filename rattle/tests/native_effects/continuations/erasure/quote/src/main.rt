@@ -7,10 +7,10 @@ use cli::arguments::{Arguments, Step};
 use pool::Pool;
 use std::process::ExitCode;
 use body::{
-    Body, Callee, Note, Operand, Place, Point, Ranged, RangedCoroutine, Rvalue, Site,
+    BinaryOp, Body, Callee, Note, Operand, Place, Point, Ranged, RangedCoroutine, Rvalue, Site,
     Statement, Step as Projection, Variable,
 };
-use types::{Head, Implementation, ItemKind, Items, LangItem, Ty};
+use types::{Head, Implementation, ItemKind, Items, LangItem, Lifetime, Outlives, Ty};
 
 #[unconfined]
 fn main() -> ExitCode {
@@ -65,16 +65,32 @@ fn operand(o: Operand) -> String {
     }
 }
 
+fn lifetimes(xs: &[Lifetime]) -> Result<String, String> {
+    let mut s = String::new();
+    for x in xs {
+        match *x {
+            Lifetime::Declared(n) => s.push_str(&format!("{n},")),
+            Lifetime::Inferred => s.push_str("_,"),
+            _ => return Err(String::from("unsupported lifetime")),
+        }
+    }
+    Ok(format!("[{s}]"))
+}
+
 fn statement(items: &Items, f: Ranged<'_>, s: Statement) -> Result<String, String> {
     Ok(match s {
         Statement::Scope(v, b) => format!("scope {}{}", extent(b), variables(f.variables(v))),
         Statement::Return(o) => format!("return {}", operand(o)),
         Statement::Assign(v, Rvalue::Borrow(a, p)) => format!("borrow {} {:?} {}", v.index(), a, p.index()),
+        Statement::Assign(v, Rvalue::Cast(o)) => format!("cast {} {}", v.index(), operand(o)),
+        Statement::Assign(v, Rvalue::Binary(BinaryOp::Add, left, right)) => {
+            format!("add {} {} {}", v.index(), operand(left), operand(right))
+        }
         Statement::Write(p, o) => format!("write {} {}", p.index(), operand(o)),
         Statement::Call(v, id, args) => {
             let Callee::Function(target, terms) = f.callee(id) else { return Err(String::from("expected direct call")) };
-            if !f.operands(args).is_empty() || !f.terms(terms).is_empty() || !f.lifetimes(terms).is_empty() {
-                return Err(String::from("expected a nullary call"));
+            if !f.terms(terms).is_empty() {
+                return Err(String::from("unsupported call type arguments"));
             }
             // Quoted LangItems has no intrinsic expansion. Restrict the
             // supported calls to ordinary functions with written bodies.
@@ -83,7 +99,11 @@ fn statement(items: &Items, f: Ranged<'_>, s: Statement) -> Result<String, Strin
             if !matches!(sig.implementation(), Implementation::Written) {
                 return Err(String::from("expected a written function"));
             }
-            format!("call {} {}", v.index(), target.to_bits())
+            let mut call = format!("call {} {} {}", v.index(), target.to_bits(), lifetimes(f.lifetimes(terms))?);
+            for &arg in f.operands(args) {
+                call.push_str(&format!(" {}", operand(arg)));
+            }
+            call
         }
         Statement::Branch(o, yes, no) => format!("branch {} {} {}", extent(yes), extent(no), operand(o)),
         Statement::Note(Note::Ends(v)) => format!("ends {}", v.index()),
@@ -96,13 +116,19 @@ fn statement(items: &Items, f: Ranged<'_>, s: Statement) -> Result<String, Strin
 
 fn emit(id: u64, items: &Items, frame: RangedCoroutine<'_>, out: &mut String) -> Result<(), String> {
     let f = frame.function();
-    if !f.has_names() || !f.generics().parameters().is_empty() || !f.generics().outlives().is_empty() {
-        return Err(String::from("expected named monomorphic body without outlives bounds"));
+    if !f.has_names() || !f.generics().parameters().is_empty() {
+        return Err(String::from("expected named monomorphic body"));
     }
     out.push_str(&format!("frame {id} {} {} {} {} {} {} {}\n",
         f.parameter_count(), f.result().index(), frame.frame().index(), frame.poll().index(),
         frame.coroutine().is_linear(), extent(f.body()), extent(f.on_cancel())));
     for n in f.generics().lifetimes() { out.push_str(&format!("lifetime {:?}\n", n.as_str())); }
+    for bound in f.generics().outlives() {
+        let Outlives::Lifetime { longer: Lifetime::Declared(a), shorter: Lifetime::Declared(b) } = bound else {
+            return Err(String::from("unsupported outlives bound"));
+        };
+        out.push_str(&format!("outlives {a} {b}\n"));
+    }
     for k in [LangItem::Drop, LangItem::Future, LangItem::RefSlice, LangItem::MutSlice,
         LangItem::RefDyn, LangItem::MutDyn, LangItem::BoxDyn, LangItem::NonNull, LangItem::Table,
         LangItem::Simd, LangItem::DynFree]
@@ -134,6 +160,9 @@ fn emit(id: u64, items: &Items, frame: RangedCoroutine<'_>, out: &mut String) ->
             Head::Named(x) => format!("named {}", x.to_bits()),
             Head::Reference(a) => format!("reference {:?}", a),
             Head::Scalar(s) => format!("scalar {:?}", s),
+            Head::BuiltIn(x) if items.lang(LangItem::Copy) == Some(x) => {
+                format!("marker {}", x.to_bits())
+            }
             Head::Impl(x) => {
                 let Some(item) = items.find(x) else { return Err(String::from("missing impl")) };
                 let ItemKind::Impl(def) = item.kind() else { return Err(String::from("expected impl")) };
@@ -153,7 +182,7 @@ fn emit(id: u64, items: &Items, frame: RangedCoroutine<'_>, out: &mut String) ->
             }
             other => return Err(format!("unsupported type {:?}", other)),
         };
-        out.push_str(&format!("type {kind} {:?}", table.lifetimes_at(t)));
+        out.push_str(&format!("type {kind} {}", lifetimes(table.lifetimes_at(t))?));
         for child in table.children_at(t) { out.push_str(&format!(" {}", child.index())); }
         out.push_str("\n");
     }

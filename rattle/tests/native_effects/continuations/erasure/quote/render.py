@@ -35,6 +35,13 @@ def site(start, length, name):
     return f'record {{ start = {start}; length = {length}; name = {name} }}'
 
 
+def lifetimes(encoded):
+    if not re.fullmatch(r'\[(?:(?:_|[0-9]+),)*\]', encoded):
+        raise ValueError('unsupported lifetime encoding')
+    return ['T.inferred' if n == '_' else f'(T.declared {n})'
+            for n in encoded[1:-1].split(',')[:-1]]
+
+
 def quote(rows):
     [(creator, count, result, frame, poll, linear, lo, hi, start, end)] = rows['frame']
     table = rows['type']
@@ -49,10 +56,11 @@ def quote(rows):
         methods = f'(cond (eqb x {impl} && eqb i {index}) (some {member}) {methods})'
 
     # Order.antt lists distinct source terms, including those that erase alike.
-    # This fragment has no markers, type parameters or built-in witnesses.
+    # A Copy marker stays in the typed table but needs no MIR term.
+    # It also contributes no edges to the traversal.
     used = []
     def visit(t):
-        if t in used:
+        if t in used or table[int(t)][0] == 'marker':
             return
         head, ident, _, *children = table[int(t)]
         if head in ('impl', 'named') and ident not in bare:
@@ -81,16 +89,12 @@ def quote(rows):
 
     def term(t):
         head, name, lifetime, *children = table[int(t)]
-        if lifetime == '[]':
-            lives = []
-        elif lifetime == '[Inferred]':
-            lives = ['T.inferred']
-        elif m := re.fullmatch(r'\[Declared\((\d+)\)\]', lifetime):
-            lives = ['(T.declared ' + m[1] + ')']
-        else:
-            raise ValueError('unsupported lifetimes')
+        lives = lifetimes(lifetime)
+        if head == 'marker':
+            first, *rest = children
+            return f'(T.built_in_marker {name} {num(first)} {seq(map(num, rest))})'
         if head == 'scalar':
-            scalar = {'Unit':'M.unit', 'Int(U8)':'(M.int M.u8)', 'Bool':'M.bool'}[name]
+            scalar = {'Unit':'M.unit', 'Int(U8)':'(M.int M.u8)', 'Int(U16)':'(M.int M.u16)', 'Bool':'M.bool'}[name]
             return f'(T.scalar {scalar})'
         if head == 'reference':
             [life], [child] = lives, children
@@ -113,6 +117,12 @@ def quote(rows):
             return f'(S.constant {num(index)} {bits})'
         return f'(S.{op} {index})'
 
+    def operands(words):
+        while words:
+            width = 3 if words[0] == 'constant' else 2
+            yield operand(*words[:width])
+            words = words[width:]
+
     def statement(op, x, *a):
         if op == 'scope':
             return f'S.scope {seq(a[1:])} {body(x,a[0])}'
@@ -121,11 +131,18 @@ def quote(rows):
             return f'S.assign {x} (S.borrow T.{access.lower()} {places[p]})'
         if op == 'return':
             return f'S.return {operand(x,*a)}'
+        if op == 'cast':
+            return f'S.assign {x} (S.cast {operand(*a)})'
+        if op == 'add':
+            left, right = operands(a)
+            return f'S.assign {x} (S.binary (M.add M.strict) {left} {right})'
         if op == 'write':
             return f'S.write {places[x]} {operand(*a)}'
         if op == 'call':
-            [target] = a
-            return f'S.call {x} (S.function {target} (record {{ lifetimes = []; terms = [] }})) []'
+            target, params, *args = a
+            lives = lifetimes(params)
+            return (f'S.call {x} (S.function {target} (record {{ lifetimes = {seq(lives) if lives else "[]"}; '
+                    f'terms = [] }})) {seq(operands(args)) if args else "[]"}')
         if op == 'branch':
             return f'S.branch {operand(*a[3:])} {body(x,a[0])} {body(*a[1:3])}'
         if op == 'await':
@@ -164,7 +181,7 @@ typed_{creator} = record {{
   function = record {{
     table = record {{
       lifetimes = {seq(x for x, in rows['lifetime'])};
-      parameters = []; outlives = [];
+      parameters = []; outlives = {seq(f'(T.lifetime_outlives (T.declared {a}) (T.declared {b}))' for a,b in rows['outlives']) if rows['outlives'] else '[]'};
       terms = {seq(map(term,order))};
       in_mir = {len(used)}
     }};
@@ -200,14 +217,16 @@ def render(text):
     return PRELUDE + ''.join(map(quote, groups))
 
 
-def extract(source, *, tool=None):
-    """Read one core-only application, returning its typed AnTT module."""
+def extract(source, *, tool=None, crate="app", dependencies=()):
+    """Read one crate using the specified .rti/.rtc stems and return its typed module."""
     binary = tool or os.environ.get('TYPED_QUOTE', TOOL)
-    core = ROOT / 'bazel-bin/library/core'
+    core = ROOT / 'bazel-bin/library/core/core'
+    headers = []
+    for stem in [core, *dependencies]:
+        headers.extend(['--interface', f'{stem}.rti', '--codegen-interface', f'{stem}.rtc'])
     with tempfile.TemporaryDirectory(prefix='quote-body-') as directory:
         facts = Path(directory) / 'body'
-        subprocess.run([binary, 'mir', '--threads', '1', '--crate-name', 'app',
-                        '--library-crates', 'core', '--interface', core / 'core.rti',
-                        '--codegen-interface', core / 'core.rtc', '--output', facts, source],
+        subprocess.run([binary, 'mir', '--threads', '1', '--crate-name', crate,
+                        '--library-crates', 'core', *headers, '--output', facts, source],
                        check=True)
         return render(facts.read_text())
