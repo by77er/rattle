@@ -1,0 +1,48 @@
+-- SPDX-License-Identifier: Apache-2.0
+from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌
+from std.List use List
+from std.Path use ◌≡◌
+from effects.Direct use Outline, requires, checked, charge, label
+from effects.Source use Code as Plan, lower as plan
+from effects.Budget use summary
+from effects.Trees use stateful
+from effects.Lower use Expr, Env, Op, Answer, lower, run
+from effects.Suspension use Op as Request, Reply, Code, safe, parked, running, Step, resume
+
+-- A synchronous handler services one parked request. The inner dictionary
+-- may use a different family of operations. Both programs share state.
+mod _ {I J G S A : Type 0} (R D : I → Type 0) (U V : J → Type 0)
+    (step : (q : Op R D) → S → Answer R D q × S) (fee : I → ℕ)
+    (pre : Op R D → S → Type 0)
+    (post : (q : Op R D) → S → Answer R D q → S → Type 0)
+    (reserve : Request U V G → ℕ) (drop : G → S → S × ℕ)
+    (before : Request U V G → S → Type 0)
+    (after : (q : Request U V G) → S → Reply U V G q → S → Type 0)
+    (owns : G → S → Type 0) (released : G → S → S → Type 0)
+    (cap : ℕ) (result : A → S → ℕ → Type 0) (canceled : S → ℕ → Type 0) where
+
+  -- Publication reserves the handler's budget. Bound actual cost by that
+  -- reservation and carry the original balance through the resume step.
+  pub resume_checked : (q : Request U V G) (saved : List G)
+      (k : Reply U V G q → Code U V G A) (s : S) (n : ℕ)
+      (body : Expr R D (Reply U V G q)) (env : Env R D) (x : Plan I)
+      → Outline R D body x
+      → (summary (plan fee (λ _. 1) x)).0 ≤ reserve q
+      → ((op : Op R D) (t : S) → pre op t → post op t (step op t).0 (step op t).1)
+      → (before q s → requires R D pre post body env (after q s) s)
+      → safe U V G reserve drop before after owns released cap result canceled
+          (parked q saved k) s (n + reserve q)
+      → let out = stateful step (lower R D body env) s in
+        out ≡ run R D step body env s ×
+        (n + charge (label R D) fee step (λ _ _. 0) (lower R D body env) s ≤ cap ×
+         (Step U V G reserve drop before after owns released cap result canceled
+           (parked q saved k) s (n + reserve q) (running (k out.0)) out.1 (n + reserve q) ×
+          safe U V G reserve drop before after owns released cap result canceled
+           (running (k out.0)) out.1 (n + reserve q)))
+  resume_checked q saved k s n body env x shape fits law handler live =
+      let proof = checked R D step fee pre post body env s (after q s) x (reserve q)
+                    shape fits law (handler live.0) in
+      (proof.0, (omega (proof.1.1, live.1.0),
+        rw (proof.0)
+          (resume q saved k s (n + reserve q) _ _ proof.1.0,
+           live.1.1.1 _ _ proof.1.0)))

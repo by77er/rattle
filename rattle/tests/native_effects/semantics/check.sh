@@ -76,6 +76,23 @@ if "$antt" check -j 2 --no-cache "$tmp/direct/src" >"$tmp/direct.log" 2>&1 ||
 fi
 echo "PASS rejected a two-request cap on the three-request branch"
 
+# Change one premise or conclusion at a time. Leave the direct proof intact.
+mkdir "$tmp/mixed"
+cp "$tmp/antt-project.json" "$tmp/mixed/"
+cp -r src "$tmp/mixed/"
+reject_mixed() {
+    local pattern=$1 error=$2
+    sed "$pattern" src/Mixed.antt >"$tmp/mixed/src/Mixed.antt"
+    if "$antt" check -j 2 --no-cache "$tmp/mixed/src" >"$tmp/mixed.log" 2>&1 ||
+        ! grep -Fq "$error: in \`resume_checked\`" "$tmp/mixed.log"; then
+        tail -c 1600 "$tmp/mixed.log" >&2
+        exit 1
+    fi
+}
+reject_mixed 's/≤ reserve q$/≤ reserve q + 1/;s/x (reserve q)$/x (reserve q + 1)/' TacticRefused
+reject_mixed 's/(running (k out.0)) out.1/(running (k out.0)) s/g' TypeMismatch
+echo "PASS rejected an underfunded handler and a stale state on resume"
+
 python3 -B account.py branch.json >"$tmp/branch.json"
 python3 -B account.py retries.json --emit "$tmp/Policy.antt" >"$tmp/report.json"
 echo "PASS checked the retry plan, worker, cancellation and per-instance limits"

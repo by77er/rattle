@@ -465,3 +465,23 @@ proof starts after name resolution and does not establish a translation
 from arbitrary Rattle syntax, ownership safety of handler initializers
 or the machine cost of executing a handler. The model suite rejects
 a cap of two on the three-request example.
+
+### A direct handler answering a suspended request
+
+[Mixed.antt](src/Mixed.antt) checks one boundary between the two models.
+Suppose a request is parked with a saved stack and a continuation. Its
+publication has reserved a fixed budget. A synchronous handler may use
+other operations, with its own dictionary and prices, to produce the reply.
+The caller and handler share state.
+
+`resume_checked` requires a direct outline that fits the reservation and
+a proof that the handler meets the parked operation's contract. It derives
+a resume step using the lowered handler's reply and final state. The
+continuation is safe with the original reservation still charged. The
+actual direct cost plus the caller's previous spend also fits the cap.
+Unused credit is never refunded. The suite rejects a handler allowed to
+overspend by one and a continuation restarted with the old state.
+
+This theorem starts at a safe parked request. It cannot establish that
+the frontend selected the right handler, that the concrete frame contains
+the modeled loans, or that an arbitrary handler can itself suspend.

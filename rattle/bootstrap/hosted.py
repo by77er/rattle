@@ -11,7 +11,8 @@ from release import PINS, commands, library_evidence, require, summarize
 
 STATEMENTS = {
     'abstract': ['effects.Lower.correct', 'effects.Suspension.exact',
-                 'effects.Suspension.verified', 'effects.Suspension.cancel_all'],
+                 'effects.Suspension.verified', 'effects.Suspension.cancel_all',
+                 'effects.Direct.checked', 'effects.Mixed.resume_checked'],
     'application': ['Program.theorem', 'Rattle-app-crate-proofs.Bridge.match_tree',
                     'Rattle-app-crate-proofs.Bridge.bounded', 'TreeBudget.sites_8531378633731166868',
                     'TreeBudget.port_operand_2', 'TreeBudget.channel_pair_4'],
