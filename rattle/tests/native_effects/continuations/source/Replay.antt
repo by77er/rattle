@@ -59,129 +59,216 @@ pub record Run (State : Type 0) {A : Type 0} (t : T A) : Type 0 where
     pub steps : List R.Event
     pub path : R.runs steps t value
 
--- The same path proof works with an explicit script or a computed
--- answer. Neither source of answers establishes their legality.
+-- Retain the path as a proof of the projected trace, so symbolic
+-- rewrites of address checks do not have to rewrite dependent proofs.
+pub record Result (State A : Type 0) : Type 0 where
+    pub value : A
+    pub rest : State
+    pub steps : List R.Event
+
+abbrev Sound : {State A : Type 0} → T A → Option (Result State A) → Type 0
+Sound _ none = Unit
+Sound t (some v) = R.runs v.steps t v.value
+
 mod _ (State : Type 0) (supply : (o : OpCode) → State → Option (Answer o × State)) where
-  abbrev pub Eval : {A : Type 0} → T A → Type 0
-  Eval t = State → Option (Run State t)
+  pub record Evaluator {A : Type 0} (t : T A) : Type 0 where
+    pub run : State → Option (Result State A)
+    pub sound : (s : State) → Sound t (run s)
 
-  abbrev pub ready : {A : Type 0} (x : A) → Eval (pure x)
-  ready x xs = some record { value = x; rest = xs; steps = []; path = refl }
+  abbrev decline : {A : Type 0} {t : T A} → Evaluator t
+  decline = record { run = λ _. none; sound = λ _. tt }
 
-  abbrev pub fault : {A : Type 0} (x : Option A) → Eval (or_fault x)
-  fault none _ = none
-  fault (some x) xs = ready x xs
+  abbrev project_ready : {A : Type 0} (x : A) → Evaluator (pure x)
+  project_ready x = record { run = λ s. some record { value = x; rest = s; steps = [] }; sound = λ _. refl }
+
+  abbrev project_fault : {A : Type 0} (x : Option A) → Evaluator (or_fault x)
+  project_fault none = decline
+  project_fault (some x) = project_ready x
 
   abbrev choice : {A : Type 0} (b : Bool) {x y : T A} →
-      Eval x → Eval y → Eval (cond b x y)
+      Evaluator x → Evaluator y → Evaluator (cond b x y)
   choice true left _ = left
   choice false _ right = right
 
+  abbrev append : {B : Type 0} → List R.Event → Option (Result State B) → Option (Result State B)
+  append _ none = none
+  append steps (some y) = some record y { steps = steps ++ y.steps }
+
+  mod _ {A B : Type 0} {t : T A} (k : A → T B) (next : (v : A) → Evaluator (k v)) where
+    abbrev continue : Option (Result State A) → Option (Result State B)
+    continue none = none
+    continue (some x) = append x.steps ((next x.value).run x.rest)
+
+    joined : (x : Result State A) → Sound t (some x) →
+        (y : Option (Result State B)) → Sound (k x.value) y →
+        Sound (t >>= k) (append x.steps y)
+    joined _ _ none _ = tt
+    joined x h (some y) q = R.join x.steps y.steps t k x.value y.value h q
+
+    pub sound_then : (x : Option (Result State A)) → Sound t x →
+        Sound (t >>= k) (continue x)
+    sound_then none _ = tt
+    sound_then (some x) h = joined x h ((next x.value).run x.rest) ((next x.value).sound x.rest)
+
   abbrev then : {A B : Type 0} {t : T A} (k : A → T B) →
-      Eval t → ((v : A) → Eval (k v)) → Eval (t >>= k)
-  then {t = t} k first next xs =
-      bind (first xs) λ x.
-      bind (next x.value x.rest) λ y.
-      some record {
-          value = y.value; rest = y.rest; steps = x.steps ++ y.steps;
-          path = R.join x.steps y.steps t k x.value y.value x.path y.path
-        }
-
-  abbrev pub act : (x : Option Action) → Eval (run_action x)
-  act (some (ret v)) xs = ready v xs
-  act (some (op o k)) xs =
-      bind (supply o xs) λ a.
-      elim (k a.0) as (λ r. k a.0 ≡ r → Option (Run State (run_action (some (op o k))))) [
-          none ↦ λ _. none
-        | some v ↦ λ ok. some record {
-            value = v; rest = a.1; steps = [ (o, a.0) ];
-            path = (λ b. or_fault (k b), (root-node (op o (λ b. or_fault (k b))), rw (ok) refl))
-          }
-      ] refl
-  act _ _ = none
-
-  abbrev issue : (c : Invocation) → Eval (trigger (inr c))
-  issue c xs = bind (supply (inr c) xs) λ answer. some record {
-      value = answer.0; rest = answer.1; steps = [ (inr c, answer.0) ];
-      path = (pure, (root-node (op (inr c) pure), refl))
+      Evaluator t → ((v : A) → Evaluator (k v)) → Evaluator (t >>= k)
+  then {t = t} k first next = record {
+      run = λ s. continue {t = t} k next (first.run s);
+      sound = λ s. sound_then {t = t} k next (first.run s) (first.sound s)
     }
 
-  abbrev rhs : (t : Target) (v : M.Rvalue) (a : Option Action) → Eval (run_rvalue t v a)
-  rhs _ (M.intrinsic _ _) _ = λ _. none
-  rhs _ _ a = act a
+  mod _ (o : OpCode) (k : Answer o → Option Value) where
+    abbrev perform : Option (Answer o × State) → Option (Result State Value)
+    perform none = none
+    perform (some a) = bind (k a.0) λ v. some record {
+        value = v; rest = a.1; steps = [ (o, a.0) ]
+      }
 
-  abbrev nan : (x : Option Value) → Eval (choose_nans x)
-  nan x = choice (holds_of x has_nan) (λ _. none) (ready 0)
+    one : (a : Answer o) (s : State) (v : Option Value) → k a ≡ v →
+        Sound (run_action (some (op o k)))
+          (bind v λ u. some record { value = u; rest = s; steps = [ (o, a) ] })
+    one _ _ none _ = tt
+    one a s (some v) ok = (λ b. or_fault (k b), (root-node (op o (λ b. or_fault (k b))), rw (ok) refl))
+
+    pub sound_act : (a : Option (Answer o × State)) → Sound (run_action (some (op o k))) (perform a)
+    sound_act none = tt
+    sound_act (some a) = one a.0 a.1 (k a.0) refl
+
+  abbrev project_act : (x : Option Action) → Evaluator (run_action x)
+  project_act (some (ret v)) = project_ready v
+  project_act (some (op o k)) = record {
+      run = λ s. perform o k (supply o s);
+      sound = λ s. sound_act o k (supply o s)
+    }
+  project_act _ = decline
+
+  mod _ (c : Invocation) where
+    abbrev dispatch : Option (Value × State) → Option (Result State Value)
+    dispatch none = none
+    dispatch (some a) = some record { value = a.0; rest = a.1; steps = [ (inr c, a.0) ] }
+
+    pub sound_call : (a : Option (Value × State)) → Sound (trigger (inr c)) (dispatch a)
+    sound_call none = tt
+    sound_call (some _) = (pure, (root-node (op (inr c) pure), refl))
+
+    abbrev issue : Evaluator (trigger (inr c))
+    issue = record {
+        run = λ s. dispatch (supply (inr c) s);
+        sound = λ s. sound_call (supply (inr c) s)
+      }
+
+  abbrev rhs : (t : Target) (v : M.Rvalue) (a : Option Action) → Evaluator (run_rvalue t v a)
+  rhs _ (M.intrinsic _ _) _ = decline
+  rhs _ _ a = project_act a
+
+  abbrev nan : (x : Option Value) → Evaluator (choose_nans x)
+  nan x = choice (holds_of x has_nan) decline (project_ready 0)
 
   abbrev reserve : {A : Type 0} (b : Bool) {x : T A} →
-      Eval x → Eval (reserving b for_tables x)
+      Evaluator x → Evaluator (reserving b for_tables x)
   reserve false run = run
-  reserve true _ = λ _. none
+  reserve true _ = decline
 
-  abbrev after : (k : Locals → T Flow) → ((e : Locals) → Eval (k e)) →
-      (x : Flow) → Eval (and_then k x)
+  abbrev after : (k : Locals → T Flow) → ((e : Locals) → Evaluator (k e)) →
+      (x : Flow) → Evaluator (and_then k x)
   after _ run (normally e) = run e
-  after _ _ (exiting n e) = ready (exiting n e)
-  after _ _ (returning v) = ready (returning v)
+  after _ _ (exiting n e) = project_ready (exiting n e)
+  after _ _ (returning v) = project_ready (returning v)
 
   mod _ (c : Context) (ts : List M.Ty) where
-    abbrev save : (e : Locals) (v : ℕ) (x : Value) → Eval (finish_with c ts e v x)
-    save e v x = fault (bind (write c ts e v x) λ changed. some (normally changed))
+    abbrev save : (e : Locals) (v : ℕ) (x : Value) → Evaluator (finish_with c ts e v x)
+    save e v x = project_fault (bind (write c ts e v x) λ changed. some (normally changed))
 
     abbrev call_target : (e : Locals) (f : M.FunctionRef) →
-        Eval (cond (callee_too_deep c e f) (aborting M.type_overflow) (or_fault (read_callee c e f)))
-    call_target e f = choice (callee_too_deep c e f) (λ _. none) (fault (read_callee c e f))
+        Evaluator (cond (callee_too_deep c e f) (aborting M.type_overflow) (or_fault (read_callee c e f)))
+    call_target e f = choice (callee_too_deep c e f) decline (project_fault (read_callee c e f))
 
     abbrev calling : (e : Locals) (v : ℕ) (f : M.FunctionRef) (args : List M.Operand) →
-        Eval (run_statement c ts (M.call v f args) e)
+        Evaluator (run_statement c ts (M.call v f args) e)
     calling e v f args =
         then _ (call_target e f) λ callee.
-        then _ (fault (traverse (read c e) args)) λ values.
-        then _ (fault (bind (get_elem? ts v) (concrete c))) λ ty.
+        then _ (project_fault (traverse (read c e) args)) λ values.
+        then _ (project_fault (bind (get_elem? ts v) (concrete c))) λ ty.
         then (finish_with c ts e v) (issue (call callee values ty)) (save e v)
 
     abbrev mutual
-      pub body : (b : M.Body) (e : Locals) → Eval (run_body c ts b e)
-      body M.skip e = ready (normally e)
-      body (s ⨾ rest) e =
+      pub project_body : (b : M.Body) (e : Locals) → Evaluator (run_body c ts b e)
+      project_body M.skip e = project_ready (normally e)
+      project_body (s ⨾ rest) e =
           let k = run_body c ts rest in
-          then (and_then k) (reserve (is_some (late_method s)) (stmt s e)) (after k (body rest))
+          then (and_then k) (reserve (is_some (late_method s)) (project_stmt s e)) (after k (project_body rest))
 
-      pub stmt : (s : M.Statement) (e : Locals) → Eval (run_statement c ts s e)
-      stmt (M.assign v r) e =
+      pub project_stmt : (s : M.Statement) (e : Locals) → Evaluator (run_statement c ts s e)
+      project_stmt (M.assign v r) e =
           then (finish_with c ts e v) (rhs c.declarations.target r (evaluate c e r)) (save e v)
-      stmt (M.store place source) e =
+      project_stmt (M.store place source) e =
           then _ (nan (read c e source)) λ i.
-          then (λ _. pure (normally e)) (act (store_action c e place source i)) λ _. ready (normally e)
-      stmt (M.call v f args) e = calling e v f args
-      stmt (M.with_storage v ty b) e =
-          then _ (act (begin_storage c ty)) λ p.
-          then _ (fault (write c ts e v p)) λ inner.
-          then _ (body b inner) λ flow.
-          then (λ _. pure flow) (act (end_storage c ty p)) λ _. ready flow
-      stmt (M.block b) e =
-          then (λ x. pure (after_block x)) (body b e) λ x. ready (after_block x)
-      stmt (M.cond source a b) e =
-          then (λ bit. cond bit (run_body c ts a e) (run_body c ts b e)) (fault (bind (read c e source) as_bool))
-            λ bit. choice bit (body a e) (body b e)
-      stmt (M.switch source cases) e =
-          then (λ n. run_arms c ts cases n e) (fault (bind (read c e source) as_bits))
+          then (λ _. pure (normally e)) (project_act (store_action c e place source i)) λ _. project_ready (normally e)
+      project_stmt (M.call v f args) e = calling e v f args
+      project_stmt (M.with_storage v ty b) e =
+          then _ (project_act (begin_storage c ty)) λ p.
+          then _ (project_fault (write c ts e v p)) λ inner.
+          then _ (project_body b inner) λ flow.
+          then (λ _. pure flow) (project_act (end_storage c ty p)) λ _. project_ready flow
+      project_stmt (M.block b) e =
+          then (λ x. pure (after_block x)) (project_body b e) λ x. project_ready (after_block x)
+      project_stmt (M.cond source a b) e =
+          then (λ bit. cond bit (run_body c ts a e) (run_body c ts b e)) (project_fault (bind (read c e source) as_bool))
+            λ bit. choice bit (project_body a e) (project_body b e)
+      project_stmt (M.switch source cases) e =
+          then (λ n. run_arms c ts cases n e) (project_fault (bind (read c e source) as_bits))
             λ n. arms cases n e
-      stmt (M.exit n) e = ready (exiting n e)
-      stmt (M.return src) e = fault (bind (read c e src) λ v. some (returning v))
-      stmt _ _ = λ _. none
+      project_stmt (M.exit n) e = project_ready (exiting n e)
+      project_stmt (M.return src) e = project_fault (bind (read c e src) λ v. some (returning v))
+      project_stmt _ _ = decline
 
-      arms : (cases : M.Arms) (n : ℕ) (e : Locals) → Eval (run_arms c ts cases n e)
-      arms (M.otherwise b) _ e = body b e
+      arms : (cases : M.Arms) (n : ℕ) (e : Locals) → Evaluator (run_arms c ts cases n e)
+      arms (M.otherwise b) _ e = project_body b e
       arms (M.arm keys b more) n e =
-          choice (is_some (find (eqb n) keys)) (body b e) (arms more n e)
+          choice (is_some (find (eqb n) keys)) (project_body b e) (arms more n e)
+
+  abbrev pub project_function : (c : Context) (f : M.Function) (args : List Value) →
+      Evaluator (run_function c f args)
+  project_function c f args =
+      then _ (project_fault (only_if (have_types c args f.parameters) (get_elem? args))) λ locals.
+      then (λ flow. or_fault (returned_value c f.result flow)) (project_body c (M.local_types f) f.body locals)
+        λ flow. project_fault (returned_value c f.result flow)
+
+
+  -- These entry points still return the dependent proof field. Project
+  -- just the trace when checking symbolic execution under equalities.
+  abbrev pub Eval : {A : Type 0} → T A → Type 0
+  Eval t = State → Option (Run State t)
+
+  abbrev restore : {A : Type 0} (t : T A) (r : Option (Result State A)) →
+      Sound t r → Option (Run State t)
+  restore _ none _ = none
+  restore _ (some r) justified = some record {
+      value = r.value; rest = r.rest; steps = r.steps; path = justified
+    }
+
+  abbrev wrap : {A : Type 0} {t : T A} → Evaluator t → Eval t
+  wrap {t = t} q xs = restore t (q.run xs) (q.sound xs)
+
+  abbrev pub ready : {A : Type 0} (x : A) → Eval (pure x)
+  ready x = wrap (project_ready x)
+
+  abbrev pub fault : {A : Type 0} (x : Option A) → Eval (or_fault x)
+  fault x = wrap (project_fault x)
+
+  abbrev pub act : (x : Option Action) → Eval (run_action x)
+  act x = wrap (project_act x)
+
+  abbrev pub body : (c : Context) (ts : List M.Ty) (b : M.Body) (e : Locals) → Eval (run_body c ts b e)
+  body c ts b e = wrap (project_body c ts b e)
+
+  abbrev pub stmt : (c : Context) (ts : List M.Ty) (s : M.Statement) (e : Locals) →
+      Eval (run_statement c ts s e)
+  stmt c ts s e = wrap (project_stmt c ts s e)
 
   abbrev pub evaluate_body : (c : Context) (f : M.Function) (args : List Value) →
       Eval (run_function c f args)
-  evaluate_body c f args =
-      then _ (fault (only_if (have_types c args f.parameters) (get_elem? args))) λ locals.
-      then (λ flow. or_fault (returned_value c f.result flow)) (body c (M.local_types f) f.body locals)
-        λ flow. fault (returned_value c f.result flow)
+  evaluate_body c f args = wrap (project_function c f args)
 
 abbrev pub function : (c : Context) (f : M.Function) (args : List Value) →
     Inputs → Option (Run Inputs (run_function c f args))
@@ -206,3 +293,22 @@ verified c f args inputs events answer =
         verdict proof events answer → R.runs events t answer
     obtain _ none bad = absurd bad
     obtain _ (some run) ok = rw (← ok.1, ← ok.2) run.path
+
+abbrev projected : Option (Result Inputs Value) → List R.Event → Value → Type 0
+projected none _ _ = ⊥
+projected (some r) events answer = r.rest ≡ [] × r.steps ≡ events × r.value ≡ answer
+
+abbrev pub symbolic : Context → M.Function → List Value → Inputs → List R.Event → Value → Type 0
+symbolic c f args inputs = projected ((project_function Inputs feed c f args).run inputs)
+
+pub conclude : (c : Context) (f : M.Function) (args : List Value) (inputs : Inputs)
+    (events : List R.Event) (answer : Value) →
+    symbolic c f args inputs events answer → checks c f args inputs events answer
+conclude c f args inputs events answer =
+    let q = project_function Inputs feed c f args in
+    go (run_function c f args) (q.run inputs) (q.sound inputs)
+  where
+    go : (t : T Value) (r : Option (Result Inputs Value)) (h : Sound t r) →
+        projected r events answer → verdict (restore Inputs feed t r h) events answer
+    go _ none _ bad = absurd bad
+    go _ (some _) _ ok = ok
