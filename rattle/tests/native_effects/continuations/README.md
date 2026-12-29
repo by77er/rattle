@@ -27,6 +27,15 @@ generic. The ratio includes both that difference and the request protocol.
 These results give a baseline for a future backend. They establish no gain
 from a backend that has yet to be implemented.
 
+## After the terminal guard
+
+A [separate rerun at d37a27ad7](results/d37a27ad7/README.md) measured the
+cost of making repeat polls of completed handlers inert. The child
+remained 152 bytes and the enclosing scope grew from 168 to 176 bytes.
+Against the original channel binaries, the median paired cost rose 1.2%
+for cancellation and 6.3% for refunds. Both intervals crossed the 5%
+regression threshold, leaving that gate unresolved.
+
 ## What was checked
 
 [Inputs](results/a223f9ddd/reference.json) were frozen before the builds and

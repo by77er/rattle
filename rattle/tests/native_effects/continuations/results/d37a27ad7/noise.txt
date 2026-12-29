@@ -1,0 +1,44 @@
+begin
+2026-12-29T13:21:54Z
+usage_usec 137230318463
+user_usec 114306962123
+system_usec 22923356339
+nice_usec 70768114
+nr_periods 566794
+nr_throttled 187528
+throttled_usec 14672866047
+nr_bursts 0
+burst_usec 0
+channels
+2026-12-29T13:22:52Z
+usage_usec 137299349689
+user_usec 114370985219
+system_usec 22928364470
+nice_usec 70768114
+nr_periods 567370
+nr_throttled 187531
+throttled_usec 14672947122
+nr_bursts 0
+burst_usec 0
+4
+2026-12-29T13:23:26Z
+usage_usec 137340853402
+user_usec 114408761073
+system_usec 22932092329
+nice_usec 70768114
+nr_periods 567715
+nr_throttled 187542
+throttled_usec 14673771872
+nr_bursts 0
+burst_usec 0
+5
+2026-12-29T13:24:01Z
+usage_usec 137379357603
+user_usec 114445201916
+system_usec 22934155687
+nice_usec 70768114
+nr_periods 568060
+nr_throttled 187542
+throttled_usec 14673771872
+nr_bursts 0
+burst_usec 0
