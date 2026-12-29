@@ -304,3 +304,13 @@ the actual world when the main thread reaches its final return node.
 Every stack block is dead and there is no pending thread-local cleanup.
 The machine discards the world on halt, so the observation is made one
 step earlier. We make no cleanup claim on resource exhaustion.
+
+### Composition
+
+`family` supplies the [shared read proof](../source/Preservation.md)
+with the complete memory and call history for each allocator tape.
+`preservation` applies it to every legal start. It uses the actual
+machine execution above to witness a normal return and the uniform
+bound to account for internal steps. The handler projection selects the
+single reader adapter. The same composition theorem also accepts a
+charged caller and a nested handler table.

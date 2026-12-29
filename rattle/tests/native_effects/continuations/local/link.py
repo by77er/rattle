@@ -183,7 +183,9 @@ def linked(work, source, theorem, binary, deps=(), *, kernels=False, providers=(
                  'use TreeBudget.Walk as W\n'
                  'use TreeBudget.Install as I\n'
                  'use TreeBudget.Frame as F\n'
-                 'from RattleLanguage.Value use Pointer\n'
+                 'from RattleLanguage.Value use Pointer, Callee\n'
+                 'use TreeBudget.ReadProtocol as RP\n'
+                 'use TreeBudget.Preservation as Preserve\n'
                  'use TreeBudget.Witness as H\n'
                  'use TreeBudget.Return as R\n'
                  'use TreeBudget.Trace as T\n'
@@ -221,6 +223,11 @@ def linked(work, source, theorem, binary, deps=(), *, kernels=False, providers=(
                  'use TreeBudget.Publication as P\n'
                  'from TreeBudget.StackWitness use checked\n' + proof)
         proof += with_source(src, originals, emitted, libraries, groups)
+        with (src/'Lib.antt').open('a') as lib:
+            for module in ('Protocol', 'ReadProtocol', 'Preservation'):
+                path = HERE.parent / 'source' / (module + '.antt')
+                (src/path.name).write_text(path.read_text().replace('Rattle.', 'TreeBudget.'))
+                lib.write('pub mod ' + module + '\n')
     (src/'Coverage.antt').write_text(proof)
     proofs = [p.with_suffix('.theorem') for p in deps] + [theorem]
     result = placement.verdict(work, src, 'checked', proofs)

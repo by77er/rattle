@@ -149,15 +149,19 @@ start = running [ new_thread (T.main linked) ] World.initial
 abbrev price : Invocation → ℕ
 price (call k _ _) = cond (eqb k.id P.adapter.id) 1 0
 
-pub build_schedule : (a b c : ℕ) →
+abbrev select : Callee → Option ℕ
+select k = cond (eqb k.id P.adapter.id) (some 1) none
+
+pub schedule : (a b c : ℕ) →
     (n : ℕ) × (xs : List Steps.Event) × O.refines checked xs ×
     Meter.charge price (Paths.visible xs) ≡ (X.source checked).quantity ×
     ((tape : Paths.Tape) →
        Limit.maps linked R.status 0 1 (Choices.first tape) a →
        Limit.maps linked R.status 8 8 (Choices.first (Choices.later tape)) b →
        Limit.maps linked R.status 8 8 (Choices.first (Choices.later (Choices.later tape))) c →
-       Paths.valid linked R.status n (Paths.visible xs) tape start)
-build_schedule a b c =
+       Paths.full linked R.status n xs tape start) ×
+    RP.observe select xs ≡ Preserve.letters checked
+schedule a b c =
     let d = linked.declarations in
     let picks = Legal.choose d.target refl a b c in
     let x = picks.0 in
@@ -175,16 +179,28 @@ build_schedule a b c =
         rw ((readback s).0, (readback s).1, zero_offset z, zero_offset y) refl in
     let paths = placement p q r ok.0 ok.1 ok.2 in
     (Paths.span linked R.status paths.0, log_at s, paths.2, refl,
-      λ tape ha hb hc.
+      (λ tape ha hb hc.
       let memory = Choices.replay linked R.status tape x y z u v picks.3
         (Limit.adapt linked R.status World.initial 0 1 (Choices.first tape) a x ha picks.4)
         (Limit.adapt linked R.status (World.a x y z u v) 8 8 (Choices.first (Choices.later tape)) b y hb
             (elim picks.5 [ inl eq ↦ inl eq | inr bad ↦ inr (bad u v) ]))
         (Limit.adapt linked R.status (World.d x y z u v) 8 8 (Choices.first (Choices.later (Choices.later tape))) c z hc
             (elim picks.6 [ inl eq ↦ inl eq | inr bad ↦ inr (bad u v) ])) in
-      Paths.prepend linked R.status paths.0 World.initial end refl refl tape
+      Paths.certify linked R.status paths.0 World.initial end refl refl tape
         (subst⁻¹ (λ xs. Paths.script linked R.status xs World.initial end tape) exact memory)
-        (Choices.clean x y z u v))
+        (Choices.clean x y z u v)), refl)
+
+pub build_schedule : (a b c : ℕ) →
+    (n : ℕ) × (xs : List Steps.Event) × O.refines checked xs ×
+    Meter.charge price (Paths.visible xs) ≡ (X.source checked).quantity ×
+    ((tape : Paths.Tape) →
+       Limit.maps linked R.status 0 1 (Choices.first tape) a →
+       Limit.maps linked R.status 8 8 (Choices.first (Choices.later tape)) b →
+       Limit.maps linked R.status 8 8 (Choices.first (Choices.later (Choices.later tape))) c →
+       Paths.valid linked R.status n (Paths.visible xs) tape start)
+build_schedule a b c =
+    let cert = schedule a b c in
+    (cert.0, cert.1, cert.2, cert.3, λ tape ha hb hc. (cert.1, refl, cert.4 tape ha hb hc))
 
 pub certified : (tape : Paths.Tape) →
     (n : ℕ) × (xs : List Steps.Event) × O.refines checked xs ×
@@ -237,3 +253,16 @@ budget end run =
     let fin = Paths.bounded linked R.status cert.0 run (Paths.visible cert.1) cert.4 in
     Meter.prefix price linked R.status run (Paths.visible cert.1) fin.2
         (X.source checked).quantity fin.3 cert.3
+
+
+pub family : Preserve.family checked linked (T.main linked) select start
+family tape =
+    let c = schedule (Choices.first tape) (Choices.first (Choices.later tape))
+        (Choices.first (Choices.later (Choices.later tape))) in
+    (c.0, c.1, c.4 tape (inl refl) (inl refl) (inl refl), c.5)
+
+pub preservation : (s : State) → Starts linked (T.main linked) s →
+    Preserve.guarantee checked linked (T.main linked) select s
+preservation =
+    let h = Preserve.establish checked linked (T.main linked) select start family execution uniform in
+    Preserve.all_starts checked linked (T.main linked) select start unique_start h
