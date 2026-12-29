@@ -41,6 +41,11 @@ executable bytes. It does not execute arbitrary bundles.
 2. [The compiler check](quote/lang_link.py) reconstructs the stored bodies
    and the compiler environment. It checks typed equality before erasure,
    method slots and full lowering, including the labels used by dispatch.
+   [Capture](Capture.antt) proves that a successful constructor evaluation
+   stores argument i in the field used to restore i. It assumes that the
+   frame type resolves and the operands can be read. [Packing](Packing.antt)
+   checks every simultaneous set of live variables and flags against the
+   compiler’s physical slots. A slot can be reused at another suspension.
 3. [The linked check](correspondence.py) uses the same quotation with
    module paths adjusted for the application verdict. It locates the
    frame and the entire method sequence, verifies poll local types and

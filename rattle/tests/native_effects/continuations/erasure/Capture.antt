@@ -106,9 +106,9 @@ mod _ (lang : LangItems) (c : Coroutine) where
         (ap (λ xs. get_elem? xs (suc i)) (values vs)
           ∙ inputs ctx env (tag ∷ (map M.copy args ++ tail)) vs (suc i) (M.copy i) got source, rw (sym k) p.1))
 
-  pub initial : check ≡ true → (m : C.StateMachine)
-      → C.lower_coroutine lang c ≡ some m
-      → (fields : List M.Ty) ×
+  abbrev pub binding : C.StateMachine → Type 0
+  binding m =
+        (fields : List M.Ty) ×
         let n = c.function.parameter_count in
         let ty = C.mir_ty lang c c.frame in
         let args = M.constant C.u32 0 ∷ (map M.copy (C.parameters lang c)
@@ -121,6 +121,9 @@ mod _ (lang : LangItems) (c : Coroutine) where
             × ((i : ℕ) → i < n →
               get_elem? (from_values (to_values vs)) (suc i) ≡ env i
               × C.field_for lang c i ≡ some (C.frame_field lang c (i + 1)))))
+
+  pub initial : check ≡ true → (m : C.StateMachine)
+      → C.lower_coroutine lang c ≡ some m → binding m
   initial ok m lowered =
       let creator = (storage lang c m lowered).2.1 in
       (creator.0, (creator.1.2, λ ctx env.

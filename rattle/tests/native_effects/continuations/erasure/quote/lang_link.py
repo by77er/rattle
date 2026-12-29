@@ -117,6 +117,9 @@ unfolding raw_{id} function_{id}
 checked_{id} crates v placed =
     FromStored.initial crates {id} known_{id} raw_{id} v Q.lang_{id} Q.typed_{id}
         link_{id} machine_{id} placed labels_{id}
+        (subst (λ c. Capture.check actual_{id} c ≡ true) (sym link_{id}) arguments_{id})
+        (subst (λ c. Packing.faithful actual_{id} c (Packing.states actual_{id} c))
+            (sym link_{id}) packing_{id})
 '''
     return source
 
