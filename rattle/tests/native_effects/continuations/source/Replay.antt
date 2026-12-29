@@ -36,46 +36,15 @@ pub data Input : Type 0 where
     contents : Bytes → Input
     result : Value → Input
 
-abbrev Inputs : Type 0
+abbrev pub Inputs : Type 0
 Inputs = List Input
 
-pub record Run {A : Type 0} (t : T A) : Type 0 where
-    pub value : A
-    pub rest : Inputs
-    pub steps : List R.Event
-    pub path : R.runs steps t value
-
-abbrev Eval : {A : Type 0} → T A → Type 0
-Eval t = Inputs → Option (Run t)
-
-abbrev ready : {A : Type 0} (x : A) → Eval (pure x)
-ready x xs = some record { value = x; rest = xs; steps = []; path = refl }
-
-abbrev fault : {A : Type 0} (x : Option A) → Eval (or_fault x)
-fault none _ = none
-fault (some x) xs = ready x xs
-
-abbrev choice : {A : Type 0} (b : Bool) {x y : T A} →
-    Eval x → Eval y → Eval (cond b x y)
-choice true left _ = left
-choice false _ right = right
-
-abbrev then : {A B : Type 0} {t : T A} (k : A → T B) →
-    Eval t → ((v : A) → Eval (k v)) → Eval (t >>= k)
-then {t = t} k first next xs =
-    bind (first xs) λ x.
-    bind (next x.value x.rest) λ y.
-    some record {
-        value = y.value; rest = y.rest; steps = x.steps ++ y.steps;
-        path = R.join x.steps y.steps t k x.value y.value x.path y.path
-      }
-
-abbrev OpCode : Type 0
+abbrev pub OpCode : Type 0
 OpCode = (Op ⊕ Call).Operation
-abbrev Answer : OpCode → Type 0
+abbrev pub Answer : OpCode → Type 0
 Answer = (Op ⊕ Call).Answer
 
-abbrev feed : (o : OpCode) → Inputs → Option (Answer o × Inputs)
+abbrev pub feed : (o : OpCode) → Inputs → Option (Answer o × Inputs)
 feed (inl (on_world (plain (allocate_stack _ _)))) (region p ∷ xs) = some (p, xs)
 feed (inl (on_world (plain (find_static _)))) (region p ∷ xs) = some (p, xs)
 feed (inl (on_world (plain (load _ _ _)))) (contents b ∷ xs) = some (b, xs)
@@ -84,112 +53,150 @@ feed (inl (on_world (plain (free_stack _ _)))) xs = some (tt, xs)
 feed (inr _) (result v ∷ xs) = some (v, xs)
 feed _ _ = none
 
-abbrev act : (x : Option Action) → Eval (run_action x)
-act (some (ret v)) xs = ready v xs
-act (some (op o k)) xs =
-    bind (feed o xs) λ a.
-    elim (k a.0) as (λ r. k a.0 ≡ r → Option (Run (run_action (some (op o k))))) [
-        none ↦ λ _. none
-      | some v ↦ λ ok. some record {
-          value = v; rest = a.1; steps = [ (o, a.0) ];
-          path = (λ b. or_fault (k b), (root-node (op o (λ b. or_fault (k b))), rw (ok) refl))
+pub record Run (State : Type 0) {A : Type 0} (t : T A) : Type 0 where
+    pub value : A
+    pub rest : State
+    pub steps : List R.Event
+    pub path : R.runs steps t value
+
+-- The same path proof works with an explicit script or a computed
+-- answer. Neither source of answers establishes their legality.
+mod _ (State : Type 0) (supply : (o : OpCode) → State → Option (Answer o × State)) where
+  abbrev pub Eval : {A : Type 0} → T A → Type 0
+  Eval t = State → Option (Run State t)
+
+  abbrev pub ready : {A : Type 0} (x : A) → Eval (pure x)
+  ready x xs = some record { value = x; rest = xs; steps = []; path = refl }
+
+  abbrev pub fault : {A : Type 0} (x : Option A) → Eval (or_fault x)
+  fault none _ = none
+  fault (some x) xs = ready x xs
+
+  abbrev choice : {A : Type 0} (b : Bool) {x y : T A} →
+      Eval x → Eval y → Eval (cond b x y)
+  choice true left _ = left
+  choice false _ right = right
+
+  abbrev then : {A B : Type 0} {t : T A} (k : A → T B) →
+      Eval t → ((v : A) → Eval (k v)) → Eval (t >>= k)
+  then {t = t} k first next xs =
+      bind (first xs) λ x.
+      bind (next x.value x.rest) λ y.
+      some record {
+          value = y.value; rest = y.rest; steps = x.steps ++ y.steps;
+          path = R.join x.steps y.steps t k x.value y.value x.path y.path
         }
-    ] refl
-act _ _ = none
 
-abbrev issue : (c : Invocation) → Eval (trigger (inr c))
-issue c (result v ∷ xs) = some record {
-    value = v; rest = xs; steps = [ (inr c, v) ]; path = (pure, (root-node (op (inr c) pure), refl))
-  }
-issue _ _ = none
+  abbrev pub act : (x : Option Action) → Eval (run_action x)
+  act (some (ret v)) xs = ready v xs
+  act (some (op o k)) xs =
+      bind (supply o xs) λ a.
+      elim (k a.0) as (λ r. k a.0 ≡ r → Option (Run State (run_action (some (op o k))))) [
+          none ↦ λ _. none
+        | some v ↦ λ ok. some record {
+            value = v; rest = a.1; steps = [ (o, a.0) ];
+            path = (λ b. or_fault (k b), (root-node (op o (λ b. or_fault (k b))), rw (ok) refl))
+          }
+      ] refl
+  act _ _ = none
 
-abbrev rhs : (t : Target) (v : M.Rvalue) (a : Option Action) → Eval (run_rvalue t v a)
-rhs _ (M.operand _) a = act a
-rhs _ (M.binary _ _ _ _) a = act a
-rhs _ (M.construct _ _ _) a = act a
-rhs _ (M.extract _ _ _) a = act a
-rhs _ (M.variant_of _) a = act a
-rhs _ (M.address_of _) a = act a
-rhs _ (M.static_pointer _) a = act a
-rhs _ (M.load _) a = act a
-rhs _ _ _ = λ _. none
+  abbrev issue : (c : Invocation) → Eval (trigger (inr c))
+  issue c xs = bind (supply (inr c) xs) λ answer. some record {
+      value = answer.0; rest = answer.1; steps = [ (inr c, answer.0) ];
+      path = (pure, (root-node (op (inr c) pure), refl))
+    }
 
-abbrev nan : (x : Option Value) → Eval (choose_nans x)
-nan x = choice (holds_of x has_nan) (λ _. none) (ready 0)
+  abbrev rhs : (t : Target) (v : M.Rvalue) (a : Option Action) → Eval (run_rvalue t v a)
+  rhs _ (M.operand _) a = act a
+  rhs _ (M.binary _ _ _ _) a = act a
+  rhs _ (M.construct _ _ _) a = act a
+  rhs _ (M.extract _ _ _) a = act a
+  rhs _ (M.variant_of _) a = act a
+  rhs _ (M.address_of _) a = act a
+  rhs _ (M.static_pointer _) a = act a
+  rhs _ (M.load _) a = act a
+  rhs _ _ _ = λ _. none
 
-abbrev reserve : {A : Type 0} (b : Bool) {x : T A} →
-    Eval x → Eval (reserving b for_tables x)
-reserve false run = run
-reserve true _ = λ _. none
+  abbrev nan : (x : Option Value) → Eval (choose_nans x)
+  nan x = choice (holds_of x has_nan) (λ _. none) (ready 0)
 
-abbrev after : (k : Locals → T Flow) → ((e : Locals) → Eval (k e)) →
-    (x : Flow) → Eval (and_then k x)
-after _ run (normally e) = run e
-after _ _ (exiting n e) = ready (exiting n e)
-after _ _ (returning v) = ready (returning v)
+  abbrev reserve : {A : Type 0} (b : Bool) {x : T A} →
+      Eval x → Eval (reserving b for_tables x)
+  reserve false run = run
+  reserve true _ = λ _. none
 
-mod _ (c : Context) (ts : List M.Ty) where
-  abbrev save : (e : Locals) (v : ℕ) (x : Value) → Eval (finish_with c ts e v x)
-  save e v x = fault (bind (write c ts e v x) λ changed. some (normally changed))
+  abbrev after : (k : Locals → T Flow) → ((e : Locals) → Eval (k e)) →
+      (x : Flow) → Eval (and_then k x)
+  after _ run (normally e) = run e
+  after _ _ (exiting n e) = ready (exiting n e)
+  after _ _ (returning v) = ready (returning v)
 
-  abbrev call_target : (e : Locals) (f : M.FunctionRef) →
-      Eval (cond (callee_too_deep c e f) (aborting M.type_overflow) (or_fault (read_callee c e f)))
-  call_target e f = choice (callee_too_deep c e f) (λ _. none) (fault (read_callee c e f))
+  mod _ (c : Context) (ts : List M.Ty) where
+    abbrev save : (e : Locals) (v : ℕ) (x : Value) → Eval (finish_with c ts e v x)
+    save e v x = fault (bind (write c ts e v x) λ changed. some (normally changed))
 
-  abbrev calling : (e : Locals) (v : ℕ) (f : M.FunctionRef) (args : List M.Operand) →
-      Eval (run_statement c ts (M.call v f args) e)
-  calling e v f args =
-      then _ (call_target e f) λ callee.
-      then _ (fault (traverse (read c e) args)) λ values.
-      then _ (fault (bind (get_elem? ts v) (concrete c))) λ ty.
-      then (finish_with c ts e v) (issue (call callee values ty)) (save e v)
+    abbrev call_target : (e : Locals) (f : M.FunctionRef) →
+        Eval (cond (callee_too_deep c e f) (aborting M.type_overflow) (or_fault (read_callee c e f)))
+    call_target e f = choice (callee_too_deep c e f) (λ _. none) (fault (read_callee c e f))
 
-  abbrev mutual
-    pub body : (b : M.Body) (e : Locals) → Eval (run_body c ts b e)
-    body M.skip e = ready (normally e)
-    body (s ⨾ rest) e =
-        let k = run_body c ts rest in
-        then (and_then k) (reserve (is_some (late_method s)) (stmt s e)) (after k (body rest))
+    abbrev calling : (e : Locals) (v : ℕ) (f : M.FunctionRef) (args : List M.Operand) →
+        Eval (run_statement c ts (M.call v f args) e)
+    calling e v f args =
+        then _ (call_target e f) λ callee.
+        then _ (fault (traverse (read c e) args)) λ values.
+        then _ (fault (bind (get_elem? ts v) (concrete c))) λ ty.
+        then (finish_with c ts e v) (issue (call callee values ty)) (save e v)
 
-    stmt : (s : M.Statement) (e : Locals) → Eval (run_statement c ts s e)
-    stmt (M.assign v r) e =
-        then (finish_with c ts e v) (rhs c.declarations.target r (evaluate c e r)) (save e v)
-    stmt (M.store place source) e =
-        then _ (nan (read c e source)) λ i.
-        then (λ _. pure (normally e)) (act (store_action c e place source i)) λ _. ready (normally e)
-    stmt (M.call v f args) e = calling e v f args
-    stmt (M.with_storage v ty b) e =
-        then _ (act (begin_storage c ty)) λ p.
-        then _ (fault (write c ts e v p)) λ inner.
-        then _ (body b inner) λ flow.
-        then (λ _. pure flow) (act (end_storage c ty p)) λ _. ready flow
-    stmt (M.block b) e =
-        then (λ x. pure (after_block x)) (body b e) λ x. ready (after_block x)
-    stmt (M.cond source a b) e =
-        then (λ bit. cond bit (run_body c ts a e) (run_body c ts b e)) (fault (bind (read c e source) as_bool))
-          λ bit. choice bit (body a e) (body b e)
-    stmt (M.switch source cases) e =
-        then (λ n. run_arms c ts cases n e) (fault (bind (read c e source) as_bits))
-          λ n. arms cases n e
-    stmt (M.exit n) e = ready (exiting n e)
-    stmt (M.return src) e = fault (bind (read c e src) λ v. some (returning v))
-    stmt _ _ = λ _. none
+    abbrev mutual
+      pub body : (b : M.Body) (e : Locals) → Eval (run_body c ts b e)
+      body M.skip e = ready (normally e)
+      body (s ⨾ rest) e =
+          let k = run_body c ts rest in
+          then (and_then k) (reserve (is_some (late_method s)) (stmt s e)) (after k (body rest))
 
-    arms : (cases : M.Arms) (n : ℕ) (e : Locals) → Eval (run_arms c ts cases n e)
-    arms (M.otherwise b) _ e = body b e
-    arms (M.arm keys b more) n e =
-        choice (is_some (find (eqb n) keys)) (body b e) (arms more n e)
+      pub stmt : (s : M.Statement) (e : Locals) → Eval (run_statement c ts s e)
+      stmt (M.assign v r) e =
+          then (finish_with c ts e v) (rhs c.declarations.target r (evaluate c e r)) (save e v)
+      stmt (M.store place source) e =
+          then _ (nan (read c e source)) λ i.
+          then (λ _. pure (normally e)) (act (store_action c e place source i)) λ _. ready (normally e)
+      stmt (M.call v f args) e = calling e v f args
+      stmt (M.with_storage v ty b) e =
+          then _ (act (begin_storage c ty)) λ p.
+          then _ (fault (write c ts e v p)) λ inner.
+          then _ (body b inner) λ flow.
+          then (λ _. pure flow) (act (end_storage c ty p)) λ _. ready flow
+      stmt (M.block b) e =
+          then (λ x. pure (after_block x)) (body b e) λ x. ready (after_block x)
+      stmt (M.cond source a b) e =
+          then (λ bit. cond bit (run_body c ts a e) (run_body c ts b e)) (fault (bind (read c e source) as_bool))
+            λ bit. choice bit (body a e) (body b e)
+      stmt (M.switch source cases) e =
+          then (λ n. run_arms c ts cases n e) (fault (bind (read c e source) as_bits))
+            λ n. arms cases n e
+      stmt (M.exit n) e = ready (exiting n e)
+      stmt (M.return src) e = fault (bind (read c e src) λ v. some (returning v))
+      stmt _ _ = λ _. none
+
+      arms : (cases : M.Arms) (n : ℕ) (e : Locals) → Eval (run_arms c ts cases n e)
+      arms (M.otherwise b) _ e = body b e
+      arms (M.arm keys b more) n e =
+          choice (is_some (find (eqb n) keys)) (body b e) (arms more n e)
+
+  abbrev pub evaluate_body : (c : Context) (f : M.Function) (args : List Value) →
+      Eval (run_function c f args)
+  evaluate_body c f args =
+      then _ (fault (only_if (have_types c args f.parameters) (get_elem? args))) λ locals.
+      then (λ flow. or_fault (returned_value c f.result flow)) (body c (M.local_types f) f.body locals)
+        λ flow. fault (returned_value c f.result flow)
 
 abbrev pub function : (c : Context) (f : M.Function) (args : List Value) →
-    Eval (run_function c f args)
-function c f args =
-    then _ (fault (only_if (have_types c args f.parameters) (get_elem? args))) λ locals.
-    then (λ flow. or_fault (returned_value c f.result flow)) (body c (M.local_types f) f.body locals)
-      λ flow. fault (returned_value c f.result flow)
+    Inputs → Option (Run Inputs (run_function c f args))
+function = evaluate_body Inputs feed
 
 -- A caller's certificate must consume the entire proposed input, emit
 -- exactly the named operations and finish on the stated return value.
-abbrev verdict : {t : T Value} → Option (Run t) → List R.Event → Value → Type 0
+abbrev verdict : {t : T Value} → Option (Run Inputs t) → List R.Event → Value → Type 0
 verdict none _ _ = ⊥
 verdict (some run) events answer = run.rest ≡ [] × run.steps ≡ events × run.value ≡ answer
 
@@ -202,7 +209,7 @@ pub verified : (c : Context) (f : M.Function) (args : List Value) (inputs : Inpu
 verified c f args inputs events answer =
     obtain (run_function c f args) (function c f args inputs)
   where
-    obtain : (t : T Value) (proof : Option (Run t)) →
+    obtain : (t : T Value) (proof : Option (Run Inputs t)) →
         verdict proof events answer → R.runs events t answer
     obtain _ none bad = absurd bad
     obtain _ (some run) ok = rw (← ok.1, ← ok.2) run.path

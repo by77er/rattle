@@ -1,0 +1,78 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Construct a candidate call tree directly from linked function bodies.
+-- This search contributes no assumptions to the checked replay below.
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌
+from RattleDenotation.Denotation use context_of
+from RattleDenotation.Operations use Invocation, call, on_world, plain
+from RattleDenotation.Program use Program
+from RattleLanguage.MemoryOp use MemoryOp, MemoryAnswer, allocate_stack, store, load, free_stack, find_static
+from RattleLanguage.Options use bind
+from RattleLanguage.Value use Value
+from RattleMachine.World use World, perform_plain
+from RattleMemory.Memory use MemoryChoice
+from RattleMemory.Result use done
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr
+from std.Option use Option, some, none
+use TreeBudget.Replay as R
+use TreeBudget.CallTree as C
+
+pub data Plan : Type 0 where
+  end : Plan
+  access : (m : MemoryOp) → MemoryAnswer m → Plan → Plan
+  invoke : Invocation → Value → Plan → Plan → Plan
+
+abbrev pub cues : Plan → List C.Cue
+cues end = []
+cues (access m a rest) = C.external m a ∷ cues rest
+cues (invoke i v child rest) = C.nested i v (C.log (cues child)) ∷ cues rest
+
+pub record Cursor : Type 0 where
+  pub world : World
+  pub next : ℕ
+  pub log : Plan → Plan
+
+abbrev Answer : Type 0
+Answer = Value × Cursor
+
+abbrev Driver : Type 0
+Driver = Invocation → Cursor → Option Answer
+
+mod _ (p : Program) where
+  abbrev perform : (m : MemoryOp) → MemoryChoice m → ℕ → Cursor → Option (MemoryAnswer m × Cursor)
+  perform m choice next state = elim (perform_plain p.declarations.target 0 m choice state.world) [
+      done (a, w) ↦ some (a, record {
+          world = w; next = next; log = λ rest. state.log (access m a rest)
+        })
+    | _ ↦ none ]
+
+  abbrev supply : Driver → (o : R.OpCode) → Cursor → Option (R.Answer o × Cursor)
+  supply run (inr i) state = bind (run i (record state { log = λ rest. rest })) λ out.
+      some (out.0, record out.1 { log = λ rest. state.log (invoke i out.0 (out.1.log end) rest) })
+  supply _ (inl (on_world (plain (allocate_stack n a)))) s =
+      perform (allocate_stack n a) s.next (s.next + 4096) s
+  supply _ (inl (on_world (plain (store q n a b)))) s = perform (store q n a b) tt s.next s
+  supply _ (inl (on_world (plain (load q n a)))) s = perform (load q n a) tt s.next s
+  supply _ (inl (on_world (plain (free_stack q n)))) s = perform (free_stack q n) tt s.next s
+  supply _ (inl (on_world (plain (find_static i)))) s = perform (find_static i) tt s.next s
+  supply _ _ _ = none
+
+  abbrev pub search : ℕ → Driver
+  search zero _ _ = none
+  search (suc fuel) (call k args _) state =
+      bind (p.functions k.id) λ f.
+      bind (context_of p.declarations f k.generic_args) λ c.
+      bind (R.evaluate_body Cursor (supply (search fuel)) c f args state) λ ran.
+      some (ran.value, ran.rest)
+
+  abbrev pub checks : Plan → Type 0
+  checks end = Unit
+  checks (access _ _ rest) = checks rest
+  checks (invoke (call k args ty) v child rest) =
+      C.checked p k args ty v (cues child) × checks child × checks rest
+
+  pub ready : (plan : Plan) → checks plan → C.ready p (cues plan)
+  ready end _ = tt
+  ready (access _ _ rest) ok = ready rest ok
+  ready (invoke (call k args ty) v child rest) ok =
+      (C.expand p k args ty v (cues child) ok.0 (ready child ok.1), ready rest ok.2)
