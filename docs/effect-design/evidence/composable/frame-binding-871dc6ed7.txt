@@ -1,0 +1,45 @@
+Focused staged application checks based on 871dc6ed7.
+These predate the constructor and initial flag checks.
+The inputs use the typed extractor before macro provenance was added.
+7dc6c5ac38c66ef2ab1375c87dc6c7b1833734944ae881728f1d9ea022078783  effects
+eeaae7dcb2a071323c1d20c9e89b950165b7c3408f8baf635ec1a1262f391253  antt-core
+
+loans/app
+206cc521960beb4cbea42129c954521191ebb9194e308bebb56b28b31feb8bf0  loans/app/checked/app
+5b8119a392868da41f775f309f0bca55473df50b316457b2753e1862c0a567d8  loans/app/checked/Lib.antt
+f1b6094741ceb9fdf2eecdbaf382991817f22757fa8c0bcd3c447962fabc87ff  loans/app/app.frames
+1e7e2b04456f92acea9d0397fa7a981416ef470517e9d4a77408572fa8718b6c  loans/app/resumable.frames
+kernel: new
+kernel: proved
+checked: 801583 items
+-- content hash of the statement of "Program.theorem": f86afa57d41f02900d07f44e256881fa66eb61221b0d08f91a9a92805df8e54f; 1 level parameter
+-- it rests on 32858 other items; items that took an answer from native code: 16809; axioms: none
+-- content hash of the statement of "TreeBudget.typed_8531378633731166868": 98fc7802938924484d4937ad78525877d379e54cd6efa7114d453b9dee8e27db; 0 level parameters
+-- it rests on 32898 other items; items that took an answer from native code: 16824; axioms: none
+-- content hash of the statement of "TreeBudget.resumes_8531378633731166868": 3774650a963e9d95a65b7605674fa8cd9dee50ff45765183a09b2c432f0f6503; 0 level parameters
+-- it rests on 32898 other items; items that took an answer from native code: 16842; axioms: none
+-- content hash of the statement of "TreeBudget.binding_8531378633731166868": 7954b9bb3f5c6e8f6cd2af5ff5ccbe6a0a4465fcd55e90106dc9dc9de9eff0a2; 0 level parameters
+-- it rests on 32889 other items; items that took an answer from native code: 16834; axioms: none
+-- content hash of the statement of "TreeBudget.cancel_storage_8531378633731166868": 91f8ce74ba51b095aeb542d83f1732970dbd62ef39d0c415ac9ad96b42a85709; 0 level parameters
+-- it rests on 32890 other items; items that took an answer from native code: 16836; axioms: none
+passed
+
+reservation
+13bd63ad8b0e0cc4025e909e92303bbe2b7d13c0ad78db8e2b4b969a8ca372d4  reservation/checked/app
+149f77dac2cffa56c4209f73ec7da6a860da130d88d5aca3a518302a1bc188b7  reservation/checked/Lib.antt
+b1824d131c0f90ddf79d882d401380ba145b0f8c5e31262179f23656cd2533de  reservation/refinement.frames
+1e7e2b04456f92acea9d0397fa7a981416ef470517e9d4a77408572fa8718b6c  reservation/resumable.frames
+kernel: new
+kernel: proved
+checked: 802300 items
+-- content hash of the statement of "Program.theorem": 4a0c3dd8fa96cc4c35fd3bc92cb22e3ef21c7a9a64b881c97abfce4df5e7d67b; 1 level parameter
+-- it rests on 33455 other items; items that took an answer from native code: 17212; axioms: none
+-- content hash of the statement of "TreeBudget.typed_6179645482965663227": 51c98f0a96d95222c5fdb0b7591fc34e3733e30466117a308b1df8aa1c00a77a; 0 level parameters
+-- it rests on 33495 other items; items that took an answer from native code: 17227; axioms: none
+-- content hash of the statement of "TreeBudget.resumes_6179645482965663227": 9a649960d1a4ef4d88423e76089dffe502956b38e2f6ee6d2da8be93c3ce50c3; 0 level parameters
+-- it rests on 33495 other items; items that took an answer from native code: 17245; axioms: none
+-- content hash of the statement of "TreeBudget.binding_6179645482965663227": e7dae56cf5d617cc2d6418b0a669cfcdccdb9ffcca6c70215ee3faa35407b82c; 0 level parameters
+-- it rests on 33486 other items; items that took an answer from native code: 17237; axioms: none
+-- content hash of the statement of "TreeBudget.cancel_storage_6179645482965663227": 96841f898a9fdb9e36f3cd5b39988782df58fe921c22bc61773176453f114c3b; 0 level parameters
+-- it rests on 33487 other items; items that took an answer from native code: 17239; axioms: none
+passed

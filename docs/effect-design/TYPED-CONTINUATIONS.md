@@ -182,6 +182,29 @@ certification. These are the source and binding obligations of P1 and P2.
   to the linked frame, constructor, poll, finish and drop methods.
   The cross-crate client returned the same result with byte-identical
   code. Substituting the child method witness failed the proof.
+- [x] [Focused kernel results](evidence/composable/frame-binding-871dc6ed7.txt)
+  cover the program, typed sites, resumes, field bindings and cancellation
+  storage. Both kernels passed 801,583 items for the nested application
+  and 802,300 for the reservation application. All ten selected statements
+  reported no axioms. The staged inputs predate the following changes.
+- [x] `0af82ed00` checks the restoration of parameter fields and their
+  flags on first poll and unpolled cancellation. Thirteen mutations fail,
+  including changing a loaded parameter to a resident field address.
+- [x] `73f886e1a` checks the enclosing closure method. `bde2e6a18` checks
+  independent channels in two sibling closures called in reverse order,
+  including a repeat invocation. This establishes static scope.
+- [x] [Frame lookup](evidence/composable/locate-d22696d72.txt),
+  [method lookup](evidence/composable/methods-0ae3355b5.txt) and
+  [cleanup dispatch](evidence/composable/cleanup-829092295.txt) derive
+  linked equations from the verified program and checked placement.
+  Both kernels passed 8,974 items at `829092295`. The six selected
+  statements reported no axioms. The cleanup theorem identifies the
+  exact code to execute. Its dynamic ownership obligations belong to C3.
+- [x] `31b0bf6ac` checks seven [stored coroutines](../../rattle/tests/native_effects/continuations/erasure/quote/)
+  including three in the nested program. Changing an inferred lifetime
+  leaves lowering possible but fails typed equality. This still trusts
+  extraction, the reconstructed backing arrays and the restricted item
+  environment.
 - [ ] Derive the type and provenance tables used by the certificate and
   check coverage across crates. Establish the link to the source program
   or diagnose unsupported forms before certification.
