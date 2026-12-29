@@ -27,8 +27,8 @@ The supported arms are
 `return n: u16 -> bool => n == K, cancel => B`, where J and K are
 decimal byte literals and B is a Boolean literal. The parser returns
 at most 256, so the addition in `u16` cannot saturate. The
-`incremented` lemma checks this for all reply bytes and addends. The operation returns
-`Some(byte)` or `None`. One scope handles one call. The witness fixes
+`incremented` lemma checks this for all reply bytes and addends. The
+operation returns `Some(byte)` or `None`. One scope handles one call. The witness fixes
 the formatting, the binder name and the absence of a runtime counter.
 
 Run `python3 -B tests/native_effects/continuations/source/exits.py` from
@@ -52,7 +52,7 @@ the selected statement hashes.
 Kept and Refused both return status zero. They even compile to
 **byte-for-byte identical executables**. Keep the Refused application
 theorem, types and MIR fixed, but supply Kept's scoped witness. The
-linked checker rejects just the trace comparison. It expected a reply
+linked checker rejects the trace comparison. It expected a reply
 of 41 and found cancellation. The native result could not tell those
 cases apart.
 
@@ -68,6 +68,33 @@ checks that the parser returns the word one greater than the byte.
 For a refusal it checks that the parser propagates the unit error.
 The observed events must agree with the source and charge one request.
 
+## Varying the allocator
+
+Each client allocates a zero-sized arm, an eight-byte action holding
+a pointer to the arm, and an eight-byte wrapper holding a pointer to
+the action. [ExitSchedule](ExitSchedule.antt.in) checks the call tree
+after relocating all three objects. It also checks the bytes actually
+stored and read. Replacing only the pointers passed in arguments
+would leave stale addresses in the two closure environments.
+
+The proof starts with an arbitrary machine path. The path may stop
+before the allocator has chosen all three addresses.
+[Legal.choose](Legal.antt) fills in missing choices and preserves
+every choice that can step in the preceding world. [Choices.replay](Choices.antt)
+connects the resulting memory history to that path. The resulting
+claims for each of the five linked clients include the following.
+
+* Every legal start has the same empty initial world. At any prefix,
+  entering the adapter costs at most one request, even before the reply.
+* Every normal return has the predicted status, the same decoded
+  history as the source, one request and an empty platform trace.
+  All stack blocks have been released before the final halt.
+* There is a uniform bound on active machine steps. The machine also
+  allows stack or table exhaustion. The proof does not require all
+  schedulers to make progress or all executions to return normally.
+
+## Reproducing the linked checks
+
 With `build/effects`, the checked core library, Linux logic and the
 [typed body extractor](../erasure/quote/) available, run from `rattle/`
 
@@ -82,11 +109,10 @@ large linked caches. The [linked results](exit-link-evidence.txt)
 record the native checks and controls separately from the smaller
 source kernel replay above.
 
-These are witnesses for four executions with particular allocation
-choices. They leave other legal schedules and allocations open. The
-proof does not establish general frontend correctness. The harness
+The linked proof covers these five programs. General frontend
+correctness remains open. The harness
 reads the scoped units, checks that their emitted bytes are the files
 used for quotation and compilation, and supplies typed bodies. The
 kernel checks the quotation indices and the bodies' lowering against
 the linked program. The grammar still leaves out nested handlers,
-calls in exits and arbitrary expressions.
+other helper calls in exits and arbitrary expressions.

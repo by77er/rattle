@@ -74,8 +74,8 @@ def stage(work, bundle, provider, original):
                'Continuations': (HERE.parents[1] / 'semantics/src/Continuations.antt').read_text()}
     for folder, names in [
             (HERE, 'Grammar Projection StackSource ExitSource ScopedFold OneShot ExitRun ExitHistory '
-             'World Install Callback Return Replay Auto Closure CallTree AutoWorld Parse'),
-            (HERE.parent / 'local', 'SourceRun Walk Bindings Boundary Publication Reply Trace Steps Execution Forced Recorded')]:
+             'World Install Callback Return Replay Auto Closure CallTree AutoWorld Parse Choices Legal Limit Rebase NestedWorld ChargedWorld Slots'),
+            (HERE.parent / 'local', 'SourceRun Walk Bindings Boundary Publication Reply Trace Steps Execution Forced Recorded Meter')]:
         for name in names.split():
             modules[name] = (folder / (name + '.antt')).read_text()
     with (src / 'Lib.antt').open('a') as lib:
@@ -84,6 +84,23 @@ def stage(work, bundle, provider, original):
             lib.write('pub mod ' + name + '\n')
     prefix, body = (HERE / 'ExitThread.antt.in').read_text().split('abbrev status :')
     proof = prefix + link.coverage(groups, [('input', library)]) + 'abbrev status :' + body
+    imports, body = (HERE / 'ExitSchedule.antt.in').read_text().split('-- Every placement')
+    # Main calls the parser through an installation wrapper. The success
+    # expression may then invoke a core arithmetic helper. The checker
+    # verifies the entire proposed tree against actual linked invocations.
+    def call(child, sibling, level):
+        indent = ' ' * (8 + level * 2)
+        return f"""((refl, refl, refl),
+{indent} simp (zero_offset x, zero_offset y, zero_offset z, lo0, hi0, lo1, hi1, lo2, hi2, dec0, dec1) (refl, refl, refl),
+{indent}  {child}, {sibling})"""
+
+    tree = 'tt'
+    for i in reversed(range(7)):
+        extra = 'tt'
+        if i == 1 and '.saturating_add(' in original:
+            extra = '((refl, refl, refl), (refl, refl, refl), tt, tt)'
+        tree = call(tree, extra, i)
+    proof = imports + proof + '\n-- Every placement' + body.replace('__CALL_TREE__', tree)
     (src / 'Coverage.antt').write_text(proof)
     return src
 
@@ -109,6 +126,9 @@ def reject(work, bundle):
         'wrong_status': 'status ≡ int M.u8 (pos 1)',
         'refused': 'decode script ≡ some [ C.publish SourceRun.read, C.canceled SourceRun.read ]',
         'wrong_byte': 'decode script ≡ some [ C.publish SourceRun.read, C.reply SourceRun.read 42 ]',
+        'lost_fee': 'Meter.charge price (F.visible (events 4 8 16)) ≡ 0',
+        'swapped': ('W.accesses (events 4 8 16) ≡ W.operations 4 16 8 '
+                    '(word (pointer_into 0 4)) (word (pointer_into 1 16))'),
         'uncharged': 'C.charge SourceRun.Reply Unit Unit (X.returns checked).1 ≡ 0',
     }
     need(bundle.name == 'Kept', 'mutations are anchored to the retained reply 41')
@@ -118,7 +138,8 @@ def reject(work, bundle):
             for name, claim in tests.items()))
         result = link.placement.verdict(work, src, 'wrong', [bundle / 'input.theorem', bundle / 'app.theorem'])
         need(result.returncode and not (work / 'wrong').exists()
-             and result.stdout.count('error:') == len(tests), result.stdout)
+             and result.stdout.count('error:') == len(tests)
+             and result.stdout.count('expected type `') == len(tests), result.stdout)
     finally:
         path.write_text(original)
     print('PASS rejected', ', '.join(tests))
@@ -136,18 +157,20 @@ def stale(work, bundle, kept):
         witness.write_bytes((kept / 'proof/src/ExitWitness.antt').read_bytes())
         result = link.placement.verdict(work, src, 'stale', [bundle / 'input.theorem', bundle / 'app.theorem'])
         need(result.returncode and not (work / 'stale').exists()
-             and result.stdout.count('error:') == 1
+             and result.stdout.count('error:') == 2
              and all(text in result.stdout for text in (
-                 'C.reply SourceRun.read 41', 'C.canceled SourceRun.read', 'decode script')), result.stdout)
+                 'C.reply SourceRun.read 41', 'C.canceled SourceRun.read', 'decode script', 'decode events')), result.stdout)
     finally:
         witness.write_bytes(original)
     print('PASS rejected Kept source paired with Refused machine despite identical executable')
 
 
 def kernels(work, bundle):
-    goals = re.findall(r'^pub (\w+) :', (work / 'src/Coverage.antt').read_text(), re.M)
+    goals = re.findall(r'^ *pub (\w+) :', (work / 'src/Coverage.antt').read_text(), re.M)
     need({'publication', 'dispatch', 'start', 'found', 'calls', 'thread', 'memory', 'machine',
-          'correspondence', 'accounting', 'preserved', 'observed'} <= set(goals), 'missing exit claims')
+          'correspondence', 'accounting', 'preserved', 'observed', 'physical', 'matched', 'fee', 'replay',
+          'scheduled', 'schedule', 'uniform', 'certified', 'safety', 'released', 'every_return', 'unique_start',
+          'all_starts', 'prefix', 'spent'} <= set(goals), 'missing exit claims')
     link.placement.kernels(work, goals=(), coverage_goals=goals, caches=[
         bundle / name for name in ('input.contracts.cache', 'input.theorem.cache', 'app.theorem.cache')],
         extra_goals=['TreeBudget.' + name for name in (
