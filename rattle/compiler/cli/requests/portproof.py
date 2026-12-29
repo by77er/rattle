@@ -20,8 +20,12 @@ class Parameters:
             elif tag == 'arg':
                 owner, position, name = fields
                 self.arguments[owner][name] = int(position)
-        self.request, = [key for name, key in self.functions.items()
-                         if name.startswith('resumable::impl-Port-') and name.endswith('::request')]
+        self.requests = {}
+        for method in ('request', 'request_counted'):
+            matches = [key for name, key in self.functions.items()
+                       if name.startswith('resumable::impl-Port-') and name.endswith('::' + method)]
+            if matches:
+                self.requests[method], = matches
         for _, route in self.uses:
             ctor, owner = self.ids(route)
             if not route['elided']:
@@ -53,7 +57,7 @@ class Parameters:
             term, param = lookup(route, args)
             local = param if route['elided'] else param + 2
             slot = route['slot']
-            target = self.request if slot == 0 else self.functions[qualified(route['crate'], route['target'])]
+            target = self.requests[route['method']] if slot == 0 else self.functions[qualified(route['crate'], route['target'])]
             site = owner, route['offset']
             if site not in sites:
                 while cursor[owner] < len(events[owner]):
