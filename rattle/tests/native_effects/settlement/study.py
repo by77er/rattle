@@ -54,7 +54,7 @@ def oracle(stage, second, allowed, failures, cancel):
     return min(limit, success), 42 if success <= limit else 0, False
 
 
-def driver(stage, opaque=False):
+def driver(stage, opaque=False, repeats=REPEATS):
     extra = ', first: u8, next: u8, returned: u8' if stage == 5 else ''
     end = 'refunds(book, first, next) == returned' if stage == 5 else 'true'
     text = (HERE / "consumer.rt").read_text() + f"""
@@ -67,7 +67,7 @@ fn probe(second: bool, allowed: bool, failures: u8, cancel_at: u8,
 }}
 
 fn main() -> u8 {{
-    let mut remaining = {REPEATS}u32;
+    let mut remaining = {repeats}u32;
     while remaining != 0 {{
 """
     for index, case in enumerate(CASES):
@@ -130,9 +130,9 @@ def answers(folder):
     return sorted(result)
 
 
-def build(work, kind, stage, destination, opaque):
+def build(work, kind, stage, destination, opaque, repeats=REPEATS):
     src = work / 'app.rt'
-    src.write_text(source(kind, stage) + driver(stage, opaque))
+    src.write_text(source(kind, stage) + driver(stage, opaque, repeats))
     out = work / 'out'
     cmd = [sys.executable, '-B', 'compiler/cli/scoped/check.py', '--core', '--native']
     if kind == 'effects' and stage >= 4:
@@ -140,6 +140,7 @@ def build(work, kind, stage, destination, opaque):
     start = time.perf_counter()
     milestones = {}
     with subprocess.Popen(cmd + ['-o', str(out), f'app={src}'], stdout=subprocess.PIPE,
+                          env=dict(os.environ, RATTLE=str(Path('build/effects').absolute())),
                           text=True) as child:
         for line in child.stdout:
             milestones[line.strip()] = round(time.perf_counter() - start, 4)
@@ -160,17 +161,17 @@ def timed(exe):
     return time.perf_counter_ns() - start
 
 
-def measure(path, rounds, samples, opaque):
+def measure(path, rounds, samples, opaque, repeats=REPEATS):
     if not Path('compiler/cli/scoped/check.py').is_file():
         raise ValueError('run from rattle/')
-    if path.exists() or rounds < 1 or samples < 1:
+    if path.exists() or rounds < 1 or samples < 1 or not 0 < repeats < 2**32:
         raise ValueError('choose a fresh report path and positive sample counts')
     revision = subprocess.check_output(['git','rev-parse','HEAD'], text=True).strip()
     if subprocess.check_output(['git','status','--porcelain']):
         raise ValueError('require a clean checkout')
     tools = ['build/effects', 'build/antt', 'bazel-bin/compiler/cli/requests/requests']
     report = dict(revision=revision, tools={tool:digest(Path(tool)) for tool in tools},
-                  repeats=REPEATS, cases=CASES, opaque=opaque, rounds=rounds, samples=samples, stages=[])
+                  repeats=repeats, cases=CASES, opaque=opaque, rounds=rounds, samples=samples, stages=[])
     order = list(FILES)
     cpu = min(os.sched_getaffinity(0))
     report['cpu'] = cpu
@@ -191,7 +192,7 @@ def measure(path, rounds, samples, opaque):
                     print(stage, label, iteration+1, kind, flush=True)
                     row = current[kind]
                     with tempfile.TemporaryDirectory(dir=root) as work:
-                        result = build(Path(work), kind, stage, root/kind, opaque)
+                        result = build(Path(work), kind, stage, root/kind, opaque, repeats)
                     row['times'].append(result.pop('milestones'))
                     for key, value in result.items():
                         if row.setdefault(key,value) != value:
@@ -211,7 +212,7 @@ def measure(path, rounds, samples, opaque):
                 os.sched_setaffinity(0, affinity)
             for kind in order:
                 row = current[kind]
-                row['median_ns_per_case'] = round(statistics.median(row['runtime_ns'])/(len(CASES)*REPEATS),2)
+                row['median_ns_per_case'] = round(statistics.median(row['runtime_ns'])/(len(CASES)*repeats),2)
                 row['median_verdict_seconds'] = statistics.median(t['native verdict passed'] for t in row['times'])
             path.write_text(json.dumps(report, indent=2)+'\n')
     if revision != subprocess.check_output(['git','rev-parse','HEAD'], text=True).strip() or subprocess.check_output(['git','status','--porcelain']):
@@ -225,7 +226,9 @@ if __name__ == '__main__':
     parser.add_argument('output',type=Path)
     parser.add_argument('--rounds',type=int,default=3)
     parser.add_argument('--samples',type=int,default=20)
+    parser.add_argument('--repeats',type=int,default=REPEATS,
+                        help='number of times to execute all nine cases per process')
     parser.add_argument('--opaque',action='store_true',
                         help='hide runtime inputs from the optimizer and include manual futures')
     args = parser.parse_args()
-    measure(args.output.absolute(), args.rounds, args.samples, args.opaque)
+    measure(args.output.absolute(), args.rounds, args.samples, args.opaque, args.repeats)
