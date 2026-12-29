@@ -152,6 +152,11 @@ no claim about machine execution, MIR or arbitrary source parsing.
 
 ## Following the typed receiver
 
+[Typed sites and read histories](TypedSites.md) extends this receiver
+check through emission and linking. Its driver accepts original
+provider and client files in the reader grammar and rejects unsupported
+syntax before building the executable.
+
 Two calls can occupy the right source intervals while borrowing different
 handlers. [Receivers.antt](Receivers.antt) checks where each receiver
 operand came from in the quoted typed functions. Its `paths` claim

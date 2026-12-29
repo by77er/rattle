@@ -4,11 +4,11 @@ Two nested arms can have the same argument type, answer type and literal.
 Even the same bytes can occur at both declarations. The check has to
 distinguish their owners after lowering.
 
-Run `python3 -B typed_sites.py --kernels --mutations` in this directory
+Run `python3 -B reader_sites.py --kernels --mutations` in this directory
 with the typed quotation tool and compiler configured as for
 [the receiver check](README.md#following-the-typed-receiver).
 To check a single supported pair, use
-`python3 -B typed_sites.py --provider ../../resumable/input.rt --client shadow.rt`.
+`python3 -B reader_sites.py --provider ../../resumable/input.rt --client shadow.rt`.
 
 [TypedSites](TypedSites.antt) takes the [source witness](StackSource.antt)
 as an index. That witness reconstructs the entire source and both emitted
@@ -58,3 +58,34 @@ The recursive check handles the closed reader grammar, with a single
 scope in the charged variant. These are static checks over a typed
 quotation. They do not establish execution order, prove the frontend
 parser correct or prove preservation for arbitrary Rattle programs.
+
+## Checking the linked program
+
+[The linked driver](site_link.py) starts from the original files. It
+checks the grammar before building either crate, generates fresh contracts
+and native theorems, then quotes the typed bodies from the emitted files.
+The linked verdict checks that each function is present, that its lowering
+matches the corresponding linked definition and that the site and history
+proofs use the same typed bodies. Static initializers have separate claims.
+
+Run from `rattle/` with the compiler and typed quotation tool configured.
+
+```sh
+dir=tests/native_effects/continuations/source
+python3 -B "$dir/site_link.py" --mutations
+python3 -B "$dir/site_link.py" --provider tests/native_effects/resumable/input.rt \
+    --client "$dir/shadow.rt"
+```
+
+Without file arguments the driver uses the six-scope example.
+The [native verdict](site-link-native.txt) checked 28 typed items and
+66 public claims. The executable was byte-identical with and without
+the supplemental proof and exited with the status predicted by the source.
+The controls rejected an extra function outside the grammar, a stale
+emission and a changed inner reply paired with the original theorem.
+Use `--kernels` to replay the linked proof independently.
+
+The native compiler theorem and the separate typed history certificate
+do not establish a dynamic trace for all programs in this grammar.
+[The nested machine proof](README.md#from-nested-handlers-to-machine-execution)
+checks that stronger condition for the two three-scope clients.
