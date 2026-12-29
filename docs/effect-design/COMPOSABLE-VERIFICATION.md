@@ -9,7 +9,7 @@ and release requirements. This page records what a passing check covers.
 |---|---|---|
 | Reference machine | Fixed workloads compare traces and answers. Native probes compare answers and a bounded suspension trace. | The Python interpreter and workload mapping are handwritten. Matching answers cannot distinguish silent requests. |
 | AnTT | The [semantics suite](../../rattle/tests/native_effects/semantics/README.md) checks trees, costs and binding selection, including deliberately false statements. | The mathematical models have restricted control flow. The checker uses the standard natural-number extension. |
-| Source | A separate auditor reconstructs direct calls, hidden arguments and lexical bindings on a subset of examples. | Tokenization, identification of scope boundaries and extraction of proof inputs are trusted. No full correspondence proof covers the translation, suspension, or generated source locations. |
+| Source | The scoped driver checks lexical lookup for each projected direct use in a native verdict. A separate source auditor covers a subset of examples. | Tokenization, identification of scope boundaries and extraction of proof inputs are trusted. No full correspondence proof covers the translation, suspension, or generated source locations. |
 | Elaboration | The [driver](../../rattle/compiler/cli/scoped/check.py) checks dependencies in order and generates summaries from the supplied sources in a fresh directory. | The receiver audit compares lexical bindings and captures before coroutine transformation. The direct driver checks operation and forwarding counts against a MIR projection. The driver and source CLIs recompute imported exports before use. An in-process caller must supply trusted inputs. The Python passes do not use Rattle's full name resolver. |
 | Rattle | Theorem and typing check contracts, permissions and ownership on emitted programs. Negative cases check the reported obligation. | They cannot detect a mistranslation to a different valid program. Automatic tactics may fail to discharge true statements. |
 | Suspension | Native examples exercise cancellation, transfer, wakeups and closure reuse through pinned futures. The [packed comparison](../../rattle/tests/native_effects/correspondence/README.md) pairs a three-site generated coroutine with a hand-written implementation and checks eight captured fields. | The [frame audit](../../rattle/compiler/cli/scoped/frames.py) checks static constructor, poll and finish sites per enclosing function. It cannot distinguish permutations of ports of the same type or prove frame layout, lifetime correspondence or scheduler progress. |
@@ -24,16 +24,42 @@ reads eight captured fields and three suspension points from quoted MIR.
 It checks a typed control tree and applies the abstract prefix theorem.
 The [reservation proof](../../rattle/tests/native_effects/refinement/README.md)
 uses the actual Scope and Drop contracts and relates an observed answer,
-loan and explicit counter to a path in the suspension model. Both proofs
-are specific to their clients. Neither derives a simulation for every
-generated future or an arbitrary external scheduler.
+loan and explicit counter to a path in the suspension model. The generic
+[endpoint rule](../../rattle/tests/native_effects/refinement/proofs/Endpoint.antt)
+recovers evidence from the inner future across request, reply and output
+types. Each producer still has to establish a path through the machine
+and justify its request budget. Scheduling remains external.
+
+### Which receiver reaches the executable?
+
+For each direct use the driver projects a stack of bindings from source
+and reads the actual argument from emitted Rattle. The AnTT lookup starts
+at the innermost frame. A forwarding alias searches outside its own frame.
+The checker verifies the result even when two aliases exchange receivers.
+
+For direct parameter uses, the driver also matches a distinct call operand
+to each use. A second equation evaluates its origin on the linked function
+and compares it with lexical lookup using MIR argument numbers. The
+[negative tests](../../rattle/tests/native_effects/scoped/reject_route.py)
+change the lookup, the operand and the incoming assignments separately.
+Plain copies, loads and reborrows expose a common local edge. A load
+does not establish that two memory locations have the same contents.
+
+Python still identifies the source sites, argument names, call matching
+and projections. Equal candidate calls can be matched in a different
+order. The linking equation excludes installed locals, closure captures
+and mixed coroutine lowering. Those paths retain separate lexical and
+linked checks.
 
 ## Changes to trusted components
 
-The audit through `f730c3ca8` compares against `49d9e3b59`. The kernels,
+The audit through `918105466` compares against `49d9e3b59`. The kernels,
 program logic, standard library and core compiler sources are unchanged.
 The native request tooling has the following changes.
 
+* The MIR extractor emits a child body for a loop. The static trace
+  traverses it once. Request estimation treats the loop as opaque.
+  Rebuild `//compiler/cli/requests` when updating from an earlier revision.
 * `compiler/cli/requests/Tree.antt.in` extends the checked evaluator and
   its proofs for stack slots, arithmetic, comparisons and control flow.
   The generator now needs to discharge those cases on the selected MIR.
@@ -43,7 +69,9 @@ The native request tooling has the following changes.
 * `Calls.antt.in` checks the ordered projection. `Linked.antt.in` attaches
   it to a verdict without a cost policy. For generated poll methods, it
   also checks that every resume arm matches the suffix of the initial body
-  selected by the corresponding label. These checks rely on the existing
+  selected by the corresponding label. It checks state tags, child operands,
+  matching saves and restores, and distinct live fields within an await.
+  These checks rely on the existing
   Rattle coroutine denotation and the identification of poll methods.
 
 The new `compiler/cli/scoped` Python passes, input selection and interface
@@ -51,7 +79,8 @@ reconstruction are trusted for the relation to the original source.
 Rattle checks the translated program. The resumable library uses existing
 language constructs and its own checked contracts. No new axiom, admission
 or unsafe declaration appeared in the added Rattle or AnTT lines, including
-the request templates. The word `admit` in the nested bridge is a constructor for the gate operation, with a Boolean reply. This review does not independently recheck existing
+the request templates. The word `admit` names the gate constructor in the nested bridge and
+an operation in the second endpoint client. This review does not independently recheck existing
 axioms or the provenance of prebuilt compiler and logic inputs.
 
 From the repository root inspect the actual change list and any new proof

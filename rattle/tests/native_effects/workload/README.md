@@ -43,7 +43,7 @@ handle and counter. The business logic never owns those resources.
 ## Reproduce
 
 From the repository root on x86-64 Linux, with the effects compiler,
-standard library theorems, checked logic and Linux logic already built,
+the request extractor, standard library theorems, checked logic and Linux logic already built,
 run
 
 ```sh
@@ -56,7 +56,11 @@ at `789d9fb93e6ef798697026e61920ef11f444fd8e` and async at
 `9760a3cc0c571c3e7591f9cf216fabe855634e33`. Working tree edits are
 ignored. Each invocation checks service, async core, runtime and kit
 before checking the client. With `--native`, it also requires a Linux
-verdict without extra axioms and runs the resulting executable.
+verdict without extra axioms and runs the resulting executable. The
+verdict checks 19 lexical receiver selections before async lowering.
+A separate projection checks calls and poll transitions on the linked
+client. These two checks do not identify each captured field of the
+middleware futures with a source binding.
 
 The five mutations try to reuse a permit, reuse the canceled future,
 admit key 8 to a worker requiring 7, shorten the deadline and substitute
