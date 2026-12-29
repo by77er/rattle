@@ -93,6 +93,8 @@ use TreeBudget.Callback as C
 use TreeBudget.Shadow as N
 use TreeBudget.SourceRun as X
 use TreeBudget.Order as A
+use TreeBudget.Return as R
+use TreeBudget.Nesting as Z
 from RattleDenotation.Operations use call, Invocation
 from RattleDenotation.Program use enter
 from RattleDenotation.Expressions use offset_by
@@ -121,10 +123,10 @@ def stage(work, stem, groups, original, replies):
                               [stem.with_suffix('.rt'), work / 'app.rt'], libraries, groups).split('pub dispatch :')[0]
     need('pub routes :' in proof, 'missing source proof')
     template = (HERE / 'Receipt.antt.in').read_text()
-    for file in ('Shadow.antt', 'Order.antt', 'Requests.antt'):
+    for file in ('Shadow.antt', 'Order.antt', 'Requests.antt', 'Replay.antt', 'Nesting.antt'):
         (src / file).write_text((HERE / file).read_text())
     with (src / 'Lib.antt').open('a') as lib:
-        lib.write('pub mod Shadow\npub mod Order\npub mod Requests\n')
+        lib.write('pub mod Shadow\npub mod Order\npub mod Requests\npub mod Replay\npub mod Nesting\n')
         for (name, edge), answer in zip(EDGES.items(), replies, strict=True):
             (src / f'{name}.antt').write_text(callback(*edge[-2:], answer))
             lib.write('pub mod ' + name + '\n')
@@ -156,7 +158,10 @@ trace x y z = ((returned_Inner x, (returned_Middle y, (returned_Outer z, tt))), 
 pub quantity : (X.source checked).quantity ≡ 3
 quantity = refl
 '''
-    (src / 'Coverage.antt').write_text(proof)
+    thread = (HERE / 'NestedThread.antt.in').read_text()
+    for name, value in zip(EDGES, replies, strict=True):
+        thread = thread.replace(name.upper(), str(value))
+    (src / 'Coverage.antt').write_text(proof + thread)
     return src
 
 

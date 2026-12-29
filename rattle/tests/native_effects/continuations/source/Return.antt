@@ -48,7 +48,7 @@ runs [] t value = t ≡ pure value
 runs {A} ((o, answer) ∷ xs) t value =
     (k : (Op ⊕ Call).Answer o → T A) × (root t ≡ op o k × runs xs (k answer) value)
 
-join : {A B : Type 0} (xs ys : List Event) (t : T A) (next : A → T B)
+pub join : {A B : Type 0} (xs ys : List Event) (t : T A) (next : A → T B)
     (x : A) (y : B) → runs xs t x → runs ys (next x) y → runs (xs ++ ys) (t >>= next) y
 join [] ys t next x y first second = rw (first, pure-bind x next) second
 join ((o, a) ∷ xs) ys t next x y first second =

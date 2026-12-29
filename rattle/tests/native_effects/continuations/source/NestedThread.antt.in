@@ -1,0 +1,53 @@
+-- SPDX-License-Identifier: Apache-2.0
+abbrev outer : N.Capture linked
+outer = record { base = Z.action 0; target = Z.address 0;
+    action_ok = record { positive = omega; small = omega };
+    arm_ok = record { positive = omega; small = omega }
+  }
+abbrev middle : N.Capture linked
+middle = record { base = Z.action 3; target = Z.address 3;
+    action_ok = record { positive = omega; small = omega };
+    arm_ok = record { positive = omega; small = omega }
+  }
+abbrev inner : N.Capture linked
+inner = record { base = Z.action 6; target = Z.address 6;
+    action_ok = record { positive = omega; small = omega };
+    arm_ok = record { positive = omega; small = omega }
+  }
+
+abbrev leaf : List Z.Cue
+leaf = Z.parse 6 edge_Inner INNER (parse_log_Inner inner)
+abbrev second : List Z.Cue
+second = Z.install 6 edge_Inner INNER (Z.log leaf)
+          (Z.parse 3 edge_Middle MIDDLE (parse_log_Middle middle))
+abbrev first : List Z.Cue
+first = Z.install 3 edge_Middle MIDDLE (Z.log second)
+         (Z.parse 0 edge_Outer OUTER (parse_log_Outer outer))
+abbrev client : List Z.Cue
+client = Z.install 0 edge_Outer OUTER (Z.log first) []
+
+pub inner_path : Z.checked linked (C.callee edge_Inner.caller) (Z.args 6) I.result (J.answer INNER) leaf
+unfolding TreeBudget.base.specs.Item.child_id
+inner_path = ((refl, refl, refl), (refl, refl, refl))
+
+pub middle_path : Z.checked linked (C.callee edge_Middle.caller) (Z.args 3) I.result (J.answer MIDDLE) second
+unfolding TreeBudget.base.specs.Item.child_id
+middle_path = ((refl, refl, refl), (refl, refl, refl))
+
+pub outer_path : Z.checked linked (C.callee edge_Outer.caller) (Z.args 0) I.result (J.answer OUTER) first
+unfolding TreeBudget.base.specs.Item.child_id
+outer_path = ((refl, refl, refl), (refl, refl, refl))
+
+pub client_path : Z.checked linked (C.callee 12930405624297993497) [] B.byte R.status client
+unfolding TreeBudget.base.specs.Item.child_id
+client_path = ((refl, refl, refl), (refl, refl, refl))
+
+pub nested_thread : Z.thread linked client
+nested_thread =
+    let a = Z.expand linked (C.callee edge_Inner.caller) (Z.args 6) I.result (J.answer INNER) leaf
+           inner_path (parse_Inner inner, tt) in
+    let b = Z.expand linked (C.callee edge_Middle.caller) (Z.args 3) I.result (J.answer MIDDLE) second
+           middle_path (a, (parse_Middle middle, tt)) in
+    let c = Z.expand linked (C.callee edge_Outer.caller) (Z.args 0) I.result (J.answer OUTER) first
+           outer_path (b, (parse_Outer outer, tt)) in
+    Z.close linked client client_path (c, tt)
