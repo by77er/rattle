@@ -44,6 +44,7 @@ class Ports(unittest.TestCase):
         routes = ports.validate(p.suspended, p.code)
         relay, = [r for r in routes if r['method'] == 'relay']
         self.assertEqual(relay['receiver'], 'rattle_scope_arg0')
+        self.assertEqual(relay['slot'], 2)
         old = '.relay(rattle_scope_body, rattle_scope_arg0'
         self.assertIn(old, p.code)
         with self.assertRaisesRegex(Diagnostic, 'suspension port mismatch'):

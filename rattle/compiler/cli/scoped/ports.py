@@ -58,7 +58,8 @@ def expected(program, fn, plan, stack, numbers):
                 if action == 'relay':
                     # Forwarding crosses the current delimiter. The outer
                     # port may itself belong to a surrounding handler.
-                    yield use(key, 'relay', 1, scope.start.start)
+                    # MIR counts the handler receiver before the child and outer port.
+                    yield use(key, 'relay', 2, scope.start.start)
                 child = channel + '_future'
             for arm in ('return', 'cancel'):
                 if arm in scope.exits:
@@ -85,7 +86,7 @@ def observed(nodes, owner=None, relay=False):
                     raise Diagnostic('missing suspension request arguments')
                 yield (word(nodes, i+2), 0, name), nodes[i+3].kids
             elif relay and i == 2:
-                yield ('relay', 1, name), None
+                yield ('relay', 2, name), None
             else:
                 if (i and word(nodes, i-1) != ',') or (i+1 < len(nodes) and word(nodes, i+1) != ','):
                     raise Diagnostic('misplaced suspension port')

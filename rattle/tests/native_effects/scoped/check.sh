@@ -119,6 +119,8 @@ example install "${native[@]}" app="$dir/install.rt"
 example ports "${native[@]}" --suspend app=tests/native_effects/resumable/instances.rt
 if [[ ${1:-} == --native ]]; then
     python3 -B "$dir/reject_port.py" "$out/ports"
+    example relay --native --suspend app=tests/native_effects/resumable/forward.rt
+    grep -q "^pub channel_input_" "$out/relay/checked/Lib.antt"
 fi
 example mixed "${native[@]}" --suspend app="$dir/mixed.rt"
 example mixed_ordinary "${native[@]}" --suspend app="$dir/mixed_ordinary.rt"

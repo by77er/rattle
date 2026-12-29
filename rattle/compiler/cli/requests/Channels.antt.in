@@ -3,6 +3,7 @@
 -- the split result local. Closure fields carry individual endpoints.
 pub data Endpoint : Type 0 where
   unknown_end : Endpoint
+  input_end : ℕ → Endpoint
   send_end handle_end : ℕ → ℕ → Endpoint
 
 pub data ChannelValue : Type 0 where
@@ -132,13 +133,37 @@ channel_child o s (some ctor) (some poll) fields =
   ]
 channel_child _ _ _ _ _ = []
 
-abbrev pub channel_poll_root : ℕ → ℕ → Option Function → List (List ChannelValue)
-channel_poll_root o s (some fn) =
-  elim fn.body [
-    (assign _ _ ⨾ switch _ arms ⨾ skip) ↦ channels o s (initial_body arms) no_channel
+-- A root poll can both install handlers and borrow ports from its
+-- caller. Start with the constructor arguments restored in its prologue.
+abbrev pub channel_parameter : Option ℕ → ChannelValue
+channel_parameter (some i) = single_end (input_end i)
+channel_parameter none = single_end unknown_end
+
+abbrev pub channel_entry : ℕ → ℕ → Body → List Operand → (ℕ → ChannelValue) → List (List ChannelValue)
+channel_entry o s (assign a (address_of (field_of (deref (copy zero) _) zero (suc f)))
+                   ⨾ assign d (load (deref (copy b) _)) ⨾ rest) fields env =
+  cond (eqb a b)
+    (channel_entry o s rest fields (set_channel env d (channel_parameter (port_source fields f))))
+    []
+channel_entry o s (assign d (address_of (field_of (deref (copy zero) _) zero (suc f))) ⨾ rest) fields env =
+  channel_entry o s rest fields (set_channel env d (resident_end f (endpoint (channel_parameter (port_source fields f)))))
+channel_entry o s rest _ env = channels o s rest env
+
+abbrev pub channel_poll_root : ℕ → ℕ → Option Function → Option Function → List (List ChannelValue)
+channel_poll_root o s (some ctor) (some fn) =
+  elim ctor.body [
+    (assign d (construct _ zero (constant (int_ty u32) zero ∷ fields)) ⨾ return (copy r) ⨾ skip) ↦
+      elim fn.body [
+        (assign _ _ ⨾ switch _ arms ⨾ skip) ↦ cond (eqb d r) (channel_entry o s (initial_body arms) fields no_channel) []
+      | _ ↦ []
+      ]
   | _ ↦ []
   ]
-channel_poll_root _ _ _ = []
+channel_poll_root _ _ _ _ = []
+
+abbrev pub incoming_end : ChannelValue → Option ℕ
+incoming_end (single_end (input_end i)) = some i
+incoming_end _ = none
 
 -- Unknown endpoints never witness a successful match.
 abbrev pub paired_ends : ChannelValue → ChannelValue → ChannelValue → Bool

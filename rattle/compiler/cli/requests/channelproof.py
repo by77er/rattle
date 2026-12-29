@@ -3,7 +3,7 @@
 from collections import defaultdict
 from pathlib import Path
 
-from routeproof import qualified
+from routeproof import lookup, qualified
 
 
 POLL = '::future::impl-Future::poll'
@@ -24,12 +24,15 @@ def checks(rows, routes, events):
             if scopes[root].setdefault(ports, parent) != parent:
                 raise ValueError('inconsistent enclosing handler')
             parent = ports
-        if parent and route['receiver'].endswith('_borrow'):
-            uses[root, parent].append((index, route))
+        uses[root, parent].append((index, route))
     if not scopes:
         return ''
     functions = {row[2]: row[1] for row in rows if row[0] == 'fn'}
     names = {key: name for name, key in functions.items()}
+    parameters = defaultdict(dict)
+    for row in rows:
+        if row[0] == 'arg':
+            parameters[row[1]][row[3]] = int(row[2])
 
     def runtime(stem, method):
         result, = [key for name, key in functions.items()
@@ -51,7 +54,8 @@ def checks(rows, routes, events):
         path = root + POLL if root + POLL in functions else root
         first = functions[path]
         mode = 'channel_root' if path == root else 'channel_poll_root'
-        trace(first, f'{mode} {first} {split} (executable_program.functions {first})')
+        ctor_arg = '' if path == root else f'(executable_program.functions {functions[root]}) '
+        trace(first, f'{mode} {first} {split} {ctor_arg}(executable_program.functions {first})')
         owners = {None: first}
         bindings = {}
         # Iterating parents before their children also makes each generated
@@ -80,11 +84,11 @@ def checks(rows, routes, events):
                 slot = route['slot']
                 if slot == 0:
                     target = runtime('Port', route['method'])
-                elif slot == 1:
+                elif slot == 2:
                     target = relay
                 else:
                     target = functions[qualified(route['crate'], route['target'])]
-                site = route['offset'], route['method']
+                site = route['offset'], route['method'], route['key'] if slot == 2 else None
                 if site not in sites:
                     while cursor < len(targets) and targets[cursor][1] != target:
                         cursor += 1
@@ -97,6 +101,17 @@ def checks(rows, routes, events):
                 position = slot if slot >= 0 else len(args) + slot
                 if not 0 <= position < len(args):
                     raise ValueError('missing channel argument')
+                if route.get('parameter_use'):
+                    continue  # already checked by portproof
+                if not route['receiver'].endswith('_borrow'):
+                    args_by_name = parameters[functions[root]]
+                    if route['receiver'] not in args_by_name:
+                        raise ValueError('missing outer port parameter')
+                    term, _ = lookup(route, args_by_name)
+                    name = f'channel_input_{index}'
+                    proof.append(f'pub {name} : incoming_end {call(owner, ordinal, position+1)} '
+                                 f'≡ {term}\n{name} = refl\n')
+                    continue
                 source, sink = bindings[route['receiver']]
                 name = f'channel_pair_{index}'
                 proof.append(f'pub {name} : paired_ends {source} {call(owner, ordinal, position+1)} '
