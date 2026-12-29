@@ -56,7 +56,39 @@ extra body = F.row_guard lang task.function (C.convention lang task)
     return code, [*goals, 'preserved', 'extra']
 
 
-def check(work, kernels):
+def mutations(proof, cmd, env, cases):
+    text = proof.read_text()
+    for before, after, theorem in cases:
+        if text.count(before) != 1:
+            raise ValueError(f'stale mutation for {theorem}')
+        proof.write_text(text.replace(before, after))
+        result = subprocess.run(cmd, env=env, stdout=subprocess.PIPE,
+                                stderr=subprocess.STDOUT, text=True)
+        proof.write_text(text)
+        if result.returncode != 1 or not any(
+                f'{proof.name}:' in line and f'in `{theorem}`' in line and 'TypeMismatch:' in line
+                for line in result.stdout.splitlines()):
+            raise ValueError('unexpected mutation result\n' + '\n'.join(
+                line for line in result.stdout.splitlines() if proof.name in line))
+        print(f'PASS rejected mutation in {theorem}')
+
+
+def history_mutations(src, cmd, env):
+    mutations(src / 'History.antt', cmd, env, [
+        ('[ before, own ] [ own, before ]', '[ own, before ] [ own, before ]', 'schedule'),
+        ('reset xs))), L.lower_body', 'reset []))), L.lower_body', 'declare'),
+        ('rest (store b xs env)', 'rest env', 'writes'),
+        ('after p b phase = cond (affected phase p) (value phase) b',
+         'after p b phase = cond (affected phase p) b (value phase)', 'tracked'),
+        ('initialized p false events))\n  scope', 'initialized p true events))\n  scope', 'scope'),
+        ('R.member id (C.with_flags lang c xs)', 'R.member id xs', 'retained'),
+        ('run.0 flag ≡ some (bool (initialized p false events))',
+         'run.0 flag ≡ some (bool false)', 'across'),
+        ('cond (initialized p false events)\n', 'cond true\n', 'cancel'),
+    ])
+
+
+def check(work, kernels, history):
     src = project(work)
     config = work / 'antt-project.json'
     mounts = json.loads(config.read_text())
@@ -64,6 +96,11 @@ def check(work, kernels):
     config.write_text(json.dumps(mounts))
     with (src / 'Lib.antt').open('a') as lib:
         lib.write('pub mod Flags\npub mod Fixture\n')
+        if history:
+            for name, directory in [('Restore', HERE.parent), ('Save', HERE.parent), ('History', HERE)]:
+                lib.write(f'pub mod {name}\n')
+                file = name + '.antt'
+                (src / file).write_text((directory / file).read_text())
     proof = src / 'Flags.antt'
     text = (HERE / 'Flags.antt').read_text()
     proof.write_text(text)
@@ -77,6 +114,10 @@ def check(work, kernels):
         checker = os.environ.get('ANTT_CORE', ROOT / 'build/cargo/release/antt-core')
         goals = ['Rattle.Flags.' + name for name in ('selects', 'row_guard', 'kept', 'partial', 'execute')]
         goals += ['Rattle.Fixture.' + name for name in concrete]
+        if history:
+            goals += ['Rattle.History.' + name for name in (
+                'emitted', 'writes', 'schedule', 'declare', 'tracked', 'path', 'scope',
+                'prefix', 'retained', 'across', 'cancel')]
         output = subprocess.check_output(
             [checker, '--kernel', 'both', '--hashes', '--allow-native-ext', 'nat,char,string',
              *(arg for goal in goals for arg in ('--show', goal)), cache], text=True)
@@ -89,29 +130,22 @@ def check(work, kernels):
             if line.startswith(('kernel:', 'checked:', '-- content hash of the statement of ',
                                 '-- it rests on ', 'passed')):
                 print(line)
-    for before, after, theorem in [
+    mutations(proof, cmd, env, [
         ('(L.flags lang f k test) ≡ test p', '(L.flags lang f k test) ≡ false', 'selects'),
         ('≡ any (eqb (root_of p)) xs', '≡ false', 'kept'),
         ('i a)))) ≡ false', 'i a)))) ≡ true', 'partial'),
         ('(slot (length f.variables) pre)) ≡ some (bool b)',
          '(slot (length f.variables) pre)) ≡ some (bool (not b))', 'execute'),
-    ]:
-        if text.count(before) != 1:
-            raise ValueError(f'stale mutation for {theorem}')
-        proof.write_text(text.replace(before, after))
-        result = subprocess.run(cmd, env=env, stdout=subprocess.PIPE,
-                                stderr=subprocess.STDOUT, text=True)
-        proof.write_text(text)
-        if result.returncode != 1 or not any(
-                'Flags.antt:' in line and f'in `{theorem}`' in line and 'TypeMismatch:' in line
-                for line in result.stdout.splitlines()):
-            raise ValueError('unexpected mutation result\n' + result.stdout[-3000:])
-        print(f'PASS rejected mutation in {theorem}')
+    ])
+    if history:
+        history_mutations(src, cmd, env)
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--kernels', action='store_true')
+    parser.add_argument('--history', action='store_true',
+                        help='check runtime flag updates, preservation and cancellation')
     options = parser.parse_args()
     with tempfile.TemporaryDirectory() as directory:
-        check(Path(directory), options.kernels)
+        check(Path(directory), options.kernels, options.history)

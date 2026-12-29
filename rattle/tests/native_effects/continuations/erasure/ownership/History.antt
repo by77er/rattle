@@ -1,0 +1,355 @@
+-- SPDX-License-Identifier: Apache-2.0
+from Prim.Native.Nat use ℕ
+from Rattle.body.specs.Erasure use LangItems
+from Rattle.body.specs.Types use Witness
+from Rattle.body.specs.Checking use is_well_formed
+from Rattle.body.specs.Syntax use drop
+from Rattle.body.specs.Syntax use Coroutine, Place, Statement, root_of, Body, Site, seq
+from Rattle.body.specs.Moves use empties, fills
+use Rattle.body.specs.Syntax as T
+use Rattle.body.specs.Coroutines as C
+use Rattle.body.specs.Lowering as L
+from Rattle.body.specs.Lowering use ◌+++◌
+from Rattle.Flags use selects, slot, kept, execute
+use Rattle.Entry as E
+use Rattle.Restore as R
+use Rattle.Save as S
+from RattleDenotation.Context use Context
+from RattleDenotation.Denotation use run_statement, run_body, and_then, normally, finish_with
+from RattleDenotation.Expressions use Locals, scalar_value, update
+from RattleLanguage.Value use bool, Value, Pointer, ptr
+from RattleTrees.Proofs.Tree use pure-bind
+from RattleTrees.Tree use pure, ◌>>=◌
+from RattleLanguage.Options use any, bind
+use RattleLanguage.Syntax as M
+from RattleLanguage.Syntax use ◌⨾◌
+from native.Bool use eqb
+from native.List use length
+from std.Bool use Bool, true, false, false≢true, cond, ◌||◌
+from std.List use List, [], ◌∷◌, ◌++◌
+from std.Logic use inl, inr
+from std.Option use some, some-injective
+from std.Path use refl, ◌≡◌, ap, sym, ◌∙◌
+
+abbrev bits : Bool → ℕ
+bits b = cond b 1 0
+
+mod _ (ctx : Context) (types : List M.Ty) where
+  constant : (b : Bool) → scalar_value ctx M.bool (bits b) ≡ some (bool b)
+  constant true = refl
+  constant false = refl
+
+  one : (env : Locals) (target : ℕ) (b : Bool) (rest : M.Body)
+      → R.fits ctx types target (bool b)
+      → run_body ctx types (M.assign target (M.operand (M.constant M.bool (bits b))) ⨾ rest) env ≡
+          run_body ctx types rest (update env target (bool b))
+  one env target b rest h =
+      let stored : finish_with ctx types env target (bool b) ≡
+            pure (normally (update env target (bool b))) = rw (h.1.0, h.1.1) refl in
+      let step : run_statement ctx types (M.assign target (M.operand (M.constant M.bool (bits b)))) env ≡
+            pure (normally (update env target (bool b))) =
+          rw (constant b) (pure-bind (bool b) (finish_with ctx types env target) ∙ stored) in
+      rw (step) (pure-bind (normally (update env target (bool b))) (and_then (run_body ctx types rest)))
+
+-- Each occurrence names a flag-writing phase on an executed path. A scope
+-- resets the flags of its locals. Moves, drops and completed awaits clear
+-- flags. Writes and unpacking fill them. A pending await has not cleared
+-- its future. For an owning borrow, clear comes before the transfer.
+pub data Phase : Type 0 where
+  reset : List ℕ → Phase
+  clear fill : Statement → Phase
+
+abbrev value : Phase → Bool
+value (fill _) = true
+value _ = false
+
+abbrev affected : Phase → Place → Bool
+affected (reset xs) p = any (eqb (root_of p)) xs
+affected (clear s) p = empties s p
+affected (fill s) p = fills s p
+
+abbrev pub after : Place → Bool → Phase → Bool
+after p b phase = cond (affected phase p) (value phase) b
+
+mod _ (lang : LangItems) (c : Coroutine) (ctx : Context) (types : List M.Ty) where
+  abbrev local : ℕ → ℕ
+  local = C.local_of lang c
+
+  abbrev emit : Bool → List ℕ → M.Body
+  emit _ [] = M.skip
+  emit b (x ∷ xs) = M.assign (local x) (M.operand (M.constant M.bool (bits b))) ⨾ emit b xs
+
+  abbrev store : Bool → List ℕ → Locals → Locals
+  store _ [] env = env
+  store b (x ∷ xs) env = store b xs (update env (local x) (bool b))
+
+  abbrev fits : Bool → List ℕ → Type 0
+  fits _ [] = Unit {0}
+  fits b (x ∷ xs) = R.fits ctx types (local x) (bool b) × fits b xs
+
+  pub emitted : (b : Bool) (xs : List ℕ)
+      → L.set_flags lang c.function (C.convention lang c) (bits b) xs ≡ some (emit b xs)
+  emitted b [] = refl
+  emitted b (x ∷ xs) = rw (emitted b xs) refl
+
+  pub writes : (b : Bool) (xs : List ℕ) (env : Locals) (rest : M.Body) → fits b xs
+      → run_body ctx types (emit b xs +++ rest) env ≡ run_body ctx types rest (store b xs env)
+  writes b [] env rest h = refl
+  writes b (x ∷ xs) env rest h =
+      one ctx types env (local x) b (emit b xs +++ rest) h.0
+      ∙ writes b xs (update env (local x) (bool b)) rest h.1
+
+  lookup : (b : Bool) (xs : List ℕ) (env : Locals) (x : ℕ)
+      → store b xs env (local x) ≡ cond (any (eqb x) xs) (some (bool b)) (env (local x))
+  lookup b [] env x = refl
+  lookup b (y ∷ ys) env x =
+      lookup b ys (update env (local y) (bool b)) x
+      ∙ inspect (eqb x y) (any (eqb x) ys) refl
+    where
+      inspect : (same later : Bool) → eqb x y ≡ same
+          → cond later (some (bool b)) (update env (local y) (bool b) (local x))
+            ≡ cond (same || later) (some (bool b)) (env (local x))
+      inspect true true h = refl
+      inspect true false h =
+          let yes : eqb (local x) (local y) ≡ true = grind only h in rw (yes) refl
+      inspect false true h = refl
+      inspect false false h =
+          let no : eqb (local x) (local y) ≡ false = grind only h in rw (no) refl
+
+  abbrev targets : Phase → List ℕ
+  targets phase = L.flags lang c.function (C.convention lang c) (affected phase)
+
+  -- Recover the emitted flag phases and their order directly from the
+  -- definition of lowering. A phase after a statement is reached only if
+  -- that statement falls through.
+  pub schedule : (site : Site) (s : Statement) (rest : Body)
+      → let k = C.convention lang c in
+        let body = L.lower_body lang c.function k in
+        let own = L.lower_statement lang c.function k s in
+        let before = some (emit false (targets (clear s))) in
+        let after = some (emit true (targets (fill s))) in
+        body (seq site s rest) ≡ L.in_order
+          (cond (L.is_owning_borrow s) [ before, own ] [ own, before ] ++ [ after, body rest ])
+  schedule site s rest =
+      rw (emitted false (targets (clear s)), emitted true (targets (fill s))) refl
+
+  pub declare : (xs : List ℕ) (body : Body)
+      → let k = C.convention lang c in
+        L.lower_statement lang c.function k (T.scope xs body) ≡
+          bind (L.in_order [ some (emit false (targets (reset xs))), L.lower_body lang c.function k body ])
+            (L.enter_all lang c.function k xs)
+  declare xs body = rw (emitted false (targets (reset xs))) refl
+
+  abbrev apply : Phase → Locals → Locals
+  apply phase env = store (value phase) (targets phase) env
+
+  pub tracked : (pre : List Place) (p : Place) (post : List Place)
+      → c.function.flagged ≡ pre ++ (p ∷ post) → (phase : Phase) (env : Locals) (b : Bool)
+      → let i = local (slot (length c.function.variables) pre) in
+        env i ≡ some (bool b) → apply phase env i ≡ some (bool (after p b phase))
+  tracked pre p post row phase env b h =
+      let x = slot (length c.function.variables) pre in
+      let hit = selects lang c.function (C.convention lang c) pre p post row (affected phase) in
+      lookup (value phase) (targets phase) env x
+      ∙ ap (λ t. cond t (some (bool (value phase))) (env (local x))) hit
+      ∙ inspect (affected phase p)
+    where
+      inspect : (t : Bool)
+          → cond t (some (bool (value phase))) (env (local (slot (length c.function.variables) pre)))
+            ≡ some (bool (cond t (value phase) b))
+      inspect true = refl
+      inspect false = h
+
+-- At a boundary between flag chunks, other code can modify arbitrary
+-- locals except the tracked flag. A suspension is one such boundary.
+pub data Event : Type 0 where
+  chunk : Phase → M.Body → Event
+  boundary : Locals → Event
+
+abbrev pub initialized : Place → Bool → List Event → Bool
+initialized p b [] = b
+initialized p b (chunk phase _ ∷ rest) = initialized p (after p b phase) rest
+initialized p b (boundary _ ∷ rest) = initialized p b rest
+
+mod _ (lang : LangItems) (c : Coroutine) (ctx : Context) (types : List M.Ty)
+    (pre : List Place) (p : Place) (post : List Place) where
+  abbrev index : ℕ
+  index = slot (length c.function.variables) pre
+
+  abbrev target : ℕ
+  target = C.local_of lang c index
+
+  abbrev ids : Phase → List ℕ
+  ids = targets lang c ctx types
+
+  abbrev change : Phase → Locals → Locals
+  change = apply lang c ctx types
+
+  abbrev pub finish : List Event → Locals → Locals
+  finish [] env = env
+  finish (chunk phase _ ∷ rest) env = finish rest (change phase env)
+  finish (boundary next ∷ rest) _ = finish rest next
+
+  abbrev pub valid : List Event → Locals → Type 0
+  valid [] _ = Unit {0}
+  valid (chunk phase code ∷ rest) env =
+      L.set_flags lang c.function (C.convention lang c) (bits (value phase)) (ids phase) ≡ some code
+      × fits lang c ctx types (value phase) (ids phase)
+      × valid rest (change phase env)
+  valid (boundary next ∷ rest) env = next target ≡ env target × valid rest next
+
+  abbrev pub runs : List Event → Locals → Type 0
+  runs [] _ = Unit {0}
+  runs (chunk phase code ∷ rest) env =
+      ((tail : M.Body) → run_body ctx types (code +++ tail) env
+        ≡ run_body ctx types tail (change phase env)) × runs rest (change phase env)
+  runs (boundary next ∷ rest) env = next target ≡ env target × runs rest next
+
+  pub path : (events : List Event) (env : Locals) (b : Bool)
+      → c.function.flagged ≡ pre ++ (p ∷ post) → valid events env → env target ≡ some (bool b)
+      → runs events env × finish events env target ≡ some (bool (initialized p b events))
+  path [] env b row h bit = (tt, bit)
+  path (boundary next ∷ rest) env b row h bit =
+      let tail = path rest next b row h.1 (h.0 ∙ bit) in
+      ((h.0, tail.0), tail.1)
+  path (chunk phase code ∷ rest) env b row h bit =
+      let ok = tracked lang c ctx types pre p post row phase env b bit in
+      let tail = path rest (change phase env) (after p b phase) row h.2 ok in
+      let eq = some-injective _ _ (sym h.0 ∙ emitted lang c ctx types (value phase) (ids phase)) in
+      ((λ body. rw (eq) (writes lang c ctx types (value phase) (ids phase) env body h.1),
+        tail.0), tail.1)
+
+  -- Local scopes initialize every flag of the declared roots. No prior
+  -- value, Boolean or otherwise, is required at the reserved local.
+  pub scope : (xs : List ℕ) (code : M.Body) (events : List Event) (env : Locals)
+      → c.function.flagged ≡ pre ++ (p ∷ post) → any (eqb (root_of p)) xs ≡ true
+      → valid (chunk (reset xs) code ∷ events) env
+      → runs (chunk (reset xs) code ∷ events) env ×
+        finish (chunk (reset xs) code ∷ events) env target ≡ some (bool (initialized p false events))
+  scope xs code events env row declared h =
+      let phase = reset xs in
+      let hit = selects lang c.function (C.convention lang c) pre p post row (affected phase) ∙ declared in
+      let bit = lookup lang c ctx types false (ids phase) env index
+          ∙ ap (λ t. cond t (some (bool false)) (env target)) hit in
+      let tail = path events (change phase env) false row h.2 bit in
+      let eq = some-injective _ _ (sym h.0 ∙ emitted lang c ctx types false (ids phase)) in
+      ((λ body. rw (eq) (writes lang c ctx types false (ids phase) env body h.1), tail.0), tail.1)
+
+  -- The initial prefix may contain active child cancellation, including
+  -- its observable effects. Each boundary records only preservation of
+  -- this flag. Re-evaluate all flag-writing phases before reaching drop.
+  pub prefix : (events : List Event) (env : Locals) (b : Bool)
+      (on_drop code rest : M.Body) (w : Witness)
+      → is_well_formed lang c.function true ≡ true → c.function.flagged ≡ pre ++ (p ∷ post)
+      → L.call_drop lang c.function (C.convention lang c) p w ≡ some on_drop
+      → L.lower_statement lang c.function (C.convention lang c) (drop p w) ≡ some code
+      → valid events env → env target ≡ some (bool b)
+      → let next = finish events env in
+        runs events env ×
+        run_body ctx types (code +++ rest) next ≡ cond (initialized p b events)
+          (run_body ctx types on_drop next >>= and_then (run_body ctx types rest))
+          (run_body ctx types rest next)
+  prefix events env b on_drop code rest w wf row call lowered h bit =
+      let progress = path events env b row h bit in
+      (progress.0, execute lang c.function (C.convention lang c) pre p post ctx types
+        (finish events env) on_drop code rest w (initialized p b events) wf row call lowered progress.1)
+
+seen : (x : ℕ) (xs : List ℕ) → any (eqb x) xs ≡ true → R.member x xs
+seen x [] h = absurd (false≢true h)
+seen x (y ∷ ys) h = inspect (eqb x y) refl h (seen x ys)
+  where
+    inspect : (b : Bool) → eqb x y ≡ b → b || any (eqb x) ys ≡ true
+        → (any (eqb x) ys ≡ true → R.member x ys) → R.member x (y ∷ ys)
+    inspect true eq h more = inl (grind only eq)
+    inspect false eq h more = inr (more h)
+
+suffix : (x : ℕ) (xs ys : List ℕ) → R.member x ys → R.member x (xs ++ ys)
+suffix x [] ys h = h
+suffix x (_ ∷ xs) ys h = inr (suffix x xs ys h)
+
+mod _ (lang : LangItems) (c : Coroutine) (ctx : Context) (types : List M.Ty)
+    (pre : List Place) (p : Place) (post : List Place)
+    (put : S.Writer) (finished final : R.Snapshot) (base : Pointer) (expected : ℕ → Value) where
+  abbrev id : ℕ
+  id = slot (length c.function.variables) pre
+
+  abbrev flag : ℕ
+  flag = C.local_of lang c id
+
+  pub retained : (xs : List ℕ)
+      → c.function.flagged ≡ pre ++ (p ∷ post)
+      → any (eqb (root_of p)) xs ≡ true → R.member id (C.with_flags lang c xs)
+  retained xs row live =
+      let flags = L.flags_of lang c.function (C.shifted lang c) xs in
+      let hit = kept lang c.function (C.shifted lang c) pre p post xs row ∙ live in
+      suffix id xs flags (seen id flags hit)
+
+  abbrev at_end : List Event → Locals → Locals
+  at_end = finish lang c ctx types pre p post
+
+  -- Pair the executed path with the save and restore protocol for any
+  -- continuation body. The restored value feeds prefix, or another path.
+  pub across : (locals xs : List ℕ) (initial : M.Body) (events : List Event) (env : Locals)
+      (before : R.Snapshot) (loads pending body : M.Body) (binding : E.binding lang c xs loads)
+      → c.function.flagged ≡ pre ++ (p ∷ post)
+      → any (eqb (root_of p)) locals ≡ true → any (eqb (root_of p)) xs ≡ true
+      → let history = chunk (reset locals) initial ∷ events in
+        let parked = at_end history env in
+        let fields = C.with_flags lang c xs in
+        valid lang c ctx types pre p post history env
+        → S.plan lang c ctx types put finished final base expected fields before
+        → parked 0 ≡ some (ptr base)
+        → S.available lang c ctx types put finished final base expected fields parked
+        → runs lang c ctx types pre p post history env ×
+          S.saved lang c ctx types put finished final base expected fields before binding.0 pending parked ×
+          ((fresh : Locals) → fresh 0 ≡ some (ptr base) →
+            (run : R.enters lang c ctx types final base expected xs
+               (run_body ctx types (loads +++ body) fresh) body) ×
+            (run.0 flag ≡ parked flag × run.0 flag ≡ some (bool (initialized p false events))))
+  across locals xs initial events env before loads pending body binding row declared live
+      valid_path plan frame available =
+      let progress = scope lang c ctx types pre p post locals initial events env row declared valid_path in
+      let parked = at_end (chunk (reset locals) initial ∷ events) env in
+      let saved = S.roundtrip lang c ctx types put finished final base expected xs before
+          loads pending body parked binding plan frame available in
+      (progress.0, saved.0, λ fresh at.
+        let restored = saved.1 fresh at in
+        let same = restored.1 id (retained xs row live) in
+        (restored.0, (same, same ∙ progress.1)))
+
+  -- Save the state at one path endpoint, restore it into a fresh invocation
+  -- and interpret the guarded drop as the first statement after the loads.
+  pub cancel : (locals xs : List ℕ) (initial : M.Body) (events : List Event) (env : Locals)
+      (before : R.Snapshot) (loads pending on_drop code rest : M.Body) (w : Witness)
+      (binding : E.binding lang c xs loads)
+      → is_well_formed lang c.function true ≡ true → c.function.flagged ≡ pre ++ (p ∷ post)
+      → any (eqb (root_of p)) locals ≡ true → any (eqb (root_of p)) xs ≡ true
+      → L.call_drop lang c.function (C.convention lang c) p w ≡ some on_drop
+      → L.lower_statement lang c.function (C.convention lang c) (drop p w) ≡ some code
+      → let history = chunk (reset locals) initial ∷ events in
+        let parked = at_end history env in
+        let fields = C.with_flags lang c xs in
+        valid lang c ctx types pre p post history env
+        → S.plan lang c ctx types put finished final base expected fields before
+        → parked 0 ≡ some (ptr base)
+        → S.available lang c ctx types put finished final base expected fields parked
+        → runs lang c ctx types pre p post history env ×
+          S.saved lang c ctx types put finished final base expected fields before binding.0 pending parked ×
+          ((fresh : Locals) → fresh 0 ≡ some (ptr base) →
+            let body = code +++ rest in
+            (run : R.enters lang c ctx types final base expected xs
+               (run_body ctx types (loads +++ body) fresh) body) ×
+            (run.0 flag ≡ parked flag ×
+             run_body ctx types body run.0 ≡
+               cond (initialized p false events)
+                 (run_body ctx types on_drop run.0 >>= and_then (run_body ctx types rest))
+                 (run_body ctx types rest run.0)))
+  cancel locals xs initial events env before loads pending on_drop code rest w binding
+      wf row declared live call lowered valid_path plan frame available =
+      let evidence = across locals xs initial events env before loads pending (code +++ rest)
+            binding row declared live valid_path plan frame available in
+      (evidence.0, evidence.1, λ fresh at.
+        let restored = evidence.2 fresh at in
+        (restored.0, (restored.1.0, execute lang c.function (C.convention lang c) pre p post ctx types
+            restored.0.0 on_drop code rest w (initialized p false events) wf row call lowered
+              restored.1.1)))

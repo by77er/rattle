@@ -71,6 +71,27 @@ compile time. The check establishes coroutine well-formedness for both
 quoted bodies and checks that the flag for `extra` is kept at both awaits
 and tested by the guard. It also rejects four altered theorem statements.
 
-The execution proof assumes the flag already holds a Boolean. Proving that
-its value always matches initialization requires an invariant across the
-writes, transfers, saves and restores that led to that point.
+## Following a flag through suspension
+
+```sh
+python3 -B tests/native_effects/continuations/erasure/ownership/flags.py --history --kernels
+```
+
+`History.schedule` and `declare` recover the order of the flag updates from
+the actual lowering. For example, an owning borrow clears the flag before
+the transfer. An await clears its future's flags only after the polling
+code falls through. Returning pending leaves that update for later.
+
+`writes` interprets the emitted assignments. Starting at scope entry,
+`scope` and `path` prove the bit matches the initialization state computed
+from a sequence of executed flag updates. The reserved local can have any
+prior value. `across` uses `Save.roundtrip` to carry the bit into a fresh
+invocation when the root is kept. `cancel` evaluates a guarded drop directly
+after the loads. For cleanup that first drops a child, `prefix` accommodates
+intervening updates and calls before the guard.
+
+These proofs take an executed sequence as input. Every update must match
+the compiler's emitted code and be well typed. Other instructions must
+preserve the reserved flag local, and the save and restore require valid
+frame storage. Deriving this sequence and those premises for every execution
+of a linked program remains open. The history check adds eight mutations.
