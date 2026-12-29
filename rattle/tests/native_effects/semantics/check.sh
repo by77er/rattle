@@ -62,6 +62,20 @@ if "$antt" check -j 2 --no-cache "$tmp/check-lowering/src" >"$tmp/lowering.log" 
 fi
 echo "PASS rejected erasure of an installed dictionary"
 
+# Preserve the expression and its state protocol, but underprice the
+# long branch. The source-derived plan must reject the claim.
+mkdir "$tmp/direct"
+cp "$tmp/antt-project.json" "$tmp/direct/"
+cp -r src "$tmp/direct/"
+sed -i '/^pub combined :/,/^    structure omega/ {s/≤ 3)/≤ 2)/;s/result outline 3/result outline 2/;}' \
+    "$tmp/direct/src/Direct.antt"
+if "$antt" check -j 2 --no-cache "$tmp/direct/src" >"$tmp/direct.log" 2>&1 ||
+    ! grep -Fq 'TacticRefused: in `combined`' "$tmp/direct.log"; then
+    head -c 1200 "$tmp/direct.log" >&2
+    exit 1
+fi
+echo "PASS rejected a two-request cap on the three-request branch"
+
 python3 -B account.py branch.json >"$tmp/branch.json"
 python3 -B account.py retries.json --emit "$tmp/Policy.antt" >"$tmp/report.json"
 echo "PASS checked the retry plan, worker, cancellation and per-instance limits"

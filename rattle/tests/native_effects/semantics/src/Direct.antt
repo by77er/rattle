@@ -1,0 +1,200 @@
+-- SPDX-License-Identifier: Apache-2.0
+from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌
+from std.Bool use Bool, true, false, cond
+from native.Bool use eqb
+from effects.Budget use Bound, at, composes, left, right, summary
+from effects.Lower use
+    Expr, Env, Op, Answer, value, perform, scope, call, lower, run, correct, verified
+from effects.Source use
+    Code, pure, perform as request, chain, either, Executes, ret, op, call as invoke,
+    first, second, lower as plan
+from effects.Trees use Tree, done, ask, bind, protocol, stateful
+from std.Path use ap, refl, fun_ext, subst, sym, ◌≡◌
+
+-- The outline is independent of dictionaries, runtime replies and their
+-- prices. Each reply must have a continuation covered by the same outline,
+-- but it may select a different alternative within it.
+mod _ {I : Type 0} (R D : I → Type 0) where
+  pub data Outline : {A : Type 0} → Expr R D A → Code I → Type 1 where
+    constant : {A : Type 0} (a : A) → Outline (value a) pure
+    operation : (i : I) → Outline (perform i) (request i)
+    install : {A : Type 0} (f : Env R D → Env R D) (body : Expr R D A) (x : Code I)
+        → Outline body x → Outline (scope f body) x
+    compose : {A B : Type 0} (body : Expr R D B) (k : B → Expr R D A) (x y : Code I)
+        → Outline body x → ((b : B) → Outline (k b) y)
+        → Outline (call body k) (chain x y)
+    take : {A : Type 0} (body : Expr R D A) (x y : Code I)
+        → Outline body x → Outline body (either x y)
+    skip : {A : Type 0} (body : Expr R D A) (x y : Code I)
+        → Outline body y → Outline body (either x y)
+
+  abbrev pub label : Op R D → I
+  label q = q.0
+
+  pub executes : {A : Type 0} {body : Expr R D A} {x : Code I} → Outline body x →
+      (env : Env R D) → Executes label (Answer R D) x A (lower R D body env)
+  executes (constant a) env = ret a
+  executes (operation i) env = op (i, env i)
+  executes (install f body x h) env = executes h (f env)
+  executes (compose body k x y h tail) env =
+      invoke x y (lower R D body env) (λ b. lower R D (k b) env)
+        (executes h env) (λ b. executes (tail b) env)
+  executes (take body x y h) env = first x y _ (executes h env)
+  executes (skip body x y h) env = second x y _ (executes h env)
+
+  mod _ {S : Type 0} (pre : Op R D → S → Type 0)
+      (post : (q : Op R D) → S → Answer R D q → S → Type 0) where
+    abbrev pub requires : {A : Type 0} → Expr R D A → Env R D → (A → S → Type 0) → S → Type 0
+    requires (value a) env result s = result a s
+    requires (perform i) env result s = pre (i, env i) s ×
+        ((r : R i) (t : S) → post (i, env i) s r t → result r t)
+    requires (scope f body) env result s = requires body (f env) result s
+    requires (call body k) env result s =
+        requires body env (λ b. requires (k b) env result) s
+
+    pub bind_rule : {A B : Type 0} (tree : Tree (Op R D) (Answer R D) B)
+        (k : B → Tree (Op R D) (Answer R D) A) (result : A → S → Type 0) →
+        protocol pre post result (bind tree k) ≡
+        protocol pre post (λ b. protocol pre post result (k b)) tree
+    bind_rule (done a) k result = refl
+    bind_rule (ask i next) k result =
+        fun_ext λ s. ap (λ cont. pre i s × ((r : _) (t : S) → post i s r t → cont r t))
+          (fun_ext (λ r. bind_rule (next r) k result))
+
+    pub agreement : {A : Type 0} (x : Expr R D A) (env : Env R D) (result : A → S → Type 0) →
+        protocol pre post result (lower R D x env) ≡ requires x env result
+    agreement (value a) env result = refl
+    agreement (perform i) env result = refl
+    agreement (scope f body) env result = agreement body (f env) result
+    agreement (call body k) env result =
+        rw (bind_rule (lower R D body env) (λ b. lower R D (k b) env) result,
+            fun_ext (λ b. agreement (k b) env result))
+          (agreement body env (λ b. requires (k b) env result))
+
+-- A fixed reply schedule cannot represent two different answers to the
+-- same operation in different states. Charge the path selected by step.
+mod _ {I Tag S : Type 0} {R : I → Type 0} (tag : I → Tag) (fee : Tag → ℕ)
+    (step : (i : I) → S → R i × S) where
+  abbrev pub charge : {A : Type 0} → (A → S → ℕ) → Tree I R A → S → ℕ
+  charge end (done a) s = end a s
+  charge end (ask i next) s = fee (tag i) + charge end (next (step i s).0) (step i s).1
+
+  pub charge_bind : {A B : Type 0} (end : A → S → ℕ)
+      (tree : Tree I R B) (k : B → Tree I R A) (s : S) →
+      charge end (bind tree k) s ≡ charge (λ b. charge end (k b)) tree s
+  charge_bind end (done b) k s = refl
+  charge_bind end (ask i next) k s =
+      ap (λ n. fee (tag i) + n) (charge_bind end (next (step i s).0) k (step i s).1)
+
+  abbrev pub budget : Code Tag → Bound
+  budget x = summary (plan fee (λ _. 1) x)
+
+  pub bounded : {A : Type 0} {x : Code Tag} {tree : Tree I R A}
+      → Executes tag R x A tree → (end : A → S → ℕ) (limit : ℕ)
+      → ((a : A) (s : S) → end a s ≤ limit)
+      → (s : S) → charge end tree s ≤ at (budget x) limit
+  bounded (ret a) end limit le s = omega (le a s)
+  bounded (op i) end limit le s = omega (le (step i s).0 (step i s).1)
+  bounded (invoke x y t k h tail) end limit le s =
+      rw (charge_bind end t k s, composes (budget x) (budget y) limit)
+        (bounded h (λ b. charge end (k b)) (at (budget y) limit)
+           (λ b. bounded (tail b) end limit le) s)
+  bounded (first x y t h) end limit le s =
+      omega (bounded h end limit le s, left (budget x) (budget y) limit)
+  bounded (second x y t h) end limit le s =
+      omega (bounded h end limit le s, right (budget x) (budget y) limit)
+
+mod _ {I S : Type 0} (R D : I → Type 0)
+    (step : (q : Op R D) → S → Answer R D q × S) (fee : I → ℕ)
+    (pre : Op R D → S → Type 0)
+    (post : (q : Op R D) → S → Answer R D q → S → Type 0) where
+  pub checked : {A : Type 0} (body : Expr R D A) (env : Env R D) (s : S)
+      (result : A → S → Type 0) (x : Code I) (cap : ℕ)
+      → Outline R D body x
+      → (summary (plan fee (λ _. 1) x)).0 ≤ cap
+      → ((q : Op R D) (t : S) → pre q t → post q t (step q t).0 (step q t).1)
+      → requires R D pre post body env result s
+      → stateful step (lower R D body env) s ≡ run R D step body env s ×
+         (result (run R D step body env s).0 (run R D step body env s).1 ×
+          charge (label R D) fee step (λ _ _. 0) (lower R D body env) s ≤ cap)
+  checked body env s result x cap outline fits law safe =
+      (correct R D step body env s,
+       (verified R D step pre post result law body env s
+           (rw (agreement R D pre post body env result) safe),
+        omega (fits, bounded (label R D) fee step (executes R D outline env)
+                       (λ _ _. 0) 0 (λ _ _. omega) s)))
+
+-- Swap two handlers at once. A true first reply takes the longer branch.
+-- The last request uses the outer environment and the updated counter.
+abbrev pub Bit : Bool → Type 0
+Bit _ = Bool
+
+abbrev pub swap : Env Bit Bit → Env Bit Bit
+swap env false = env true
+swap env true = env false
+
+abbrev pub follow : Bool → Expr Bit Bit Bool
+follow false = value false
+follow true = perform true
+
+abbrev pub inside : Expr Bit Bit Bool
+inside = call (perform false) follow
+
+abbrev pub program : Expr Bit Bit Bool
+program = call (scope swap inside) (λ _. perform false)
+
+abbrev pub choice : Code Bool
+choice = either pure (request true)
+
+abbrev pub outline : Code Bool
+outline = chain (chain (request false) choice) (request false)
+
+pub structure : Outline Bit Bit program outline
+structure =
+    compose (scope swap inside) (λ _. perform false) _ _
+      (install swap inside _
+        (compose (perform false) follow _ _ (operation false)
+          (elim [
+            false ↦ take _ _ _ (constant false)
+            | true ↦ skip _ _ _ (operation true)
+          ])))
+      (λ _. operation false)
+
+abbrev pub step : Op Bit Bit → ℕ → Bool × ℕ
+step q s = (cond (eqb s 1) true q.1, s + 1)
+
+abbrev pub pre : Op Bit Bit → ℕ → Type 0
+pre q s = s ≤ 2 × q.1 ≡ eqb s 0
+
+abbrev pub post : Op Bit Bit → ℕ → Bool → ℕ → Type 0
+post q s r t = (r, t) ≡ step q s
+
+abbrev pub result : Bool → ℕ → Type 0
+result r n = r ≡ false × n ≡ 3
+
+pub answer : (q : Op Bit Bit) (s : ℕ) (P : Bool → ℕ → Type 0)
+    → P (step q s).0 (step q s).1
+    → (r : Bool) (t : ℕ) → post q s r t → P r t
+answer q s P h r t seen = subst (λ pair. P pair.0 pair.1) (sym seen) h
+
+pub legal : requires Bit Bit pre post program (λ i. i) result 0
+legal = ((omega, refl), answer (false, true) 0
+    (λ b t. requires Bit Bit pre post (follow b) (swap (λ i. i))
+      (λ _. requires Bit Bit pre post (perform false) (λ i. i) result) t)
+    ((omega, refl), answer (true, false) 1
+      (λ _. requires Bit Bit pre post (perform false) (λ i. i) result)
+      ((omega, refl), answer (false, false) 2 result (refl, refl))))
+
+pub combined :
+    stateful step (lower Bit Bit program (λ i. i)) 0 ≡ (false, 3) ×
+      (result false 3 × charge (label Bit Bit) (λ _. 1) step (λ _ _. 0)
+        (lower Bit Bit program (λ i. i)) 0 ≤ 3)
+combined = checked Bit Bit step (λ _. 1) pre post program (λ i. i) 0 result outline 3
+    structure omega (λ _ _ _. refl) legal
+
+-- A different installation can select the short path. The second
+-- operation sees counter one and replies true even with a false entry.
+pub short : stateful step (lower Bit Bit program (λ _. false)) 0 ≡ (true, 2) ×
+    charge (label Bit Bit) (λ _. 1) step (λ _ _. 0)
+      (lower Bit Bit program (λ _. false)) 0 ≡ 2
+short = (refl, refl)

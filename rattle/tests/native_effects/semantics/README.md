@@ -427,3 +427,41 @@ as parameters. A source proof must establish the obligations, including
 the release guarantees. Relating those parameters to specific Rattle
 loans, generated future layouts and machine code remains a separate
 proof obligation. The waiting rule permits indefinite delay.
+
+### A single check for direct calls, state and cost
+
+[Direct.antt](src/Direct.antt) connects the typed expressions in
+`Lower` with the accounting plans in `Source`. In its example a scope
+swaps two handlers using the same outer environment for both lookups.
+The first reply decides whether to ask the second handler. The final
+call uses the restored outer handler and the counter left by the inner
+calls. With the identity environment the answer is false and the
+counter ends at three. With two false entries the middle call is
+skipped. The last call sees counter one and answers true.
+
+`Outline` relates an expression to a finite plan of calls and choices
+before any handlers are installed. Every possible reply must lead to
+a continuation covered by the plan. Different replies may select
+different arms. `executes` constructs the corresponding execution
+witness for the lowered tree in any environment. `agreement` proves that
+the preconditions for an expression and its tree coincide, including
+the obligation to handle every reply and resulting state allowed by
+the operation contract.
+
+`checked` combines those facts. Given a valid outline, a sufficient
+budget, a source protocol proof and a state transition satisfying each
+operation contract, the lowered interpreter produces the source answer
+and final state, satisfies the result predicate and stays within the
+budget. The charge follows the same state transitions as the interpreter.
+It can therefore account for different replies to repeated requests.
+The bound also composes with a suffix whose price depends on the answer
+and final state, provided the suffix has a uniform upper bound.
+
+The theorem assumes finite expressions and one reply per request.
+Prices are nonnegative and depend on the source operation tag. A caller
+supplies the outline and proves coverage, including for higher-order
+continuations. Installation is a pure dictionary transformation. The
+proof starts after name resolution and does not establish a translation
+from arbitrary Rattle syntax, ownership safety of handler initializers
+or the machine cost of executing a handler. The model suite rejects
+a cap of two on the three-request example.
