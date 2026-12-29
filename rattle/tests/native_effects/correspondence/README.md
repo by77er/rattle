@@ -96,7 +96,9 @@ The [entry check](../../../compiler/cli/requests/Binding.antt.in) uses the
 typed parameter count to reconstruct the constructor in the linked
 program. The first field starts at zero. The next fields hold the arguments
 in order. Extra slots start at zero with the types from the constructor's
-generic table. The first poll must restore the arguments. The completion
+generic table. The first poll and the unpolled cancellation arm must restore the
+arguments and their drop flags in order. The check distinguishes taking a
+field address from loading a value through that address. The completion
 method takes a frame pointer and returns unit without touching storage.
 Linear frames have the same entry checks even when they have no destructor.
 
@@ -116,7 +118,7 @@ still reject a changed label, source field or local. One mutation gives
 all live values the same field. Another directs all loads into one local.
 Both also modify the saves so pairwise matches still hold. Two more controls
 check duplicate and absent labels. Changing only the expected constructor
-arity, reply local or resident field also invalidates the proof.
+arity, storage mode, reply local or resident field also invalidates the proof.
 These checks depend on the emitter's
 await shape. They do not infer which locals should be live, or check that
 a resident address identifies the intended source variable.

@@ -26,7 +26,7 @@ def indexed(rows):
     return result
 
 
-def layout(rows):
+def storage(rows):
     [header] = rows['frame']
     root, poll, finish, drop, origin, frame_ty, poll_ty, params, start, end, drop_id = header
     check(origin in ('source', 'expansion'), 'invalid origin')
@@ -52,12 +52,8 @@ def layout(rows):
             # body::Slots keeps the first occurrence, including a parameter
             # whose field is later reused by a shared slot.
             slots.setdefault(v, physical)
-    result = {}
-    for row in rows['await']:
-        state, point, lo, hi, dest, child, polled, witness, a, b, *kept = map(nat, row)
-        check(state not in result and state > 0, 'duplicate or reserved label')
-        check(lo <= hi and a <= b <= nat(end), 'invalid source or cleanup range')
-        check(max(dest, child, polled) < len(variables), 'unknown await local')
+
+    def homes_of(kept):
         check(len(set(kept)) == len(kept) and set(kept) <= members, 'invalid kept variables')
         live = set(kept)
         kept.extend(flag for flag, v in flags.items() if v in live)
@@ -68,9 +64,23 @@ def layout(rows):
             check(home in ('InFrame', 'InLocal', 'OnStack'), 'unsupported storage')
             # Locals 0 and 1 hold the frame and the context.
             homes.append(('resident' if home == 'InFrame' else 'spill', v+2, slots[v]))
-        result[state] = (child+2, polled+2, dest+2, homes)
+        return tuple(homes)
+
+    check(fields[:count] == [[v] for v in range(count)], 'invalid parameter order')
+    initial = homes_of(list(range(count)))
+    result = {}
+    for row in rows['await']:
+        state, point, lo, hi, dest, child, polled, witness, a, b, *kept = map(nat, row)
+        check(state not in result and state > 0, 'duplicate or reserved label')
+        check(lo <= hi and a <= b <= nat(end), 'invalid source or cleanup range')
+        check(max(dest, child, polled) < len(variables), 'unknown await local')
+        result[state] = (child+2, polled+2, dest+2, list(homes_of(kept)))
     check(set(result) == set(range(1,len(result)+1)), 'missing label')
-    return result
+    return initial, result
+
+
+def layout(rows):
+    return storage(rows)[1]
 
 
 @dataclass(frozen=True)
@@ -106,6 +116,7 @@ class Frame:
     destructor: int | None
     drop_id: int
     parameters: int
+    initial_homes: tuple[tuple[str, int, int], ...]
     initial_cleanup: tuple[int, int]
     path_sensitive: bool
     locals: tuple[Local, ...]
@@ -157,7 +168,7 @@ def reconstruct(rows):
         state, at, lo, hi = map(nat, trace)
         check(origin == 'expansion' and (state, at) not in traces and lo < hi, 'bad macro origin')
         traces[state, at] = lo, hi
-    transfers = layout(rows)
+    initial, transfers = storage(rows)
     sites = []
     for row in rows['await']:
         label, point, lo, hi, dest, child, polled, witness, a, b, *_ = map(nat, row)
@@ -172,5 +183,5 @@ def reconstruct(rows):
     check(not waiting, 'extra lifetime join')
     check(not traces, 'extra macro origin')
     return Frame(nat(root), nat(poll), nat(finish), None if drop == '-' else nat(drop), nat(reserved),
-                 nat(params), (nat(start), nat(end)), boolean(sensitive), variables, flags,
+                 nat(params), initial, (nat(start), nat(end)), boolean(sensitive), variables, flags,
                  origins, tuple(sorted(sites, key=lambda s:s.label)))

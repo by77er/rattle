@@ -71,3 +71,18 @@ linked_entry (some ctor) (some poll) (some finish) n =
           body = return (constant frame_unit 0) ⨾ skip;
         })
 linked_entry _ _ _ _ = ⊥
+
+-- Recheck the complete initial prefix, including flags of parameter
+-- places. The type of a resident local alone cannot distinguish a
+-- reborrowed field from a pointer moved out of a spill.
+abbrev pub initial_slots : List SavedHome → List ResumeHome
+initial_slots [] = []
+initial_slots (spill x f ∷ hs) = saved_value (x, none) f ∷ initial_slots hs
+initial_slots (resident x f ∷ hs) = resident_address (x, none) f ∷ initial_slots hs
+initial_slots (malformed ∷ hs) = invalid_home ∷ initial_slots hs
+
+abbrev pub initial_restore : Option Function → List SavedHome → Bool
+initial_restore none _ = false
+initial_restore (some fn) hs = elim (resume_dispatch fn.body) [
+    none ↦ false
+  | some arms ↦ cancel_prefix (0 ∷ 1 ∷ []) (initial_slots hs) (initial_body arms) ]

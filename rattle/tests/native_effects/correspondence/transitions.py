@@ -97,6 +97,10 @@ def test(bundle, work):
     goal, arity = entry.rsplit(' ', 1)
     assert arity == '3'
     proof += '\n' + goal.replace('entry_' + COMBINE, 'wrong_arity') + f' 9993\nwrong_arity = entry_{COMBINE}\n'
+    initial, = [line for line in proof.splitlines() if line.startswith(f'pub initial_{COMBINE} :')]
+    assert 'spill 2 1' in initial
+    changed = initial.replace(f'initial_{COMBINE}', 'wrong_mode').replace('spill 2 1', 'resident 2 1')
+    proof += f'\n{changed}\nwrong_mode = refl\n'
     proof += CONTROLS
     for name, edit in [('baseline', 'same_index same_index same_index'),
                        ('bad_tag', 'suc same_index same_index'),
@@ -155,12 +159,12 @@ missing_drop_{state} = refl
                 'merge_homes', 'merge_locals',
                 'valid_labels 4 (1 ∷ 1 ∷ 3 ∷ [])',
                 'valid_labels 4 (1 ∷ 2 ∷ [])']
-    if (not result.returncode or output.exists() or 'found 12 errors' not in errors or
-            errors.count('error: expected type `false ≡ true`') != 2 or
+    if (not result.returncode or output.exists() or 'found 13 errors' not in errors or
+            errors.count('error: expected type `false ≡ true`') != 3 or
             errors.count('expected type `◌≡◌ {0} {A = Bool} (valid_labels') != 5 or
             any(fragment not in errors for fragment in expected)):
         raise RuntimeError('expected transition proof failures: ' + errors[-3600:])
-    print('PASS typed binding rejected changes to the reply local, resident field and constructor arity')
+    print('PASS typed binding rejected changes to the reply local, resident field, constructor arity and storage mode')
     print('PASS linked cleanup rejected missing initial and suspended cancellation arms')
     print('PASS linked poll rejected mismatched tag, home, local, aliased fields or locals and duplicate or missing labels')
 

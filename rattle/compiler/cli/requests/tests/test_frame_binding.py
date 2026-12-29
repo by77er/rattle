@@ -46,6 +46,20 @@ class Binding(unittest.TestCase):
         self.assertEqual(rows.completed, 2)
         self.assertIn('recovery_at 1 4 5 6', certificate(20,rows))
 
+    def test_initial_flag_and_resident(self):
+        source = SAMPLE.replace('place\t10\t0\t1', 'place\t10\t0\t0').replace(
+            'var\t10\t0\t3\tInLocal', 'var\t10\t0\t3\tInFrame')
+        frame = checked_frames(frames(source), NAMES)[20]
+        self.assertEqual(frame.initial_homes, (('resident',2,1), ('spill',7,3)))
+        proof = certificate(20, frame)
+        for target in (20, 40):
+            self.assertIn(f'initial_restore (executable_program.functions {target}) '
+                          '(resident 2 1 ∷ spill 7 3 ∷ [])', proof)
+
+    def test_changed_parameter_field(self):
+        with self.assertRaisesRegex(ValueError, 'invalid parameter order'):
+            layout(frames(SAMPLE.replace('field\t10\t0\t0', 'field\t10\t0\t1'))[10])
+
     def test_conflicting_live_storage(self):
         with self.assertRaisesRegex(ValueError, 'aliased live fields'):
             layout(frames(SAMPLE.rstrip()+'\t0')[10])

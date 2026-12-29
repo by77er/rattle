@@ -32,7 +32,12 @@ def certificate(poll, frame):
         child, polled, dest, homes = sites[state]
         saved = chain(f'{mode} {v} {field}' for mode,v,field in homes)
         witnesses.append(f'some (recovery_at {state} {child} {polled} {dest} {saved})')
-    return f'''pub binding_{poll} : linked_bindings (executable_program.functions {poll}) ≡ some {chain(witnesses)}
+    initial = chain(f'{mode} {v} {field}' for mode,v,field in frame.initial_homes)
+    targets = [poll] if frame.destructor is None else [poll, frame.destructor]
+    prefix = ''.join(f"""pub initial_{target} : initial_restore (executable_program.functions {target}) {initial} ≡ true
+initial_{target} = refl
+""" for target in targets)
+    return prefix + f'''pub binding_{poll} : linked_bindings (executable_program.functions {poll}) ≡ some {chain(witnesses)}
 binding_{poll} = refl
 '''
 
