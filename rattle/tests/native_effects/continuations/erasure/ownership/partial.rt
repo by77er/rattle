@@ -1,0 +1,82 @@
+// SPDX-License-Identifier: Apache-2.0
+use core::cell::Cell;
+use core::future::Future;
+use core::task::{Context, Poll, Waker};
+
+struct Mark<'a> {
+    log: &'a Cell<u32>,
+    digit: u32,
+}
+
+impl Drop for Mark<'_> {
+    fn drop(&mut self)
+        effects {}
+    {
+        self.log.set(self.log.get().saturating_mul(10).saturating_add(self.digit));
+    }
+}
+
+#[derive(Drop)]
+struct YieldOnce(bool);
+
+impl Future for YieldOnce {
+    type Output = ();
+
+    fn poll(&pin mut self, context: &mut Context<'_>) -> Poll<()> {
+        if self.0 { return Poll::Ready(()); }
+        self.0 = true;
+        context.waker().wake_by_ref();
+        Poll::Pending
+    }
+
+    fn finish(pin self) {}
+}
+
+// The child owns the transferred mark and borrows a local of its pinned parent.
+async fn release(mark: Mark<'_>, scratch: &mut u8) {
+    YieldOnce(false).await;
+    *scratch = scratch.saturating_add(1);
+    core::mem::drop(mark);
+}
+
+async fn exchange<'a>(pair: (Mark<'a>, Mark<'a>), log: &'a Cell<u32>, install: bool) -> u8 {
+    let mut scratch = 0u8;
+    let extra;
+    if install { extra = Mark { log, digit: 3 }; }
+    release(pair.0, &mut scratch).await;
+    let last = Mark { log, digit: 4 };
+    release(last, &mut scratch).await;
+    scratch
+}
+
+fn drive<F: Future + Drop>(
+    mut task: F, mut polls: u8, log: &Cell<u32>,
+) -> (Option<F::Output>, u32) {
+    let mut context = Context::from_waker(Waker::noop());
+    while polls > 0 {
+        if let Poll::Ready(value) = F::poll(&pin mut task, &mut context) {
+            return (Some(value), log.get());
+        }
+        polls -= 1;
+    }
+    // Observe any consumed child before returning drops the parent.
+    (None, log.get())
+}
+
+fn run(install: bool, polls: u8) -> (Option<u8>, u32, u32) {
+    let log = Cell::new(0u32);
+    let pair = (Mark { log: &log, digit: 1 }, Mark { log: &log, digit: 2 });
+    let (result, before) = drive(exchange(pair, &log, install), polls, &log);
+    (result, before, log.get())
+}
+
+fn main() -> u8 {
+    match run(false, 0) { (None, 0, 12) => (), _ => return 1 }
+    match run(true, 0) { (None, 0, 12) => (), _ => return 2 }
+    match run(false, 1) { (None, 0, 12) => (), _ => return 3 }
+    match run(true, 1) { (None, 0, 132) => (), _ => return 4 }
+    match run(false, 2) { (None, 1, 142) => (), _ => return 5 }
+    match run(true, 2) { (None, 1, 1432) => (), _ => return 6 }
+    match run(false, 3) { (Some(2), 142, 142) => (), _ => return 7 }
+    match run(true, 3) { (Some(2), 1432, 1432) => 0, _ => 8 }
+}
