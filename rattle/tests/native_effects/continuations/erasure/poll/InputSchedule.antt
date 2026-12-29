@@ -1,0 +1,100 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Extract the launch list and the two boolean transitions from the
+-- actual typed bodies. The closed concrete grammar is checked below.
+use TreeBudget.Continuations as C
+use TreeBudget.C1Release as R
+use TreeBudget.Source as Q
+use TreeBudget.body.specs.Syntax as S
+from Prim.Native.Nat use ℕ, zero, suc
+from native.Bool use eqb
+from std.Bool use Bool, true, false, cond
+from std.List use List, [], ◌∷◌, ◌++◌
+from std.Option use Option, none
+from std.Path use ◌≡◌, refl
+
+-- Inspect statements in written order. These paths are for the closed
+-- grammar only. Executed call order is checked separately on the machine.
+abbrev inspect : {X : Type 0} → (S.Statement → List X) → S.Body → List X
+inspect _ S.skip = []
+inspect f (S.seq _ (S.scope _ b) rest) = inspect f b ++ inspect f rest
+inspect f (S.seq _ (S.block b) rest) = inspect f b ++ inspect f rest
+inspect f (S.seq _ (S.loop b) rest) = inspect f b ++ inspect f rest
+inspect f (S.seq _ (S.branch _ left right) rest) = inspect f left ++ inspect f right ++ inspect f rest
+inspect f (S.seq _ stmt rest) = f stmt ++ inspect f rest
+
+abbrev pub Input : Type 0
+Input = ℕ × ℕ × ℕ × ℕ × ℕ
+
+abbrev calls : S.Statement → List Input
+calls (S.call _ (S.function id _) (S.constant ta a ∷ S.constant tb b ∷ [])) = [ (id, ta, a, tb, b) ]
+calls (S.call _ _ _) = [ (0, 0, 0, 0, 0) ]
+calls _ = []
+
+abbrev constructs : S.Statement → List ℕ
+constructs (S.assign _ (S.construct _ (S.constant _ bit ∷ []))) = [ bit ]
+constructs _ = []
+
+abbrev writes : S.Statement → List ℕ
+writes (S.write (S.field (S.deref (S.variable _) _) _ _) (S.constant _ bit)) = [ bit ]
+writes _ = []
+
+abbrev pub inputs : List Input
+inputs = inspect calls Q.typed_12930405624297993497.body
+
+abbrev initial : List ℕ
+initial = inspect constructs Q.typed_9299471302419613807.function.body
+
+abbrev changed : List ℕ
+changed = inspect writes Q.typed_18400609334029284859.body
+
+abbrev expected : ℕ → ℕ → Input
+expected a b = (17206952677255285355, 4, a, 0, b)
+
+pub shape : initial ≡ [ 0 ] × changed ≡ [ 1 ] × inputs ≡
+    [ expected 0 0, expected 1 0, expected 0 1, expected 1 1,
+      expected 0 2, expected 1 2, expected 0 3, expected 1 3 ]
+shape = (refl, refl, refl)
+
+abbrev one : List ℕ → Bool
+one (bit ∷ []) = eqb bit 1
+one _ = false
+
+abbrev pub fresh : Bool
+fresh = one initial
+
+abbrev pub next : Bool
+next = one changed
+
+pub data Phase : Type 0 where
+  unpolled : Phase
+  first_wait : Phase
+  last_wait : Phase
+  complete : Phase
+
+-- A poll that finishes the first release can poll the freshly
+-- constructed second one immediately. Pending spends one loop turn.
+abbrev tick : Phase → Phase
+tick unpolled = cond fresh complete first_wait
+tick first_wait = cond next (cond fresh complete last_wait) first_wait
+tick last_wait = cond next complete last_wait
+tick complete = complete
+
+abbrev pub phase : ℕ → Phase
+phase zero = unpolled
+phase (suc n) = tick (phase n)
+
+abbrev accepts : Phase → R.Site → Bool
+accepts complete _ = true
+accepts last_wait R.left = true
+accepts _ _ = false
+
+abbrev episode : Bool → Phase → C.Program R.Response ℕ ℕ (Option ℕ)
+episode _ unpolled = C.drain R.Response ℕ ℕ [ 1, 2 ] none
+episode bit state = C.lower R.Response ℕ ℕ (R.handled bit (accepts state))
+
+abbrev pub execute : Bool → ℕ → Option ℕ × (ℕ × List R.Event)
+execute bit n = C.run R.Response ℕ ℕ (λ _. tt) R.write (episode bit (phase n)) 0
+
+pub classification : phase 0 ≡ unpolled × phase 1 ≡ first_wait ×
+    phase 2 ≡ last_wait × phase 3 ≡ complete
+classification = (refl, refl, refl, refl)

@@ -12,6 +12,7 @@ import tempfile
 from exercise import HEADERS, HERE, ROOT, SOURCE, collect, modules, render, verdict
 from planner import build, callers
 from placement import kernels
+from source_schedule import attach, scheduler
 
 
 def include(src, groups):
@@ -61,9 +62,28 @@ def driver_modules(src):
     ) for key in keys.split()]
 
 
-def check(work, stdlib, replay, boot=False, driver=False):
+def agreement_modules(src, original):
+    include(src, (
+        (HERE.parents[2] / 'semantics/src', 'Continuations'),
+        (HERE.parent / 'poll', 'C1Release Agreement InputSchedule InputGrammar InputLink'),
+    ))
+    attach(src, original)
+    return [f'TreeBudget.{module}.{key}' for module, keys in (
+        ('InputSchedule', 'shape classification'),
+        ('InputGrammar', 'exact'),
+        ('InputLink', 'links cases'),
+        ('C1Release', 'fees cancel_first cancel_second completed'),
+        ('Agreement', 'order preserves charged results termination correspondence'),
+    ) for key in keys.split()]
+
+
+def check(work, stdlib, replay, boot=False, driver=False, agreement=False):
+    driver = driver or agreement
     reader = build(work, stdlib)
+    original = SOURCE.read_bytes()
     ordinary = callers(reader, work)
+    if agreement:
+        ordinary += scheduler(SOURCE)
     quote = 'use Rattle.body.specs.Lowering as L\n' + render(collect(SOURCE)) + ordinary
     src = modules(work, quote, proof=None)
     # This verdict has its own lookup claims in place of the generic
@@ -75,12 +95,16 @@ def check(work, stdlib, replay, boot=False, driver=False):
 
     goals = boot_modules(src) if boot or driver else ('run', 'drive', 'exchange', 'noop', 'from_waker', 'poll')
 
-    extra = driver_modules(src) if driver else ()
+    extra = driver_modules(src) if driver else []
+    if agreement:
+        extra.extend(agreement_modules(src, original))
     logic = (ROOT / 'compiler/cli/requests/tests/logic.args').read_text().splitlines()
     subprocess.run(['build/effects', 'theorem', *HEADERS, '--untracked', *logic,
                     '--contracts', 'bazel-bin/library/core/core.contracts',
                     '--antt', 'Lib.antt=effects/proofs/Lib.antt',
                     '--output', work / 'app.theorem', SOURCE], cwd=ROOT, check=True)
+    if SOURCE.read_bytes() != original:
+        raise ValueError('partial.rt changed during quotation or theorem generation')
     result = verdict(work, src, 'checked')
     if result.returncode or not (work / 'checked.cache/TreeBudget.Coverage.oantt').is_file():
         raise ValueError('caller lookup failed\n' + result.stdout[:2500])
@@ -98,6 +122,8 @@ def check(work, stdlib, replay, boot=False, driver=False):
             digest.update(hashlib.sha256(file.read_bytes()).digest())
         print(digest.hexdigest(), 'companion tree')
         print('PASS driver cases and whole main execution')
+    if agreement:
+        print('PASS C1 release trace and application correspondence')
     if replay:
         kernels(work, goals=(), coverage_goals=goals, extra_goals=extra)
 
@@ -109,6 +135,8 @@ if __name__ == '__main__':
     parser.add_argument('--boot', action='store_true', help='check a concrete machine entry from initialized statics')
     parser.add_argument('--driver', action='store_true',
                         help='check the nested driver execution and memory trace, including boot')
+    parser.add_argument('--agreement', action='store_true',
+                        help='compare the complete application replay with the typed release model')
     options = parser.parse_args()
     with tempfile.TemporaryDirectory() as tmp:
-        check(Path(tmp), options.stdlib, options.kernels, options.boot, options.driver)
+        check(Path(tmp), options.stdlib, options.kernels, options.boot, options.driver, options.agreement)

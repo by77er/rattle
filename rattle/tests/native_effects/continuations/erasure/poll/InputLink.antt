@@ -1,0 +1,44 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- The quoted launch list and the YieldOnce transition belong to the
+-- program whose machine execution is checked in Agreement.
+use TreeBudget.Source as Q
+use TreeBudget.InputSchedule as S
+use TreeBudget.InputGrammar as G
+use TreeBudget.InputFile as F
+use TreeBudget.Agreement as A
+use TreeBudget.C1Release as R
+from TreeBudget.Methods use linked
+from TreeBudget.body.specs.Lowering use lower_function
+from TreeBudget.body.specs.Coroutines use lower_coroutine
+from TreeBudget.Published use poll_id
+from std.Path use ◌≡◌, refl
+from std.Option use none, some
+from std.List use List, [], ◌∷◌
+from native.Bool use eqb
+from std.Bool use false, true
+
+pub links :
+    (elim (lower_function Q.lang_12930405624297993497 Q.typed_12930405624297993497) [
+        none ↦ ⊥ | some f ↦ linked.functions 12930405624297993497 ≡ some f ]) ×
+    (elim (lower_function Q.lang_18400609334029284859 Q.typed_18400609334029284859) [
+        none ↦ ⊥ | some f ↦ linked.functions 18400609334029284859 ≡ some f ]) ×
+    (elim (lower_coroutine Q.lang_9299471302419613807 Q.typed_9299471302419613807) [
+        none ↦ ⊥ | some m ↦ linked.functions 9299471302419613807 ≡ some m.create ×
+            linked.functions (poll_id 9299471302419613807) ≡ some m.poll ])
+unfolding TreeBudget.base.specs.Item.child_id
+links = (refl, refl, (refl, refl))
+
+abbrev agrees : List S.Input → Type 0
+agrees [] = Unit
+agrees (x ∷ rest) =
+    let bit = eqb x.2 1 in
+    let polls = x.4 in
+    S.execute bit polls ≡ R.result bit polls × A.agrees bit polls × agrees rest
+
+pub cases : G.rendered ≡ F.bytes × agrees S.inputs
+cases =
+    let off = A.termination false in
+    let on = A.termination true in
+    (G.exact,
+     (refl, off.0, (refl, on.0, (refl, off.1, (refl, on.1,
+      (refl, off.2, (refl, on.2, (refl, off.3, (refl, on.3, tt)))))))))

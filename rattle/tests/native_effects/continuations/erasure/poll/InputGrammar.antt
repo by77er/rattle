@@ -1,0 +1,119 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Closed source grammar for this fixture. The fixed fragments cover
+-- every byte outside the recognized yield bits, invocations and reports.
+use TreeBudget.InputSchedule as S
+use TreeBudget.InputFile as F
+use TreeBudget.C1Release as R
+from Prim.Native.Nat use ℕ, suc
+from Prim.Native.String use String, ◌++◌
+from native.Bool use eqb
+from std.Bool use Bool, true, false, cond
+from std.List use List, [], ◌∷◌
+from std.Option use Option, some, none
+from std.Path use ◌≡◌, refl
+
+abbrev boolean : Bool → String
+boolean false = "false"
+boolean true = "true"
+
+abbrev number : ℕ → String
+number n =
+    cond (eqb n 0) "0" (cond (eqb n 1) "1" (cond (eqb n 2) "2"
+    (cond (eqb n 3) "3" (cond (eqb n 4) "4" (cond (eqb n 5) "5"
+    (cond (eqb n 6) "6" (cond (eqb n 7) "7" (cond (eqb n 8) "8"
+    (cond (eqb n 12) "12" (cond (eqb n 132) "132" (cond (eqb n 142) "142"
+    (cond (eqb n 1432) "1432" "<invalid>"))))))))))))
+
+abbrev option : Option ℕ → String
+option none = "None"
+option (some n) = "Some(" ++ number n ++ ")"
+
+abbrev cases : ℕ → List S.Input → String
+cases _ [] = "}\n"
+cases code (arg ∷ xs) =
+    let bit = eqb arg.2 1 in
+    let polls = arg.4 in
+    let outcome = S.execute bit polls in
+    "    match run(" ++ boolean bit ++ ", " ++ number polls ++ ") { (" ++
+    option outcome.0 ++ ", " ++ number (R.before bit polls) ++ ", " ++ number outcome.1.0 ++
+    ") => " ++ cond (eqb code 8) "0, _ => " "(), _ => return " ++
+    number code ++ " }\n" ++ cases (suc code) xs
+
+abbrev pub rendered : String
+rendered =
+    "// SPDX-License-Identifier: Apache-2.0\n" ++
+    "use core::cell::Cell;\n" ++
+    "use core::future::Future;\n" ++
+    "use core::task::{Context, Poll, Waker};\n" ++
+    "\n" ++
+    "struct Mark<'a> {\n" ++
+    "    log: &'a Cell<u32>,\n" ++
+    "    digit: u32,\n" ++
+    "}\n" ++
+    "\n" ++
+    "impl Drop for Mark<'_> {\n" ++
+    "    fn drop(&mut self)\n" ++
+    "        effects {}\n" ++
+    "    {\n" ++
+    "        self.log.set(self.log.get().saturating_mul(10).saturating_add(self.digit));\n" ++
+    "    }\n" ++
+    "}\n" ++
+    "\n" ++
+    "#[derive(Drop)]\n" ++
+    "struct YieldOnce(bool);\n" ++
+    "\n" ++
+    "impl Future for YieldOnce {\n" ++
+    "    type Output = ();\n" ++
+    "\n" ++
+    "    fn poll(&pin mut self, context: &mut Context<'_>) -> Poll<()> {\n" ++
+    "        if self.0 { return Poll::Ready(()); }\n" ++
+    "        self.0 = " ++ boolean S.next ++ ";\n" ++
+    "        context.waker().wake_by_ref();\n" ++
+    "        Poll::Pending\n" ++
+    "    }\n" ++
+    "\n" ++
+    "    fn finish(pin self) {}\n" ++
+    "}\n" ++
+    "\n" ++
+    "// The child owns the transferred mark and borrows a local of its pinned parent.\n" ++
+    "async fn release(mark: Mark<'_>, scratch: &mut u8) {\n" ++
+    "    YieldOnce(" ++ boolean S.fresh ++ ").await;\n" ++
+    "    *scratch = scratch.saturating_add(1);\n" ++
+    "    core::mem::drop(mark);\n" ++
+    "}\n" ++
+    "\n" ++
+    "async fn exchange<'a>(pair: (Mark<'a>, Mark<'a>), log: &'a Cell<u32>, install: bool) -> u8 {\n" ++
+    "    let mut scratch = 0u8;\n" ++
+    "    let extra;\n" ++
+    "    if install { extra = Mark { log, digit: 3 }; }\n" ++
+    "    release(pair.0, &mut scratch).await;\n" ++
+    "    let last = Mark { log, digit: 4 };\n" ++
+    "    release(last, &mut scratch).await;\n" ++
+    "    scratch\n" ++
+    "}\n" ++
+    "\n" ++
+    "fn drive<F: Future + Drop>(\n" ++
+    "    mut task: F, mut polls: u8, log: &Cell<u32>,\n" ++
+    ") -> (Option<F::Output>, u32) {\n" ++
+    "    let mut context = Context::from_waker(Waker::noop());\n" ++
+    "    while polls > 0 {\n" ++
+    "        if let Poll::Ready(value) = F::poll(&pin mut task, &mut context) {\n" ++
+    "            return (Some(value), log.get());\n" ++
+    "        }\n" ++
+    "        polls -= 1;\n" ++
+    "    }\n" ++
+    "    // Observe any consumed child before returning drops the parent.\n" ++
+    "    (None, log.get())\n" ++
+    "}\n" ++
+    "\n" ++
+    "fn run(install: bool, polls: u8) -> (Option<u8>, u32, u32) {\n" ++
+    "    let log = Cell::new(0u32);\n" ++
+    "    let pair = (Mark { log: &log, digit: 1 }, Mark { log: &log, digit: 2 });\n" ++
+    "    let (result, before) = drive(exchange(pair, &log, install), polls, &log);\n" ++
+    "    (result, before, log.get())\n" ++
+    "}\n" ++
+    "\n" ++
+    "fn main() -> u8 {\n" ++ cases 1 S.inputs
+
+pub exact : rendered ≡ F.bytes
+exact = refl

@@ -21,7 +21,7 @@ abbrev digit : Site → ℕ
 digit left = 1
 digit last = 4
 
-abbrev write : ℕ → ℕ → ℕ
+abbrev pub write : ℕ → ℕ → ℕ
 write d s = s * 10 + d
 
 abbrev guards : Bool → List ℕ
@@ -51,10 +51,13 @@ abbrev decide : (i : Site) → Bool → C.Source Response ℕ ℕ (C.Choice Resp
 decide i false = C.pure (C.refuse none)
 decide i true = C.update (write (digit i)) λ _. C.pure (C.resume tt)
 
-abbrev pub source : Bool → ℕ → C.Source Response ℕ ℕ (Option ℕ)
-source bit n = C.delimit
+abbrev pub handled : Bool → (Site → Bool) → C.Source Response ℕ ℕ (Option ℕ)
+handled bit accept = C.delimit
     (C.sequence requests (guards bit) C.pure)
-    (finish (guards bit)) (λ _. true) (λ i _. decide i (allowed n i))
+    (finish (guards bit)) (λ _. true) (λ i _. decide i (accept i))
+
+abbrev pub source : Bool → ℕ → C.Source Response ℕ ℕ (Option ℕ)
+source bit n = handled bit (allowed n)
 
 abbrev pub Event : Type 0
 Event = C.Event Response ℕ ℕ
