@@ -380,3 +380,11 @@ mod _ (lang : LangItems) (c : Coroutine) (ctx : Context) (types : List M.Ty)
   initial m plan ok env frame =
       rw ((D.dispatch lang c m plan ctx types env).0)
         (resume (C.parameters lang c) plan.1.1.1.0 (plan.2.3.0 +++ M.skip) plan.2.2 ok env frame)
+
+-- Compose a physical tag read with an arbitrary further restore prefix.
+pub after_read : (mem : Snapshot) (tree tail : Trace) (n : ℕ)
+    → advance mem 1 tree ≡ some tail
+    → advance mem (suc n) tree ≡ advance mem n tail
+after_read mem tree tail n read =
+    let step = invert (respond mem (root tree)) _ tail read in
+    rw (step.1.0, some-injective _ _ step.1.1) refl

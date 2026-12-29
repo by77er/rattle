@@ -119,7 +119,7 @@ abbrev scratch : Option Home → Locals → ℕ → Pointer → Locals
 scratch (some in_frame) env cursor p = env
 scratch _ env cursor p = update env cursor (ptr p)
 
-append : (a b c : M.Body) → (a +++ b) +++ c ≡ a +++ (b +++ c)
+pub append : (a b c : M.Body) → (a +++ b) +++ c ≡ a +++ (b +++ c)
 append M.skip b c = refl
 append (s ⨾ rest) b c = ap (λ body. s ⨾ body) (append rest b c)
 

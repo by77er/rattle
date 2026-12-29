@@ -1,0 +1,98 @@
+-- SPDX-License-Identifier: Apache-2.0
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌
+from Rattle.body.specs.Erasure use LangItems
+from Rattle.body.specs.Syntax use Body, Coroutine, statements
+use Rattle.body.specs.Coroutines as C
+from Rattle.body.specs.Lowering use ◌+++◌, lower_body
+use Rattle.Entry as E
+use Rattle.Dispatch as D
+use Rattle.Restore as R
+use Rattle.Tag as T
+from Rattle.Save use append
+from Rattle.Cleanup use arms
+from RattleDenotation.Context use Context
+from RattleDenotation.Expressions use Locals, update
+from RattleDenotation.Denotation use run_body
+use RattleLanguage.Syntax as M
+from RattleLanguage.Value use Pointer, Value, ptr
+from native.Bool use eqb
+from native.List use get_elem?
+from std.Bool use false
+from std.List use List, [], ◌∷◌
+from std.Option use some, none-ne-some, some-injective
+from std.Path use refl, ◌≡◌, ap, ◌∙◌
+
+
+abbrev Sites : Type 0
+Sites = List (List ℕ × Body)
+
+mod _ (lang : LangItems) (c : Coroutine) where
+  abbrev pub sites : Sites
+  sites = (C.parameters lang c, c.on_cancel) ∷ C.awaits (statements c.function.body)
+
+  abbrev pub selected : (List ℕ × Body) → M.Body → Type 0
+  selected pair branch =
+      (loads : M.Body) × (actions : M.Body) ×
+        (E.binding lang c pair.0 loads ×
+         lower_body lang c.function (C.convention lang c) pair.1 ≡ some actions ×
+         branch ≡ loads +++ ((actions +++ M.skip) +++ C.return_unit))
+
+  later : (start : ℕ) (xs : Sites) (dispatch : M.Arms) (h : arms lang c start xs dispatch)
+      → E.waits lang c start xs dispatch h
+      → (offset : ℕ) (pair : List ℕ × Body) → get_elem? xs offset ≡ some pair
+      → selected pair (D.at lang c start xs dispatch h offset)
+  later start [] dispatch h plan offset pair found = absurd (none-ne-some pair found)
+  later start ((kept, body) ∷ xs) dispatch h plan zero pair found =
+      rw (← some-injective _ _ found)
+        (h.0, h.1, (plan.0.0, h.3.1.0, append h.0 (h.1 +++ M.skip) C.return_unit))
+  later start (_ ∷ xs) dispatch h plan (suc n) pair found =
+      later (start + 1) xs h.2 h.3.1.1.1 plan.1 n pair found
+
+  pub select : (m : C.StateMachine) (plan : E.layout lang c m)
+      (state : ℕ) (pair : List ℕ × Body)
+      → get_elem? sites state ≡ some pair
+      → selected pair (D.at lang c 0 sites plan.1.0 plan.1.1.1 state)
+  select m plan zero pair found =
+      let h = plan.1.1.1 in
+      rw (← some-injective _ _ found)
+        (h.0, h.1, (plan.2.2, h.3.1.0, append h.0 (h.1 +++ M.skip) C.return_unit))
+  select m plan (suc n) pair found =
+      let h = plan.1.1.1 in
+      later 1 (C.awaits (statements c.function.body)) h.2 h.3.1.1.1 plan.2.4 n pair found
+
+  -- Site zero denotes an unpolled frame. At a nonzero index the
+  -- lowering provides both the restore list and the typed on-cancel
+  -- body at exactly that suspension. No other cleanup runs first.
+  mod _ (ctx : Context) (types : List M.Ty) (mem : R.Snapshot) (base p : Pointer)
+      (expected : ℕ → Value) (m : C.StateMachine) (plan : E.layout lang c m) where
+    pub drop : (state : ℕ) (pair : List ℕ × Body) (env : Locals)
+        → c.is_linear ≡ false → get_elem? sites state ≡ some pair
+        → T.TagAt lang c ctx base p → T.valid state → env 0 ≡ some (ptr base)
+        → R.fits ctx types (C.tag lang c) (T.value state)
+        → mem p 4 (T.layout ctx).align ≡ some (T.bytes ctx state)
+        → R.ready lang c ctx types mem base expected (C.with_flags lang c pair.0)
+        → let xs = C.with_flags lang c pair.0 in
+          let n = R.reads lang c ctx types mem base expected xs in
+          (actions : M.Body) × (final : Locals) ×
+            (m.drop ≡ some plan.0 ×
+             lower_body lang c.function (C.convention lang c) pair.1 ≡ some actions ×
+             R.advance mem (suc n) (run_body ctx types plan.0.body env)
+               ≡ some (run_body ctx types ((actions +++ M.skip) +++ C.return_unit) final) ×
+             final 0 ≡ some (ptr base) ×
+             ((y : ℕ) → R.member y xs → R.has lang c ctx types mem base expected final y))
+    drop state pair env nonlinear found h small frame fit visible ready =
+        let chosen = select m plan state pair found in
+        let step = T.route lang c ctx base p types env state m plan mem h small frame fit visible in
+        let updated = update env (C.tag lang c) (T.value state) in
+        let arms = D.dispatch lang c m plan ctx types updated in
+        let program = run_body ctx types plan.0.body env in
+        let cleanup = (chosen.1 +++ M.skip) +++ C.return_unit in
+        let code = run_body ctx types (chosen.0 +++ cleanup) updated in
+        let start : R.advance mem 1 program ≡ some code =
+            step.1 ∙ ap some (arms.3 state ∙ ap (λ body. run_body ctx types body updated) chosen.2.2) in
+        let away : eqb 0 (C.tag lang c) ≡ false = grind in
+        let run = R.resume lang c ctx types mem base expected pair.0 chosen.0 cleanup chosen.2.0
+            ready updated (rw (away) frame) in
+        let n = R.reads lang c ctx types mem base expected (C.with_flags lang c pair.0) in
+        (chosen.1, run.0, (plan.2.0 ∙ (rw (nonlinear) refl), chosen.2.1,
+          R.after_read mem program code n start ∙ run.1.0, run.1.1, run.1.2))

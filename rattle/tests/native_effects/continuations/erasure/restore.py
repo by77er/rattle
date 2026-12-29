@@ -18,13 +18,15 @@ def check_restore(work, kernels):
     mounts['mounts']['RattleTrees'] = str(ROOT/'logic/semantics/trees')
     config.write_text(json.dumps(mounts))
     with (src/'Lib.antt').open('a') as lib:
-        lib.write('pub mod Restore\npub mod Pin\npub mod Save\npub mod Tag\n')
+        lib.write('pub mod Restore\npub mod Pin\npub mod Save\npub mod Tag\npub mod Cancel\n')
     pin = src/'Pin.antt'
     pin.write_text((HERE/'Pin.antt').read_text())
     save = src/'Save.antt'
     save.write_text((HERE/'Save.antt').read_text())
     tag = src/'Tag.antt'
     tag.write_text((HERE/'Tag.antt').read_text())
+    cancel = src/'Cancel.antt'
+    cancel.write_text((HERE/'Cancel.antt').read_text())
     proof = src/'Restore.antt'
     text = (HERE/'Restore.antt').read_text()
     proof.write_text(text)
@@ -39,7 +41,8 @@ def check_restore(work, kernels):
                  'Rattle.Pin.stable', 'Rattle.Pin.pinned', 'Rattle.Pin.across',
                  'Rattle.Save.send', 'Rattle.Save.readable', 'Rattle.Save.save', 'Rattle.Save.roundtrip',
                  'Rattle.Tag.encode', 'Rattle.Tag.decode', 'Rattle.Tag.publish', 'Rattle.Tag.inspect',
-                 'Rattle.Tag.route', 'Rattle.Tag.complete', 'Rattle.Tag.consumed', 'Rattle.Tag.pending']
+                 'Rattle.Tag.route', 'Rattle.Tag.complete', 'Rattle.Tag.consumed', 'Rattle.Tag.pending',
+                 'Rattle.Cancel.select', 'Rattle.Cancel.drop']
         output = subprocess.check_output(
             [checker, '--kernel', 'both', '--hashes', '--allow-native-ext', 'nat,char,string',
              *(arg for goal in goals for arg in ('--show', goal)), cache], text=True)
@@ -53,6 +56,11 @@ def check_restore(work, kernels):
                                 '-- it rests on ', 'passed')):
                 print(line)
     mutations = [
+        (cancel, 'get_elem? sites state ≡ some pair\n        → T.TagAt',
+         'get_elem? sites 0 ≡ some pair\n        → T.TagAt', 'drop'),
+        (cancel, 'R.advance mem (suc n) (run_body', 'R.advance mem n (run_body', 'drop'),
+        (cancel, 'R.has lang c ctx types mem base expected final y',
+         'R.has lang c ctx types mem base expected env y', 'drop'),
         (tag, 'put before p 4 (layout ctx).align (bytes ctx state)',
          'put before p 4 (layout ctx).align (bytes ctx 0)', 'publish'),
         (tag, 'mem p 4 (layout ctx).align ≡ some (bytes ctx finished)',
