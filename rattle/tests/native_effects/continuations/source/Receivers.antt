@@ -1,0 +1,353 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Static receiver provenance for the cross-crate synchronous grammar.
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌-◌
+from Prim.Native.String use String, ◌++◌
+from native.Bool use eqb
+from native.List use get_elem?, length
+from std.Bool use Bool, true, false, cond, not, ◌&&◌
+from std.List use List, [], ◌∷◌, reverse
+from std.Option use Option, some, none
+from std.Path use ◌≡◌
+from TreeBudget.Spans use covers, Units, parser, reader, Span, collect
+from TreeBudget.Grammar use same
+from TreeBudget.Projection use digits, display
+from TreeBudget.base.specs.Item use item_id, child_id
+from TreeBudget.Codes use codes
+use TreeBudget.body.specs.Syntax as S
+use TreeBudget.body.specs.Types as T
+use TreeBudget.StackSource as Source
+use RattleLanguage.Syntax as M
+
+abbrev callback : ℕ
+callback = item_id [ codes "core", codes "ops", codes "FnMut" ]
+
+abbrev arm_trait : ℕ
+arm_trait = item_id [ codes "core", codes "ops", codes "Fn" ]
+
+abbrev key : ℕ
+key = item_id [ codes "input", codes "RattleScopeOp5_Input_read" ]
+
+abbrev named : S.Function → ℕ → String → Bool
+named f x s = elim (get_elem? f.variables x) [
+    none ↦ false | some v ↦ same v.site.name s ]
+
+abbrev ty : S.Function → ℕ → Option T.Term
+ty f x = elim (get_elem? f.variables x) [
+    none ↦ none | some v ↦ T.term_at f.table v.ty ]
+
+abbrev nominal : Option T.Term → Option ℕ
+nominal (some (T.named id _)) = some id
+nominal _ = none
+
+abbrev is_type : Option T.Term → ℕ → Bool
+is_type t id = elim (nominal t) [ none ↦ false | some n ↦ eqb n id ]
+
+abbrev has_access : Bool → T.Access → Bool
+has_access mut T.unique = mut
+has_access mut T.shared = not mut
+has_access _ _ = false
+
+abbrev points : S.Function → Option T.Term → Bool → ℕ → Bool
+points f (some (T.reference _ access base)) mut id =
+    has_access mut access && is_type (T.term_at f.table base) id
+points _ _ _ _ = false
+
+-- A type-compatible self alone is insufficient. Check the selected
+-- dictionary and the actual method id using the compiler's item path.
+abbrev dictionary : ℕ → Bool → ℕ
+dictionary id mut = child_id id (codes (cond mut "FnMut" "Fn"))
+
+abbrev method : ℕ → Bool → ℕ
+method id mut = child_id (dictionary id mut) (codes (cond mut "call_mut" "call"))
+
+abbrev evidence : Option T.Term → Bool → ℕ → Bool
+evidence (some (T.impl instance _)) mut id = eqb instance (dictionary id mut)
+evidence _ _ _ = false
+
+-- Resolve on both the nominal closure type and the access of self.
+-- The mutable adapter and the shared method have the same nominal type.
+abbrev candidates : Units → Bool → ℕ → List S.Function
+candidates [] mut id = []
+candidates ((fn, f) ∷ fs) mut id =
+    let tail = candidates fs mut id in
+    cond (eqb fn (method id mut) && eqb f.parameter_count 2 && points f (ty f 0) mut id) (f ∷ tail) tail
+
+abbrev resolve : Units → Bool → ℕ → Option S.Function
+resolve fs mut id = singleton (candidates fs mut id)
+  where
+    singleton : List S.Function → Option S.Function
+    singleton (f ∷ []) = some f
+    singleton _ = none
+
+-- All assignments, direct writes and call destinations contribute a
+-- definition. A temporary whose identity we follow must be single-assignment.
+abbrev defs : List S.Statement → ℕ → List S.Rvalue
+defs [] x = []
+defs (S.assign y r ∷ rest) x = cond (eqb x y) (r ∷ defs rest x) (defs rest x)
+defs (S.write (S.variable y) op ∷ rest) x =
+    cond (eqb x y) (S.operand op ∷ defs rest x) (defs rest x)
+defs (S.call y _ _ ∷ rest) x =
+    cond (eqb x y) (S.const_value 0 ∷ defs rest x) (defs rest x)
+defs (_ ∷ rest) x = defs rest x
+
+abbrev unwritten : S.Function → ℕ → Bool
+unwritten f x = empty (defs (S.statements f.body) x)
+  where
+    empty : List S.Rvalue → Bool
+    empty [] = true
+    empty _ = false
+
+abbrev once : List S.Rvalue → Bool
+once (_ ∷ []) = true
+once _ = false
+
+-- Retain every borrow, write and call in statement order. In particular
+-- adding a second call cannot be hidden by moving it to another branch.
+abbrev edges : List S.Statement → List S.Statement
+edges [] = []
+edges (S.assign x (S.borrow a p) ∷ rest) = S.assign x (S.borrow a p) ∷ edges rest
+edges (S.write p op ∷ rest) = S.write p op ∷ edges rest
+edges (S.call v k args ∷ rest) = S.call v k args ∷ edges rest
+edges (S.replace p op w ∷ rest) = S.replace p op w ∷ edges rest
+edges (_ ∷ rest) = edges rest
+
+abbrev tape : S.Function → List S.Statement
+tape f = edges (S.statements f.body)
+
+abbrev fresh : S.Function → List ℕ → Bool
+fresh f [] = true
+fresh f (v ∷ vs) = once (defs (S.statements f.body) v) && fresh f vs
+
+abbrev built : List S.Rvalue → Option ℕ → Bool
+built (S.construct zero [] ∷ []) none = true
+built (S.construct zero (S.move a ∷ []) ∷ []) (some b) = eqb a b
+built _ _ = false
+
+abbrev creates : S.Function → ℕ → ℕ → Option ℕ → Bool
+creates f x id arg = is_type (ty f x) id && built (defs (S.statements f.body) x) arg
+
+-- The direct FnMut shim borrows shared from its own unique self, then
+-- forwards its incoming argument tuple unchanged to Fn.
+abbrev shim : S.Function → ℕ → List S.Statement → Bool
+shim f id
+    (S.assign v (S.borrow T.shared (S.deref (S.variable zero) base)) ∷
+     S.call _ (S.method witness trait zero _) (S.move w ∷ S.move (suc zero) ∷ []) ∷ []) =
+    unwritten f 0 && eqb v w && eqb trait arm_trait && evidence (T.term_at f.table witness) false id &&
+    is_type (T.term_at f.table base) id &&
+    points f (ty f v) false id && fresh f [ v ]
+shim _ _ _ = false
+
+abbrev projection : S.Function → Bool → ℕ → ℕ → ℕ → ℕ → ℕ → Bool
+projection f mut self target owner field base =
+    is_type (T.term_at f.table owner) self && points f (T.term_at f.table field) mut target &&
+    is_type (T.term_at f.table base) target
+
+abbrev invoke_arm : S.Function → ℕ → ℕ → List S.Statement → Bool
+invoke_arm f act arm
+    (S.assign v (S.borrow T.shared (S.deref (S.field (S.deref (S.variable zero) owner) zero field) base)) ∷
+     S.call _ (S.method witness trait zero _) (S.move w ∷ S.move _ ∷ []) ∷ []) =
+    unwritten f 0 && eqb v w && eqb trait arm_trait && evidence (T.term_at f.table witness) false arm &&
+    projection f false act arm owner field base &&
+    points f (ty f v) false arm && fresh f [ v ]
+invoke_arm _ _ _ _ = false
+
+abbrev resolves : Units → ℕ → ℕ → Bool
+resolves fs arm act =
+    elim (resolve fs false arm) [ none ↦ false | some a ↦
+    elim (resolve fs true act) [ none ↦ false | some adapter ↦
+    elim (resolve fs false act) [ none ↦ false | some b ↦
+        empty (tape a) && shim adapter act (tape adapter) && invoke_arm b act arm (tape b) ] ] ]
+  where
+    empty : List S.Statement → Bool
+    empty [] = true
+    empty _ = false
+
+-- The parent gives the caller closure a fresh reborrow of the installed
+-- reference. The closure's constructor and the destination of the move
+-- must both have the very nominal type found as self in the child.
+record Install : Type 0 where
+  arm : ℕ
+  action : ℕ
+  caller : ℕ
+  remaining : List S.Statement
+
+abbrev argument : S.Function → Option ℕ → S.Operand → Bool
+argument _ none (S.constant _ zero) = true
+argument f (some x) (S.move v) = built (defs (S.statements f.body) v) (some x) && fresh f [ x ]
+argument _ _ _ = false
+
+abbrev launch : S.Function → ℕ → ℕ → Option ℕ → List S.Statement → Option (List S.Statement)
+launch f closure holder counter
+    (S.assign u (S.borrow T.unique (S.variable x)) ∷
+     S.call _ (S.method witness trait zero _) (S.move y ∷ args ∷ []) ∷ tail) =
+    cond (eqb holder x && eqb u y && eqb trait callback &&
+          argument f counter args && evidence (T.term_at f.table witness) true closure &&
+          points f (ty f u) true closure && fresh f [ u ]) (some tail) none
+launch _ _ _ _ _ = none
+
+abbrev start : Bool → S.Function → ℕ → ℕ → List S.Statement → Option (List S.Statement)
+start false f c h xs = launch f c h none xs
+start true f c h (S.assign u (S.borrow T.unique (S.deref (S.variable zero) _)) ∷ xs) = launch f c h (some u) xs
+start _ _ _ _ _ = none
+
+abbrev installation : Units → S.Function → Bool → String → List S.Statement → Option Install
+installation fs f charged label
+    (S.write (S.variable a) (S.move aa) ∷
+     S.assign u (S.borrow T.shared (S.variable a1)) ∷
+     S.write (S.variable b) (S.move bb) ∷
+     S.assign v (S.borrow T.unique (S.variable b1)) ∷
+     S.assign w (S.borrow T.unique (S.deref (S.variable v1) target)) ∷
+     S.write (S.variable h) (S.move hh) ∷ rest) =
+    elim (nominal (ty f a)) [ none ↦ none | some arm ↦
+    elim (nominal (ty f b)) [ none ↦ none | some act ↦
+    elim (nominal (ty f h)) [ none ↦ none | some closure ↦
+    elim (start charged f closure h rest) [ none ↦ none | some more ↦
+        cond (named f a (label ++ "_arm") && named f b label && named f v (label ++ "_ref") &&
+              eqb a a1 && eqb b b1 && eqb v v1 && not (eqb arm act) && not (eqb act closure) &&
+              creates f aa arm none && creates f bb act (some u) && creates f hh closure (some w) &&
+              points f (ty f u) false arm && points f (ty f v) true act &&
+              points f (ty f w) true act && is_type (T.term_at f.table target) act &&
+              fresh f [ a, b, h, u, v, w ] && resolves fs arm act)
+            (some record { arm = arm; action = act; caller = closure; remaining = more }) none ] ] ] ]
+installation _ _ _ _ _ = none
+
+-- A parser call supplies the actual nominal action and its FnMut impl.
+-- The parser passes those parameters unchanged to the reader.
+abbrev supplies : S.Function → Option ℕ → List ℕ → Bool
+supplies f (some id) (_ ∷ x ∷ w ∷ _ ∷ _ ∷ []) =
+    is_type (T.term_at f.table x) id && evidence (T.term_at f.table w) true id
+supplies _ none (a ∷ b ∷ w ∷ m ∷ d ∷ []) =
+    eqb a 0 && eqb b 1 && eqb w 2 && eqb m 3 && eqb d 4
+supplies _ _ _ = false
+
+abbrev counter_source : S.Function → Option ℕ → ℕ → Bool
+counter_source f none n = eqb n 0 && named f n "calls"
+counter_source f (some _) n = named f n "calls" && taken (defs (S.statements f.body) n)
+  where
+    taken : List S.Rvalue → Bool
+    taken (S.take (S.field (S.variable (suc zero)) zero _) ∷ []) = true
+    taken _ = false
+
+abbrev helper : S.Function → Option ℕ → Bool → ℕ → ℕ → List S.Statement → Bool
+helper f act false id v (S.call _ (S.function target args) (S.move w ∷ []) ∷ []) =
+    eqb id target && eqb v w && supplies f act args.terms
+helper f act true id v (S.assign u (S.borrow T.unique (S.deref (S.variable n) _)) ∷
+    S.call _ (S.function target args) (S.move t ∷ S.move w ∷ []) ∷ []) =
+    eqb id target && eqb v w && eqb u t && not (eqb v u) && fresh f [ u ] &&
+    supplies f act args.terms && counter_source f act n
+helper _ _ _ _ _ _ = false
+
+abbrev forward : Bool → S.Function → Option (ℕ × ℕ) → List S.Statement → Bool
+forward _ _ none [] = true
+forward c f (some (closure, act))
+    (S.assign v (S.borrow T.unique (S.deref (S.field (S.deref (S.variable zero) owner) zero field) base)) ∷ rest) =
+    unwritten f 0 && projection f true closure act owner field base && points f (ty f v) true act &&
+    fresh f [ v ] && helper f (some act) c parser v rest
+forward _ _ _ _ = false
+
+abbrev root : Bool → ℕ
+root c = item_id [ codes "app", codes (cond c "process" "main") ]
+
+abbrev closure_id : Bool → ℕ → ℕ
+closure_id c index = child_id (root c) (codes ("closure-" ++ display (digits index)))
+
+-- The grammar elaborates an arm and its wrapper on entry, the body
+-- after its children. Check that order in addition to nominal lookup.
+abbrev identities : Bool → ℕ → ℕ → Install → Bool
+identities c index nested edge =
+    let before = index + index in
+    let total = index + nested in
+    eqb edge.arm (closure_id c (before - 1)) && eqb edge.action (closure_id c before) &&
+    eqb edge.caller (closure_id c (total + total + nested + 1))
+
+abbrev located : ℕ → ℕ → List Span → Bool
+located lo hi ((a, b) ∷ []) = eqb a lo && eqb b hi
+located _ _ _ = false
+
+-- Source sites are supplied outermost first (reverse publication order).
+-- Following an inner scope does not change the installed action used by
+-- the parser call that follows it in this body.
+abbrev pub visit : Units → Bool → S.Function → Option (ℕ × ℕ) → List Source.Site → Bool
+visit fs c f inherited [] = forward c f inherited (tape f)
+visit fs c f inherited (Source.site _ _ _ receiver (n ∷ _) _ _ lo hi _ ∷ more) =
+    let label = Source.action n in
+    elim (installation fs f c label (tape f)) [ none ↦ false | some edge ↦
+    elim (resolve fs true edge.caller) [ none ↦ false | some body ↦
+        identities c n (length more) edge &&
+        located lo hi (collect (method edge.caller true) body.body) &&
+        same receiver (label ++ "_ref") && forward c f inherited edge.remaining &&
+        visit fs c body (some (edge.caller, edge.action)) more ] ]
+visit _ _ _ _ _ = false
+
+abbrev generic : Option T.Term → Bool
+generic (some (T.reference _ T.unique (suc zero))) = true
+generic _ = false
+
+abbrev bound : List T.Parameter → Bool
+bound (T.type_parameter _ ∷ T.type_parameter name ∷ T.witness_parameter w ∷ _ ∷ _ ∷ []) =
+    same name "RattleScopeAction0" && eqb w.trait callback && first w.arguments
+  where
+    first : List ℕ → Bool
+    first (x ∷ _ ∷ []) = eqb x 1
+    first _ = false
+bound _ = false
+
+abbrev packed : S.Function → List S.Rvalue → Bool
+packed f (S.construct zero (S.move tag ∷ S.copy payload ∷ []) ∷ []) =
+    creates f tag key none && named f payload "rattle_scope_payload"
+packed _ _ = false
+
+abbrev request : S.Function → ℕ → List S.Statement → Bool
+request f arg
+    (S.assign v (S.borrow T.unique (S.deref (S.variable a) base)) ∷
+     S.call _ (S.method witness trait zero _) (S.move w ∷ S.move args ∷ []) ∷ []) =
+    eqb arg a && eqb base 1 && eqb v w && eqb witness 2 && eqb trait callback &&
+    generic (ty f v) && fresh f [ v ] && packed f (defs (S.statements f.body) args)
+request _ _ _ = false
+
+abbrev increment : S.Function → List S.Rvalue → Bool
+increment f (S.binary (M.add M.strict) (S.move old) (S.constant _ (suc zero)) ∷ []) =
+    old_charge (defs (S.statements f.body) old)
+  where
+    old_charge : List S.Rvalue → Bool
+    old_charge (S.read (S.deref (S.variable zero) _) ∷ []) = true
+    old_charge _ = false
+increment _ _ = false
+
+abbrev publish : Bool → S.Function → List S.Statement → Bool
+publish false f xs = request f 0 xs
+publish true f (S.write (S.deref (S.variable zero) _) (S.move value) ∷ rest) =
+    increment f (defs (S.statements f.body) value) && request f 1 rest
+publish _ _ _ = false
+
+abbrev parse : Bool → S.Function → ℕ → List S.Statement → Bool
+parse c f arg (S.assign v (S.borrow T.unique (S.deref (S.variable a) base)) ∷ rest) =
+    eqb arg a && eqb base 1 && generic (ty f v) && fresh f [ v ] && helper f none c reader v rest
+parse _ _ _ _ = false
+
+abbrev parameter : S.Function → ℕ → Bool
+parameter f x = eqb f.parameter_count (suc x) && bound f.table.parameters &&
+    unwritten f x && named f x "rattle_scope_arg0" && generic (ty f x)
+
+abbrev library : Bool → Units → Bool
+library c (_ ∷ (r, f) ∷ (p, g) ∷ []) =
+    let x = cond c 1 0 in
+    eqb r reader && eqb p parser && parameter f x && parameter g x &&
+    publish c f (tape f) && parse c g x (tape g)
+library _ _ = false
+
+abbrev count : List Source.Site → ℕ
+count [] = 0
+count (_ ∷ xs) = 4 + count xs
+
+abbrev pub verified : Source.Unit → Units → Units → Bool
+verified (Source.unit _ _ _ counter _ _ sites) input ((id, f) ∷ rest) =
+    let c = same counter "calls" in
+    eqb id (root c) &&
+    eqb (length rest) (count sites + cond c 1 0) && library c input &&
+    visit rest c f none (reverse sites)
+verified _ _ _ = false
+
+abbrev pub paths : {a b x y : String} → {p q : Source.Unit}
+    → Source.Pair a b x y p q → Units → Units → Type 0
+paths {q = q} checked input app = covers checked input app × (verified q input app ≡ true)
