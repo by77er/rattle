@@ -263,6 +263,11 @@ certification. These are the source and binding obligations of P1 and P2.
   two formal parameters with identical types. All five erasure tests
   passed with the real cross-crate bundle and request extractor.
 
+- [x] The staged [four-creator application](evidence/composable/cross-f39cf92fd.txt)
+  passed both kernels on 543,505 compiler items and 801,313 application
+  items. The executable matched byte for byte. These inputs predate the
+  additional receiver and packing claims.
+
 C2 accepts the frame representation at the explicit certification boundary.
 The compiler supplies nominal type resolution. Elided calls and helper
 routes rely on the linked receiver and method proofs. The reader rejects
@@ -310,9 +315,36 @@ cannot establish that the concrete saved stack is right.
   guard from compiler well-formedness. Moving a field leaves its sibling
   alone. The execution theorem assumes the local has the specified bit.
   Both kernels passed 9,321 items and four mutations failed.
-- [ ] Connect these checks to fresh issuance on repeated suspension,
-  live loans, frame address stability and the concrete cleanup code.
-  A completed trace alone cannot establish the premises on memory.
+- [x] [Save and restore](evidence/composable/save-0faa6f950.txt)
+  preserve every kept local and flag under valid, readable writes.
+  [Tag dispatch](evidence/composable/tag-d493bdcb7.txt) reads the actual
+  stored tag. A return sets the terminal tag before Ready. Polling it
+  again aborts and dropping it runs no cleanup.
+- [x] [Cancellation entry](evidence/composable/cancel-c897a856e.txt)
+  reaches the selected cleanup with its live locals after reading the
+  tag. Both kernels checked 10,305 items and 20 mutations failed.
+- [x] [Flag histories](evidence/composable/history-d648bc878.txt) follow
+  initialization through MIR writes, save, restoration and conditional
+  destruction. They require an executed event sequence and preservation
+  of the flag across instructions outside that sequence.
+- [x] [Order](evidence/composable/order-fa12c4d71.txt) checks the parked
+  child, optional mark and retained field against separate inventories
+  in both flag states. Four wrong inventories failed. The check accepts
+  notes and drops in these arms. It relies on the supplied inventory
+  and the contracts of the invoked destructors.
+- [x] [Checker rules](evidence/composable/loans-bb113546e.txt) preserve
+  region liveness and the full binding of each kept local on both exits.
+  Drop checking covers unpolled and parked entries. Finishing or dropping
+  moves the pinned value. A second drop or pinned reborrow is rejected
+  on every reachable case of the resulting state. Both kernels checked
+  34,711 items. All 13 selected statements reported no axioms.
+- [x] `f961499da` checks [reuse](../../rattle/tests/native_effects/continuations/freshness/)
+  across seven native scenarios and verifies the waiting destructor's
+  linked reset. Rejecting a stale reply relies on a client serial. The
+  contract of the underlying cell hides its contents.
+- [ ] Connect the compiler's live inventory to cleanup order and compose
+  the restored flag with its guard in the selected cancellation arm.
+  Keep the storage validity and executed path hypotheses explicit.
 
 ### C4. Route existing async through the shared representation
 

@@ -1,0 +1,31 @@
+fa12c4d71bc218279103ad8a008a84726dff9974
+d0c5009a2caf3a12c0257a93821281ee17e197efe77560d6b2658cbfbcccb6fe  antt
+eeaae7dcb2a071323c1d20c9e89b950165b7c3408f8baf635ec1a1262f391253  antt-core
+kernel: new
+kernel: proved
+checked: 9445 items
+-- content hash of the statement of "Rattle.Order.unique": e747eb7b467a67d8aeeca2145d1ef8b2a84527f2c16a9db4cee0164aba5110a3; 0 level parameters
+-- it rests on 39 other items; items that took an answer from native code: 5; axioms: none
+-- content hash of the statement of "Rattle.Order.executes": 10b1c8785919810de759ed87716317a7ad145c341386302d030fef6f0dd44537; 0 level parameters
+-- it rests on 1208 other items; items that took an answer from native code: 517; axioms: none
+-- content hash of the statement of "Rattle.Order.exact": d0f62184640bd71db5ec52193e0dccad8a66c88d2cf425fbc116be77efba9d94; 0 level parameters
+-- it rests on 387 other items; items that took an answer from native code: 112; axioms: none
+-- content hash of the statement of "Rattle.Inventory.start_child": 28a941000b85ee2b440c78e7fac2c4ef404ff5c80197f918691009cb807da8d2; 0 level parameters
+-- it rests on 63 other items; items that took an answer from native code: 30; axioms: none
+-- content hash of the statement of "Rattle.Inventory.start_parent": 63c1aa30717330b44c1b98486e89743a8eed8f1e19a6ba0b838219b591e1e143; 0 level parameters
+-- it rests on 63 other items; items that took an answer from native code: 30; axioms: none
+-- content hash of the statement of "Rattle.Inventory.order_child": a82485a6703dc178358fb8bd77a300fad25182a737ebb685c1789554c84df4e4; 0 level parameters
+-- it rests on 395 other items; items that took an answer from native code: 119; axioms: none
+-- content hash of the statement of "Rattle.Inventory.order_parent_0_0": 036e053a981d9e8d4054fadc74bb3bb9809ccaadd12b7ace0eca4a18f6639d62; 0 level parameters
+-- it rests on 395 other items; items that took an answer from native code: 119; axioms: none
+-- content hash of the statement of "Rattle.Inventory.order_parent_0_1": a67954958c817a5d659038a3175fb8afe0cfa0910ec4f8f83a8d747577ca0f06; 0 level parameters
+-- it rests on 395 other items; items that took an answer from native code: 119; axioms: none
+-- content hash of the statement of "Rattle.Inventory.order_parent_1_0": 03106299ce24490e81b1351315874bbb978248da32a27145cc86270013c4d551; 0 level parameters
+-- it rests on 395 other items; items that took an answer from native code: 119; axioms: none
+-- content hash of the statement of "Rattle.Inventory.order_parent_1_1": ba5e14a47e0ed8e4869bb762c7e8db869dd8b219c56d84775e6aa57e6d02b371; 0 level parameters
+-- it rests on 395 other items; items that took an answer from native code: 119; axioms: none
+passed
+PASS rejected mutation reorder
+PASS rejected mutation omit
+PASS rejected mutation repeat
+PASS rejected mutation moved

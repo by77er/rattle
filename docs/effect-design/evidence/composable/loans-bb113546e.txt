@@ -1,0 +1,39 @@
+bb113546e5c57ed971345fff0b54227f3140d70c
+d0c5009a2caf3a12c0257a93821281ee17e197efe77560d6b2658cbfbcccb6fe  antt
+eeaae7dcb2a071323c1d20c9e89b950165b7c3408f8baf635ec1a1262f391253  antt-core
+kernel: new
+kernel: proved
+checked: 34711 items
+-- content hash of the statement of "Recovery.Loans.alive": 932313365737255ea5bbd32c4ce705ede7524229d75f971007c3bd249ad43242; 1 level parameter
+-- it rests on 156 other items; items that took an answer from native code: 78; axioms: none
+-- content hash of the statement of "Recovery.Loans.retain": 3de59f67f0c74e55f9720b9dd0e968db81d7c9d7447ec87ad79c2becd6c04a99; 1 level parameter
+-- it rests on 291 other items; items that took an answer from native code: 84; axioms: none
+-- content hash of the statement of "Recovery.Loans.resume": 07ea7f86f437f0acea7f0e3402f573eb632f81e065e8fa02d0f2d53cc2075c77; 1 level parameter
+-- it rests on 330 other items; items that took an answer from native code: 106; axioms: none
+-- content hash of the statement of "Recovery.Loans.cancel": 6eaaaca488dc6c6afb00230993049280f6c0ead38a5eae33e00d3781a4fb73be; 1 level parameter
+-- it rests on 322 other items; items that took an answer from native code: 101; axioms: none
+-- content hash of the statement of "Recovery.Loans.checked": 2cae3d50d692c6049504500cf62bc3b5745b44ba4216398e021ac8a78f6bad4d; 1 level parameter
+-- it rests on 483 other items; items that took an answer from native code: 204; axioms: none
+-- content hash of the statement of "Recovery.Loans.unpolled": 6f7eec474392157602ae8df1f2daafb6d748c0bec452ceda20c2f82611fdd540; 1 level parameter
+-- it rests on 990 other items; items that took an answer from native code: 444; axioms: none
+-- content hash of the statement of "Recovery.Loans.parked": 3d74ca2e64aff36ab28c8db4df86bcbc7bfa1713503de647c8b42b453ad14cdf; 1 level parameter
+-- it rests on 995 other items; items that took an answer from native code: 444; axioms: none
+-- content hash of the statement of "Recovery.Loans.consumed": bf758ff27710bfc139e173bb06b3e640d2ac104e016623f22de096e91452d666; 1 level parameter
+-- it rests on 373 other items; items that took an answer from native code: 112; axioms: none
+-- content hash of the statement of "Recovery.Loans.unavailable": 24354e13858ecea320ee10e66211ff0176174bff2e6d625c855a6e23ba9fc39e; 1 level parameter
+-- it rests on 381 other items; items that took an answer from native code: 115; axioms: none
+-- content hash of the statement of "Recovery.Loans.no_second_drop": daddd8ae71555f3e1bc64374e40435da7af4875c29c061e8e86dd95f82c4e310; 1 level parameter
+-- it rests on 583 other items; items that took an answer from native code: 243; axioms: none
+-- content hash of the statement of "Recovery.Loans.no_reborrow": be2e51ac8d000c800f6f0b5dcd6030cff9c59f57beb6004b55cad758720bcd24; 1 level parameter
+-- it rests on 583 other items; items that took an answer from native code: 243; axioms: none
+-- content hash of the statement of "Recovery.Loans.after_drop": a46e5f2c4ae03c0ab37bf85b512af6be0e57d40822df40a64892279f4c222a42; 1 level parameter
+-- it rests on 418 other items; items that took an answer from native code: 223; axioms: none
+-- content hash of the statement of "Recovery.Loans.after_finish": b2d89a587588ba1ed52cb0d8e44d1a17b862deda1cd2ea9b3df4a629b3ce81f3; 1 level parameter
+-- it rests on 417 other items; items that took an answer from native code: 222; axioms: none
+passed
+PASS rejected mutation in alive
+PASS rejected mutation in cancel
+PASS rejected mutation in unpolled
+PASS rejected mutation in no_second_drop
+PASS rejected mutation in no_reborrow
+PASS rejected mutation in parked
