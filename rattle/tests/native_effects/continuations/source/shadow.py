@@ -105,6 +105,8 @@ from Prim.Native.String use String
 from TreeBudget.Codes use roundtrip
 from std.Path use subst⁻¹, ◌∙◌
 from TreeBudget.Receivers use paths
+use TreeBudget.TypedSites as Sites
+use TreeBudget.TypedHistory as Prediction
 from TreeBudget.StackWitness use checked
 from RattleLanguage.Value use Pointer, ptr
 from RattleDenotation.Denotation use run_function
@@ -155,7 +157,7 @@ def stage(work, stem, groups, original, replies):
     (work / 'shadow.rt').write_text(original)
     proof += link.with_source(src, [HERE.parent.parent / 'resumable/input.rt', work / 'shadow.rt'],
                               [stem.with_suffix('.rt'), work / 'app.rt'], libraries, groups).split('pub dispatch :')[0]
-    need('pub routes :' in proof, 'missing source proof')
+    need('pub routes :' in proof and 'pub typed_history :' in proof, 'missing source proof')
     template = (HERE / 'Receipt.antt.in').read_text()
     modules = ('Shadow', 'Order', 'Requests', 'Replay', 'CallTree', 'Slots', 'Nesting', 'NestedWorld',
                'Space', 'NestedPick', 'NestedTape', 'NestedBound', 'NestedObservation', 'Protocol', 'ReadProtocol',
@@ -213,7 +215,7 @@ def accept(work, stem, src, kernels=False):
     if kernels:
         goals = re.findall(r'^ *pub (\w+) :', (src / 'Coverage.antt').read_text(), re.M)
         need(all('receipt_' + name in goals and 'parse_' + name in goals for name in EDGES)
-             and {'trace', 'nested_thread', 'physical', 'accounting', 'machine', 'correspondence',
+             and {'typed_sites', 'typed_tree', 'typed_history', 'trace', 'nested_thread', 'physical', 'accounting', 'machine', 'correspondence',
                   'detailed', 'prefix_history', 'every_history', 'ordered', 'trace_prefix', 'trace_complete',
                   'prices', 'outstanding', 'layers', 'spent', 'each', 'family', 'preservation',
                   'uniform', 'safety', 'every_return', 'unique_start', 'released', 'budget'} <= set(goals),

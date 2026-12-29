@@ -74,7 +74,8 @@ def with_source(src, originals, emitted, libraries, groups):
     modules = generate(provider, app, namespace='TreeBudget', transparent=True)
     modules['Spans'] = (HERE/'Spans.antt').read_text()
     modules['Continuations'] = (HERE.parents[1]/'semantics/src/Continuations.antt').read_text()
-    modules['Receivers'] = (HERE.parent/'source/Receivers.antt').read_text()
+    for module in ('Receivers', 'TypedSites', 'TypedHistory'):
+        modules[module] = (HERE.parent/'source'/(module+'.antt')).read_text()
     modules['Call'] = (HERE.parent/'erasure/poll/Call.antt').read_text()
     for module in ('Parse', 'Callback', 'Install', 'Frame', 'Return', 'World', 'Choices', 'Legal', 'Limit'):
         modules[module] = (HERE.parent/'source'/(module+'.antt')).read_text().replace('Rattle.', 'TreeBudget.')
@@ -107,6 +108,23 @@ literal = ((refl, refl), refl)
 
 pub routes : paths checked {units(provider)} {units(groups)}
 routes = subst⁻¹ route_test (λ i s. roundtrip s i) literal
+
+abbrev site_test : (String → String) → Type 0
+site_test decode = Sites.verified checked {units(provider, True)} {units(groups, True)}
+
+positions : site_test (λ s. s)
+unfolding TreeBudget.base.specs.Item.child_id
+positions = (literal, refl)
+
+pub typed_sites : Sites.verified checked {units(provider)} {units(groups)}
+typed_sites = subst⁻¹ site_test (λ i s. roundtrip s i) positions
+
+pub typed_tree : Prediction.certificate checked {units(provider)} {units(groups)}
+unfolding TreeBudget.base.specs.Item.child_id
+typed_tree = (typed_sites, refl)
+
+pub typed_history : Prediction.predict {units(groups)} ≡ some (X.source checked)
+typed_history = Prediction.agrees checked {units(provider)} {units(groups)} typed_tree
 
 pub dispatch : P.installed linked.declarations
 dispatch = refl
@@ -219,6 +237,8 @@ def linked(work, source, theorem, binary, deps=(), *, kernels=False, providers=(
                  'from RattleLanguage.Value use ptr\n'
                  'from RattleLanguage.Types use instance_of, to_args\n'
                  'use TreeBudget.Callback as C\n'
+                 'use TreeBudget.TypedHistory as Prediction\n'
+                 'use TreeBudget.TypedSites as Sites\n'
                  'from TreeBudget.Receivers use paths\n'
                  'use TreeBudget.Publication as P\n'
                  'from TreeBudget.StackWitness use checked\n' + proof)
@@ -241,6 +261,8 @@ def linked(work, source, theorem, binary, deps=(), *, kernels=False, providers=(
         caches = [p.with_suffix(ext) for p in deps for ext in ('.contracts.cache', '.theorem.cache')]
         caches.append(theorem.with_suffix('.theorem.cache'))
         goals = re.findall(r'^pub (\w+) :', proof, re.M)
+        if originals and not {'typed_sites', 'typed_tree', 'typed_history'} <= set(goals):
+            raise ValueError('missing typed site proof')
         if len(goals) < 2 * (1+len(libraries)) + len(all_groups):
             raise ValueError('missing linked statements')
         placement.kernels(work, goals=(), caches=caches, coverage_goals=goals)

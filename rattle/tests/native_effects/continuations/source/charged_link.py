@@ -39,6 +39,8 @@ from std.Path use subst⁻¹
 from std.List use ◌++◌
 from TreeBudget.Codes use roundtrip
 from TreeBudget.Receivers use paths
+use TreeBudget.TypedSites as Sites
+use TreeBudget.TypedHistory as Prediction
 from TreeBudget.StackWitness use checked
 from RattleLanguage.Value use Value
 use TreeBudget.Auto as A
@@ -92,7 +94,7 @@ from RattleMachine.Machine use MayEnd, returned
 ''' + link.coverage(groups, libraries)
     proof += link.with_source(src, [HERE / 'charged.rt', client_input(folder)[0]],
                               [folder / 'input.rt', folder / 'handled.rt'], libraries, groups).split('pub dispatch :')[0]
-    need('pub routes :' in proof, 'missing source proof')
+    need('pub routes :' in proof and 'pub typed_history :' in proof, 'missing source proof')
     with (src / 'Lib.antt').open('a') as lib:
         for name in ('Replay', 'CallTree', 'Auto', 'Closure', 'AutoWorld', 'Counter', 'Protocol', 'ReadProtocol', 'Preservation', 'Slots', 'NestedWorld', 'ChargedWorld', 'Rebase', 'Space', 'ChargedTape'):
             file = name + '.antt'
@@ -176,7 +178,7 @@ def stale(work, folder, other):
 def kernels(work, folder):
     proof = (work / 'src/Coverage.antt').read_text()
     goals = re.findall(r'^ *pub (\w+) :', proof, re.M)
-    need({'routes', 'found', 'calls', 'thread', 'memory', 'machine', 'accounting', 'responses',
+    need({'routes', 'typed_sites', 'typed_tree', 'typed_history', 'found', 'calls', 'thread', 'memory', 'machine', 'accounting', 'responses',
           'physical', 'replay', 'scheduled', 'detailed', 'every_update', 'updates_prefix', 'trace_prefix', 'trace_complete', 'outstanding', 'spent', 'matched', 'certify', 'limit', 'budget', 'safety',
           'every_return', 'released', 'unique_start', 'family', 'preservation'} <= set(goals),
          'missing charged proof goals')

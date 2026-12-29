@@ -142,6 +142,11 @@ python3 -B "$dir/reader.py"
 The cross-crate check reconstructs both source and generated units in
 the [supported grammar](../source/README.md). It matches the three call
 spans, each capture and the method dictionaries to the source scopes.
+The [typed site check](../source/TypedSites.md) also checks all relevant
+borrows, writes, calls and returned literals in their owning closures.
+It decodes a static read history from the very same typed bodies that
+the verdict lowers and compares to the linked functions. The source
+semantics must predict that history, result and exit status.
 With `--storage`, the compiler and application checks use one quotation
 in separate proof contexts. The compiler stores names as character codes.
 [Roundtrip](Roundtrip.antt.in) proves that decoding those codes yields
