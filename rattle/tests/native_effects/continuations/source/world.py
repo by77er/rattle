@@ -24,9 +24,13 @@ def prepare(root):
                HERE / 'Callback.antt', HERE / 'Install.antt', HERE / 'World.antt',
                HERE.parent / 'local/Execution.antt', HERE.parent / 'local/Forced.antt', HERE / 'Legal.antt', HERE / 'Choices.antt',
                HERE / 'Limit.antt', HERE.parent / 'local/Meter.antt', HERE / 'AutoWorld.antt',
-               HERE / 'Counter.antt', HERE / 'Protocol.antt']
+               HERE / 'Counter.antt', HERE / 'Protocol.antt', HERE / 'ReadProtocol.antt',
+               HERE / 'Grammar.antt', HERE / 'Projection.antt', HERE / 'StackSource.antt',
+               HERE / 'Parse.antt', HERE.parents[1] / 'semantics/src/Continuations.antt',
+               *(HERE.parent / 'local' / f'{name}.antt'
+                 for name in ('SourceRun', 'Reply', 'Publication', 'Boundary', 'Bindings'))]
     for path in modules:
-        (src / path.name).write_text(path.read_text().replace('TreeBudget.', 'Rattle.'))
+        (src / path.name).write_text(path.read_text().replace('TreeBudget.', 'Rattle.').replace('direct.', 'Rattle.'))
     (src / 'Lib.antt').write_text(''.join(f'pub mod {p.stem}\n' for p in modules))
 
 
@@ -76,6 +80,10 @@ def mutations(root):
             ('Choices', 'reuse consumed address', 'let two = later one', 'let two = one', 'replay'),
             ('Steps', 'unconstrained internal choice', 'fixed (chooses _ _ _ _) = ⊥',
              'fixed (chooses _ _ _ _) = Unit', 'earlier'),
+            ('ReadProtocol', 'charge again on reply', 'fee _ = 0',
+             'fee (answer depth _) = rate depth\n  fee _ = 0', 'reply'),
+            ('ReadProtocol', 'ignore handler depth', 'fee (request depth) = rate depth',
+             'fee (request depth) = rate 1', 'debit'),
             ('Meter', 'forget subsequent requests', 'price c + charge xs', 'price c', 'thread'),
             ('Limit', 'drop upper endpoint', 'f 0 + prev.0, step', 'prev.0, step', 'bound'),
             ('Forced', 'allow live stack on exit', 'clean w × pending', 'idle w × pending', 'retired'),
@@ -105,6 +113,10 @@ if __name__ == '__main__':
             kernels(root, ['Rattle.World.run', 'Rattle.World.retired', 'Rattle.World.addresses',
                            'Rattle.World.verified', 'Rattle.World.released',
                            'Rattle.Execution.visible', 'Rattle.Execution.execution',
+                           'Rattle.Protocol.metered', 'Rattle.Protocol.exact_cost',
+                           'Rattle.Protocol.remaining', 'Rattle.Protocol.within',
+                           'Rattle.ReadProtocol.lexical', 'Rattle.ReadProtocol.receipt', 'Rattle.ReadProtocol.counted',
+                           'Rattle.ReadProtocol.conserved',
                            'Rattle.Protocol.split', 'Rattle.Protocol.prefix', 'Rattle.Protocol.complete',
                            'Rattle.Forced.extends_visible', 'Rattle.Forced.extends', 'Rattle.Counter.split',
                            'Rattle.Forced.exact', 'Rattle.Forced.certify', 'Rattle.Forced.projected',

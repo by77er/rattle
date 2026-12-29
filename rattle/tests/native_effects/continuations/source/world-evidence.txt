@@ -1,6 +1,6 @@
 kernel: new
 kernel: proved
-checked: 8267 items
+checked: 8945 items
 -- content hash of the statement of "Rattle.World.run": ddfcdfddceb0bae043bc5d17ba53c4b433cfdf375623eb2f23de79eac4c2e370; 0 level parameters
 -- it rests on 369 other items; items that took an answer from native code: 102; axioms: none
 -- content hash of the statement of "Rattle.World.retired": 8914c0a7a4b634f1b11d2043f93787616d6db09223b7e8d66e9a1e6645881f9b; 0 level parameters
@@ -15,6 +15,22 @@ checked: 8267 items
 -- it rests on 161 other items; items that took an answer from native code: 66; axioms: none
 -- content hash of the statement of "Rattle.Execution.execution": 6350c1e11945a4a6c05a8f0cb16c4ce06f9b2d4467b70ff4f77d1a0a0f19acea; 0 level parameters
 -- it rests on 1030 other items; items that took an answer from native code: 479; axioms: none
+-- content hash of the statement of "Rattle.Protocol.metered": 6c88e43575f8c6de6f076ee3b10805562cbc7afe215826fba60178e0138fd79f; 0 level parameters
+-- it rests on 175 other items; items that took an answer from native code: 24; axioms: none
+-- content hash of the statement of "Rattle.Protocol.exact_cost": 87657967a12f60c40a19596440b6fe6092f958580150f9f3b34e8330b6b6b5c0; 0 level parameters
+-- it rests on 1016 other items; items that took an answer from native code: 471; axioms: none
+-- content hash of the statement of "Rattle.Protocol.remaining": 60f09e34075020d778db506eb475cf1a284ed13a601bd915bab5c2ffeffefbbf; 0 level parameters
+-- it rests on 145 other items; items that took an answer from native code: 6; axioms: none
+-- content hash of the statement of "Rattle.Protocol.within": a8dc348849171c16917861c94a00c7089addc8913e21c903824a8cea5f6aa9f3; 0 level parameters
+-- it rests on 148 other items; items that took an answer from native code: 8; axioms: none
+-- content hash of the statement of "Rattle.ReadProtocol.lexical": e7029d9682a1dfe8a05149c49584946c64dec276452353d93f8a7fa0b43b7280; 0 level parameters
+-- it rests on 212 other items; items that took an answer from native code: 52; axioms: none
+-- content hash of the statement of "Rattle.ReadProtocol.receipt": c303976b8693e64ff6b4721678cba3da7c48f3f66ced9a527002b09087dc2b85; 0 level parameters
+-- it rests on 1037 other items; items that took an answer from native code: 487; axioms: none
+-- content hash of the statement of "Rattle.ReadProtocol.counted": c082b7237beb1f32ff5a82fb6e7150eeb26e124a9c6342f9bb0001cc2f7d7650; 0 level parameters
+-- it rests on 238 other items; items that took an answer from native code: 60; axioms: none
+-- content hash of the statement of "Rattle.ReadProtocol.conserved": 2c9af0767da5179c9c5b8729394ce27c3bfbd5ec7a9a943a4eb3d49ae88debb7; 0 level parameters
+-- it rests on 1043 other items; items that took an answer from native code: 491; axioms: none
 -- content hash of the statement of "Rattle.Protocol.split": 5bc15c2b4dbd442766543e4ba007a82a0897a030a1fa703313be79005c8a90d9; 0 level parameters
 -- it rests on 38 other items; items that took an answer from native code: 15; axioms: none
 -- content hash of the statement of "Rattle.Protocol.prefix": 751dec59bf17fa24711b5dd97c7ab809f55ce60de87fb0c370b137c6b2e663c0; 0 level parameters
@@ -79,6 +95,8 @@ rejected colliding fallback
 rejected reject before stores
 rejected reuse consumed address
 rejected unconstrained internal choice
+rejected charge again on reply
+rejected ignore handler depth
 rejected forget subsequent requests
 rejected drop upper endpoint
 rejected allow live stack on exit

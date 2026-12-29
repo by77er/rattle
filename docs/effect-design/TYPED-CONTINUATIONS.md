@@ -619,8 +619,8 @@ changing a resume target without changing the final output.
   items with 22 axiom-free statements.
 - [x] The cross-crate read now follows the actual allocation choices
   on every machine path. [Both kernels](../../rattle/tests/native_effects/continuations/source/world-evidence.txt)
-  checked the allocation and path arguments on 8,267 items with 30
-  axiom-free statements. All 21 controls failed as expected. The
+  checked the allocation and path arguments on 8,945 items with 38
+  axiom-free statements. All 23 controls failed as expected. The
   compiler accepted `safety` and `every_return` on eight linked bodies
   with an unchanged executable. Independent linked replay is pending.
   The native verdict also checks a uniform non-pause step bound for
@@ -639,9 +639,10 @@ changing a resume target without changing the final output.
   checks ordered entry and reply, including a prefix with no reply yet.
   Both the direct and charged clients pass the linked native check.
   Seven direct and ten charged mutations were rejected.
-  The source request bound holds on
-  every finite path. The
-  independent memory checks at `2649407f9` passed 8,363 items and
+  The [meter proof](../../rattle/tests/native_effects/continuations/source/ReadProtocol.antt)
+  relates the invocation count to the ordered trace on any finite path.
+  One remaining suffix works for every choice of rates by lexical depth.
+  The independent memory checks at `2649407f9` passed 8,363 items and
   nine axiom-free statements. The native verdict checked all four
   allocation choices and normal returns. Linked kernel replay is pending.
 - [x] `887966233` checks a complete linked driver execution with the

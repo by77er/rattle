@@ -1,7 +1,7 @@
 -- SPDX-License-Identifier: Apache-2.0
 -- A selected call is observable at entry, even if it never returns.
 -- Use a stack of invocation identities to label replies across nested calls.
-from Prim.Native.Nat use ℕ
+from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌
 from std.Option use Option, some, none
 from RattleDenotation.Operations use Invocation
 from RattleLanguage.Value use Value
@@ -12,6 +12,7 @@ from std.List use List, [], ◌∷◌, ◌++◌
 from std.Path use ◌≡◌, refl, sym, ap, ◌∙◌
 use Rattle.Steps as T
 use Rattle.Forced as F
+use Rattle.Meter as M
 
 mod _ (A : Type 0) (enter : Invocation → List A) (leave : Option Invocation → Value → List A) where
   abbrev pub scan : List Invocation → List T.Event → List A
@@ -55,3 +56,47 @@ mod _ (A : Type 0) (enter : Invocation → List A) (leave : Option Invocation �
   complete p v u tr run xs n source ok same =
       let fin = F.exact p v n run xs ok in
       ap (scan []) (ap (F.history p v run) (sym fin.4.2) ∙ fin.3) ∙ same
+
+-- The same prefix witness works for every choice of prices. A fee can
+-- depend on the operation, payload or scope and can ignore internal calls.
+mod _ (A : Type 0) (fee : A → ℕ) where
+  abbrev pub bill : List A → ℕ
+  bill [] = 0
+  bill (x ∷ xs) = fee x + bill xs
+
+  pub additive : (xs ys : List A) → bill xs + bill ys ≡ bill (xs ++ ys)
+  additive [] _ = omega
+  additive (x ∷ xs) ys = omega (additive xs ys)
+
+  pub remaining : (xs ys source : List A) → xs ++ ys ≡ source →
+      bill xs + bill ys ≡ bill source
+  remaining xs ys source same = additive xs ys ∙ ap bill same
+
+  pub within : (xs source : List A) → ((ys : List A) × xs ++ ys ≡ source) →
+      bill xs ≤ bill source
+  within xs source h = omega (remaining xs h.0 source h.1)
+
+-- Relate the concrete invocation meter to the abstract protocol on
+-- *any* prefix, without needing a correspondence pairing every reply.
+mod _ (A : Type 0) (enter : Invocation → List A) (leave : Option Invocation → Value → List A)
+    (fee : A → ℕ) (price : Invocation → ℕ)
+    (charged : (c : Invocation) → bill A fee (enter c) ≡ price c)
+    (free : (c : Option Invocation) (v : Value) → bill A fee (leave c v) ≡ 0) where
+  pub metered : (stack : List Invocation) (xs : List T.Event) →
+      bill A fee (scan A enter leave stack xs) ≡ M.charge price (F.visible xs)
+  metered _ [] = refl
+  metered stack (T.invoke c ∷ xs) =
+      sym (additive A fee (enter c) (scan A enter leave (c ∷ stack) xs)) ∙
+      rw (charged c, metered (c ∷ stack) xs) refl
+  metered [] (T.reply v ∷ xs) =
+      sym (additive A fee (leave none v) (scan A enter leave [] xs)) ∙
+      omega (free none v, metered [] xs)
+  metered (c ∷ stack) (T.reply v ∷ xs) =
+      sym (additive A fee (leave (some c) v) (scan A enter leave stack xs)) ∙
+      omega (free (some c) v, metered stack xs)
+  metered stack (T.access _ _ ∷ xs) = metered stack xs
+
+  pub exact_cost : (p : Program) (v : Value) {a b : State} (run : Steps p a b) →
+      bill A fee (scan A enter leave [] (F.history p v run [])) ≡ M.charge price (F.events p v run [])
+  exact_cost p v run =
+      metered [] (F.history p v run []) ∙ ap (M.charge price) (F.projected p v run [])

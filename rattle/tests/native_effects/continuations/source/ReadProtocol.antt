@@ -15,6 +15,7 @@ use TreeBudget.Continuations as E
 use TreeBudget.Forced as F
 use TreeBudget.Parse as Q
 use TreeBudget.Protocol as P
+use TreeBudget.Meter as M
 use TreeBudget.SourceRun as X
 use TreeBudget.StackSource as S
 use TreeBudget.Steps as T
@@ -76,3 +77,67 @@ mod _ (select : Callee → Option ℕ) where
       F.full p v n xs (F.choices p v run) a → observe xs ≡ source →
       observe (F.history p v run []) ≡ source
   complete = P.complete Letter entering leaving
+
+-- Count at publication. The function can price scopes independently.
+mod _ (rate : ℕ → ℕ) where
+  abbrev pub fee : Letter → ℕ
+  fee (request depth) = rate depth
+  fee _ = 0
+
+  abbrev pub price : (Callee → Option ℕ) → Invocation → ℕ
+  price select (call k _ _) = elim (select k) [ none ↦ 0 | some depth ↦ rate depth ]
+
+  debit : (d : Option ℕ) →
+      P.bill Letter fee (elim d [ none ↦ [] | some depth ↦ [ request depth ] ]) ≡
+          elim d [ none ↦ 0 | some depth ↦ rate depth ]
+  debit none = refl
+  debit (some _) = omega
+
+  entered : (select : Callee → Option ℕ) (c : Invocation) →
+      P.bill Letter fee (entering select c) ≡ price select c
+  entered select (call k _ _) = debit (select k)
+
+  reply : (d : Option ℕ) (v : Value) →
+      P.bill Letter fee (elim d [ none ↦ [] | some depth ↦ [ answer depth v ] ]) ≡ 0
+  reply none _ = refl
+  reply (some _) _ = refl
+
+  free : (select : Callee → Option ℕ) (c : Option Invocation) (v : Value) →
+      P.bill Letter fee (leaving select c v) ≡ 0
+  free select none v = refl
+  free select (some (call k _ _)) v = reply (select k) v
+
+  pub receipt : (select : Callee → Option ℕ) (p : Program) (v : Value) {a b : State} (run : Steps p a b) →
+      P.bill Letter fee (observe select (F.history p v run [])) ≡
+      M.charge (price select) (F.events p v run [])
+  receipt select = P.exact_cost Letter (entering select) (leaving select) fee
+      (price select) (entered select) (free select)
+
+abbrev pub unit : ℕ → ℕ
+unit _ = 1
+
+quantity : (h : S.Scopes) (depth : ℕ) (rest : List Letter) →
+    P.bill Letter (fee unit) (scopes depth h rest) ≡ X.requests h + P.bill Letter (fee unit) rest
+quantity (S.one _) _ _ = omega
+quantity (S.around n child) depth rest =
+    omega (quantity child (suc depth) (pair depth n rest))
+
+pub counted : (h : S.Scopes) →
+    P.bill Letter (fee unit) (contract (E.charge X.Reply Unit Unit (X.run h).1.1) (X.run h).1.1) ≡
+    E.charge X.Reply Unit Unit (X.run h).1.1
+counted h = rw (lexical h, X.count h) (omega (quantity h 1 []))
+
+-- A publication consumes budget at entry, including when the reply is
+-- still pending. Quantification over rate permits one budget per scope.
+pub conserved : (select : Callee → Option ℕ) (p : Program) (v : Value)
+    {a b : State} (run : Steps p a b) (source : List Letter) →
+    ((rest : List Letter) × observe select (F.history p v run []) ++ rest ≡ source) →
+    (rest : List Letter) × observe select (F.history p v run []) ++ rest ≡ source ×
+      ((rate : ℕ → ℕ) →
+        M.charge (price rate select) (F.events p v run []) + P.bill Letter (fee rate) rest ≡
+        P.bill Letter (fee rate) source)
+conserved select p v run source h =
+    (h.0, h.1, λ rate.
+      let measured = receipt rate select p v run in
+      let total = P.remaining Letter (fee rate) (observe select (F.history p v run [])) h.0 source h.1 in
+      rw (← measured) total)

@@ -563,8 +563,15 @@ the byte access and dispatch timeline up to its stopping point.
 For the direct and charged clients, each prefix also matches the source
 request and reply sequence, even
 when execution stops inside the handler. Every prefix respects the request
-bound over all legal placements. The cancellation driver
-also has a complete linked execution and eight driver cases. These
+bound over all legal placements. The [read protocol](rattle/tests/native_effects/continuations/source/ReadProtocol.antt)
+proves that consumed and remaining request costs sum to the source
+cost for any prices by handler depth, given a matching prefix.
+Charging twice or ignoring the depth breaks the proof.
+
+The cancellation driver also has a complete linked execution and eight
+driver cases. `a3b52a378` checks the calls, awaits, drops and bindings of
+the eight driver bodies. `ae645a000` follows saved frame contents,
+receiver pointers and flag accesses on those paths at one placement. These
 examples leave general preservation open. Linked kernel replays are
 in progress.
 
