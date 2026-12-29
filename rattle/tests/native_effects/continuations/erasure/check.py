@@ -16,11 +16,13 @@ def project(out):
     src.mkdir()
     mounts = {k: str((ROOT/'logic/semantics'/v).resolve()) for k, v in
               [('RattleLanguage', 'language'), ('RattleDenotation', 'denotation')]}
+    mounts.update(RattleGuarantees=str(ROOT/'logic/guarantees'),
+                  RattleLemmas=str(ROOT/'compiler/lemmas'))
     mounts.update(std=str((ROOT/'antt/lib').resolve()), native=str((ROOT/'antt/lib/native').resolve()))
     (out/'antt-project.json').write_text(json.dumps({
         'name': 'Rattle', 'mounts': mounts, 'native-extensions': ['nat', 'char', 'string']
     }))
-    (src/'Lib.antt').write_text('pub mod base\npub mod body\npub mod FrameTypes\n')
+    (src/'Lib.antt').write_text('pub mod base\npub mod body\npub mod FrameTypes\npub mod FrameMethods\npub mod FrameIndex\npub mod Published\n')
     for crate, modules in [('base', ['Text', 'Item']),
                            ('body', ['Types', 'Syntax', 'Moves', 'Intrinsics', 'Erasure',
                                      'Lowering', 'Coroutines'])]:
@@ -41,6 +43,27 @@ def project(out):
                     text = text.replace(line, '')
             (folder/file).write_text(text)
     (src/'FrameTypes.antt').write_text((HERE/'FrameTypes.antt').read_text())
+    # Reuse the exact emitted method list and the existing index proofs.
+    # Only the latter's private insertion lemma needs wider visibility.
+    lowers = (ROOT/'compiler/lower/specs/Lowers.antt').read_text()
+    methods = lowers[lowers.index('abbrev pub method_id :'):lowers.index('pub record LowersCoroutine ')]
+    (src/'FrameMethods.antt').write_text("""from Prim.Native.Nat use ℕ
+from Rattle.base.specs.Item use child_id
+from Rattle.body.specs.Coroutines use StateMachine
+from RattleLemmas.Text use codes
+use RattleLanguage.Syntax as Mir
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use some, none
+""" + methods)
+    indexing = (ROOT/'logic/statements/src/Linking/Indexing.antt').read_text()
+    parts = (indexing[:indexing.index('mod Indexing ')] +
+             indexing[indexing.index('from Prim.Native.Nat'):indexing.index('  abbrev pub index_of')] +
+             indexing[indexing.index('  abbrev unless'):indexing.index('  pub find-index_of')])
+    parts = ''.join(line for line in parts.splitlines(True)
+                    if not line.startswith(('from RattleContracts.', 'from RattleSpecs.', 'from std.List')))
+    parts = parts.replace('entry, find, find_along, insert, insert_along', 'entry, find_along, insert_along')
+    (src/'FrameIndex.antt').write_text(parts.replace('  finds_it :', '  pub finds_it :'))
+    (src/'Published.antt').write_text((HERE/'Published.antt').read_text())
     return src
 
 
@@ -61,27 +84,31 @@ def main():
             output = subprocess.check_output([
                 checker, '--kernel', 'both', '--hashes', '--allow-native-ext', 'nat,char,string',
                 '--show', 'Rattle.FrameTypes.machine_local',
-                '--show', 'Rattle.FrameTypes.witness_targets', cache], text=True)
+                '--show', 'Rattle.FrameTypes.witness_targets',
+                '--show', 'Rattle.Published.verified_local', cache], text=True)
             lines = output.splitlines()
             if (not {'kernel: new', 'kernel: proved', 'passed'} <= set(lines)
-                    or sum(s.endswith('; axioms: none') for s in lines) != 2):
+                    or sum(s.endswith('; axioms: none') for s in lines) != 3):
                 raise ValueError('incomplete kernel evidence')
             for line in lines:
                 if line.startswith(('kernel:', 'checked:', '-- content hash of the statement of ',
                                     '-- it rests on ', 'passed')):
                     print(line)
 
-        path = src/'FrameTypes.antt'
-        source = path.read_text()
-        for before, after, theorem in [
-                ('in_local ↦ erase lang c.function.table d.ty', 'in_local ↦ M.non_null', 'local_type'),
-                ('targets linked ≡ some (method w 0, method w 1)\n  witness_targets',
-                 'targets linked ≡ some (method w 1, method w 0)\n  witness_targets', 'witness_targets')]:
+        for name, before, after, theorem in [
+                ('FrameTypes.antt', 'in_local ↦ erase lang c.function.table d.ty',
+                 'in_local ↦ M.non_null', 'local_type'),
+                ('FrameTypes.antt', 'targets linked ≡ some (method w 0, method w 1)\n  witness_targets',
+                 'targets linked ≡ some (method w 1, method w 0)\n  witness_targets', 'witness_targets'),
+                ('Published.antt', '(codes "poll")', '(codes "finish")', 'published')]:
+            path = src/name
+            source = path.read_text()
             if source.count(before) != 1:
                 raise ValueError('stale negative control')
             path.write_text(source.replace(before, after))
             result = subprocess.run(cmd, env=env, stdout=subprocess.PIPE,
                                     stderr=subprocess.STDOUT, text=True)
+            path.write_text(source)
             if result.returncode != 1 or f'TypeMismatch: in `{theorem}`' not in result.stdout:
                 raise ValueError(result.stdout)
             print(f'PASS rejected mutation in {theorem}')

@@ -1,0 +1,132 @@
+-- SPDX-License-Identifier: Apache-2.0
+from Prim.Native.Nat use ℕ
+from Prim.Native.String use String
+from Rattle.body.specs.Erasure use LangItems
+from Rattle.body.specs.Syntax use Coroutine, Declaration
+use Rattle.body.specs.Coroutines as C
+from Rattle.FrameIndex use finds_it, keeps_others
+from Rattle.FrameMethods use functions_of, method_id
+from Rattle.FrameTypes use read, effective, machine_local
+from RattleDenotation.Platform use SystemCall
+from RattleGuarantees.Crates use CrateCode, all_code, link, with_id
+from RattleGuarantees.Guarantee use Claim
+from RattleGuarantees.Verified use Loader, IsVerified
+from RattleGuarantees.Index use Index, find, insert, no_entries
+from RattleGuarantees.Typed use ProgramIsTyped, are_distinct, has_distinct_ids
+from RattleLanguage.Limits use CompilationConfig
+use RattleLanguage.Syntax as M
+from RattleLanguage.Target use Target
+from RattleLemmas.Text use codes
+from native.Bool use eqb
+from std.Bool use Bool, true, false, false≢true, ◌&&◌
+from std.List use List, [], ◌∷◌, ◌++◌, map, append_assoc
+from std.Option use Option, some, none, some-ne-none
+from std.Path use ap, sym, ◌∙◌, refl, ◌≡◌, subst
+
+abbrev Functions : Type 0
+Functions = List (ℕ × M.Function)
+
+abbrev ids : Functions → List ℕ
+ids = map λ (one : ℕ × M.Function). one.0
+
+abbrev Seen : Type 0
+Seen = Index (Unit {0})
+
+split : (found : Option (Unit {0})) (rest : Bool)
+    → elim found [ some _ ↦ false | none ↦ rest ] ≡ true
+    → found ≡ none × rest ≡ true
+split none rest h = (refl, h)
+split (some _) rest h = absurd (false≢true h)
+
+different : (index : Seen) (x id : ℕ)
+    → find (insert x tt index) id ≡ none → eqb x id ≡ false
+different index x id missing =
+    let unlike : x ≡ id → ⊥ = λ same. some-ne-none tt (
+        sym (finds_it x tt index x) ∙ ap (find (insert x tt index)) same ∙ missing) in
+    grind only unlike
+
+-- The link uses first-match lookup. A successful duplicate check on
+-- the whole list rules out every earlier match, including another crate.
+found : (prefix : Functions) (id : ℕ) (f : M.Function) (suffix : Functions) (seen : Seen)
+    → are_distinct (ids (prefix ++ ((id, f) ∷ suffix))) seen ≡ true
+    → find seen id ≡ none × with_id (prefix ++ ((id, f) ∷ suffix)) id ≡ some f
+found [] id f suffix seen h =
+    let same : eqb id id ≡ true = grind in
+    ((split (find seen id) (are_distinct (ids suffix) (insert id tt seen)) h).0, rw (same) refl)
+found (first ∷ prefix) id f suffix seen h =
+    let more = insert first.0 tt seen in
+    let tail = prefix ++ ((id, f) ∷ suffix) in
+    let ok = (split (find seen first.0) (are_distinct (ids tail) more) h).1 in
+    let rest = found prefix id f suffix more ok in
+    let neq = different seen first.0 id rest.0 in
+    (sym (keeps_others first.0 id neq tt seen first.0 id) ∙ rest.0, rw (neq) rest.1)
+
+left : (a b : Bool) → (a && b) ≡ true → a ≡ true
+left false _ h = absurd (false≢true h)
+left true _ h = refl
+
+pub distinct : (code : CrateCode) → has_distinct_ids code ≡ true
+    → are_distinct (ids code.functions) no_entries ≡ true
+distinct code h = left _ _ (left _ _ h)
+
+abbrev pub poll_id : ℕ → ℕ
+poll_id creator = method_id creator (codes "impl-Future") (codes "poll")
+
+abbrev pub local : Option M.Function → ℕ → Option M.Ty
+local none _ = none
+local (some f) x = read (M.local_types f) x
+
+-- The definitions and lowering premises are precisely the projections
+-- of LowersCoroutine after unfolding typed_coroutine_with. Placement is
+-- separate: it connects the compiler's output to the linked crate list.
+mod _ (target : Target) (limits : CompilationConfig)
+    (system : String → Option SystemCall) (crates : List CrateCode) where
+  pub published : (exports : List ℕ) → ProgramIsTyped target limits exports crates
+      → (creator : ℕ) (machine : C.StateMachine)
+        (before old new later : Functions)
+      → new ≡ old ++ functions_of creator machine
+      → (all_code crates).functions ≡ before ++ (new ++ later)
+      → (link target limits system crates).functions (poll_id creator) ≡ some machine.poll
+  published exports typed creator machine before old new later defines placement =
+      let prefix = before ++ old in
+      let methods = functions_of creator machine in
+      let all = (all_code crates).functions in
+      let eq : all ≡ prefix ++ (methods ++ later) =
+          placement ∙ ap (λ fs. before ++ (fs ++ later)) defines
+          ∙ ap (λ fs. before ++ fs) (append_assoc old methods later)
+          ∙ sym (append_assoc before old (methods ++ later)) in
+      let unique = distinct (all_code crates) (λ i. (typed.agree i).1) in
+      let ok = subst (λ fs. are_distinct (ids fs) no_entries ≡ true) eq unique in
+      ap (λ fs. with_id fs (poll_id creator)) eq
+        ∙ (found prefix (poll_id creator) machine.poll _ no_entries ok).1
+
+  pub linked_local : (exports : List ℕ) → ProgramIsTyped target limits exports crates
+      → (creator : ℕ) (lang : LangItems) (c : Coroutine) (machine : C.StateMachine)
+        (before old new later : Functions)
+      → C.lower_coroutine lang c ≡ some machine
+      → new ≡ old ++ functions_of creator machine
+      → (all_code crates).functions ≡ before ++ (new ++ later)
+      → (x : ℕ) (d : Declaration) → read c.function.variables x ≡ some d
+      → local ((link target limits system crates).functions (poll_id creator)) (C.local_of lang c x)
+          ≡ some (effective lang c d)
+  linked_local exports typed creator lang c machine before old new later lowers defines placement x d h =
+      rw (published exports typed creator machine before old new later defines placement)
+        (machine_local lang c machine lowers x d h)
+
+  -- Specialize at the same verdict whose .correct field supplies the
+  -- executable program. The .typed field rules out lookup collisions.
+  pub verified_local {κ μ} : {Input : Type 0} {loader : Loader Input}
+      {main : ℕ} {claim : Input → Claim {κ, μ}}
+      → IsVerified target limits system loader crates main claim
+      → (creator : ℕ) (lang : LangItems) (c : Coroutine) (machine : C.StateMachine)
+        (before old new later : Functions)
+      → C.lower_coroutine lang c ≡ some machine
+      → new ≡ old ++ functions_of creator machine
+      → (all_code crates).functions ≡ before ++ (new ++ later)
+      → (link target limits system crates).functions (poll_id creator) ≡ some machine.poll ×
+        ((x : ℕ) (d : Declaration) → read c.function.variables x ≡ some d
+          → local ((link target limits system crates).functions (poll_id creator)) (C.local_of lang c x)
+              ≡ some (effective lang c d))
+  verified_local {loader = loader} verdict creator lang c machine before old new later lowers defines placement =
+      (published loader.exports verdict.typed creator machine before old new later defines placement,
+       linked_local loader.exports verdict.typed creator lang c machine before old new later lowers defines placement)
