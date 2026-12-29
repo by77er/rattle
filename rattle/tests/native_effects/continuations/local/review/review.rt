@@ -1,0 +1,41 @@
+// SPDX-License-Identifier: Apache-2.0
+suspend effect Review {
+    fn quote(amount: u8) -> u8 charges calls;
+}
+
+fn quote(amount: u8, accepted: &mut u8) -> u8
+    requires { calls.old ≤ 254 }
+    ensures { accepted.new ≡ result × calls.new ≡ calls.old + 1 × specs.Accepted amount result calls.old calls.new }
+    canceled { accepted.new ≡ accepted.old × calls.new ≡ calls.old + 1 × specs.Refused amount calls.old calls.new }
+{
+    let payment = perform Review.quote(amount);
+    *accepted = payment;
+    payment
+}
+
+fn process(amount: u8, refuse: bool, accepted: &mut u8, calls: &mut u8) -> Option<u8>
+    requires { calls.old ≤ 254 }
+    ensures { calls.new ≡ calls.old + 1 }
+    ensures { elim result [ None ↦ accepted.new ≡ accepted.old | Some x ↦ accepted.new ≡ x ] }
+{
+    handle
+        requires { calls.old ≤ 254 }
+        ensures { accepted.new ≡ result × calls.new ≡ calls.old + 1 }
+        canceled { accepted.new ≡ accepted.old × calls.new ≡ calls.old + 1 }
+    { quote(amount, accepted) } with {
+        Review.quote(value) => if refuse { None } else { Some(value) },
+    }
+}
+
+fn main() -> u8 {
+    let mut calls = 253;
+    let mut accepted = 0;
+    match process(41, false, &mut accepted, &mut calls) {
+        Some(41) if accepted == 41 && calls == 254 => (),
+        _ => return 1,
+    }
+    match process(42, true, &mut accepted, &mut calls) {
+        None if accepted == 41 && calls == 255 => 0,
+        _ => 2,
+    }
+}

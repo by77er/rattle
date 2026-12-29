@@ -1,0 +1,34 @@
+-- SPDX-License-Identifier: Apache-2.0
+from Prim.Native.Nat use ℕ, suc, ◌+◌
+from std.List use List, [], ◌∷◌
+from std.Option use some
+from std.Path use ◌≡◌, refl
+from Rattle.review.specs.LocalTransfer use Frame, Root, issue, lookup, exact
+from Rattle.review.specs.Continuations use Choice, resume, refuse, charge, publish
+
+abbrev Byte : ℕ → Type 0
+Byte _ = ℕ
+
+-- The only operation in this helper is Review.quote. For every chain
+-- producing the observed exit, the dispatcher's returned counter must
+-- be the actual mutable parameter at this function exit.
+abbrev pub Agrees : ℕ → Choice Byte ℕ 0 → ℕ → ℕ → Type 0
+Agrees amount decision old new =
+    (base : Root Byte Byte ℕ 0) (fs : List (Frame Byte Byte ℕ 0)) (s : ℕ) →
+      let observed = lookup Byte Byte ℕ 0 base [] fs amount s in
+      observed.0.0 ≡ decision →
+      issue Byte Byte ℕ 0 base fs amount s old ≡ some ((decision, observed.0.1), new)
+        × charge Byte ℕ ℕ (publish 0 ∷ observed.1) ≡ 1
+
+abbrev pub Accepted : ℕ → ℕ → ℕ → ℕ → Type 0
+Accepted amount response = Agrees amount (resume response)
+
+abbrev pub Refused : ℕ → ℕ → ℕ → Type 0
+Refused amount old new = (depth : ℕ) → Agrees amount (refuse depth) old new
+
+pub measured : (amount : ℕ) (out : Choice Byte ℕ 0) (old new : ℕ) →
+    new ≡ old + 1 → Agrees amount out old new
+measured amount out old new count base fs s observed =
+    let billed = exact Byte Byte ℕ 0 base [] fs amount s old in
+    let changed : new ≡ suc old = omega only count in
+    rw (changed, ← observed) billed

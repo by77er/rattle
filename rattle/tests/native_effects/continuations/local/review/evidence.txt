@@ -1,0 +1,28 @@
+approved 41 at count 254, refused 42 at 255 without changing the accepted payment
+missing rejected by end-calls
+duplicate rejected by end-calls
+payload rejected by FnMut.post
+reply rejected by end-accepted
+kernel: new
+kernel: proved
+checked: 272643 items
+-- content hash of the statement of "Rattle-review-crate-theorems.quote": d3b1db0ea18145e8056351f66c50939135280d07802cb87f985b25ab6f4bad29; 1 level parameter
+-- it rests on 19157 other items; items that took an answer from native code: 9459; axioms: none
+-- content hash of the statement of "Rattle-review-crate-theorems.process": 4848f8d3eb738188a23b76fc31ceaffa3dbc331c582192589bd38d28925d1017; 1 level parameter
+-- it rests on 19317 other items; items that took an answer from native code: 9563; axioms: none
+-- content hash of the statement of "Rattle-review-crate-proofs.quote-returns": 174bb79dac112efc0d9802037b176c52a1aced1725032a385298a9ac3dbd1f28; 1 level parameter
+-- it rests on 577 other items; items that took an answer from native code: 201; axioms: none
+-- content hash of the statement of "Rattle-review-crate-proofs.quote-returns-in_err-payment-clause-unnamed-2": 283f8c202515f659d87528f0de7f3952525371cf2539035c37e89fd7db77b7e1; 1 level parameter
+-- it rests on 576 other items; items that took an answer from native code: 200; axioms: none
+-- content hash of the statement of "Rattle-review-specs.Bridge.measured": 3dfb9ac5d1e280e9201de0e11803bc65481a5702c1eb237c0d5cd42d5be72483; 0 level parameters
+-- it rests on 183 other items; items that took an answer from native code: 35; axioms: none
+-- content hash of the statement of "Rattle-review-specs.LocalTransfer.exact": 379da2d65dcc8a3046d6be7c0451ac8bf21b78e5c2ece178f54fbe2459161a21; 0 level parameters
+-- it rests on 49 other items; items that took an answer from native code: 31; axioms: none
+passed
+7dc6c5ac38c66ef2ab1375c87dc6c7b1833734944ae881728f1d9ea022078783  build/effects
+d0c5009a2caf3a12c0257a93821281ee17e197efe77560d6b2658cbfbcccb6fe  build/antt
+eeaae7dcb2a071323c1d20c9e89b950165b7c3408f8baf635ec1a1262f391253  antt-core
+5a9065cb4717c6b2daf3ab9b9ed6223ff781715a0dbcd95aae219e2571266a75  tests/native_effects/semantics/src/Continuations.antt
+f6c9c53c8e7ed275b5d4fd18931291a63f2618aeccdaa023331dbe406cefb2de  tests/native_effects/semantics/src/LocalTransfer.antt
+cca9dbcfd392057fd30db1c02a7a3f099c937386437024e2702df35acc491c37  review.rt
+bf24b28a23b85c64e1f97ea9841734f77664bbe541be985da5a1da6186d92ebc  checked
