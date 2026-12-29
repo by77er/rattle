@@ -19,7 +19,11 @@ and time support it against the ordinary implementation.
   The [fixed-input run](rattle/tests/native_effects/settlement/results/fixed-6482b5781.json)
   passed 30 builds. Both versions kept the same downstream contract. Cancellation
   added 34 more lines with effects than with a synchronous stop signal.
-- [ ] Repeat with opaque inputs and an ordinary future that can be dropped while pending.
+- [x] Repeat with opaque inputs and an ordinary future that can be dropped while pending.
+  [36 fresh builds](rattle/tests/native_effects/settlement/results/opaque-de0e0490d.json)
+  passed. Both implementations [reject the stronger caller](rattle/tests/native_effects/settlement/caller.py)
+  once retries are allowed. The effects build also verified its support crate each time.
+- [ ] Compare longer batches, individual generated proof changes and prebuilt support.
 - [ ] Publish the results and scope limits in the README-linked comparison.
 
 ## How to read progress
