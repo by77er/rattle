@@ -9,6 +9,7 @@ The typed quotation and its language-item map remain source-side inputs.
 """
 import argparse
 import os
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -19,6 +20,33 @@ from quote.render import extract
 
 sys.path.insert(0, str(ROOT/'compiler/cli/requests'))
 from enforce import linux_logic
+
+
+def identifiers(quote):
+    creators = re.findall(r'^abbrev pub typed_([0-9]+) :', quote, re.M)
+    if not creators or len(set(creators)) != len(creators):
+        raise ValueError('missing or duplicate typed coroutine')
+    return creators
+
+
+def coverage(quote):
+    source = """from RequestInput use crates
+from package.Program use theorem as compiled_program
+from TreeBudget.Locate use check, claim_for, sound
+use TreeBudget.Source as S
+from std.Path use refl
+"""
+    for creator in identifiers(quote):
+        args = f'crates {creator} S.lang_{creator} S.typed_{creator}'
+        source += f"""
+pub placed_{creator} : check {args}
+unfolding TreeBudget.base.specs.Item.child_id
+placed_{creator} = (refl, refl)
+
+pub bound_{creator} : claim_for {args} (compiled_program {{0}})
+bound_{creator} = sound {args} _ _ _ (compiled_program {{0}}) placed_{creator}
+"""
+    return source
 
 
 def modules(work, quote, *, proof='Placement.antt'):
@@ -35,9 +63,12 @@ from Prim.Native.String use String, [] as empty, ◌∷◌ as cons
 from std.List use List, [], ◌∷◌
 """ + text[text.index('abbrev pub codes :'):text.index('char_of :')])
     lib = src/'Lib.antt'
-    lib.write_text(lib.read_text() + "pub mod Codes\npub mod Source\npub mod Placement\n")
+    lib.write_text(lib.read_text() + "pub mod Codes\npub mod Source\n"
+                   + ("pub mod Placement\n" if proof else "") + "pub mod Coverage\n")
     (src/"Source.antt").write_text(quote.replace("Rattle.", "TreeBudget."))
-    (src/'Placement.antt').write_text((HERE/proof).read_text())
+    if proof:
+        (src/'Placement.antt').write_text((HERE/proof).read_text())
+    (src/'Coverage.antt').write_text(coverage(quote))
     return src
 
 
@@ -53,6 +84,8 @@ def verdict(work, src, name, theorems=None):
 def kernels(work, *, goals=('same_verdict', 'placement', 'lowered_tick', 'lowered_choose',
                           'linked_tick', 'linked_choose'), caches=None):
     statements = ['Program.theorem', *['TreeBudget.Placement.' + key for key in goals]]
+    statements.extend('TreeBudget.Coverage.bound_' + key
+                      for key in identifiers((work/'src/Source.antt').read_text()))
     cmd = [os.environ.get('ANTT_CORE', 'build/cargo/release/antt-core'),
            '--kernel', 'both', '--hashes', '-j', '1', '--process-memory', '6GiB',
            '--step-limit', '400000000000', '--memory-limit', '256GiB',
