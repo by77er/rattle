@@ -14,7 +14,8 @@ from RattleIntegers.Integer use pos
 from RattleLanguage.Value use int
 from RattleMachine.Statics use Placement, initial_memory
 from RattleMachine.History use empty_history
-from RattleMachine.Machine use MayEnd, Starts, running, returned
+from RattleMachine.Machine use MayEnd, Starts, running, returned, Steps, halted
+from RattleDenotation.Platform use Event as Platform
 from RattleMachine.Thread use new_thread
 from RattleMachine.World use World
 from RattleMemory.Result use done
@@ -52,7 +53,7 @@ use TreeBudget.Bindings as B
 from native.List use get_elem?
 from std.List use List, [], ◌∷◌
 from std.Option use Option, some, none
-from std.Path use refl, ◌≡◌
+from std.Path use refl, ◌≡◌, subst, sym, ap, ◌∙◌
 
 abbrev checked_program {κ μ} : {p : Program} {entry : ℕ} {claim : Inputs → Claim {κ, μ}}
     → IsCorrectForAllInputs linux_loader p entry claim → Program
@@ -255,5 +256,12 @@ clean (suc (suc zero)) = refl
 clean (suc (suc (suc zero))) = refl
 clean (suc (suc (suc (suc _)))) = refl
 
-pub all_paths : F.guarantee linked (byte 0) (running [ new_thread (T.main linked) ] begin)
+pub all_paths : F.guarantee linked (byte 0) (running [ new_thread (T.main linked) ] begin) (F.visible events)
 all_paths = F.all_paths linked (byte 0) thread begin final refl refl memory tt refl refl clean
+
+pub every_return : (u : Value) (tr : List Platform)
+    (run : Steps linked (running [ new_thread (T.main linked) ] begin) (halted (returned u) tr)) →
+    u ≡ byte 0 × tr ≡ [] × matches (completed [] (F.events linked (byte 0) run []))
+every_return u tr run =
+    let end = all_paths.2 (returned u) tr run in
+    (end.1, end.0, subst matches (sym (ap (completed []) (all_paths.3 u tr run) ∙ F.projection [] events)) accounting)

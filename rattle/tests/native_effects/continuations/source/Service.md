@@ -94,3 +94,9 @@ The checker also proves these operations have just one machine choice.
 It excludes arbitrary internal choices and proves no thread-local cleanup
 is available on return. Stack allocation has many possible addresses,
 so this argument does not yet apply to the allocating clients.
+
+The observation comes from the scheduled thread at each machine step.
+Every finite path records a prefix of the expected calls and replies.
+On normal return the prefix is complete. `every_return` pairs those
+calls with their replies and checks the eight service receipts and
+their charge against the source. An exhausted execution can stop early.

@@ -22,7 +22,7 @@ def prepare(root):
     }))
     modules = [HERE.parent / 'erasure/poll/Call.antt', HERE.parent / 'local/Steps.antt',
                HERE / 'Callback.antt', HERE / 'Install.antt', HERE / 'World.antt',
-               HERE.parent / 'local/Execution.antt']
+               HERE.parent / 'local/Execution.antt', HERE.parent / 'local/Forced.antt']
     for path in modules:
         (src / path.name).write_bytes(path.read_bytes())
     (src / 'Lib.antt').write_text(''.join(f'pub mod {p.stem}\n' for p in modules))
@@ -63,6 +63,21 @@ def mutations(root):
         print('rejected', label)
     source.write_text(original)
 
+    source = root / 'src/Forced.antt'
+    original = source.read_text()
+    for label, before, after, claim in [
+            ('missing invocation', '= T.invoke c ∷ xs', '= xs', 'recorded'),
+            ('missing reply', '= T.reply u ∷ xs', '= xs', 'recorded'),
+            ('charge scheduler pause', 'cost (pauses _) = 0', 'cost (pauses _) = 1', 'advance')]:
+        need(original.count(before) == 1, 'stale mutation ' + label)
+        source.write_text(original.replace(before, after))
+        result = elaborate(root, capture_output=True, text=True)
+        log = result.stdout + result.stderr
+        need(result.returncode and f'in `{claim}`' in log,
+             f'expected a path failure for {label}\n{log[-1200:]}')
+        print('rejected', label)
+    source.write_text(original)
+
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
@@ -76,6 +91,8 @@ if __name__ == '__main__':
         if args.kernels:
             kernels(root, ['Rattle.World.run', 'Rattle.World.retired', 'Rattle.World.addresses',
                            'Rattle.World.verified', 'Rattle.World.released',
-                           'Rattle.Execution.visible', 'Rattle.Execution.execution'])
+                           'Rattle.Execution.visible', 'Rattle.Execution.execution',
+                           'Rattle.Forced.advance', 'Rattle.Forced.bounded',
+                           'Rattle.Forced.all_paths', 'Rattle.Forced.projection'])
         if args.mutations:
             mutations(root)

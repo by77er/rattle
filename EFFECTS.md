@@ -537,7 +537,13 @@ connects inferred helper arguments to a parked caller in the C1 semantics.
 It preserves the result, state and charge for this direct grammar. A
 [linked execution](rattle/tests/native_effects/continuations/source/DirectThread.antt.in)
 checks all eight direct replies against the compiled sample's initialized
-memory. The nested compiled read client also reaches a machine return with nine stack
+memory. At that one static placement every normally returning schedule
+agrees on the result, ordered replies and charge. Stack or table exhaustion
+may stop execution early, and scheduler pauses are unbounded. Both kernels
+checked the [general path proof](rattle/tests/native_effects/continuations/source/world-evidence.txt).
+Independent replay of its linked instance is pending.
+
+The nested compiled read client also reaches a machine return with nine stack
 blocks released at one placement. Neither result covers arbitrary mixed MIR.
 
 Current evidence includes the [translation audit](rattle/compiler/cli/scoped/suspendcheck.py),

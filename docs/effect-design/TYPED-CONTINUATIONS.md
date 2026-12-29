@@ -604,6 +604,13 @@ changing a resume target without changing the final output.
   initialization. The compiler rejected five altered claims and produced
   the same executable. Independent kernel replay is running. The parked
   caller is still modeled separately.
+- [x] The [path proof](../../rattle/tests/native_effects/continuations/local/Forced.antt)
+  bounds non-pause steps and relates the scheduled calls and replies
+  on every finite prefix to the script. Both kernels passed 8,058 items
+  with 11 axiom-free statements and 11 rejected controls. The native
+  verdict checks every normal return of the direct example for one
+  static placement. Linked kernel replay is pending. Allocating clients
+  still require a proof covering the allocator's choices.
 - [x] `b5da1602e` covers flag clears, unit replies and at-most-once
   use of each flag on the two guarded drop paths. Both kernels passed
   12,751 items with 136 axiom-free statements and 54 mutations rejected.
