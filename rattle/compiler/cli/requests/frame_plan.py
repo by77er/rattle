@@ -86,6 +86,7 @@ class Suspension:
     label: int
     point: int
     span: tuple[int, int]
+    expansion: tuple[int, int] | None
     child: int
     polled: int
     destination: int
@@ -151,15 +152,25 @@ def reconstruct(rows):
         check(key not in waiting, 'duplicate lifetime join')
         check(len(set(live)) == len(live) and all(i < bound for i in live), 'invalid live lifetimes')
         waiting[key] = live
+    traces = {}
+    for trace in rows['origin']:
+        state, at, lo, hi = map(nat, trace)
+        check(origin == 'expansion' and (state, at) not in traces and lo < hi, 'bad macro origin')
+        traces[state, at] = lo, hi
     transfers = layout(rows)
     sites = []
     for row in rows['await']:
         label, point, lo, hi, dest, child, polled, witness, a, b, *_ = map(nat, row)
         check(point < nat(end) and witness < len(types), 'invalid point or method witness')
         check((point,label) in waiting, 'unmatched lifetime join')
-        sites.append(Suspension(label, point, (lo,hi), child, polled, dest, variables[dest].type_id,
+        span, expansion = (lo, hi), None
+        if origin == 'expansion':
+            check((label, point) in traces, 'missing macro origin')
+            span, expansion = traces.pop((label, point)), span
+        sites.append(Suspension(label, point, span, expansion, child, polled, dest, variables[dest].type_id,
                                 witness, (a,b), waiting.pop((point,label)), tuple(transfers[label][3])))
     check(not waiting, 'extra lifetime join')
+    check(not traces, 'extra macro origin')
     return Frame(nat(root), nat(poll), nat(finish), None if drop == '-' else nat(drop), nat(reserved),
                  nat(params), (nat(start), nat(end)), boolean(sensitive), variables, flags,
                  origins, tuple(sorted(sites, key=lambda s:s.label)))

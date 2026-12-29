@@ -82,3 +82,19 @@ class Binding(unittest.TestCase):
             bad = SAMPLE.replace('alive 10 12 1 0'.replace(' ', '\t'), replacement.replace(' ', '\t'))
             with self.assertRaisesRegex(ValueError, 'lifetime'):
                 checked_frames(frames(bad.replace('\n\n','\n')), NAMES)
+
+    def test_expansion_only_accepts_traced_coordinates(self):
+        from frame_binding import route_owners
+        records = frames(SAMPLE.replace('source', 'expansion'))
+        with self.assertRaisesRegex(ValueError, 'missing macro origin'):
+            checked_frames(records, NAMES)
+        records[10]['origin'].append(['1', '12', '91', '103'])
+        typed = checked_frames(records, NAMES)
+        site, = typed[20].sites
+        self.assertEqual(site.expansion, (42, 52))
+        self.assertEqual(site.span, (91, 103))
+        route = dict(suspension=True, elided=False, crate='app', function='run',
+                     target='Log.read', await_bytes=[91, 103])
+        self.assertEqual(route_owners(typed, [route], NAMES), {0:'20'})
+        with self.assertRaisesRegex(ValueError, 'no typed await'):
+            route_owners(typed, [dict(route, await_bytes=[42,52])], NAMES)

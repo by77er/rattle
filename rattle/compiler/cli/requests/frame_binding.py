@@ -85,8 +85,9 @@ def route_owners(typed, routes, names):
         root = names[frame.root]
         for site in frame.sites:
             key = root, *site.span
-            check(key not in sites, 'ambiguous await inside function')
-            sites[key] = str(poll)
+            # An ordinary macro can legitimately expand one token into
+            # several awaits. Only a scoped operand needs a unique owner.
+            sites[key] = str(poll) if key not in sites else None
     for index, route in enumerate(routes):
         if not route.get('suspension') or route['elided'] or route['target'] is None:
             continue
@@ -95,5 +96,6 @@ def route_owners(typed, routes, names):
         check(len(span) == 2 and all(type(n) is int for n in span), 'missing await location')
         key = root, *span
         check(key in sites, 'operand has no typed await')
+        check(sites[key] is not None, 'ambiguous await inside function')
         owners[index] = sites[key]
     return owners

@@ -95,18 +95,32 @@ def bind(program, records, names=None):
     for creator, rows in records.items():
         header, = rows['frame']
         root, poll, _, _, origin, *_ = header
+        # Expansion offsets are local to the expanded item. Only use
+        # compiler-traced parent locations, keyed by state and typed point.
+        traces = {}
+        for trace in rows.get('origin', []):
+            state, at, start, end = map(int, trace)
+            if origin != 'expansion' or (state, at) in traces or not 0 <= start < end:
+                raise Diagnostic(f'ambiguous expansion origin in frame {creator}')
+            traces[state, at] = (start, end)
         seen = set()
         for row in rows.get('await', []):
-            if origin != 'source':
-                raise Diagnostic(f'{program.direct.crate}: untraceable {origin} await in frame {creator}')
             label, point, lo, hi = map(int, row[:4])
+            expansion = {}
+            if origin != 'source':
+                if origin != 'expansion' or (label, point) not in traces or not 0 <= lo < hi:
+                    raise Diagnostic(f'{program.direct.crate}: untraceable {origin} await in frame {creator}')
+                expansion = dict(expansion_start=lo, expansion_end=hi)
+                lo, hi = traces.pop((label, point))
             if lo >= hi or (lo, hi) in typed:
                 raise Diagnostic(f'ambiguous typed await span {lo}..{hi}')
             if label <= 0 or label in seen:
                 raise Diagnostic(f'invalid typed await label {creator}:{label}')
             seen.add(label)
             typed[lo, hi] = dict(root=int(root), constructor=creator, poll=int(poll),
-                                 label=label, point=point)
+                                 label=label, point=point, **expansion)
+        if traces:
+            raise Diagnostic(f'unused expansion origin in frame {creator}')
     result = []
     for site in generated(program):
         span = site['emitted_start'], site['emitted_end']

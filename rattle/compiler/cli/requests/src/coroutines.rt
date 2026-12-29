@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Optional TSV inventory of ordinary coroutine lowering inputs. Numbers for
 //! types, variables, places and points are local to the creator. The ranges
-//! are half-open. Expansion spans refer to the expanded body only.
+//! are half-open. Await rows keep the native span. For an expanded body,
+//! a separate origin row traces the await back to the enclosing source item.
 
 use base::ItemId;
 use body::{Note, Place, Point, Ranged, RangedCoroutine, Rvalue, Statement, Variable};
@@ -18,7 +19,7 @@ pub fn inventory(session: &mut driver::Session, roots: &[ItemId]) -> Result<Stri
         if !typed.bodies().iter().any(|(_, b)| b.coroutine().is_some()) { continue; }
         let origin = if expansion.is_some() { "expansion" } else { "source" };
         typed.list_exported();
-        pending.push((root, origin, typed));
+        pending.push((root, origin, typed, expansion));
     }
     let mut out = String::from("coroutines\t1\n");
     if pending.is_empty() { return Ok(out); }
@@ -41,7 +42,7 @@ pub fn inventory(session: &mut driver::Session, roots: &[ItemId]) -> Result<Stri
         items.insert(revealed);
     }
     let mut tested = Tested::new(items);
-    for (root, origin, typed) in pending {
+    for (root, origin, typed, expansion) in pending {
         // Reuse the prover's solver on the entire item: closures pass bounds to
         // their makers, and the solutions are returned in dependency order.
         let mut functions = Vec::new();
@@ -59,6 +60,21 @@ pub fn inventory(session: &mut driver::Session, roots: &[ItemId]) -> Result<Stri
                 return Err(format!("missing lifetime solution for {}", creator.to_bits()));
             };
             describe(root, *creator, origin, frame, &mut out);
+            if let Some(expanded) = &expansion {
+                let f = frame.function();
+                for n in 0..f.on_cancel().end().index() {
+                    let point = Point::from_index(n);
+                    if let Statement::Await(site, _) = *f.statement(point) {
+                        let span = f.site(point).span();
+                        let trace = expanded.origins.trace(expanded.file.file().input(), span);
+                        let start = expanded.span.start() + trace.in_item.start();
+                        out.push_str(&format!(
+                            "origin\t{}\t{}\t{n}\t{start}\t{}\n",
+                            creator.to_bits(), site.state, start + trace.in_item.len(),
+                        ));
+                    }
+                }
+            }
             let source = Source::new(items, typed.items(), body.function());
             loans(creator.to_bits(), frame, source, solution, &mut out)?;
         }
