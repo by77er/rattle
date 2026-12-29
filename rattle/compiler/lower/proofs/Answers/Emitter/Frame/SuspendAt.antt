@@ -20,12 +20,12 @@ pub emitter-frame-suspend_at-returns-clause-gives :
 emitter-frame-suspend_at-returns-clause-gives known = λ declared.
     let opens = known.open-outer.ensures.keeps in
     let saves =
-      writes_plan opens (λ s it. save_all s it (numbers known.args.kept.now))
+      writes_plan opens (λ s it. save_all s it (numbers known.args.site.kept.now))
         (known.save.ensures.writes (still_has_frame opens known.requires.framed)
           (still_declared opens _ declared)) in
     let saved = keeps_then opens saves.0 in
     let marks =
-      writes_plan saved (λ s it. some (plan.set_state (lang s) it known.args.state))
+      writes_plan saved (λ s it. some (plan.set_state (lang s) it known.args.site.state))
         known.set_state.ensures.writes in
     let returns =
       writes_plan (keeps_then saved marks.0) (λ s it. some (plan.return_poll (lang s) it 0 []))

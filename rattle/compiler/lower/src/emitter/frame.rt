@@ -6,7 +6,8 @@
 ghost { use Rattle.body.specs.Coroutines as plan };
 ghost { from Rattle.body.specs.Lowering use ◌≔◌ };
 ghost { use Rattle.body.specs.Meaning as body };
-ghost { from Rattle.body.specs.Ranges use HasVariable, NoteIn };
+ghost { from Rattle.body.specs.Ranges use HasVariable, IsInside, NoteIn };
+ghost { from Rattle.body.specs.Storage use within };
 ghost { from Rattle.body.specs.Syntax use finds };
 ghost { from Rattle.lower.specs.Internal.Causes use LacksIn };
 ghost {
@@ -70,6 +71,28 @@ pub(super) struct Frame<'f> {
     /// What follows the state, flags included. The shared fields come after these.
     fields: Vec<Variable>,
     slots: Slots,
+}
+
+/// The restart label and the locals at that label travel together.
+/// The frame supplies their slots. Both save and restore add the same
+/// drop flags, without allocating a second copy of the live list here.
+#[derive(Clone, Copy)]
+struct FrameSite<'f> {
+    state: u32,
+    kept: &'f [Variable],
+}
+
+fn at_await<'f>(function: Ranged<'f>, it: Await) -> FrameSite<'f>
+    requires { IsInside function.function.now.tables.variables it.kept.field-0 }
+    ensures label { result.state ≡ it.state }
+    ensures value {
+        result.kept.now ≡ within function.function.now.tables.variables it.kept.field-0
+    }
+{
+    FrameSite {
+        state: it.state,
+        kept: function.variables(it.kept),
+    }
 }
 
 /// How `poll` starts. `state` is [`STATE`].
@@ -194,11 +217,16 @@ pub(crate) fn drop_body(emitter: &mut Emitter<'_, '_, '_>) -> Result<BodyBuf, Er
 {
     let (function, coroutine) = (emitter.function, frame(emitter).coroutine);
     let mut arms = ArmBuf::new();
-    let unstarted = cancel(emitter, parameters(emitter), function.on_cancel())?;
-    emitter.add_arm(&mut arms, &[0], unstarted);
+    let initial = FrameSite {
+        state: 0,
+        kept: parameters(emitter),
+    };
+    let unstarted = cancel(emitter, initial, function.on_cancel())?;
+    emitter.add_arm(&mut arms, &[initial.state as u64], unstarted);
     for &(it, on_cancel) in coroutine.awaits() {
-        let waiting = cancel(emitter, function.variables(it.kept), on_cancel)?;
-        emitter.add_arm(&mut arms, &[it.state as u64], waiting);
+        let site = at_await(function, it);
+        let waiting = cancel(emitter, site, on_cancel)?;
+        emitter.add_arm(&mut arms, &[site.state as u64], waiting);
     }
 
     let mut if_finished = BodyBuf::new();
@@ -227,9 +255,8 @@ pub(super) fn suspend(emitter: &mut Emitter<'_, '_, '_>, it: Await) -> Result<()
     }
     ensures cause { IfErr result (LacksIn emitter.old LangItem.Future) }
 {
-    let function = emitter.function;
-    let kept = function.variables(it.kept);
-    resume_at(emitter, it.state, kept);
+    let site = at_await(emitter.function, it);
+    resume_at(emitter, site);
 
     let (polled, future) = (emitter.local(it.polled), emitter.local(it.future));
     let future_trait = emitter.cx().lang(LangItem::Future)?;
@@ -245,7 +272,7 @@ pub(super) fn suspend(emitter: &mut Emitter<'_, '_, '_>, it: Await) -> Result<()
         Rvalue::VariantOf(Operand::Copy(polled)),
     );
 
-    let if_pending = suspend_at(emitter, it.state, kept);
+    let if_pending = suspend_at(emitter, site);
     let mut arms = ArmBuf::new();
     emitter.add_arm(&mut arms, &[PENDING as u64], if_pending);
     emitter.push_switch(emitter.temporaries.tag, &mut arms, BodyBuf::new());
@@ -265,20 +292,20 @@ pub(super) fn suspend(emitter: &mut Emitter<'_, '_, '_>, it: Await) -> Result<()
 }
 
 /// The branch that only a resume enters.
-fn resume_at(emitter: &mut Emitter<'_, '_, '_>, state: u32, kept: &[Variable])
+fn resume_at(emitter: &mut Emitter<'_, '_, '_>, site: FrameSite<'_>)
     requires ready { IsReady emitter.old }
     requires framed { IsSome emitter.old.frame }
-    requires kept { All (MayKeep emitter.old) kept.now }
+    requires kept { All (MayKeep emitter.old) site.kept.now }
     ensures keeps { Keeps emitter.old emitter.new }
     ensures writes {
-        AreDeclared emitter.old kept.now
+        AreDeclared emitter.old site.kept.now
         → Writes emitter.old emitter.new
-            (λ s. plan.if_resumed (lang_in s) (planned s emitter.old) state (body.numbers kept.now))
+            (λ s. plan.if_resumed (lang_in s) (planned s emitter.old) site.state (body.numbers site.kept.now))
     }
 {
     let outer = emitter.open();
-    emitter.work.out.push(&Statement::Label(state));
-    restore(emitter, kept);
+    emitter.work.out.push(&Statement::Label(site.state));
+    restore(emitter, site.kept);
     let mut inside = emitter.close(outer);
     emitter
         .work
@@ -287,22 +314,22 @@ fn resume_at(emitter: &mut Emitter<'_, '_, '_>, state: u32, kept: &[Variable])
     emitter.work.spare.push(inside);
 }
 
-fn suspend_at(emitter: &mut Emitter<'_, '_, '_>, state: u32, kept: &[Variable]) -> BodyBuf
+fn suspend_at(emitter: &mut Emitter<'_, '_, '_>, site: FrameSite<'_>) -> BodyBuf
     requires ready { IsReady emitter.old }
     requires framed { IsSome emitter.old.frame }
-    requires kept { All (MayKeep emitter.old) kept.now }
+    requires kept { All (MayKeep emitter.old) site.kept.now }
     ensures stays { Stays emitter.old emitter.new }
     ensures gives {
-        AreDeclared emitter.old kept.now
+        AreDeclared emitter.old site.kept.now
         → (s : Scene) → Fits s emitter.old
         → let c = planned s emitter.old in
-          plan.if_pending (lang_in s) c state (save_all s c (body.numbers kept.now))
+          plan.if_pending (lang_in s) c site.state (save_all s c (body.numbers site.kept.now))
           ≡ some (body_of result)
     }
 {
     let outer = emitter.open();
-    save(emitter, kept);
-    set_state(emitter, state);
+    save(emitter, site.kept);
+    set_state(emitter, site.state);
     return_poll(emitter, PENDING, &[]);
     emitter.close(outer)
 }
@@ -364,27 +391,27 @@ fn find(emitter: &mut Emitter<'_, '_, '_>, variable: Variable)
 
 fn cancel(
     emitter: &mut Emitter<'_, '_, '_>,
-    kept: &[Variable],
+    site: FrameSite<'_>,
     on_cancel: Body,
 ) -> Result<BodyBuf, Error>
     requires ready { IsReady emitter.old }
     requires framed { IsSome emitter.old.frame }
-    requires kept { All (MayKeep emitter.old) kept.now }
+    requires kept { All (MayKeep emitter.old) site.kept.now }
     requires inside { EndsInside emitter.old on_cancel }
     ensures keeps { OnOk result (Stays emitter.old emitter.new) }
     ensures gives {
         IsSome emitter.old.frame
-        → AreDeclared emitter.old kept.now
+        → AreDeclared emitter.old site.kept.now
         → ((s : Scene) → Fits s emitter.old → IsNested emitter.old on_cancel)
         → Gives emitter.old emitter.new result (λ s.
           cancel_body s
             (planned s emitter.old)
-            (body.numbers kept.now)
+            (body.numbers site.kept.now)
             (body.body_at (number s) (tables s) on_cancel.field-0))
     }
 {
     let outer = emitter.open();
-    restore(emitter, kept);
+    restore(emitter, site.kept);
     emitter.body(on_cancel)?;
     emitter.work.out.push(&Statement::Return(NOTHING));
     Ok(emitter.close(outer))

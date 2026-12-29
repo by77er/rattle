@@ -112,10 +112,10 @@ pub emitter-frame-suspend-returns-clause-emits :
 emitter-frame-suspend-returns-clause-emits known = λ awaited.
     let old = known.args.emitter.old in
     let has = known.requires.awaits.framed in
-    let declared : AreDeclared old known.variables-kept.result.now =
-      rw known.variables-kept.ensures.value (kept_are_declared old _ has awaited) in
-    let kept = numbers known.variables-kept.result.now in
-    let restores = known.resume_at.ensures.writes declared in
+    let declared : AreDeclared old known.at_await-site.result.kept.now =
+      rw known.at_await-site.ensures.value (kept_are_declared old _ has awaited) in
+    let kept = numbers known.at_await-site.result.kept.now in
+    let restores = rw known.at_await-site.ensures.label at (known.resume_at.ensures.writes declared) in
     let restored = restores.0 in
     let polls =
       writes_later (names_stay known.method-poll.ensures.keeps) known.call_with.ensures.writes in
@@ -190,13 +190,13 @@ emitter-frame-suspend-returns-clause-emits known = λ awaited.
         can_restore known.args.it.state (plan.restore_all (lang s) plan_now kept) branch
           is_branch in
       let suspends =
-        known.suspend_at-if_pending.ensures.gives (still_declared tagged _ declared) s
-          (kept_fits tagged s fits) in
+        rw known.at_await-site.ensures.label at (known.suspend_at-if_pending.ensures.gives (still_declared tagged _ declared) s
+          (kept_fits tagged s fits)) in
       let pending = λ (it : Syntax.Coroutine).
         plan.if_pending (lang s) it known.args.it.state (save_all s it kept) in
       let it = known.args.it in
       let same : variables_of (number s) (tables s) it.kept ≡ kept =
-        rw (known.variables-kept.ensures.value, fits.erasure.0) in
+        rw (known.at_await-site.ensures.value, fits.erasure.0) in
       ap
         (λ (its : Convention).
           its.on_await it.destination.field-0 it.future.field-0 it.polled.field-0

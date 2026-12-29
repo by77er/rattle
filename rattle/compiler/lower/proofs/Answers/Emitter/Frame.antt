@@ -73,7 +73,7 @@ emitter-frame-cancel-returns-in_err-body-clause-gives known = λ has _ nested.
     let inner = λ (s : Scene). body_at (number s) (tables s) known.args.on_cancel.field-0 in
     let keeps = keeps_then known.open-outer.ensures.keeps known.restore.ensures.keeps in
     refuses_more old (λ s. lowered_in s (planned s old) (inner s))
-      (λ s. cancel_body s (planned s old) (numbers known.args.kept.now) (inner s)) error
+      (λ s. cancel_body s (planned s old) (numbers known.args.site.kept.now) (inner s)) error
       (λ s _ fails. fails_first _ (fails_later _ (fails_first _ fails)))
       (refuses_body keeps has known.args.on_cancel nested error
         (rw known.in_err-body.is at known.body.ensures.emits))
@@ -81,7 +81,7 @@ emitter-frame-cancel-returns-in_err-body-clause-gives known = λ has _ nested.
 pub emitter-frame-cancel-returns-clause-gives : goal.emitter-frame-cancel-returns-clause-gives-goal
 emitter-frame-cancel-returns-clause-gives known = λ has declared nested.
     let opens = known.open-outer.ensures.keeps in
-    let kept = numbers known.args.kept.now in
+    let kept = numbers known.args.site.kept.now in
     let restores =
       writes_plan opens (λ s it. plan.restore_all (lang s) it kept)
         (known.restore.ensures.writes (still_has_frame opens has)
@@ -257,9 +257,9 @@ emitter-frame-drop_body-loop-it-init known =
                     (first_arm s it known.in_ok-unstarted.field-0 (same s fits ∙ gives s fits)));
     }
 
-pub emitter-frame-drop_body-variables-requires :
-    goal.emitter-frame-drop_body-variables-requires-goal
-emitter-frame-drop_body-variables-requires known =
+pub emitter-frame-drop_body-at_await-site-requires :
+    goal.emitter-frame-drop_body-at_await-site-requires-goal
+emitter-frame-drop_body-at_await-site-requires known =
     let it-same : known.into_iter.result ≡ known.awaits.result.now = grind_qf in
     let it-loop = known.loop-it.invariant in
     let it-steps : known.loop-it.it-iterator ≡ known.in-Some.field-0.now ∷ known.borrow-next.new =
@@ -287,7 +287,7 @@ emitter-frame-drop_body-cancel-waiting-requires-clause-kept known =
       item_can_await known.args.emitter.old known.frame.result.now known.awaits.result.now
         it-loop.index known.in-Some.field-0.now known.requires.ready known.frame.ensures.value
         known.awaits.ensures.value it-test it-item in
-    rw (known.variables.ensures.value, keeps.function, keeps.frame, keeps.flags) can.kept
+    rw (known.at_await-site.ensures.value, keeps.function, keeps.frame, keeps.flags) can.kept
 
 pub emitter-frame-drop_body-cancel-waiting-requires-clause-inside :
     goal.emitter-frame-drop_body-cancel-waiting-requires-clause-inside-goal
@@ -317,13 +317,13 @@ emitter-frame-drop_body-returns-in_err-waiting-clause-gives known =
     let it-item = loops.counted_item it-loop it-same it-steps known.in-Some.field-0.now in
     let old = known.args.emitter.old in
     let now = known.loop-it.emitter in
-    let kept = known.variables.result.now in
+    let kept = known.at_await-site.result.kept.now in
     let error = known.in_err-waiting.field-0 in
     let all = old.function.function.now.tables.variables in
     arm_is_refused {old = old} {now = now} known.frame.ensures.value known.awaits.result.now
       known.awaits.ensures.value known.loop-it.arms it-loop.index known.in-Some.field-0.now it-test
       it-holds kept
-      (known.variables.ensures.value
+      (known.at_await-site.ensures.value
         ∙ ap (λ (its : Await × Inner). within all its.0.kept.field-0) it-item)
       error
       (subst
@@ -345,14 +345,14 @@ emitter-frame-drop_body-loop-it-preserved known =
         let old = known.args.emitter.old in
           let now = known.loop-it.emitter in
           let canceled = known.borrow-cancel-2.new in
-          let kept = known.variables.result.now in
+          let kept = known.at_await-site.result.kept.now in
           let inner = known.in_ok-waiting.field-0 in
           let arms = known.loop-it.arms in
           let all = old.function.function.now.tables.variables in
           arm_is_added {old = old} {now = now} known.frame.ensures.value known.awaits.result.now
             known.awaits.ensures.value arms it-loop.index known.in-Some.field-0.now it-test it-holds
             kept
-            (known.variables.ensures.value
+            (known.at_await-site.ensures.value
               ∙ ap (λ (its : Await × Inner). within all its.0.kept.field-0) it-item)
             inner known.borrow-add_arm-3.new
             (rw known.in_ok-waiting.is at known.cancel-waiting.ensures.keeps)
@@ -362,7 +362,7 @@ emitter-frame-drop_body-loop-it-preserved known =
                   (Gives now canceled (Ok inner) (canceling now kept its.1)))
               it-item (rw known.in_ok-waiting.is at known.cancel-waiting.ensures.gives))
             known.add_arm-2.ensures.stays
-            (known.add_arm-2.ensures.arms
+            ((rw known.at_await-site.ensures.label at known.add_arm-2.ensures.arms)
               ∙ ap
                   (λ (its : Await × Inner).
                     arms ++ [ record { keys = [ its.0.state ]; body = inner } ])
@@ -734,13 +734,13 @@ emitter-frame-resume_at-returns-clause-writes known = bridge.but known.args.emit
           let opens =
             (simp known.end-emitter at
               (bridge.beside known.args.emitter.new known.open-outer.ensures.keeps)).0 in
-          let label = single (Mir.label known.args.state) in
+          let label = single (Mir.label known.args.site.state) in
           let labels =
             pushes {spec = λ _. some label} label (keeps_work _ _ refl) known.push.ensures.value
               λ _ _. refl in
           let begins = keeps_then opens labels.0 in
           let restores =
-            writes_plan begins (λ s it. plan.restore_all (lang s) it (numbers known.args.kept.now))
+            writes_plan begins (λ s it. plan.restore_all (lang s) it (numbers known.args.site.kept.now))
               (known.restore.ensures.writes (still_has_frame begins known.requires.framed)
                 (still_declared begins _ declared)) in
           let branch = λ (otherwise inside : Mir.Body).
