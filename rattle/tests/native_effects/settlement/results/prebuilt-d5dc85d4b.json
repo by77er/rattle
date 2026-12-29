@@ -1,0 +1,66 @@
+{
+  "revision": "d5dc85d4bd5e8783ca5f383ce6d6cf8b2021c00f",
+  "tools": {
+    "build/effects": "7dc6c5ac38c66ef2ab1375c87dc6c7b1833734944ae881728f1d9ea022078783",
+    "build/antt": "d0c5009a2caf3a12c0257a93821281ee17e197efe77560d6b2658cbfbcccb6fe",
+    "bazel-bin/compiler/cli/requests/requests": "0ae92391deefc6d2c1a9ef719a825d0b54dfcbcf16ba4d785839886ffd4ad2ca"
+  },
+  "stages": [
+    {
+      "stage": 4,
+      "ordinary": {
+        "binary_sha256": "6035b466114d82a19870a25befac8d773326c7fde450a559e03da2c3c4ddb85a",
+        "seconds": [
+          18.8711,
+          17.5091,
+          18.6381
+        ]
+      },
+      "async_control": {
+        "binary_sha256": "6a38bd3928d318d4a460f0fe49f31658f8d66a72016ec0221036c486363d127c",
+        "seconds": [
+          17.979,
+          16.8972,
+          18.8575
+        ]
+      },
+      "effects": {
+        "binary_sha256": "5755dd6d488f8c137e2c489f00535b7823c00c4b2b5ef9a1737439952323c7ec",
+        "seconds": [
+          19.9448,
+          23.0913,
+          20.0327
+        ]
+      }
+    },
+    {
+      "stage": 5,
+      "ordinary": {
+        "binary_sha256": "3b488336d562ae7d3a5bf103a339ac774f62a82a0c5b0deb368eb1a6a95e2ec3",
+        "seconds": [
+          19.1714,
+          16.7895,
+          24.321
+        ]
+      },
+      "async_control": {
+        "binary_sha256": "d2e771d21baf293316245f12f006ba863ca8e82c5247964bf4c04ad1683e6a9c",
+        "seconds": [
+          19.3416,
+          18.6703,
+          20.0186
+        ]
+      },
+      "effects": {
+        "binary_sha256": "b645414ced98dbc776b0c2361f3e27c6470c59f8005a79f15e53a76efa9bdcef",
+        "seconds": [
+          20.5143,
+          19.7375,
+          19.2936
+        ]
+      }
+    }
+  ],
+  "warmup_seconds": 37.4679,
+  "complete": true
+}

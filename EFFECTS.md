@@ -27,7 +27,11 @@ and time support it against the ordinary implementation.
   with 9,437,184 cases per process. Both provider-selection builds took 12.50 ns
   per case at the median. At cancellation, effects took 47.76 ns and the future
   took 20.57 ns. They suspend at different frequencies.
-- [ ] Compare individual generated proof changes and prebuilt support.
+- [x] [Prebuild checked support](rattle/tests/native_effects/settlement/results/prebuilt-d5dc85d4b.json).
+  All 18 timed client verdicts matched the original binary hashes. Median
+  verification at cancellation took 20.03 s with effects and 17.98 s with
+  a future. With refunds those times were 19.74 s and 19.34 s.
+- [ ] Compare individual generated proof changes.
 - [ ] Publish the results and scope limits in the README-linked comparison.
 
 ## How to read progress
