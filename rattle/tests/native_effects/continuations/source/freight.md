@@ -34,7 +34,7 @@ python3 -Bu tests/native_effects/continuations/source/freight_prefix.py
 python3 -Bu tests/native_effects/continuations/source/freight.py \
     --mutations --kernels --native "$work/freight"
 python3 -Bu tests/native_effects/continuations/source/freight_history.py \
-    "$work/freight" "$work/history" --mutations
+    "$work/freight" "$work/history" --mutations --kernels
 ```
 
 Set `ANTT_CORE` if the checker lives outside `build/cargo/release`.
@@ -42,9 +42,10 @@ The standalone prefix check replays both kernels on the observer and
 accounting proofs. For the emission, route and C1 checks alone, run
 `freight.py` without `--native`. The native command keeps the MIR, frame
 inventories, generated companion, audit logs and both executables.
-The history command checks the machine path. Adding `--kernels` to
-that command requests a separate, much larger replay of the linked
-proof and its dependencies.
+The history command checks the machine path. Its `--kernels` option
+replays the linked proof and its dependencies. Both kernels checked
+802,340 items. All 24 selected statements reported no axioms, including
+the executable verdict, machine correspondence and every-step accounting.
 
 The [focused results](freight-evidence.txt) include the tool hashes,
 statement hashes and executable digest. The recorded native check reused
@@ -111,8 +112,9 @@ writes released, available and held. The unavailable reservation leaves
 the bin unchanged and produces no store.
 
 This is a closed client. Reconstructing its syntax does not prove a general
-interpretation of Rattle source. The abstract invariant covers all input
-quantities. The [linked replay](freight-history-evidence.txt) establishes
+interpretation of Rattle source. The [mixed path proof](mixed/README.md)
+relates the abstract invariant to direct stock updates around a carrier
+request for all byte quantities and any finite number of parked polls. The [linked replay](freight-history-evidence.txt) establishes
 one execution of the three cases in `main`. Its counts describe that
 execution. They do not enforce a request budget on other callers.
 

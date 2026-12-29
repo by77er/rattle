@@ -1,7 +1,8 @@
 Linked freight history and prefix metering
 freight_history.py <native-bundle> <work> --mutations
-Application verdict and executable. Full linked kernel replay pending.
+Application verdict and executable, then --kernels over the same checked caches.
 SHA-256
+eeaae7dcb2a071323c1d20c9e89b950165b7c3408f8baf635ec1a1262f391253  antt-core
 7dc6c5ac38c66ef2ab1375c87dc6c7b1833734944ae881728f1d9ea022078783  build/effects
 1495fd9b9542c12078b7c893336b8c0df7769e1c2c0981fdff834bc92aebd52c  freight_history.py
 2cae7969a5e51b0aea1295661805d7bcf4b8ba673890dafc3d9a763a51791d05  freight_prefix.py
@@ -35,3 +36,71 @@ note: request proof checked without additional axioms
 e142a9d077df008bbd1d0c1b030068fb3463d49ef3a001abf38809f4882ec7ab checked
 PASS freight history and identical native executable
 PASS rejected three false order histories and six false counts
+
+Linked machine replay. Bundle and work paths normalized.
+kernel: new
+"bazel-bin/bazel/checked_linux_logic": 1564 modules checked; not checked: 0 files with statements alone, 0 second files with the same items; not read: 4 other files, the folder "bazel-bin/bazel/checked_linux_logic/carried", the folder "bazel-bin/bazel/checked_linux_logic/records"
+"bazel-bin/library/core/core.contracts.cache": 599 modules checked; not checked: 0 files with statements alone, 0 second files with the same items; not read: 0 other files
+"bazel-bin/library/core/core.theorem.cache": 1260 modules checked; not checked: 0 files with statements alone, 0 second files with the same items; not read: 0 other files
+"<native-bundle>/resumable/resumable.contracts.cache": 12 modules checked; not checked: 0 files with statements alone, 0 second files with the same items; not read: 0 other files
+"<native-bundle>/resumable/resumable.theorem.cache": 55 modules checked; not checked: 0 files with statements alone, 2 second files with the same items; not read: 0 other files
+"<native-bundle>/app/app.theorem.cache": 43 modules checked; not checked: 0 files with statements alone, 3 second files with the same items; not read: 0 other files
+"<work>/checked.cache": 47 modules checked; not checked: 0 files with statements alone, 0 second files with the same items; not read: 1 other file, the folder "<work>/checked.cache/records"
+kernel: proved
+"bazel-bin/bazel/checked_linux_logic": 1564 modules checked; not checked: 0 files with statements alone, 0 second files with the same items; not read: 4 other files, the folder "bazel-bin/bazel/checked_linux_logic/carried", the folder "bazel-bin/bazel/checked_linux_logic/records"
+"bazel-bin/library/core/core.contracts.cache": 599 modules checked; not checked: 0 files with statements alone, 0 second files with the same items; not read: 0 other files
+"bazel-bin/library/core/core.theorem.cache": 1260 modules checked; not checked: 0 files with statements alone, 0 second files with the same items; not read: 0 other files
+"<native-bundle>/resumable/resumable.contracts.cache": 12 modules checked; not checked: 0 files with statements alone, 0 second files with the same items; not read: 0 other files
+"<native-bundle>/resumable/resumable.theorem.cache": 55 modules checked; not checked: 0 files with statements alone, 2 second files with the same items; not read: 0 other files
+"<native-bundle>/app/app.theorem.cache": 43 modules checked; not checked: 0 files with statements alone, 3 second files with the same items; not read: 0 other files
+"<work>/checked.cache": 47 modules checked; not checked: 0 files with statements alone, 0 second files with the same items; not read: 1 other file, the folder "<work>/checked.cache/records"
+checked: 802340 items
+-- content hash of the statement of "Program.theorem": f86afa57d41f02900d07f44e256881fa66eb61221b0d08f91a9a92805df8e54f; 1 level parameter
+-- it rests on 32857 other items; items that took an answer from native code: 16797; axioms: none
+-- content hash of the statement of "TreeBudget.Coverage.start": 663863d9fd5d29d524dfbe4ecdf7c0e60de2687c9a2049d82671420e02bb0a7a; 0 level parameters
+-- it rests on 32868 other items; items that took an answer from native code: 16806; axioms: none
+-- content hash of the statement of "TreeBudget.Coverage.found": 5fedafbfdd9f82f5e9bc693348f990d78aedd5e0831dc7288c62e242b94847f2; 0 level parameters
+-- it rests on 32978 other items; items that took an answer from native code: 16830; axioms: none
+-- content hash of the statement of "TreeBudget.Coverage.calls": 8bcd95fe6e6d4ca1d346e00b45067b2c1fd73fd5f02bec3a5027ae5bfe45c7be; 0 level parameters
+-- it rests on 33010 other items; items that took an answer from native code: 16837; axioms: none
+-- content hash of the statement of "TreeBudget.Coverage.thread": 05d225053b2a73c2efcc274cf28bc00c57371a10c2ad27a5499ed41be429f459; 0 level parameters
+-- it rests on 33073 other items; items that took an answer from native code: 16857; axioms: none
+-- content hash of the statement of "TreeBudget.Coverage.memory": da8c8ba81cb466969e44f5818e9b6eb2297c88beee6e53d0ee5cb593bac59632; 0 level parameters
+-- it rests on 32994 other items; items that took an answer from native code: 16836; axioms: none
+-- content hash of the statement of "TreeBudget.Coverage.machine": d8231448b6a5dc0c8c9041837bbffe4eff5e3956cab756bd950466ebef37aa1f; 0 level parameters
+-- it rests on 33115 other items; items that took an answer from native code: 16879; axioms: none
+-- content hash of the statement of "TreeBudget.Coverage.correspondence": b172a91b9bc89c30101d4a23f7eb8b14ffeebf0e2d8c333f4ce5ccd5f1b2efe8; 0 level parameters
+-- it rests on 33070 other items; items that took an answer from native code: 16884; axioms: none
+-- content hash of the statement of "TreeBudget.Coverage.accounting": 2bf61528b9f39981dd478e4ca1bc87924dbac1751f1b4807a6ea8d6e1bf32acb; 0 level parameters
+-- it rests on 33080 other items; items that took an answer from native code: 16893; axioms: none
+-- content hash of the statement of "TreeBudget.Coverage.observed": 2cbf61dd16e7f5b767027467546376faa4a6b1bdb2a92df5959ac0dba0326018; 0 level parameters
+-- it rests on 33201 other items; items that took an answer from native code: 16932; axioms: none
+-- content hash of the statement of "TreeBudget.Coverage.inventory_layout": 648dd15848c9d6d5981f2e9e674e6b91737e44bf3975ab41d53c6ed18b9adbee; 0 level parameters
+-- it rests on 32870 other items; items that took an answer from native code: 16809; axioms: none
+-- content hash of the statement of "TreeBudget.Coverage.inventory": dbd042ecafa37ee3cd4cc0b748a42986fc0e3104af7de6fde89346a6c26b51f6; 0 level parameters
+-- it rests on 33078 other items; items that took an answer from native code: 16890; axioms: none
+-- content hash of the statement of "TreeBudget.Coverage.every_step": 1c0b768b7a75a430e3539a51eebc401e0fd729da9653756fe5d6a6ae1a1d2ea1; 0 level parameters
+-- it rests on 33276 other items; items that took an answer from native code: 16971; axioms: none
+-- content hash of the statement of "TreeBudget.Coverage.snapshots": 7b210a6ff24ebd2c1f064ee751d7eea80a55dabc32c557dcdeed282434968b49; 0 level parameters
+-- it rests on 33080 other items; items that took an answer from native code: 16893; axioms: none
+-- content hash of the statement of "TreeBudget.Cut.every": 12745a6d1c2e4e517d1a4aaeba081c4bf693b503eed63643889ab6ba148633ea; 0 level parameters
+-- it rests on 1020 other items; items that took an answer from native code: 470; axioms: none
+-- content hash of the statement of "TreeBudget.FreightPrefix.every": e347e9826a955b8eab7a5e0146161350a999d4de6a09143235d681b63652429e; 0 level parameters
+-- it rests on 1144 other items; items that took an answer from native code: 545; axioms: none
+-- content hash of the statement of "TreeBudget.FreightPrefix.balance": ec238cc8f76122a83e30cec863b2e917a0790225280216ed3f491be1298ef715; 0 level parameters
+-- it rests on 190 other items; items that took an answer from native code: 18; axioms: none
+-- content hash of the statement of "TreeBudget.FreightPrefix.checked": b252fef5cef46c4c37e6c2c95a05a38c91d58bf1ec7b30d0480ff6d699486dde; 0 level parameters
+-- it rests on 91 other items; items that took an answer from native code: 35; axioms: none
+-- content hash of the statement of "TreeBudget.Recorded.run": dce5246d6b5f209a6da0d4bf72dac685ff5a1ee2a150f0d45f64d748c67ec6d7; 0 level parameters
+-- it rests on 1004 other items; items that took an answer from native code: 466; axioms: none
+-- content hash of the statement of "TreeBudget.TurnsLinked.expand": 74d6e7b983cae72f0360594214a637d7b9a9611c0a11bcc4455f065b46e5d790; 0 level parameters
+-- it rests on 1215 other items; items that took an answer from native code: 457; axioms: none
+-- content hash of the statement of "TreeBudget.FreightTrace.totals": ccc4e0333a9632dd0f664f0579f375690036f04dc773fbe449753f3135291bf2; 0 level parameters
+-- it rests on 87 other items; items that took an answer from native code: 35; axioms: none
+-- content hash of the statement of "TreeBudget.FreightTrace.address_and_block": 0038fdd9e4631d2ac1c18451d35b257a60a47122963a15c9ad03a307bfe51fb5; 0 level parameters
+-- it rests on 176 other items; items that took an answer from native code: 14; axioms: none
+-- content hash of the statement of "TreeBudget.FreightTrace.wrong_loan": fc05222392484797cc70b9b275e58a0f8239ce7a4a36264a140febbbefba0530; 0 level parameters
+-- it rests on 41 other items; items that took an answer from native code: 20; axioms: none
+-- content hash of the statement of "TreeBudget.FreightTrace.inventory": c4e458dc761fe935cf1314b671e0a1431e80ca95954ae7cab72333980d7d6642; 0 level parameters
+-- it rests on 84 other items; items that took an answer from native code: 32; axioms: none
+passed
