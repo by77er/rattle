@@ -1,0 +1,356 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- At the actual entry to parent Drop, relate physical bytes, typed
+-- ownership history and live loans. Methods and DriverMachine supply
+-- the callee and execution proofs for the same linked trace.
+use TreeBudget.CallTree as CT
+use TreeBudget.Install as I
+use TreeBudget.World as W
+use TreeBudget.AutoWorld as AW
+use TreeBudget.FrameWorld as F
+from TreeBudget.FrameMethods use method_id
+from TreeBudget.Codes use codes
+from TreeBudget.Eligible use both
+from TreeBudget.Steps use Event, invoke, access
+from RattleMachine.World use World
+from RattleMachine.History use Access, View, sees_conflicts, conflict
+from RattleMemory.Memory use Block, load_bytes
+from RattleMemory.Result use done
+from RattleDenotation.Context use concrete
+from RattleDenotation.Expressions use offset_by
+from RattleLanguage.Bytes use is_inside, Bytes, from_offset
+from RattleLanguage.Proofs.Bytes use Agree
+from TreeBudget.Restore use Snapshot
+from std.Option use some-injective, none-ne-some
+from std.Bool use ◌&&◌, not
+from std.Path use subst
+use TreeBudget.Cases as K
+use TreeBudget.Auto as A
+use TreeBudget.Coverage as B
+from TreeBudget.Published use poll_id
+from TreeBudget.Methods use linked
+from TreeBudget.Source use typed_778220812208187969, lang_778220812208187969
+use TreeBudget.body.specs.Coroutines as C
+use TreeBudget.body.specs.Syntax as S
+use TreeBudget.Route as R
+use TreeBudget.body.specs.Types as T
+use TreeBudget.History as H
+from TreeBudget.Source use typed_9299471302419613807, lang_9299471302419613807
+from RattleLanguage.Layout.Scalars use pointer_layout
+from RattleDenotation.Operations use call
+from RattleLanguage.MemoryOp use store, load
+from RattleLanguage.Layout use shape_of
+from RattleLanguage.Bytes use overlap, range, read_number
+from RattleLanguage.Target use little_endian
+from RattleLanguage.Value use Pointer, ptr
+from RattleLanguage.Options use bind
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌
+from native.Bool use eqb
+from native.List use length, get_elem?
+from std.Bool use Bool, true, false, cond, ◌||◌
+from std.Option use Option, some, none
+from std.List use List, [], ◌∷◌, ◌++◌
+from std.Path use ◌≡◌, refl
+
+abbrev task : S.Coroutine
+task = typed_778220812208187969
+
+abbrev offset : ℕ → Option ℕ
+offset i = bind (shape_of linked.declarations (B.ty B.outer 8)) λ shape.
+  bind (get_elem? shape.variants 0) λ fields. bind (get_elem? fields i) λ field. some field.offset
+
+pub homes :
+    let lang = lang_778220812208187969 in
+    task.function.flagged ≡ [ S.variable 6 ] × S.home_of task.function 5 ≡ some S.in_frame ×
+    C.field_for lang task 5 ≡ some (C.frame_field lang task 4) ×
+    C.field_for lang task (length task.function.variables) ≡ some (C.frame_field lang task 6) ×
+    C.field_for lang task 12 ≡ some (C.frame_field lang task 8) ×
+    C.field_for lang task 19 ≡ some (C.frame_field lang task 8) ×
+    [ offset 0, offset 4, offset 6, offset 8, some B.frame.size ] ≡
+    [ some 0, some 49, some 72, some 80, some 120 ]
+homes = (refl, refl, refl, refl, refl, refl, refl)
+
+abbrev poll : ℕ
+poll = poll_id 778220812208187969
+
+abbrev cancel : ℕ
+cancel = method_id 778220812208187969 (codes "impl-Drop") (codes "drop")
+
+abbrev scratch : Pointer
+scratch = offset_by B.p 49
+
+abbrev flag : Pointer
+flag = offset_by B.p 72
+
+pub data Seen : Type 0 where
+  poll_at drop_at : Pointer → Seen
+  lend : Pointer → Seen
+  invalid : Seen
+  touch : Bool → Pointer → ℕ → Option ℕ → Seen
+
+abbrev child : Pointer
+child = offset_by B.p 80
+
+abbrev child_drop : ℕ
+child_drop = method_id 9299471302419613807 (codes "impl-Drop") (codes "drop")
+
+abbrev observe : List Event → List Seen
+observe [] = []
+observe (invoke (call k args _) ∷ xs) =
+    let rest = observe xs in
+    cond (eqb k.id poll || eqb k.id (poll_id 9299471302419613807))
+      ((elim args [ ptr p ∷ _ ∷ [] ↦ poll_at p | _ ↦ invalid ]) ∷ rest)
+      (cond (eqb k.id cancel || eqb k.id child_drop)
+        ((elim args [ ptr p ∷ [] ↦ drop_at p | _ ↦ invalid ]) ∷ rest)
+        (cond (eqb k.id 9299471302419613807) ((elim args [ _ ∷ ptr q ∷ [] ↦ lend q | _ ↦ invalid ]) ∷ rest) rest))
+observe (access (store p n _ b) _ ∷ xs) =
+    let rest = observe xs in
+    cond (overlap (range p.address n) (range flag.address 1) ||
+          overlap (range p.address n) (range scratch.address 1))
+      (touch true p n (read_number little_endian n b) ∷ rest) rest
+observe (access (load p n _) b ∷ xs) =
+    let rest = observe xs in
+    cond (overlap (range p.address n) (range flag.address 1) ||
+          overlap (range p.address n) (range scratch.address 1))
+      (touch false p n (read_number little_endian n b) ∷ rest) rest
+observe (_ ∷ xs) = observe xs
+
+abbrev trace : Bool → ℕ → List Event
+trace bit n = CT.log (A.cues (K.plan (K.driving bit n) K.state)) []
+
+-- Restrict to the prefix before entry into the generated parent destructor.
+abbrev prefix : List Event → List Event
+prefix [] = []
+prefix (invoke (call k args t) ∷ xs) = cond (eqb k.id cancel) []
+    (invoke (call k args t) ∷ prefix xs)
+prefix (e ∷ xs) = e ∷ prefix xs
+
+abbrev suffix : List Event → List Event
+suffix [] = []
+suffix (invoke (call k args t) ∷ xs) = cond (eqb k.id cancel)
+    (invoke (call k args t) ∷ xs) (suffix xs)
+suffix (_ ∷ xs) = suffix xs
+
+-- History visibility is proved even for unknown future accesses, not
+-- just for specific loads seen in this particular destructor.
+abbrev visible : View → ℕ → List Access → Bool
+visible _ _ [] = true
+visible view n (_ ∷ xs) = view n && visible view (n + 1) xs
+
+include : (b : Bool) → b || true ≡ true
+include true = refl
+include false = refl
+
+seen : (v : View) (n : ℕ) (xs : List Access) (a : Access)
+    → visible v n xs ≡ true → sees_conflicts v a n xs ≡ true
+seen v n [] a h = refl
+seen v n (x ∷ xs) a h =
+    let ok = both (v n) (visible v (n + 1) xs) h in
+    rw (ok.0, include (not (conflict x a)), seen v (n + 1) xs a ok.1) refl
+
+abbrev live : World → Type 0
+live w = visible (w.history.views 0) 0 w.history.accesses ≡ true ×
+    elim (get_elem? w.memory B.id) [
+      none ↦ ⊥
+    | some b ↦ b.live ≡ true × b.writable ≡ true × is_inside B.area b.addresses ≡ true × b.holes ≡ [] ]
+
+pub owns : (w : World) → live w → F.Owns 0 B.id B.area w F.empty
+owns w h = check (get_elem? w.memory B.id) refl h.1
+  where
+    check : (o : Option Block) → get_elem? w.memory B.id ≡ o →
+        (elim o [ none ↦ ⊥ | some b ↦ b.live ≡ true × b.writable ≡ true ×
+            is_inside B.area b.addresses ≡ true × b.holes ≡ [] ]) → F.Owns 0 B.id B.area w F.empty
+    check none _ bad = absurd bad
+    check (some b) eq ok = F.start 0 B.id B.area w b eq ok.0 ok.1 ok.2 ok.3
+        (λ r write _. seen (w.history.views 0) 0 w.history.accesses (F.event B.id r write) h.0)
+
+abbrev begin : List Seen
+begin = [ touch true B.p B.frame.size none ]
+
+abbrev set : ℕ → Seen
+set n = touch true scratch 1 (some n)
+
+abbrev get : ℕ → Seen
+get n = touch false scratch 1 (some n)
+
+abbrev save : ℕ → Seen
+save n = touch true flag 1 (some n)
+
+abbrev restore : ℕ → Seen
+restore n = touch false flag 1 (some n)
+
+abbrev first : ℕ → List Seen
+first n = [ poll_at B.p, set 0, lend scratch, poll_at child, save n ]
+
+abbrev second : ℕ → List Seen
+second n = [ poll_at B.p, restore n, poll_at child, get 0, set 1, lend scratch, poll_at child, save n ]
+
+abbrev last : ℕ → List Seen
+last n = [ poll_at B.p, restore n, poll_at child, get 1, set 2, get 2 ]
+
+abbrev order : Bool → ℕ → Type 0
+order bit n =
+    observe (trace bit 0) ≡ begin ++ [ drop_at B.p ] ×
+    observe (trace bit 1) ≡ begin ++ first n ++ [ drop_at B.p, restore n, drop_at child ] ×
+    observe (trace bit 2) ≡ begin ++ first n ++ second n ++ [ drop_at B.p, restore n, drop_at child ] ×
+    observe (trace bit 3) ≡ begin ++ first n ++ second n ++ last n ++ [ drop_at B.p ]
+
+pub accesses : order false 0 × order true 1
+unfolding TreeBudget.base.specs.Item.child_id
+accesses = ((refl, refl, refl, refl), (refl, refl, refl, refl))
+
+abbrev tag : World → Pointer → ℕ → ℕ → Type 0
+tag w p size expected =
+    elim (load_bytes w.memory p size size) [
+        done bytes ↦ read_number little_endian size bytes ≡ some expected | _ ↦ ⊥ ]
+
+abbrev child_offset : ℕ → Option ℕ
+child_offset i =
+    bind (concrete (B.context 9299471302419613807 []) (B.function 9299471302419613807).result) λ ty.
+    bind (shape_of linked.declarations ty) λ shape.
+    bind (get_elem? shape.variants 0) λ fields. bind (get_elem? fields i) λ field. some field.offset
+
+pub child_fields :
+    let c = typed_9299471302419613807 in
+    let lang = lang_9299471302419613807 in
+    C.field_for lang c 1 ≡ some (C.frame_field lang c 2) ×
+    [ child_offset 0, child_offset 2 ] ≡ [ some 0, some 24 ] ×
+    F.valid B.id B.area scratch 1 1 ≡ true ×
+    F.valid B.id B.area flag 1 1 ≡ true ×
+    F.valid B.id B.area (offset_by B.p 104) 8 8 ≡ true
+child_fields = (refl, refl, refl, refl, refl)
+
+-- Observe the actual unique borrows and transfers in the selected typed
+-- prefix. Clear and fill represent two phases of one statement.
+pub data Borrow : Type 0 where
+  take : ℕ → Borrow
+  send : ℕ → ℕ → ℕ → Borrow
+
+abbrev loans : List H.Phase → List Borrow
+loans [] = []
+loans (H.fill (S.assign dest (S.borrow T.unique (S.variable x))) ∷ xs) =
+    cond (eqb x 5) (take dest ∷ loans xs) (loans xs)
+loans (H.fill (S.call dest (S.function id _) (_ ∷ S.move loan ∷ [])) ∷ xs) =
+    send id dest loan ∷ loans xs
+loans (_ ∷ xs) = loans xs
+
+abbrev initial : Bool → ℕ → List Borrow → Type 0
+initial bit n expected = elim (R.park n task [ bit ]) [
+    none ↦ ⊥ | some r ↦ loans r.history ≡ expected ]
+
+pub borrows : (bit : Bool) →
+    initial bit 1 [ take 11, send 9299471302419613807 9 11 ] ×
+    initial bit 2 [ take 11, send 9299471302419613807 9 11, take 18, send 9299471302419613807 16 18 ]
+borrows false = (refl, refl)
+borrows true = (refl, refl)
+
+-- The loan is still in the suspended child's frame. Decoding a pointer
+-- checks its provenance as well as its numeric address.
+abbrev loan : World → Type 0
+loan w = elim (load_bytes w.memory (offset_by B.p 104) 8 8) [
+    done bytes ↦ (pointer_layout linked.declarations.target 0).decode bytes ≡ some (ptr scratch)
+  | _ ↦ ⊥ ]
+
+abbrev armed : World → Bool → ℕ → ℕ → Type 0
+armed w bit n local =
+    let parked = R.park n task [ bit ] in
+    let digit = cond bit 1 0 in
+    R.tracks parked (S.variable 6) bit × R.tracks parked (S.field (S.variable 3) 0 2) false ×
+    R.tracks parked (S.field (S.variable 3) 1 2) true × R.tracks parked (S.variable local) true ×
+    tag w flag 1 digit × tag w child 4 1 × loan w
+
+abbrev status : World → Bool → ℕ → Type 0
+status w bit zero = Unit
+status w bit (suc zero) = armed w bit 1 12 × tag w scratch 1 0
+status w bit (suc (suc zero)) = armed w bit 2 19 × tag w scratch 1 1 ×
+    R.tracks (R.park 2 task [ bit ]) (S.variable 12) false
+status w bit (suc (suc (suc zero))) = tag w scratch 1 2
+status w bit _ = ⊥
+
+-- Require exact replay from the cut to the same final world. This rules
+-- out substituting a different allocation or history at the join.
+abbrev valid_tail : List I.Event → World → World → Type 0
+valid_tail ops w final = elim (AW.compute linked.declarations.target ops w) [
+    none ↦ ⊥ | some r ↦ r.0 ≡ ops × r.1 ≡ final ]
+
+tail : (ops : List I.Event) (w final : World) → valid_tail ops w final →
+    W.replay linked.declarations.target ops w final
+tail ops w final = check (AW.compute linked.declarations.target ops w)
+  where
+    check : (o : Option (AW.Result linked.declarations.target w)) →
+        (elim o [ none ↦ ⊥ | some r ↦ r.0 ≡ ops × r.1 ≡ final ]) →
+        W.replay linked.declarations.target ops w final
+    check none bad = absurd bad
+    check (some r) ok = subst (λ last. W.replay linked.declarations.target ops w last) ok.1
+        (subst (λ events. W.replay linked.declarations.target events w r.1) ok.0 r.2)
+
+abbrev cut : List Event → World → Bool → ℕ → Type 0
+cut xs w bit n = xs ≡ prefix xs ++ suffix xs × live w × tag w B.p 4 n × status w bit n ×
+    valid_tail (W.accesses (suffix xs)) w (K.final (K.driving bit n) K.state)
+
+abbrev actual : Bool → ℕ → Type 0
+actual bit n =
+    let xs = trace bit n in
+    let ops = W.accesses (prefix xs) in
+    elim (AW.compute linked.declarations.target ops B.before) [
+      none ↦ ⊥ | some r ↦ r.0 ≡ ops × cut xs r.1 bit n ]
+
+abbrev pub checked : Bool → Type 0
+checked bit = actual bit 0 × actual bit 1 × actual bit 2 × actual bit 3
+
+pub cases : (bit : Bool) → checked bit
+unfolding TreeBudget.base.specs.Item.child_id
+cases false = (
+    (refl, (refl, (refl, (refl, refl, refl, refl)), refl, tt, (refl, refl))),
+    (refl, (refl, (refl, (refl, refl, refl, refl)), refl,
+      (((refl, refl), (refl, refl), (refl, refl), (refl, refl), refl, refl, refl), refl), (refl, refl))),
+    (refl, (refl, (refl, (refl, refl, refl, refl)), refl,
+      (((refl, refl), (refl, refl), (refl, refl), (refl, refl), refl, refl, refl), refl, (refl, refl)), (refl, refl))),
+    (refl, (refl, (refl, (refl, refl, refl, refl)), refl, refl, (refl, refl))))
+cases true = (
+    (refl, (refl, (refl, (refl, refl, refl, refl)), refl, tt, (refl, refl))),
+    (refl, (refl, (refl, (refl, refl, refl, refl)), refl,
+      (((refl, refl), (refl, refl), (refl, refl), (refl, refl), refl, refl, refl), refl), (refl, refl))),
+    (refl, (refl, (refl, (refl, refl, refl, refl)), refl,
+      (((refl, refl), (refl, refl), (refl, refl), (refl, refl), refl, refl, refl), refl, (refl, refl)), (refl, refl))),
+    (refl, (refl, (refl, (refl, refl, refl, refl)), refl, refl, (refl, refl))))
+
+-- Fill the storage relation from this block's bytes, including the bytes
+-- at every valid key which will be read during cancellation.
+abbrev image : Block → Snapshot
+image b p n a = cond (F.valid B.id B.area p n a) (some (from_offset p.address b.contents)) none
+
+accurate : (b : Block) → F.accurate B.id B.area (image b) b.contents
+accurate b p n a bytes = check (F.valid B.id B.area p n a) refl
+  where
+    check : (ok : Bool) → F.valid B.id B.area p n a ≡ ok →
+        cond ok (some (from_offset p.address b.contents)) none ≡ some bytes →
+        F.valid B.id B.area p n a ≡ true × Agree n (from_offset p.address b.contents) bytes
+    check false _ bad = absurd (none-ne-some _ bad)
+    check true eq same = (eq, rw (← some-injective _ _ same) (λ _ _. refl))
+
+abbrev pub placed : Bool → ℕ → Type 0
+placed bit n =
+    let xs = trace bit n in
+    (w : World) × (b : Block) × W.replay linked.declarations.target (W.accesses (prefix xs)) B.before w ×
+      xs ≡ prefix xs ++ suffix xs × F.Owns 0 B.id B.area w (image b) ×
+      get_elem? w.memory B.id ≡ some b × tag w B.p 4 n × status w bit n ×
+      W.replay linked.declarations.target (W.accesses (suffix xs)) w (K.final (K.driving bit n) K.state)
+
+pub replay : (bit : Bool) (n : ℕ) → actual bit n → placed bit n
+replay bit n = check (AW.compute linked.declarations.target (W.accesses (prefix (trace bit n))) B.before)
+  where
+    check : (o : Option (AW.Result linked.declarations.target B.before)) →
+        (elim o [ none ↦ ⊥ | some r ↦ r.0 ≡ W.accesses (prefix (trace bit n)) ×
+            cut (trace bit n) r.1 bit n ]) → placed bit n
+    check none bad = absurd bad
+    check (some r) ok =
+        let h = owns r.1 ok.1.1 in
+        let run = subst (λ ops. W.replay linked.declarations.target ops B.before r.1) ok.0 r.2 in
+        (r.1, h.block, run, ok.1.0,
+          record { block = h.block; found = h.found; live = h.live; writable = h.writable;
+            contains = h.contains; intact = h.intact; ordered = h.ordered; exact = accurate h.block },
+          h.found, ok.1.2, ok.1.3, tail _ _ _ ok.1.4)
+
+pub reachable : (bit : Bool) → placed bit 0 × placed bit 1 × placed bit 2 × placed bit 3
+reachable bit = (replay bit 0 (cases bit).0, replay bit 1 (cases bit).1,
+                 replay bit 2 (cases bit).2, replay bit 3 (cases bit).3)

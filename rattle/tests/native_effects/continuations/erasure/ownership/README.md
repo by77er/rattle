@@ -495,3 +495,42 @@ The result is a `MayEnd` proof for this linked program with return code
 zero and an empty platform trace. It supplies one legal placement of
 statics and stack allocations. It neither quantifies over every placement
 nor proves that arbitrary transformations preserve ownership.
+
+## Inspecting the frame at destruction
+
+```sh
+python3 -B tests/native_effects/continuations/erasure/ownership/linked.py --arms --agreement --kernels
+```
+
+`--arms` includes the driver check. For each isolated call to `drive`,
+`Arms.reachable` splits the actual trace at entry to the parent's drop
+method. The prefix runs from the caller's memory to a world with a live,
+writable frame. The suffix starts in that same world and reaches the
+original final memory and history. The proof derives `FrameWorld.Owns`
+for the full 120-byte allocation, including visibility of prior accesses
+and an accurate snapshot of its contents.
+
+The state tag at that point counts visits to the parent poll method.
+Zero selects unpolled cleanup and three selects the completed state.
+For tags one and two the checked frame layout gives the following offsets.
+
+| Field | Byte offset | First suspension | Second suspension |
+|---|---:|---|---|
+| Scratch | 49 | 0 | 1 |
+| Drop flag for the extra mark | 72 | `install` | `install` |
+| Child state | 80 | 1 | 1 |
+| Child's saved loan | 104 | Pointer to scratch | Pointer to scratch |
+
+`Arms.borrows` finds the unique borrows in the typed history. The saved
+pointer decodes with the parent's block provenance. `Route.tracks` checks
+the flag against the compiler's move rules and establishes that the
+first mark has left the pair while the second is still live. The two
+children use the same storage. By the second suspension the first child
+has been consumed.
+
+`Arms.accesses` checks every physical load and store overlapping scratch
+or the flag, interleaved with the poll and drop receivers and the child
+constructor arguments. An intervening write of the same value would
+also fail this check. These facts apply to the eight isolated schedules.
+They do not establish the borrow checker's abstract loan environment
+for arbitrary programs or placements.

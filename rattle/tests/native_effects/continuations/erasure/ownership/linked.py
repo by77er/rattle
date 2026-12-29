@@ -62,23 +62,34 @@ def driver_modules(src):
     ) for key in keys.split()]
 
 
+def arm_modules(src):
+    include(src, (
+        (HERE.parent, 'Order'),
+        (HERE, 'Flags History Route Arms'),
+    ))
+    return [f'TreeBudget.Arms.{name}' for name in (
+        'homes', 'child_fields', 'borrows', 'accesses', 'owns', 'cases', 'replay', 'reachable',
+    )]
+
+
 def agreement_modules(src, original):
     include(src, (
         (HERE.parents[2] / 'semantics/src', 'Continuations'),
-        (HERE.parent / 'poll', 'C1Release Agreement InputSchedule InputGrammar InputLink'),
+        (HERE.parent / 'poll', 'C1Release Agreement InputSchedule InputGrammar InputLink InputBindings'),
     ))
     attach(src, original)
     return [f'TreeBudget.{module}.{key}' for module, keys in (
         ('InputSchedule', 'shape classification'),
         ('InputGrammar', 'exact'),
-        ('InputLink', 'links cases'),
+        ('InputBindings', 'child_body parent_body frame destructor yielding finish driver run main'),
+        ('InputLink', 'links helpers cases'),
         ('C1Release', 'fees cancel_first cancel_second completed'),
         ('Agreement', 'order preserves charged results termination correspondence'),
     ) for key in keys.split()]
 
 
-def check(work, stdlib, replay, boot=False, driver=False, agreement=False):
-    driver = driver or agreement
+def check(work, stdlib, replay, boot=False, driver=False, agreement=False, arms=False):
+    driver = driver or agreement or arms
     reader = build(work, stdlib)
     original = SOURCE.read_bytes()
     ordinary = callers(reader, work)
@@ -98,6 +109,8 @@ def check(work, stdlib, replay, boot=False, driver=False, agreement=False):
     extra = driver_modules(src) if driver else []
     if agreement:
         extra.extend(agreement_modules(src, original))
+    if arms:
+        extra.extend(arm_modules(src))
     logic = (ROOT / 'compiler/cli/requests/tests/logic.args').read_text().splitlines()
     subprocess.run(['build/effects', 'theorem', *HEADERS, '--untracked', *logic,
                     '--contracts', 'bazel-bin/library/core/core.contracts',
@@ -124,6 +137,8 @@ def check(work, stdlib, replay, boot=False, driver=False, agreement=False):
         print('PASS driver cases and whole main execution')
     if agreement:
         print('PASS C1 release trace and application correspondence')
+    if arms:
+        print("PASS parked frame ownership, saved loans and flag histories")
     if replay:
         kernels(work, goals=(), coverage_goals=goals, extra_goals=extra)
 
@@ -137,6 +152,8 @@ if __name__ == '__main__':
                         help='check the nested driver execution and memory trace, including boot')
     parser.add_argument('--agreement', action='store_true',
                         help='compare the complete application replay with the typed release model')
+    parser.add_argument('--arms', action='store_true',
+                        help='check physical cancellation entries and typed move histories')
     options = parser.parse_args()
     with tempfile.TemporaryDirectory() as tmp:
-        check(Path(tmp), options.stdlib, options.kernels, options.boot, options.driver, options.agreement)
+        check(Path(tmp), options.stdlib, options.kernels, options.boot, options.driver, options.agreement, options.arms)
