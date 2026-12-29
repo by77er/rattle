@@ -1,0 +1,42 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Link an action evaluation to a machine run. The observer decodes its
+-- answer, final state and ordered events from machine calls and storage.
+from Prim.Native.Nat use ℕ
+from RattleDenotation.Program use Program
+from RattleDenotation.Platform use Event
+from RattleMachine.Machine use Steps, State, halted, returned
+from RattleLanguage.Value use Value
+from std.List use List, []
+from std.Option use Option, some
+from std.Path use ◌≡◌, ap, sym, ◌∙◌
+use Rattle.Steps as T
+use Rattle.Forced as F
+use Rattle.OneShot as O
+use Rattle.Continuations as E
+
+mod _ {I : Type 0} (R : I → Type 0) (G S A : Type 0)
+    (drop : G → S → S) (ambient : (i : I) → R i)
+    (body : E.Source R G S A) (initial : S) where
+  abbrev Output : Type 0
+  Output = A × (S × List (E.Event R G S))
+
+  abbrev pub source : Output
+  source = E.run R G S ambient drop (E.lower R G S body) initial
+
+  abbrev pub action : Output
+  action = O.run R G S drop A ambient body initial
+
+  mod _ (observe : List T.Event → Option Output) (p : Program) (v : Value) where
+    pub recorded : {a b : State} (run : Steps p a b) (xs : List T.Event) →
+        F.history p v run [] ≡ xs → observe xs ≡ some action →
+        observe (F.history p v run []) ≡ some source
+    recorded run xs same match =
+        ap observe same ∙ match ∙ ap some (sym (O.preserves R G S drop A ambient body initial))
+
+    pub returns : {a : State} (u : Value) (tr : List Event)
+        (run : Steps p a (halted (returned u) tr)) (xs : List T.Event) (n : ℕ) →
+        F.full p v n xs (F.choices p v run) a → observe xs ≡ some action →
+        u ≡ v × tr ≡ [] × observe (F.history p v run []) ≡ some source
+    returns u tr run xs n ok match =
+        let fin = F.exact p v n run xs ok in
+        (fin.4.1, fin.4.0, recorded run xs (ap (F.history p v run) (sym fin.4.2) ∙ fin.3) match)

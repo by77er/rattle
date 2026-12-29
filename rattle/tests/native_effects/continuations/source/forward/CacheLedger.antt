@@ -4,6 +4,8 @@
 from Prim.Native.Nat use ℕ
 from RattleDenotation.Operations use Invocation
 from std.List use List, [], ◌∷◌, ◌++◌
+from std.Option use Option, some, none
+use TreeBudget.Monitor as Monitor
 from std.Bool use Bool, true, false
 use TreeBudget.Continuations as E
 use TreeBudget.SourceExecution as X
@@ -18,9 +20,13 @@ Event = E.Event X.Reply Unit X.State
 abbrev test : Bool → Bool → E.Source X.Reply Unit X.State X.Answer
 test stop miss = E.update (λ _. (0, 0)) (λ _. X.program (S.syntax W.checked) stop miss)
 
-abbrev pub batch : E.Source X.Reply Unit X.State X.Answer
-batch = E.sequence (test false false) [] λ _.
-    E.sequence (test true false) [] λ _. test false true
+abbrev pub Answers : Type 0
+Answers = List X.Answer
+
+abbrev pub batch : E.Source X.Reply Unit X.State Answers
+batch = E.sequence (test false false) [] λ a.
+    E.sequence (test true false) [] λ b.
+    E.sequence (test false true) [] λ c. E.pure [ a, b, c ]
 
 abbrev pub ambient : ℕ → ℕ
 ambient _ = 0
@@ -68,3 +74,19 @@ step q e =
 
 abbrev pub close : Q → List Event
 close q = (decode q.1 (O.close q.0)).1
+
+-- Read the answer tags independently of the stores. Reject a missing
+-- final return instead of silently assuming an initial counter value.
+abbrev results : List O.Mark → List (X.Answer × X.State)
+results [] = []
+results (O.finish a h c ∷ xs) = (a, (h, c)) ∷ results xs
+results (_ ∷ xs) = results xs
+
+abbrev pub Output : Type 0
+Output = Answers × (X.State × X.Events)
+
+abbrev pub observe : List T.Event → Option Output
+observe xs = elim (results (O.read [] xs)) [
+    (a, _) ∷ (b, _) ∷ (c, s) ∷ [] ↦
+        some ([ a, b, c ], (s, Monitor.scan Q Event step close initial xs))
+  | _ ↦ none ]

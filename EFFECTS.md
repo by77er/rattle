@@ -114,7 +114,7 @@ examples now check specific linked executions. The first distinguishes
 cancellation in the inner handler from refusal by its parent. The second
 checks recovery of a borrowed receiver across suspension and completion
 of the refused request's destructor before release. The cache check rejected
-seven incorrect histories or totals. The freight check rejected nine.
+eight incorrect histories or totals. The freight check rejected nine.
 Both now account for every cut of the recorded execution. Independent replay is pending.
 
 [Partial executions](rattle/tests/native_effects/continuations/source/Monitor.antt)

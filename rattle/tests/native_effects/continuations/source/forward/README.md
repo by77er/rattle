@@ -61,3 +61,11 @@ answer and counter checks. Pricing each lookup by its key gives a total
 of 10 for seven requests. The two relays add zero. Charging them again
 would give 14. Omitting the refused key would leave only 8 resolved.
 Both incorrect totals failed verification.
+
+The [action check](../ActionPath.antt) decodes all three answer tags,
+the final counters and the ordered history from the machine path.
+It compares these with evaluating the [return-only actions](../OneShot.md)
+and uses the general translation theorem to recover the source result.
+Changing the first answer to 41 while retaining the final cancellation
+and every request cost also failed. This brings the linked negative
+suite to eight cases.

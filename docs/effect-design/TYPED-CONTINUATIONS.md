@@ -696,7 +696,7 @@ changing a resume target without changing the final output.
   matches fourteen typed functions to the linked program. One machine
   execution covers a successful lookup, local cancellation and parent
   cancellation. It issues seven requests and forwards two. The native
-  check rejected five false observations and two incorrect weighted
+  check rejected six false observations and two incorrect weighted
   totals. It applies the source ledger to all three cases on the same
   path as the counter and cancellation checks. The compiler checks
   the observation and budget at every cut of this execution. Both

@@ -24,7 +24,7 @@ def stage(work, library, emitted):
     files = {'Call': PROOFS / 'erasure/poll/Call.antt',
              'Continuations': PROOFS.parent / 'semantics/src/Continuations.antt'}
     for directory, names in [
-            (HERE.parent, 'World Install Callback Return Replay Auto Closure CallTree AutoWorld Parse Protocol Monitor Cut Ledger MachineLedger'),
+            (HERE.parent, 'World Install Callback Return Replay Auto Closure CallTree AutoWorld Parse Protocol Monitor Cut Ledger MachineLedger ScopedFold OneShot ActionPath'),
             (PROOFS / 'local', 'Walk Bindings Boundary Publication Reply Trace Steps Execution Forced Recorded Meter'),
             (HERE, 'Observe CacheLedger')]:
         for name in names.split():
@@ -49,18 +49,18 @@ def reject(work, src, library, app):
         path.write_text(original + '\n' + bad)
         result = link.placement.verdict(work, src, 'wrong', [library, app])
         if (not result.returncode or (work / 'wrong').exists()
-                or result.stdout.count('error:') != 7):
-            raise ValueError('expected seven false observations to fail\n' + result.stdout)
+                or result.stdout.count('error:') != 8):
+            raise ValueError('expected eight false observations to fail\n' + result.stdout)
     finally:
         path.write_text(original)
-    print('PASS rejected missing case, exchanged cancellation scopes and three count errors and two pricing errors')
+    print('PASS rejected missing case, exchanged cancellation scopes and three count errors, two pricing errors and altered intermediate answer')
 
 
 def kernels(work, library, app):
     text = (work / 'src/Coverage.antt').read_text()
     goals = re.findall(r'^pub (\w+) :', text, re.M)
     if (not {'functions', 'start', 'found', 'calls', 'memory', 'thread', 'machine',
-             'correspondence', 'accounting', 'observed', 'cuts', 'every_step', 'source_trace', 'source_budget', 'weighted'} <= set(goals)
+             'correspondence', 'accounting', 'observed', 'cuts', 'every_step', 'source_trace', 'source_budget', 'weighted', 'action_output', 'source_output'} <= set(goals)
             or len([name for name in goals if name.startswith('linked_')]) != 14):
         raise ValueError('incomplete linked cache proof')
     link.placement.kernels(work, goals=(), coverage_goals=goals, caches=[
@@ -69,7 +69,8 @@ def kernels(work, library, app):
         extra_goals=['TreeBudget.SourceExecution.' + name
                      for name in ('hit', 'stopped', 'refused', 'counts')] + [
                          'TreeBudget.Observe.charge', 'TreeBudget.Observe.count',
-                         'TreeBudget.Recorded.run'])
+                         'TreeBudget.Recorded.run', 'TreeBudget.ActionPath.recorded',
+                         'TreeBudget.OneShot.preserves', 'TreeBudget.MachineLedger.every'])
 
 
 def run(work, library, app, emitted):

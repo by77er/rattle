@@ -26,3 +26,9 @@ billed_forwarding = ap (L.issued X.Reply Unit X.State (λ i. i)) source_trace
 
 pub lost_refusal : L.resolved X.Reply Unit X.State (λ i. i) ledger ≡ 8
 lost_refusal = ap (L.resolved X.Reply Unit X.State (λ i. i)) source_trace
+
+-- Keep all costs, stores and the final answer unchanged.
+pub hidden_result : D.observe script ≡
+    some ([ some (some 41), some none, none ], ((1, 1), D.trace))
+unfolding TreeBudget.base.specs.Item.child_id
+hidden_result = refl
