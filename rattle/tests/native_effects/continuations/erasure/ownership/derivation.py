@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Reject stale checker facts in the theorem of the original partial.rt."""
 from pathlib import Path
+import re
 import subprocess
 import tempfile
 
@@ -14,6 +15,10 @@ def check(work):
     text = control.read_text()
     local = work / control.name
     files[files.index(f'Derivation.antt={control}')] = f'Derivation.antt={local}'
+    transfer = HERE / 'TransferRules.antt'
+    rules = work / transfer.name
+    rules.write_text(transfer.read_text())
+    files[files.index(f'TransferRules.antt={transfer}')] = f'TransferRules.antt={rules}'
     logic = (ROOT / 'compiler/cli/requests/tests/logic.args').read_text().splitlines()
 
     def theorem(body):
@@ -30,15 +35,16 @@ def check(work):
         raise ValueError(good.stdout)
     print('PASS actual checker derivations')
     # Each change demands a different result from the same checker.
-    # Mutating five independent equalities together also tests that each
+    # Mutating independent equalities together also tests that each
     # failure points to its own equation, not a downstream use of it.
     expected = {}
     for name, old, new in (
         ('scratch', 'lent_to 3', 'lent_to 2'),
-        ('pair', 'on_field 0 0', 'on_field 0 1'),
+        ('pair', 'repeated (a_case [] (on_field 0 0', 'repeated (a_case [] (on_field 0 1'),
         ('extra', 'a_tie 24', 'a_tie 23'),
         ('slots', 'pointing 21 7', 'pointing 21 6'),
         ('guard', 'flag_tested 8 24', 'flag_tested 8 23'),
+        ('owner', 'slot_use d.tables 5 ≡ a_flag 8', 'slot_use d.tables 5 ≡ a_flag 7'),
     ):
         if text.count(old) != 1:
             raise ValueError(f'stale mutation for {name}')
@@ -51,6 +57,31 @@ def check(work):
             for name, line in expected.items()):
         raise ValueError('unexpected mutation result\n' + bad.stdout[:4000])
     print('PASS rejected', ', '.join(expected))
+
+    # Change independent theorem conclusions. Require a diagnostic in
+    # each proof's body. Rejection in a dependent application won't do.
+    original = transfer.read_text()
+    faults = {
+        'sibling': ('≡ field k j L', '≡ field k i L'),
+        'known': ('cond b (run_body ctx types (code step', 'cond true (run_body ctx types (code step'),
+        'loading': ('run_statement ctx types branch env', 'run_statement ctx types (M.Statement.cond (M.copy flag) on_clear on_set) env'),
+    }
+    ranges = {}
+    for name, (old, new) in faults.items():
+        if original.count(old) != 1:
+            raise ValueError(f'stale mutation for {name}')
+        original = original.replace(old, new)
+        lines = original.splitlines()
+        start = next(i for i, line in enumerate(lines, 1) if line.lstrip().startswith(name + ' '))
+        stop = next((i for i, line in enumerate(lines, 1)
+                     if i > start and line.lstrip().startswith('pub ')), len(lines) + 1)
+        ranges[name] = range(start, stop)
+    rules.write_text(original)
+    bad = theorem(control.read_text())
+    locations = set(map(int, re.findall(r'TransferRules[.]antt:(\d+):', bad.stdout)))
+    if bad.returncode != 1 or any(not locations.intersection(span) for span in ranges.values()):
+        raise ValueError('unexpected transfer mutation result\n' + bad.stdout[:4500])
+    print('PASS rejected', ', '.join(faults))
 
 
 if __name__ == '__main__':

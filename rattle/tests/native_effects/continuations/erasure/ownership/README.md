@@ -550,7 +550,7 @@ python3 -B tests/native_effects/continuations/erasure/ownership/linked.py --arms
 python3 -B tests/native_effects/continuations/erasure/ownership/derivation.py
 ```
 
-`--derivation` loads two more proofs while checking the application
+`--derivation` loads three more modules while checking the application
 theorem. This is where AnTT can inspect the proof generator's actual
 `AsyncDerivation` records. The later linked verdict uses that theorem.
 
@@ -569,11 +569,43 @@ resume and cancellation. `Derivation.cancellation` checks unpolled and
 parked cleanup on both generated functions. The same suspension list
 and successful poll and drop checks hold for every argument model.
 
-The second command changes the loan key, moved field, tie, guard and shared slot
-independently and checks that AnTT rejects each false equation. These
-checker facts and the physical observations above concern one fixture.
-Connecting the abstract binding representation to arbitrary machine
-states still requires a general simulation proof.
+### From checker cases to the branch executed in MIR
+
+A conditional mark can be absent. How can the destructor rely on the
+saved bit after the checker has merged both paths?
+[TransferRules](TransferRules.antt) uses the same invariants as the
+checker. `Holds` relates a binding and its possible cases to the current
+loans and assigned values. `Knows` relates those assignments to the
+locals of the MIR interpreter.
+
+* `dispatch` obtains the bit from those invariants. It proves which branch
+  the MIR conditional executes and that the resulting checker case still
+  describes the loans. `known` handles a statically decided `under_flag`.
+* `suspend` checks every retained MIR local against the saved value or the
+  address of its frame slot. `saving` uses the await test to justify the
+  emitted saves and establishes the checker's assertion for the copies.
+* `loading` consumes that assertion through the proof of the emitted
+  restores. It recovers the binding invariant and derives the decision
+  for a guard immediately after restoration. `same_cases` proves agreement
+  with the corresponding entry into cancellation.
+
+The generic rules still require the checker invariants at the starting
+point, a valid frame and resident addresses. A caller must preserve the
+copies assertion while parked and account for any code between restore
+and guard. These are conditional proofs. They do not establish those
+premises for arbitrary linked programs.
+
+`Derivation.permitted` uses both actual await tests to derive permission
+to inspect flag 24, with slot 5 belonging to local 8. `Derivation.across`
+proves that the pair's second field has no move mark in any fitting loan
+tree at save, resume and cancellation. `Derivation.optional` gives the
+same fact for the extra mark on the true branch. This implication runs
+in one direction. A checker that records a possible move can still be
+describing a present value.
+
+The second command changes the loan key, moved field, tie, guard,
+shared slot and flag owner. It also challenges the generic proofs with
+an incorrect sibling, an unconditional drop and reversed MIR branches.
 
 ## Numbering the visits
 

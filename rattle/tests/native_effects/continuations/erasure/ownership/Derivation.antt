@@ -4,27 +4,35 @@
 from RattleGenerated.Prelude use ThisTarget
 from Rattle.app.contracts use release-future-Hidden
 mod Derivation {𝓁} ⦃this_target : ThisTarget⦄ ⦃the-release-future : release-future-Hidden {𝓁}⦄ where
-use Rattle.app.crate.needs {𝓁} as N
-from RattleOwnership.Model use Model
-from RattleLanguage.Types use Declarations
-from Rattle.app.contracts {𝓁} use exchange-future-impl-Future-poll-Generics, release-future-impl-Future-poll-Generics
-from RattleChecker.Places {𝓁} use binding_of, no_binding
-from RattleChecker.Rules.Flags {𝓁} use flag_tested
-from RattleChecker.Steps {𝓁} use copied, pointing, Case, a_case, a_tie, tied_case
-from RattleTyping.Loans {𝓁} use has_key, lent_to, clean, moved_out, on_field, node, marks
-from std.Path use ◌≡◌, refl
 from Prim.Native.Nat use ℕ
+from Rattle.app.contracts {𝓁} use exchange-future-impl-Future-poll-Generics,
+    release-future-impl-Future-poll-Generics
+from RattleChecker.Async.Function {𝓁} use check_drop, check_poll, check_task, drop_tables,
+    check_start
 from RattleChecker.Async.Hidden {𝓁} use AsyncDerivation, poll_outcome, measured_at
-from RattleChecker.Async.Rules {𝓁} use saved_locals, saved_state, resumed_state, with_argument, await_rule
+from RattleChecker.Async.Lowering {𝓁} use slot_use
+from RattleChecker.Async.Rules {𝓁} use saved_locals, saved_state, resumed_state, with_argument,
+    await_rule
 from RattleChecker.Async.States {𝓁} use Suspension, suspensions
-from RattleChecker.Async.Function {𝓁} use check_drop, check_poll, check_task, drop_tables, check_start
-from RattleChecker.Tests use refusal, Passes, for_every
-from std.Option use none
-from std.Bool use Bool, true, false
-from RattleChecker.Proofs.Tests {𝓁} use Listed, for_listed, not_refused
+from RattleChecker.Places {𝓁} use binding_of, no_binding
 from RattleChecker.Proofs.Keyed {𝓁} use found
-use Rattle.app.crate.proofs.Loans {𝓁} as L
+from RattleChecker.Proofs.Tests {𝓁} use Listed, for_listed, not_refused
+from RattleChecker.Rules.Flags {𝓁} use may_test_flag, flag_tested
+from RattleChecker.Steps {𝓁} use copied, pointing, Case, a_case, a_tie, tied_case
+from RattleChecker.Tables {𝓁} use a_flag
+from RattleChecker.Tests use refusal, Passes, for_every
+from RattleLanguage.Types use Declarations
+from RattleOwnership.Model use Model
+from RattleTyping.Loans {𝓁} use Atoms, Fits, Loans, has_key, lent_to, clean, moved_out, on_field,
+    node, marks
+from std.Bool use Bool, true, false
 from std.List use List, [], ◌∷◌, map
+from std.Logic use inl, inr
+from std.Option use none
+from std.Path use subst, sym, ap, ◌≡◌, refl
+use Rattle.app.crate.needs {𝓁} as N
+use Rattle.app.crate.proofs.Loans {𝓁} as L
+use Rattle.app.crate.proofs.TransferRules {𝓁} as T
 
 abbrev d : AsyncDerivation
 d = N.exchange-derivation
@@ -145,3 +153,75 @@ selected bit s =
 pub guard : map (selected true) stops ≡ repeated (a_case [ (24, true) ] (node (marks clean) clean clean clean)) ×
             map (selected false) stops ≡ repeated (a_case [ (24, false) ] moved_out)
 guard = (refl, refl)
+
+-- At both actual await sites use the checker test instead of assuming
+-- permission to read a flag. Keep the two facts about the pair separate.
+abbrev inputs : Suspension → Type 0
+inputs s = Listed (copied 24 5) s.at.kept × has_key (saved_locals s.at) 8 ≡ true ×
+    has_key (saved_locals s.at) 5 ≡ true ×
+    (binding_of s.before.variables 5).cases ≡ [ a_case [] (on_field 0 0 (λ _. moved_out) clean) ]
+
+pub owner : slot_use d.tables 5 ≡ a_flag 8
+owner = refl
+
+pub at_stop : (s : Suspension) → Listed s stops → inputs s
+at_stop s (inl e) = subst inputs e (inr (inr (inr (inr (inr (inl refl))))), refl, refl, refl)
+at_stop s (inr (inl e)) = subst inputs e (inr (inr (inr (inr (inl refl)))), refl, refl, refl)
+at_stop s (inr (inr bad)) = absurd bad
+
+pub permitted : (s : Suspension) → Listed s stops →
+    let saved = saved_state d.tables s.at s.before in
+    Passes (may_test_flag d.tables 8 24 saved) ×
+    ((bit : Bool) → T.cases saved 8 24 bit ≡ selected bit s)
+permitted s at_site =
+    let ok = for_listed (wait d) stops s (not_refused 0 (for_every (wait d) stops) awaits.0.0) at_site in
+    let facts = at_stop s at_site in
+    (T.eligible d.tables s.before s.at 8 24 5 ok facts.0 owner,
+     λ bit. T.same_cases d.tables s.before s.at 8 24 bit ok facts.1)
+
+pub retained : (s : Suspension) → Listed s stops → (E : Atoms) (actual : Loans) (c : Case) →
+    Listed c (binding_of s.before.variables 5).cases → Fits E actual E c.loans →
+    T.intact (T.field 0 1 actual)
+retained s site E actual c listed fits =
+    let fact = (at_stop s site).3 in
+    let single = subst (Listed c) fact listed in
+    elim single [
+        inl eq ↦ T.surviving E 0 0 1 actual clean (subst (λ a. Fits E actual E a.loans) (sym eq) fits) refl refl
+      | inr bad ↦ absurd bad ]
+
+-- Apply the same fact after save, resume, and cancellation. The
+-- checker may conservatively mark the moved field unavailable.
+abbrev keeps_second : List Case → Type 0
+keeps_second xs = (E : Atoms) (actual : Loans) (c : Case) →
+    Listed c xs → Fits E actual E c.loans → T.intact (T.field 0 1 actual)
+
+pub across : (s : Suspension) → Listed s stops →
+    let saved = saved_state d.tables s.at s.before in
+    let resumed = resumed_state d.tables s.at s.before in
+    let canceled = with_argument d.tables 0 saved in
+    keeps_second (binding_of saved.variables 5).cases ×
+    keeps_second (binding_of resumed.variables 5).cases ×
+    keeps_second (binding_of canceled.variables 5).cases
+across s site =
+    let eq = held.0 s site 5 (at_stop s site).2 in
+    let prior = retained s site in
+    (subst keeps_second (ap (λ r. r.1.cases) eq.0) prior,
+     subst keeps_second (ap (λ r. r.1.cases) eq.1) prior,
+     subst keeps_second (ap (λ r. r.1.cases) eq.2) prior)
+
+-- A true bit in the guarded drop gives a positive fact about the
+-- actual value. A false bit only suppresses the drop.
+pub optional : (s : Suspension) → Listed s stops → (E : Atoms) (actual : Loans) (c : Case) →
+    Listed c (selected true s) → Fits E actual E c.loans → T.intact actual
+optional s site E actual c listed fits =
+    let exact = ready s site in
+    elim (subst (Listed c) exact listed) [
+        inl eq ↦ T.sound E actual (node (marks clean) clean clean clean)
+            (subst (λ a. Fits E actual E a.loans) (sym eq) fits) refl
+      | inr bad ↦ absurd bad ]
+  where
+    ready : (x : Suspension) → Listed x stops →
+        selected true x ≡ [ a_case [ (24, true) ] (node (marks clean) clean clean clean) ]
+    ready x (inl e) = ap (selected true) (sym e)
+    ready x (inr (inl e)) = ap (selected true) (sym e)
+    ready x (inr (inr bad)) = absurd bad

@@ -1,0 +1,340 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Relate checker cases to the actual MIR branch without assuming a bit.
+mod TransferRules {𝓁} where
+from Prim.Native.Nat use ℕ, zero, suc
+from RattleAssertions.Assertion {𝓁} use Resources
+from RattleChecker.Async.Frames {𝓁} use fvacant, slot_at
+from RattleChecker.Async.Framing {𝓁} use Framing, memory_of
+from RattleChecker.Async.Lowering {𝓁} use slot_use, save_code, restore_code
+from RattleChecker.Async.Rules {𝓁} use may_keep, may_copy, with_argument, saved_locals, taken_slots,
+    saved_state, await_rule, own_residents
+from RattleChecker.Async.States {𝓁} use copy_in
+from RattleChecker.Invariant {𝓁} use Around, FlagsIn, Holds, World
+from RattleChecker.Lowering {𝓁} use step_code
+from RattleChecker.Meaning {𝓁} use Scene, Laws
+from RattleChecker.Places {𝓁} use binding_of, no_binding, setting
+from RattleChecker.Proofs.Async.Frames {𝓁} use HasFrame, AreInSlots
+from RattleChecker.Proofs.Async.Locals {𝓁} use saving_locals, restoring_locals, DiffersInCursor,
+    saved_copies, holds_saved, AreKept, are_kept, holds_restored, IsRestored
+from RattleChecker.Proofs.Invariant {𝓁} use described
+from RattleChecker.Proofs.Keyed {𝓁} use found_after, told_apart
+from RattleChecker.Proofs.Paths.Ties {𝓁} use Describes, describes_found
+from RattleChecker.Proofs.Tests {𝓁} use Listed, for_listed, listed_map, is_itself
+from RattleChecker.Rules.Flags {𝓁} use is_known_as, cases_with, flag_tested, found_as, has_a_value,
+    has_flag, may_test_flag
+from RattleChecker.Steps {𝓁} use Await, Kept, copied, pointing, Step, under_flag, Binding, Case,
+    State
+from RattleChecker.Tables {𝓁} use Tables, a_flag
+from RattleChecker.Tests use Passes, is
+from RattleDenotation.Context use Context
+from RattleDenotation.Denotation use normally, and_then, run_body, run_statement
+from RattleDenotation.Expressions use Locals
+from RattleLanguage.Value use ptr, bool
+from RattleOwnership.Builtin {𝓁} use HasBuiltins
+from RattleOwnership.Meaning {𝓁} use mean
+from RattleOwnership.Setting {𝓁} use the_base, the_lifetimes, the_machine, the_notes, Setting,
+    the_declarations
+from RattleOwnership.Values use IsPlace, bool_type
+from RattleSep.Statements.Control {𝓁} use Stack, before_body, Knows
+from RattleSep.Statements.Steps {𝓁} use After
+from RattleSep.Statements.Symbolic use local_value, Assigned
+from RattleSpecs.Contract {𝓁} use the_logic
+from RattleSpecs.Proofs.SepScript {𝓁} use Hypotheses
+from RattleTrees.Proofs.Tree use pure-bind
+from RattleTrees.Tree use ◌>>=◌
+from RattleTyping.Context {𝓁} use activation
+from RattleTyping.Loans {𝓁} use has_key, Atoms, Loans, Fits, below, right, has, a_move, marks,
+    in_variant, with_variant, on_field, moved_out
+from RattleTyping.Proofs.Loans {𝓁} use in_with_variant, fits_variant
+from native.Bool use eqb
+from std.Bool use Bool, true, false, cond, true≢false
+from std.List use List, [], map, ◌∷◌
+from std.Logic use inl, inr
+from std.Option use some
+from std.Path use ◌≡◌, refl, ap, sym, subst, ◌∙◌
+use Rattle.app.crate.proofs.Loans {𝓁} as Keep
+use RattleLanguage.Syntax as M
+
+written : (s : State) (x : ℕ) (b : Binding) → binding_of (setting x b s).variables x ≡ b
+written s x b =
+    let change = found_after no_binding 1 (x, b) s.variables x in
+    sym (ap (λ pair. pair.1) (rw (is_itself x) at change))
+
+member : (key : ℕ × Bool) (xs : List Case) (c : Case) →
+    has_flag c.flags key ≡ true → Listed c xs → Listed c (cases_with key xs)
+member key [] c hit bad = absurd bad
+member key (y ∷ ys) c hit (inl e) = rw (ap (λ d. has_flag d.flags key) e ∙ hit) (inl e)
+member key (y ∷ ys) c hit (inr more) =
+    let found = member key ys c hit more in
+    elim (has_flag y.flags key) as
+      (λ b. Listed c (cond b (y ∷ cases_with key ys) (cases_with key ys))) [
+      true ↦ inr found | false ↦ found ]
+
+mod _ (s : State) (owner flag : ℕ) where
+  abbrev pub cases : Bool → List Case
+  cases b = (binding_of (flag_tested owner flag b s).variables owner).cases
+
+  pub tested : (b : Bool) → cases b ≡
+      cases_with (flag, b) (map (found_as flag b) (binding_of s.variables owner).cases)
+  tested b =
+      let old = binding_of s.variables owner in
+      let new = record old { cases = cases_with (flag, b) (map (found_as flag b) old.cases) } in
+      ap (λ it. it.cases) (written s owner new)
+
+mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ ⦃B : HasBuiltins⦄ {Z : Scene} (laws : Laws Z) where
+  pub dispatch : (s : State) (owner flag : ℕ) (around : Around) (W : World)
+      (ctx : Context) (types : List M.Ty) (env : Locals) (on_set on_clear : M.Body)
+      (may : Passes (may_test_flag Z.tables owner flag s))
+      (holds : Holds laws s around W) → Knows W.assigned env →
+      let active = holds owner may.0.0 in
+      (b : Bool) × env flag ≡ some (bool b) ×
+        Listed (found_as flag b active.seat.case) (cases s owner flag b) ×
+        Describes (FlagsIn Z.tables W.assigned owner) active.loans (found_as flag b active.seat.case) ×
+        run_statement ctx types (M.Statement.cond (M.copy flag) on_set on_clear) env ≡
+            cond b (run_body ctx types on_set env) (run_body ctx types on_clear env)
+  dispatch s owner flag around W ctx types env on_set on_clear may holds known =
+      let active = holds owner may.0.0 in
+      let c = active.seat.case in
+      let old = (binding_of s.variables owner).cases in
+      let desc = described laws around W owner active in
+      let (b, after, proves) = describes_found (FlagsIn Z.tables W.assigned owner) active.loans flag c desc in
+      let has_it = proves (for_listed (λ (d : Case). is (has_a_value flag d)) old c may.1 active.seat.listed) in
+      let assigned = after.flags (flag, b) has_it may.0.1.1 in
+      let bit = (known.each flag (bool_type, bool b) assigned).0 in
+      let listed = member (flag, b) (map (found_as flag b) old) (found_as flag b c) has_it
+            (listed_map (found_as flag b) old c active.seat.listed) in
+      let select = λ (v : Bool). cond v (run_body ctx types on_set env) (run_body ctx types on_clear env) in
+      (b, bit, subst (Listed (found_as flag b c)) (sym (tested s owner flag b)) listed,
+        after, rw (bit) (pure-bind b select))
+
+  -- Map the actual keep list. Pointing locals must contain pointers with
+  -- the frame slot's provenance. Copied locals must hold the exact values
+  -- used by the checker to describe the saved copies.
+  mod _ (F : Framing Z) (A : Assigned) (env : Locals) where
+    abbrev pub values : List Kept → Type 0
+    values [] = Unit
+    values (copied x _ ∷ rest) = env x ≡ some (copy_in A x) × values rest
+    values (pointing x slot ∷ rest) =
+        env x ≡ some (ptr (slot_at (memory_of F) slot)) × values rest
+
+    pub locals : (xs : List Kept) → Knows A env → AreKept laws F A xs → values xs
+    locals [] _ _ = tt
+    locals (copied x _ ∷ rest) known h = ((known.each x _ h.1.2).0, locals rest known h.2)
+    locals (pointing x _ ∷ rest) known h = ((known.each x _ h.1.1).0, locals rest known h.2)
+
+  pub suspend : (F : Framing Z) (s : State) (a : Await) (around : Around) (W : World)
+      (env : Locals) → Passes (await_rule Z.tables a s).test →
+      Holds laws s around W → Knows W.assigned env →
+      AreInSlots (memory_of F) around.slots (own_residents (saved_state Z.tables a s)) →
+      values F W.assigned env a.kept
+  suspend F s a around W env ok holds known housed =
+      let saved = holds_saved laws s around W holds a in
+      let test = ok.0.0.0.0 in
+      let keep = are_kept laws F (saved_state Z.tables a s) around W a.kept saved housed test in
+      locals F W.assigned env a.kept known keep
+
+-- Loans use a binary tree for variants and a second such tree for
+-- fields. Updating the selected field leaves every sibling intact.
+abbrev pub field : ℕ → ℕ → Loans → Loans
+field k i L = in_variant i (in_variant k L)
+
+other : (i j : ℕ) (part L : Loans) → eqb i j ≡ false →
+    in_variant j (with_variant i part L) ≡ in_variant j L
+other zero zero _ _ bad = absurd (true≢false bad)
+other zero (suc _) _ _ _ = refl
+other (suc _) zero _ _ _ = refl
+other (suc i) (suc j) part L diff = other i j part (below right L) (grind only diff)
+
+pub changed : (k i : ℕ) (f : Loans → Loans) (L : Loans) →
+    field k i (on_field k i f L) ≡ f (field k i L)
+changed k i f L =
+    let row = in_variant k L in
+    let part = f (in_variant i row) in
+    sym (in_with_variant i part row ∙ ap (in_variant i) (in_with_variant k (with_variant i part row) L))
+
+pub sibling : (k i j : ℕ) (f : Loans → Loans) (L : Loans) → eqb i j ≡ false →
+    field k j (on_field k i f L) ≡ field k j L
+sibling k i j f L diff =
+    let row = in_variant k L in
+    let part = f (in_variant i row) in
+    sym (ap (in_variant j) (in_with_variant k (with_variant i part row) L))
+        ∙ other i j part row diff
+
+abbrev pub intact : Loans → Type 0
+intact L = has a_move (marks L) ≡ false
+
+-- Fits is one-sided. The checker can lose track of initialized parts
+-- at a join. A clean part in the checked state rules out a real move.
+pub sound : (E : Atoms) (actual allowed : Loans) → Fits E actual E allowed →
+    intact allowed → intact actual
+sound E actual allowed fits clean =
+    elim (has a_move (marks actual)) as
+        (λ b. (b ≡ true → has a_move (marks allowed) ≡ true) → b ≡ false) [
+        true ↦ λ moved. absurd (true≢false (sym (moved refl) ∙ clean))
+      | false ↦ λ _. refl ] (fits.at_path []).moved
+
+pub surviving : (E : Atoms) (k i j : ℕ) (actual before : Loans) →
+    Fits E actual E (on_field k i (λ _. moved_out) before) →
+    eqb i j ≡ false → intact (field k j before) → intact (field k j actual)
+surviving E k i j actual before fits diff clean =
+    let after = on_field k i (λ _. moved_out) before in
+    let exact = sibling k i j (λ _. moved_out) before diff in
+    sound E (field k j actual) (field k j after)
+        (fits_variant j (fits_variant k fits)) (subst intact (sym exact) clean)
+
+-- The other checker route is an under_flag step with a statically known
+-- branch. Its guard is still emitted as a dynamic MIR conditional.
+mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ ⦃B : HasBuiltins⦄ {Z : Scene} (laws : Laws Z) where
+  pub known : (s : State) (owner flag : ℕ) (b : Bool) (step : Step) (rest : M.Body)
+      (around : Around) (W : World) (ctx : Context) (types : List M.Ty) (env : Locals)
+      → Passes (is_known_as Z.tables owner flag s b)
+      → Holds laws s around W → Knows W.assigned env →
+      let code = step_code Z.tables in
+      run_body ctx types (code (under_flag owner flag b step) rest) env ≡
+        cond b (run_body ctx types (code step M.skip) env >>= and_then (run_body ctx types rest))
+               (run_body ctx types rest env)
+  known s owner flag b step rest around W ctx types env test holds locals =
+      let active = holds owner test.0.0 in
+      let all = (binding_of s.variables owner).cases in
+      let ok = for_listed (λ (c : Case). is (has_flag c.flags (flag, b))) all active.seat.case
+           test.1 active.seat.listed in
+      let assigned = active.seat.flags (flag, b) ok test.0.1.1 in
+      let bit = (locals.each flag (bool_type, bool b) assigned).0 in
+      let guard = M.Statement.cond (M.copy flag) on_set M.skip in
+      let choose = λ (v : Bool). cond v (run_body ctx types on_set env) (run_body ctx types M.skip env) in
+      let selected : run_statement ctx types guard env ≡ choose b = rw (bit) (pure-bind b choose) in
+      rw (selected) (inspect b)
+    where
+      on_set : M.Body
+      on_set = step_code Z.tables step M.skip
+      inspect : (t : Bool) →
+          (cond t (run_body ctx types on_set env) (run_body ctx types M.skip env)
+              >>= and_then (run_body ctx types rest)) ≡
+          cond t (run_body ctx types on_set env >>= and_then (run_body ctx types rest))
+                 (run_body ctx types rest env)
+      inspect true = refl
+      inspect false = pure-bind (normally env) (and_then (run_body ctx types rest))
+
+-- A copied flag discharges may_test_flag from the actual await rule.
+mod _ (P : Tables) (s : State) (a : Await) (owner flag : ℕ) where
+  pub eligible : (slot : ℕ) → Passes (await_rule P a s).test →
+      Listed (copied flag slot) a.kept → slot_use P slot ≡ a_flag owner →
+      Passes (may_test_flag P owner flag (saved_state P a s))
+  eligible slot ok listed use_of =
+      let saved = saved_state P a s in
+      let checked = for_listed (may_keep P saved) a.kept (copied flag slot) ok.0.0.0.0 listed in
+      subst (λ kind. Passes (may_copy P saved flag kind)) use_of checked.1
+
+  abbrev pub canceled : State
+  canceled = with_argument P 0 (saved_state P a s)
+
+  pub same_cases : (b : Bool) → Passes (await_rule P a s).test →
+      has_key (saved_locals a) owner ≡ true →
+      cases (saved_state P a s) owner flag b ≡ cases canceled owner flag b
+  same_cases b ok kept =
+      let saved = saved_state P a s in
+      let row = Keep.checked P a s ok owner kept in
+      let eq = ap (λ pair. pair.1.cases) (sym row.0 ∙ row.2) in
+      tested saved owner flag b
+      ∙ ap (λ xs. cases_with (flag, b) (map (found_as flag b) xs)) eq
+      ∙ sym (tested canceled owner flag b)
+
+-- IsRestored is the postcondition of the checker's restoring_locals
+-- proof for restore_code. Discharge cursor separation directly from
+-- the await test. No equality for an individual flag is assumed.
+mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ ⦃B : HasBuiltins⦄ {Z : Scene} (laws : Laws Z)
+    (F : Framing Z) (s : State) (a : Await) (around : Around) (W : World)
+    (initial final : Assigned) (ok : Passes (await_rule Z.tables a s).test)
+    (holds : Holds laws s around W)
+    (loaded : IsRestored laws F W.assigned (saved_locals a) initial final) where
+  abbrev saved : State
+  saved = saved_state Z.tables a s
+
+  abbrev current : World
+  current = record W { assigned = final }
+
+  pub restored : Holds laws saved around current
+  restored =
+      let permitted = ok.0.0 in
+      let saved_holds = holds_saved laws s around W holds a in
+      holds_restored laws saved around W saved_holds (saved_locals a) final permitted.1.0.1
+        (λ x kept.
+            let apart = told_apart (has_key (saved_locals a)) Z.tables.frame.cursor x permitted.0.1 kept in
+            loaded x apart ∙ ap (λ b. cond b (local_value W.assigned x) (local_value initial x)) kept)
+
+  pub parked : (owner flag slot : ℕ) (ctx : Context) (types : List M.Ty)
+      (env : Locals) (on_set on_clear : M.Body)
+      (listed : Listed (copied flag slot) a.kept)
+      (use_of : slot_use Z.tables slot ≡ a_flag owner)
+      (kept : has_key (saved_locals a) owner ≡ true)
+      → Knows final env →
+      let P = Z.tables in
+      let may = eligible P s a owner flag slot ok listed use_of in
+      let active = restored owner may.0.0 in
+      (b : Bool) × env flag ≡ some (bool b) ×
+        Listed (found_as flag b active.seat.case) (cases (canceled P s a owner flag) owner flag b) ×
+        Describes (FlagsIn P final owner) active.loans (found_as flag b active.seat.case) ×
+        run_statement ctx types (M.Statement.cond (M.copy flag) on_set on_clear) env ≡
+            cond b (run_body ctx types on_set env) (run_body ctx types on_clear env)
+  parked owner flag slot ctx types env on_set on_clear listed use_of kept locals =
+      let may = eligible Z.tables s a owner flag slot ok listed use_of in
+      let step = dispatch laws saved owner flag around current ctx types env on_set on_clear may restored locals in
+      let c = (restored owner may.0.0).seat.case in
+      let eq = same_cases Z.tables s a owner flag step.0 ok kept in
+      (step.0, step.1, subst (Listed (found_as flag step.0 c)) eq step.2, step.3, step.4)
+
+-- Compose the transfer at the checker's own separation-logic boundary.
+-- Save produces the copies assertion consumed by restore. The caller
+-- supplies the frame, its resident addresses and the intervening proof.
+mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ ⦃B : HasBuiltins⦄ {Z : Scene} (laws : Laws Z)
+    (F : Framing Z) (s : State) (a : Await) (around : Around) (W : World)
+    (ok : Passes (await_rule Z.tables a s).test) (holds : Holds laws s around W)
+    (housed : AreInSlots (memory_of F) around.slots (own_residents (saved_state Z.tables a s))) where
+  abbrev taken : List ℕ
+  taken = taken_slots (own_residents s)
+
+  kept : AreKept laws F W.assigned a.kept
+  kept = are_kept laws F (saved_state Z.tables a s) around W a.kept
+      (holds_saved laws s around W holds a) housed ok.0.0.0.0
+
+  abbrev copies : Hypotheses → Hypotheses
+  copies Δ = ("copies", saved_copies laws F W.assigned a.kept taken) ∷ Δ
+
+  pub saving : {Δ : Hypotheses} (rest : M.Body) (stack : Stack)
+      → HasFrame laws F W.assigned →
+      ((final : Assigned) → DiffersInCursor laws F W.assigned final →
+          After (activation Z.typing) (copies Δ) final (before_body rest stack)) →
+      After (activation Z.typing) (("copies", mean (fvacant (memory_of F) taken)) ∷ Δ)
+          W.assigned (before_body (save_code Z.tables a.kept rest) stack)
+  saving rest stack frame next =
+      saving_locals laws F W.assigned rest stack a.kept taken W.assigned frame kept
+          ok.0.1.0.1.1.1 (λ _ _. refl) (λ z. next z.0 z.1)
+
+  pub loading : {Δ : Hypotheses} (initial : Assigned) (owner flag slot : ℕ)
+      (on_set on_clear rest : M.Body) (stack : Stack)
+      (listed : Listed (copied flag slot) a.kept)
+      (use_of : slot_use Z.tables slot ≡ a_flag owner)
+      (live : has_key (saved_locals a) owner ≡ true)
+      → HasFrame laws F initial → IsPlace F.type F.address →
+      let P = Z.tables in
+      let branch = M.Statement.cond (M.copy flag) on_set on_clear in
+      let body = M.seq branch rest in
+      let may = eligible P s a owner flag slot ok listed use_of in
+      let resume = After (activation Z.typing) (copies Δ) in
+      ((final : Assigned)
+          (ready : Holds laws (saved_state P a s) around (record W { assigned = final })) →
+          let active = ready owner may.0.0 in
+          ((ctx : Context) (types : List M.Ty) (env : Locals) → Knows final env →
+            (b : Bool) × env flag ≡ some (bool b) ×
+              Listed (found_as flag b active.seat.case) (cases (canceled P s a owner flag) owner flag b) ×
+              Describes (FlagsIn P final owner) active.loans (found_as flag b active.seat.case) ×
+              run_statement ctx types branch env ≡
+                cond b (run_body ctx types on_set env) (run_body ctx types on_clear env)) →
+          resume final (before_body body stack)) →
+      resume initial (before_body (restore_code P a.kept body) stack)
+  loading initial owner flag slot on_set on_clear rest stack listed use_of live frame here next =
+      let branch = M.Statement.cond (M.copy flag) on_set on_clear in
+      restoring_locals laws F W.assigned (M.seq branch rest) stack a.kept taken initial frame here kept
+          λ z. next z.0 (restored laws F s a around W initial z.0 ok holds z.1)
+              (λ ctx types env. parked laws F s a around W initial z.0 ok holds z.1 owner flag slot
+                  ctx types env on_set on_clear listed use_of live)
