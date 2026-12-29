@@ -677,7 +677,9 @@ changing a resume target without changing the final output.
   `ae645a000` checks actual live fields. `ac9ab79d3` checks loans and
   guard decisions against generated async derivations. `418f31d1c`
   numbers the child visits and checks the prefix balance.
-  This is one schedule and placement. Linked kernel replay is pending.
+  This is one schedule and placement. The [joint replay](../../rattle/tests/native_effects/continuations/erasure/ownership/driver-evidence.txt)
+  at `ae645a000` passed both kernels on 801,832 items with 91 axiom-free
+  statements. This predates the derivation and visit checks.
 - [x] [Monitor](../../rattle/tests/native_effects/continuations/source/Monitor.antt)
   splits a stateful observation at any machine prefix. The suffix
   conserves cost for every pricing function. Both kernels checked the
@@ -693,14 +695,22 @@ changing a resume target without changing the final output.
   matches fourteen typed functions to the linked program. One machine
   execution covers a successful lookup, local cancellation and parent
   cancellation. It issues seven requests and forwards two. The native
-  check rejected all five false observations. The compiler checks
+  check rejected five false observations and two incorrect weighted
+  totals. It applies the source ledger to all three cases on the same
+  path as the counter and cancellation checks. The compiler checks
   the observation and budget at every cut of this execution. Both
   kernels checked the generic [cut theorem](../../rattle/tests/native_effects/continuations/source/Cut.antt)
   in the focused suite. The elaborator rejected a missing suffix.
 - [x] At `21fd223f9` the [mixed freight client](../../rattle/tests/native_effects/continuations/source/freight.md)
   checks seven publications, six replies and one refusal. The pending
-  request's destructor returns before release. Both examples ran unchanged
+  request's destructor returns before release. At `14f92d27d`,
+  the freight verdict checks all ten stock writes, four relays and
+  every machine cut. It rejected nine false claims. Both examples ran unchanged
   binaries with their extra proofs. Linked kernel replay remains pending.
+- [x] [Typed sites and history](../../rattle/tests/native_effects/continuations/source/TypedSites.md)
+  check closure sites and reconstruct the nested read replies from typed
+  bodies independently of the source positions. At `81e0dc571`, both
+  kernels checked 7,114 items and 15 selected statements.
 - [ ] Discharge the C3 input assumptions for each reachable arm. Relate
   the compiler's move analysis to dynamic initialization, prove untouched
   flags survive intervening instructions, and derive the storage premises

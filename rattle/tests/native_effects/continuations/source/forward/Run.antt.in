@@ -1,4 +1,8 @@
 -- SPDX-License-Identifier: Apache-2.0
+from Prim.Native.Nat use ◌≤◌
+use TreeBudget.Ledger as L
+use TreeBudget.MachineLedger as ML
+use TreeBudget.CacheLedger as D
 use TreeBudget.Cut as C
 from RattleDenotation.Operations use Invocation
 from RattleMachine.Machine use State
@@ -134,3 +138,45 @@ pub every_step : (k : ℕ) →
 every_step =
     C.every linked R.status (List Invocation) O.Mark O.transition O.close []
       observed.2 O.expected observed.3
+
+pub source_trace : Mtr.scan D.Q D.Event D.step D.close D.initial script ≡ D.trace
+unfolding TreeBudget.base.specs.Item.child_id
+source_trace = refl
+
+-- The same path gives both the observed cache counters and the source
+-- ledger. Price can isolate one particular request key.
+pub source_budget :
+    (tr : List Platform) × tr ≡ [] ×
+    (run : Steps linked (running [ new_thread (T.main linked) ] image) (halted (returned R.status) tr)) ×
+    O.read [] (F.history linked R.status run []) ≡ O.expected ×
+    ((k : ℕ) →
+      let cut = C.split linked R.status run k in
+      let past = Mtr.pending D.Q D.Event D.step D.initial (F.history linked R.status cut.1 []) in
+      (q : D.Q) × past ++ Mtr.scan D.Q D.Event D.step D.close q (F.history linked R.status cut.2 []) ≡ D.trace ×
+      ((price : ℕ → ℕ) →
+        L.resolved X.Reply Unit X.State price past ≤ L.issued X.Reply Unit X.State price past ×
+        ((e : D.Event) (rest : List D.Event) →
+          Mtr.scan D.Q D.Event D.step D.close q (F.history linked R.status cut.2 []) ≡ e ∷ rest →
+          L.resolved X.Reply Unit X.State price past + L.debit X.Reply Unit X.State price e ≤
+            L.issued X.Reply Unit X.State price past)))
+unfolding TreeBudget.base.specs.Item.child_id
+source_budget =
+    let physical = Memory.verified linked.declarations.target (W.accesses script) image memory in
+    let seen = E.visible linked.declarations.target (W.accesses script) image physical.0 physical.1 in
+    let h = Recorded.run linked R.status thread image physical.0 refl physical.1 in
+    (physical.0.trace, seen.0, h.0, ap (O.read []) h.1 ∙ correspondence,
+      ML.every X.Reply Unit X.State D.batch D.ambient D.drop (0, 0)
+        D.Q D.step D.close D.initial linked R.status h.0
+        (ap (Mtr.scan D.Q D.Event D.step D.close D.initial) h.1 ∙ source_trace))
+
+-- Price each key by its numeric value. A relay preserves both the key
+-- and the budget. Both kinds of cancellation settle the original charge.
+abbrev ledger : List D.Event
+ledger = Mtr.scan D.Q D.Event D.step D.close D.initial script
+
+pub weighted :
+    L.issued X.Reply Unit X.State (λ i. i) ledger ≡ 10 ×
+    L.resolved X.Reply Unit X.State (λ i. i) ledger ≡ 10
+weighted =
+    (ap (L.issued X.Reply Unit X.State (λ i. i)) source_trace,
+     ap (L.resolved X.Reply Unit X.State (λ i. i)) source_trace)

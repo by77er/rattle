@@ -24,9 +24,9 @@ def stage(work, library, emitted):
     files = {'Call': PROOFS / 'erasure/poll/Call.antt',
              'Continuations': PROOFS.parent / 'semantics/src/Continuations.antt'}
     for directory, names in [
-            (HERE.parent, 'World Install Callback Return Replay Auto Closure CallTree AutoWorld Parse Protocol Monitor Cut'),
+            (HERE.parent, 'World Install Callback Return Replay Auto Closure CallTree AutoWorld Parse Protocol Monitor Cut Ledger MachineLedger'),
             (PROOFS / 'local', 'Walk Bindings Boundary Publication Reply Trace Steps Execution Forced Recorded Meter'),
-            (HERE, 'Observe')]:
+            (HERE, 'Observe CacheLedger')]:
         for name in names.split():
             files[name] = directory / (name + '.antt')
     texts = {name: path.read_text().replace('Rattle.', 'TreeBudget.') for name, path in files.items()}
@@ -49,18 +49,18 @@ def reject(work, src, library, app):
         path.write_text(original + '\n' + bad)
         result = link.placement.verdict(work, src, 'wrong', [library, app])
         if (not result.returncode or (work / 'wrong').exists()
-                or result.stdout.count('error:') != 5):
-            raise ValueError('expected five false observations to fail\n' + result.stdout)
+                or result.stdout.count('error:') != 7):
+            raise ValueError('expected seven false observations to fail\n' + result.stdout)
     finally:
         path.write_text(original)
-    print('PASS rejected missing case, exchanged cancellation scopes and three count errors')
+    print('PASS rejected missing case, exchanged cancellation scopes and three count errors and two pricing errors')
 
 
 def kernels(work, library, app):
     text = (work / 'src/Coverage.antt').read_text()
     goals = re.findall(r'^pub (\w+) :', text, re.M)
     if (not {'functions', 'start', 'found', 'calls', 'memory', 'thread', 'machine',
-             'correspondence', 'accounting', 'observed', 'cuts', 'every_step'} <= set(goals)
+             'correspondence', 'accounting', 'observed', 'cuts', 'every_step', 'source_trace', 'source_budget', 'weighted'} <= set(goals)
             or len([name for name in goals if name.startswith('linked_')]) != 14):
         raise ValueError('incomplete linked cache proof')
     link.placement.kernels(work, goals=(), coverage_goals=goals, caches=[

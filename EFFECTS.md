@@ -113,8 +113,9 @@ and [freight](rattle/tests/native_effects/continuations/source/freight.md)
 examples now check specific linked executions. The first distinguishes
 cancellation in the inner handler from refusal by its parent. The second
 checks recovery of a borrowed receiver across suspension and completion
-of the refused request's destructor before release. Each native check
-rejected five incorrect histories or counts. Independent replay is pending.
+of the refused request's destructor before release. The cache check rejected
+seven incorrect histories or totals. The freight check rejected nine.
+Both now account for every cut of the recorded execution. Independent replay is pending.
 
 [Partial executions](rattle/tests/native_effects/continuations/source/Monitor.antt)
 can stop inside an operation. Both kernels checked that the observed
@@ -612,8 +613,9 @@ The cancellation driver also has a complete linked execution and eight
 driver cases. `a3b52a378` checks the calls, awaits, drops and bindings of
 the eight driver bodies. `ae645a000` follows saved frame contents,
 receiver pointers and flag accesses on those paths at one placement. These
-examples leave general preservation open. Linked kernel replays are
-in progress.
+examples leave general preservation open. The [joint check](rattle/tests/native_effects/continuations/erasure/ownership/driver-evidence.txt)
+at `ae645a000` passed both kernels on 801,832 items with 91 selected
+statements free of axiom dependencies.
 
 Current evidence includes the [translation audit](rattle/compiler/cli/scoped/suspendcheck.py),
 [linked channels](rattle/compiler/cli/requests/Channels.antt.in),

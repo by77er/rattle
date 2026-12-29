@@ -50,7 +50,7 @@ cache cfg stop =
           (E.update (λ s. (bump s.0, s.1)) (λ _. E.pure (E.resume (S.number cfg.value))))
           (E.pure (E.refuse none)))
 
-abbrev program : Config → Bool → Bool → Source Answer
+abbrev pub program : Config → Bool → Bool → Source Answer
 program cfg stop miss =
     E.delimit (cache cfg stop) (λ answer. E.pure (some answer)) (λ _. true)
       (λ i _. E.update (λ s. (s.0, bump s.1)) λ _.

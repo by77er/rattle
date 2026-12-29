@@ -51,7 +51,7 @@ checked: 9065 items
 -- it rests on 150 other items; items that took an answer from native code: 11; axioms: none
 -- content hash of the statement of "Rattle.Ledger.prefixes": 3c0ab49ad29aa55ad59b15c4eb45f01f5424e98156fb7b814b4f1c75fdd15b73; 0 level parameters
 -- it rests on 201 other items; items that took an answer from native code: 35; axioms: none
--- content hash of the statement of "Rattle.MachineLedger.every": 8757a94ec18d59c026fcf5afdff971f61f9bf5865cac17469f7b88fe39a6b46f; 0 level parameters
+-- content hash of the statement of "Rattle.MachineLedger.every": ab89f9badf7590b5479a797e144a2e57ac4a144e6ce9e551607d7a0c9f42cc5a; 0 level parameters
 -- it rests on 1089 other items; items that took an answer from native code: 507; axioms: none
 -- content hash of the statement of "Rattle.MachineLedger.covered": 7db1e6d46bf410f34e366c9d5ac4eb1b2459cc31489c4a83f1063cb006baa458; 0 level parameters
 -- it rests on 1150 other items; items that took an answer from native code: 528; axioms: none

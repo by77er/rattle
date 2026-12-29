@@ -51,3 +51,13 @@ at any choice of prices. A cut between forwarding and the parent's reply
 keeps the pending call stack. Only the end of the execution checks that
 the stack is empty. [Cut](../Cut.antt) proves that rejoining the two
 histories recovers the original, including a cut beyond the last step.
+
+[CacheLedger](CacheLedger.antt) reads the three test entries as counter
+initializations, the handler stores as mutations, and each return as a
+reply or cancellation. The combined trace agrees with running the three
+source computations in sequence. `source_budget` applies the
+[general ledger](../Ledger.md) to the same execution as the nested
+answer and counter checks. Pricing each lookup by its key gives a total
+of 10 for seven requests. The two relays add zero. Charging them again
+would give 14. Omitting the refused key would leave only 8 resolved.
+Both incorrect totals failed verification.

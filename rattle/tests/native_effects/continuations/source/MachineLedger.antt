@@ -29,7 +29,8 @@ mod _ {I : Type 0} (R : I → Type 0) (G S : Type 0)
         M.scan Q Event step close initial (F.history p v run []) ≡ trace → (k : ℕ) →
         let cut = C.split p v run k in
         let past = M.pending Q Event step initial (F.history p v cut.1 []) in
-        (q : Q) × ((price : I → ℕ) →
+        (q : Q) × past ++ M.scan Q Event step close q (F.history p v cut.2 []) ≡ trace ×
+          ((price : I → ℕ) →
           L.resolved R G S price past ≤ L.issued R G S price past ×
           ((e : Event) (rest : List Event) →
             M.scan Q Event step close q (F.history p v cut.2 []) ≡ e ∷ rest →
@@ -37,7 +38,7 @@ mod _ {I : Type 0} (R : I → Type 0) (G S : Type 0)
     every run same k =
         let cut = C.split p v run k in
         let h = C.every p v Q Event step close initial run trace same k in
-        (h.0, λ price. L.prefixes R G S price body ambient drop s
+        (h.0, h.1, λ price. L.prefixes R G S price body ambient drop s
             (M.pending Q Event step initial (F.history p v cut.1 []))
             (M.scan Q Event step close h.0 (F.history p v cut.2 [])) (sym h.1))
 
