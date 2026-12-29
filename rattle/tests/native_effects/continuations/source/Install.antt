@@ -242,53 +242,53 @@ types = [ M.int M.u8, M.generic 1, M.generic 3, M.generic 1, M.non_null, M.non_n
           M.non_null, M.non_null, M.usize, M.int M.u32, M.unit, M.raw_pointer,
           M.non_null, M.non_null ]
 
-abbrev loc : ℕ → ℕ → M.Place
+abbrev pub loc : ℕ → ℕ → M.Place
 loc v ty = M.deref (M.copy v) (M.generic ty)
 
-abbrev address : ℕ → ℕ → M.Rvalue
+abbrev pub address : ℕ → ℕ → M.Rvalue
 address v ty = M.address_of (loc v ty)
 
-abbrev make : ℕ → ℕ → M.Rvalue
+abbrev pub make : ℕ → ℕ → M.Rvalue
 make ty source = M.construct (M.generic ty) 0 [ M.copy source ]
 
-abbrev call_wrapper : M.Body
+abbrev pub call_wrapper : M.Body
 call_wrapper = M.call 2 (M.function 14704648383345694918 [])
     [ M.copy 12, M.constant M.unit 0 ] ⨾ M.skip
 
-abbrev dispatch : M.Body
+abbrev pub dispatch : M.Body
 dispatch = M.assign 12 (address 10 7) ⨾ call_wrapper
 
-abbrev store_wrapper : M.Body
+abbrev pub store_wrapper : M.Body
 store_wrapper = M.store (loc 10 7) (M.copy 13) ⨾ dispatch
 
-abbrev build_wrapper : M.Body
+abbrev pub build_wrapper : M.Body
 build_wrapper = M.assign 13 (make 7 11) ⨾ store_wrapper
 
-abbrev capture_action : M.Body
+abbrev pub capture_action : M.Body
 capture_action = M.assign 11 (address 6 6) ⨾ build_wrapper
 
-abbrev allocate_wrapper : M.Body
+abbrev pub allocate_wrapper : M.Body
 allocate_wrapper = M.with_storage 10 (M.generic 7) capture_action ⨾ M.skip
 
-abbrev install_ref : M.Body
+abbrev pub install_ref : M.Body
 install_ref = M.assign 6 (address 5 6) ⨾ allocate_wrapper
 
-abbrev store_action_value : M.Body
+abbrev pub store_action_value : M.Body
 store_action_value = M.store (loc 5 6) (M.copy 9) ⨾ install_ref
 
-abbrev build_action : M.Body
+abbrev pub build_action : M.Body
 build_action = M.assign 9 (make 6 8) ⨾ store_action_value
 
-abbrev capture_arm : M.Body
+abbrev pub capture_arm : M.Body
 capture_arm = M.assign 8 (address 4 4) ⨾ build_action
 
-abbrev store_arm : M.Body
+abbrev pub store_arm : M.Body
 store_arm = M.store (loc 4 4) (M.copy 7) ⨾ capture_arm
 
-abbrev build_arm : M.Body
+abbrev pub build_arm : M.Body
 build_arm = M.assign 7 (M.construct (M.generic 4) 0 []) ⨾ store_arm
 
-abbrev allocate_action : M.Body
+abbrev pub allocate_action : M.Body
 allocate_action = M.with_storage 5 (M.generic 6) build_arm ⨾ M.skip
 
 abbrev pub prefix : M.Body → M.Body
@@ -312,10 +312,10 @@ mod _ (d : Declarations) (s : Frame d) where
   abbrev pub wrapper_call : Invocation
   wrapper_call = call (C.callee 14704648383345694918) [ ptr s.caller, Value.unit ] result
 
-  abbrev outer_layout : Layout
+  abbrev pub outer_layout : Layout
   outer_layout = layout d wrapper s.outer s.base
 
-  abbrev inner_layout : Layout
+  abbrev pub inner_layout : Layout
   inner_layout = layout d action s.inner s.block
 
   abbrev pub caller_bytes : Bytes
@@ -339,37 +339,37 @@ mod _ (d : Declarations) (s : Frame d) where
   abbrev pub events : List Event
   events = alloc s.block s.empty_layout ∷ alloc s.base inner_layout ∷ created
 
-  abbrev start : Locals
+  abbrev pub start : Locals
   start = get_elem? []
 
-  abbrev slot : Locals
+  abbrev pub slot : Locals
   slot = update start 4 (ptr s.block)
 
-  abbrev pair : Locals
+  abbrev pub pair : Locals
   pair = update slot 5 (ptr s.base)
 
-  abbrev literal : Locals
+  abbrev pub literal : Locals
   literal = update pair 7 empty
 
-  abbrev field_ref : Locals
+  abbrev pub field_ref : Locals
   field_ref = update literal 8 (ptr s.block)
 
-  abbrev installed : Locals
+  abbrev pub installed : Locals
   installed = update field_ref 9 (closure action s.block)
 
-  abbrev named_ref : Locals
+  abbrev pub named_ref : Locals
   named_ref = update installed 6 (ptr s.base)
 
-  abbrev owned : Locals
+  abbrev pub owned : Locals
   owned = update named_ref 10 (ptr s.caller)
 
-  abbrev captured : Locals
+  abbrev pub captured : Locals
   captured = update owned 11 (ptr s.base)
 
-  abbrev ready : Locals
+  abbrev pub ready : Locals
   ready = update captured 13 (closure wrapper s.base)
 
-  abbrev invoking : Locals
+  abbrev pub invoking : Locals
   invoking = update ready 12 (ptr s.caller)
 
   pub arrives : reaches [] wrapper_call (run_body (main d) types call_wrapper invoking)
@@ -470,21 +470,21 @@ client d = record { declarations = d;
     environment = map some [ word, unit, result, reference, wrapper, action,
         witness_of 8444837019327567133 no_args, witness_of 3713296701635248778 (to_args [ action ]) ] }
 
-abbrev locals : List M.Ty
+abbrev pub locals : List M.Ty
 locals = [ M.non_null, M.unit, M.generic 2, M.int M.u16, M.generic 2, M.non_null, M.int M.u16,
            M.unit, M.generic 2, M.non_null, M.non_null, M.usize, M.int M.u32, M.unit, M.raw_pointer,
            M.non_null, M.non_null ]
 
-abbrev parse : M.FunctionRef
+abbrev pub parse : M.FunctionRef
 parse = M.function 8108154784680491596 [ M.known 1, M.known 5, M.known 6, M.known 7 ]
 
-abbrev captured_field : M.Place
+abbrev pub captured_field : M.Place
 captured_field = M.field_of (loc 0 4) 0 0
 
-abbrev parse_call : M.Body → M.Body
+abbrev pub parse_call : M.Body → M.Body
 parse_call rest = M.call 4 parse [ M.copy 5 ] ⨾ rest
 
-abbrev pass : M.Body → M.Body
+abbrev pub pass : M.Body → M.Body
 pass rest = M.assign 5 (address 9 5) ⨾ parse_call rest
 
 abbrev pub wrapper_prefix : M.Body → M.Body
@@ -499,19 +499,19 @@ mod _ (d : Declarations) (s : Frame d) where
   abbrev pub arguments : List Value
   arguments = [ ptr s.caller, Value.unit ]
 
-  abbrev incoming : Locals
+  abbrev pub incoming : Locals
   incoming = get_elem? arguments
 
-  abbrev captured_action : Locals
+  abbrev pub captured_action : Locals
   captured_action = update incoming 9 (ptr s.base)
 
   abbrev pub parser_call : Invocation
   parser_call = call (record { id = 8108154784680491596; generic_args = actuals }) [ ptr s.base ] result
 
-  abbrev pointer : Layout
+  abbrev pub pointer : Layout
   pointer = pointer_layout d.target 1
 
-  abbrev read_capture : MemoryOp
+  abbrev pub read_capture : MemoryOp
   read_capture = load (offset_by s.caller s.outer.offset) pointer.size pointer.align
 
   abbrev pub wrapper_events : List Event

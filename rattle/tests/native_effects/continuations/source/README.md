@@ -295,3 +295,28 @@ these equalities without additional axioms and produced the same bytes
 as the uninstrumented executable (SHA-256
 `afdea6deb14e9207c0dbd8ae61e5f25bb4d1ef146f7fe2eed2629cd8d02ea002`).
 This linked verdict check is separate from the standalone kernel run.
+
+### Returning through the installed handler
+
+[Return.antt](Return.antt) follows the same two functions to completion
+on the successful path. Each step of `runs` checks the next operation
+of the MIR computation tree and feeds the specified response to its
+continuation. At the end, the computation must be a pure return.
+
+Given `Ok(42)` from the parser, the wrapper takes the success arm and
+returns `Ok(42)`. Given that reply, the client frees the wrapper, the
+action and the arm, in that order. It converts the result to `Some(42)`,
+checks the payload against 42 and returns exit status zero. The trace
+includes the addresses and sizes of the three frees. An early return or
+a missing free would fail the trace even if the exit status matched.
+
+Run `python3 -B returns.py --kernels --mutations` with the same tools.
+[Both kernels](return-evidence.txt) checked the two quoted lowerings.
+Changing the wrapper reply operand, comparison constant or success code
+failed the corresponding body equality.
+
+The standalone theorems take `Install.Frame` and three result type
+checks as premises. Each call response and memory response is part of
+the trace. The standalone check leaves it to the linked proof to supply
+the callee's behavior and to a memory model to establish that the reads,
+writes and frees succeed. It covers this uncharged success case only.
