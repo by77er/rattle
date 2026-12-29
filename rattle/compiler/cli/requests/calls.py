@@ -17,14 +17,18 @@ def chain(values):
 
 def checks(rows, routes=()):
     functions = set()
-    polls = set()
+    polls = {}
+    names = {}
     slots = {}
     bodies = defaultdict(dict)
     for tag, *fields in rows:
         if tag == 'fn':
             functions.add(number(fields[0]))
             if fields[1].endswith("::impl-Future::poll"):
-                polls.add(number(fields[0]))
+                polls[number(fields[0])] = fields[1].removesuffix('::impl-Future::poll')
+            if fields[1] in names:
+                raise ValueError(f'duplicate projected function {fields[1]}')
+            names[fields[1]] = number(fields[0])
         elif tag == 'op':
             name, trait, slot = fields
             identity = number(trait), number(slot)
@@ -122,6 +126,13 @@ def checks(rows, routes=()):
         if table:
             raise ValueError('unvisited body in call projection')
         if owner in polls:
+            drop = polls[owner] + '::impl-Drop::drop'
+            if drop not in names:
+                raise ValueError(f'missing coroutine cleanup {drop}')
+            output.append(f'''pub cleanup_{owner} :
+    linked_cleanup (executable_program.functions {owner}) (executable_program.functions {names[drop]}) ≡ true
+cleanup_{owner} = refl
+''')
             output.append(f'''pub sites_{owner} :
     linked_poll (executable_program.functions {owner}) {trace}
 sites_{owner} = (refl, (refl, (refl, refl)))

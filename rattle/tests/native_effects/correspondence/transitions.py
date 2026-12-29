@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Reject damaged resume sites using the linked theorem of nested.rt."""
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -63,6 +64,8 @@ def test(bundle, work):
     module = work/'Lib.antt'
     proof = (bundle/'checked/Lib.antt').read_text()
     assert f'linked_poll (executable_program.functions {COMBINE})' in proof
+    cleanup, = re.findall(
+        rf'linked_cleanup \(executable_program.functions {COMBINE}\) \(executable_program.functions (\d+)\)', proof)
     proof += CONTROLS
     for name, edit in [('baseline', 'same_index same_index same_index'),
                        ('bad_tag', 'suc same_index same_index'),
@@ -82,6 +85,29 @@ duplicate = refl
 pub missing : valid_labels 4 (1 ∷ 2 ∷ []) ≡ true
 missing = refl
 """
+    proof += """
+abbrev pub erase_case : ℕ → Arms → Arms
+erase_case _ (otherwise b) = otherwise b
+erase_case k (arm (n ∷ []) b rest) =
+    cond (eqb k n) rest (arm (n ∷ []) b (erase_case k rest))
+erase_case _ other = other
+
+abbrev pub damaged_cleanup : ℕ → Option Function → Option Function → Bool
+damaged_cleanup k (some p) (some d) =
+    elim d.body [
+      assign a value ⨾ switch v arms ⨾ skip ↦
+        covers_poll p.body (assign a value ⨾ switch v (erase_case k arms) ⨾ skip)
+      | _ ↦ false ]
+damaged_cleanup _ _ _ = false
+"""
+    # Removing the finished tag must preserve the valid dispatch. It has
+    # no case of its own. The default arm returns without cleanup.
+    for state in (4, 0, 1):
+        proof += f"""
+pub missing_drop_{state} : damaged_cleanup {state} (executable_program.functions {COMBINE})
+    (executable_program.functions {cleanup}) ≡ true
+missing_drop_{state} = refl
+"""
     module.write_text(proof)
     output = work/'rejected'
     result = subprocess.run(['bash', HERE/'verdict.sh', output, module,
@@ -96,10 +122,12 @@ missing = refl
                 'merge_homes',
                 'valid_labels 4 (1 ∷ 1 ∷ 3 ∷ [])',
                 'valid_labels 4 (1 ∷ 2 ∷ [])']
-    if (not result.returncode or output.exists() or 'found 6 errors' not in errors or
+    if (not result.returncode or output.exists() or 'found 8 errors' not in errors or
+            errors.count('error: expected type `false ≡ true`') != 2 or
             errors.count('expected type `◌≡◌ {0} {A = Bool} (valid_labels') != 4 or
             any(fragment not in errors for fragment in expected)):
-        raise RuntimeError('expected transition proof failures: ' + errors[:2000])
+        raise RuntimeError('expected transition proof failures: ' + errors[-3600:])
+    print('PASS linked cleanup rejected missing initial and suspended cancellation arms')
     print('PASS linked poll rejected mismatched tag, home, local, aliased fields and duplicate or missing labels')
 
 

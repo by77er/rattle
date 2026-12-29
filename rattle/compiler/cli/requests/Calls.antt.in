@@ -163,3 +163,27 @@ checked_poll _ _ = ⊥
 abbrev pub linked_poll : Option Function → List CallMark → Type 0
 linked_poll (some f) = checked_poll f.body
 linked_poll none = λ _. ⊥
+
+-- A frame can be dropped before its first poll (tag 0) or at any
+-- resumable tag. Shift tags by one so valid_labels also checks zero.
+-- The default arm is for the finished state and must only return.
+abbrev pub cleanup_labels : Arms → List ℕ
+cleanup_labels (otherwise (return _ ⨾ skip)) = []
+cleanup_labels (arm (n ∷ []) _ rest) = suc n ∷ cleanup_labels rest
+cleanup_labels _ = 0 ∷ []
+
+abbrev pub cleanup_dispatch : ℕ → Body → Bool
+cleanup_dispatch count
+    (assign d (load (field_of (deref (copy zero) _) zero zero))
+     ⨾ switch (copy v) arms ⨾ skip) =
+    eqb d v && valid_labels (suc count) (cleanup_labels arms)
+cleanup_dispatch _ _ = false
+
+abbrev pub covers_poll : Body → Body → Bool
+covers_poll (assign _ _ ⨾ switch _ arms ⨾ skip) cleanup =
+    cleanup_dispatch (arm_count arms) cleanup
+covers_poll _ _ = false
+
+abbrev pub linked_cleanup : Option Function → Option Function → Bool
+linked_cleanup (some active) (some cleanup) = covers_poll active.body cleanup.body
+linked_cleanup _ _ = false
