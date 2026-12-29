@@ -1,0 +1,155 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Histories up to a chosen Pending in the straight-line, branching fragment.
+from Prim.Native.Nat use ℕ
+from Rattle.body.specs.Erasure use LangItems
+from Rattle.body.specs.Syntax use Body, Coroutine, Place, Statement, seq, skip, scope, branch, await, drop, note
+use Rattle.body.specs.Syntax as T
+use Rattle.body.specs.Coroutines as C
+use Rattle.History as H
+use Rattle.Order as O
+from Rattle.History use Phase, Event, boundary, chunk
+from RattleDenotation.Context use Context
+from RattleDenotation.Expressions use Locals
+from RattleLanguage.Value use bool
+from RattleLanguage.Options use any
+from Rattle.Flags use slot
+use RattleLanguage.Syntax as M
+from native.Bool use eqb
+from native.List use length, get_elem?
+from std.Bool use Bool, true, false, cond
+from std.List use List, [], ◌∷◌, ◌++◌
+from std.Option use Option, some, none
+from std.Path use refl, sym, ap, ◌≡◌, ◌∙◌
+
+pub record Park : Type 0 where
+  pub history : List Phase
+  pub kept : List ℕ
+  pub cleanup : Body
+
+abbrev Next : Type 0
+Next = List Phase → List Bool → Option Park
+
+abbrev done : Statement → List Phase → List Phase
+done s prefix = prefix ++ [ H.clear s, H.fill s ]
+
+abbrev stop : List Phase → List ℕ → Body → List Bool → Option Park
+stop prefix kept cleanup [] = some (record { history = prefix; kept = kept; cleanup = cleanup })
+stop _ _ _ _ = none
+
+-- The continuation receives only successful fall-throughs. In particular
+-- a suspended await does not clear the future or enter its cleanup here.
+mod _ (state : ℕ) where
+  abbrev mutual
+    visit : Body → Next → Next
+    visit skip k = k
+    visit (seq _ s rest) k = enter s (λ prefix choices. visit rest k (done s prefix) choices)
+
+    enter : Statement → Next → Next
+    enter (scope xs body) k prefix choices = visit body k (prefix ++ [ H.reset xs ]) choices
+    enter (branch _ on_true on_false) k prefix [] = none
+    enter (branch _ on_true on_false) k prefix (true ∷ choices) = visit on_true k prefix choices
+    enter (branch _ on_true on_false) k prefix (false ∷ choices) = visit on_false k prefix choices
+    enter (await _ _ _ _ tag kept cleanup) k prefix choices =
+        cond (eqb state tag) (stop prefix kept cleanup choices) (k prefix choices)
+    enter (T.assign _ _) k x y = k x y
+    enter (T.call _ _ _) k x y = k x y
+    enter (T.write _ _) k x y = k x y
+    enter (T.replace _ _ _) k x y = k x y
+    enter (T.unpack _ _) k x y = k x y
+    enter (drop _ _) k x y = k x y
+    enter (note _) k x y = k x y
+    enter _ _ _ _ = none
+
+  abbrev pub park : Coroutine → List Bool → Option Park
+  park c = visit c.function.body (λ _ _. none) []
+
+abbrev pub live : Place → Bool → List Phase → Bool
+live p b [] = b
+live p b (phase ∷ rest) = live p (H.after p b phase) rest
+
+abbrev pub phases : List Event → List Phase
+phases [] = []
+phases (boundary _ ∷ rest) = phases rest
+phases (chunk phase _ ∷ rest) = phase ∷ phases rest
+
+pub project : (p : Place) (b : Bool) (events : List Event)
+    → H.initialized p b events ≡ live p b (phases events)
+project p b [] = refl
+project p b (boundary _ ∷ rest) = project p b rest
+project p b (chunk phase _ ∷ rest) = project p (H.after p b phase) rest
+
+abbrev pub known : List Phase → Place → Bool → Type 0
+known history p bit = live p false history ≡ bit × live p true history ≡ bit
+
+pub decides : (history : List Phase) (p : Place) (bit b : Bool) (events : List Event)
+    → known history p bit → phases events ≡ history → H.initialized p b events ≡ bit
+decides history p bit false events fact path = project p false events ∙ ap (live p false) path ∙ fact.0
+decides history p bit true events fact path = project p true events ∙ ap (live p true) path ∙ fact.1
+
+mod _ (lang : LangItems) (c : Coroutine) where
+  abbrev pub agrees : List Phase → Body → List (ℕ → Bool) → Type 0
+  agrees prefix skip [] = Unit
+  agrees prefix (seq _ (note _) rest) bits = agrees prefix rest bits
+  agrees prefix (seq _ (drop p w) rest) (b ∷ bs) =
+      known prefix p (O.decision lang c b p) × agrees (done (drop p w) prefix) rest bs
+  agrees _ _ _ = ⊥
+
+  -- Both possible entry bits must have the same answer. This avoids
+  -- assuming initial fullness for a local that should have been declared.
+  pub flag : (ctx : Context) (types : List M.Ty) (pre : List Place) (p : Place)
+      (post : List Place) (events : List Event) (env : Locals) (initial result : Bool)
+      (history : List Phase)
+      → let target = C.local_of lang c (slot (length c.function.variables) pre) in
+        c.function.flagged ≡ pre ++ (p ∷ post)
+        → H.valid lang c ctx types pre p post events env
+        → env target ≡ some (bool initial)
+        → phases events ≡ history
+        → known history p result
+        → H.runs lang c ctx types pre p post events env ×
+          H.finish lang c ctx types pre p post events env target ≡ some (bool result)
+  flag ctx types pre p post events env initial result history row valid entry eq fact =
+      let run = H.path lang c ctx types pre p post events env initial row valid entry in
+      (run.0, run.1 ∙ ap (λ b. some (bool b)) (decides history p result initial events fact eq))
+
+  abbrev pub check : Option Park → ℕ → List (ℕ → Bool) → List O.Item → Type 0
+  check none _ _ _ = ⊥
+  check (some r) i bits due =
+      get_elem? (C.awaits (T.statements c.function.body)) i ≡ some (r.kept, r.cleanup) × agrees r.history r.cleanup bits ×
+      O.right lang c i bits due
+
+-- A release must exclude an already transferred part, even when there
+-- is no drop instruction for it in the generated cancellation body.
+abbrev pub tracks : Option Park → Place → Bool → Type 0
+tracks none _ _ = ⊥
+tracks (some r) p bit = known r.history p bit
+
+append : (p : Place) (b : Bool) (xs ys : List Phase)
+    → live p b (xs ++ ys) ≡ live p (live p b xs) ys
+append p b [] ys = refl
+append p b (x ∷ xs) ys = append p (H.after p b x) xs ys
+
+-- A tracked local may not have a bit before its declaring scope. Split
+-- the selected prefix there. History.scope supplies the first actual
+-- value, independently of all phases before that declaration.
+mod _ (lang : LangItems) (c : Coroutine) (ctx : Context) (types : List M.Ty)
+    (pre : List Place) (p : Place) (post : List Place) where
+  pub declared : (history earlier : List Phase) (xs : List ℕ) (initial : M.Body)
+      (events : List Event) (env : Locals) (result : Bool)
+      → let target = C.local_of lang c (slot (length c.function.variables) pre) in
+        let started = chunk (H.reset xs) initial ∷ events in
+        c.function.flagged ≡ pre ++ (p ∷ post)
+        → any (eqb (T.root_of p)) xs ≡ true
+        → H.valid lang c ctx types pre p post started env
+        → history ≡ earlier ++ (H.reset xs ∷ phases events)
+        → known history p result
+        → H.runs lang c ctx types pre p post started env ×
+          H.finish lang c ctx types pre p post started env target ≡ some (bool result)
+  declared history earlier xs initial events env result row hit valid split fact =
+      let run = H.scope lang c ctx types pre p post xs initial events env row hit valid in
+      let reset : H.after p (live p false earlier) (H.reset xs) ≡ false = rw (hit) refl in
+      let at : live p false history ≡ H.initialized p false events =
+          ap (live p false) split
+          ∙ append p false earlier (H.reset xs ∷ phases events)
+          ∙ ap (λ b. live p b (phases events)) reset
+          ∙ sym (project p false events) in
+      (run.0, run.1 ∙ ap (λ b. some (bool b)) (sym at ∙ fact.0))

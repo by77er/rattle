@@ -217,12 +217,43 @@ def reject_changes(rows, trace, split):
     reject('reordered releases', changed, trace, 'typed cancellation differs from plan')
 
 
-def fixture(reader, work):
+def route(source, creator, index, variant, bits):
+    # These fixtures have one Boolean choice each. Choosing install
+    # creates the optional Mark. Choosing skip consumes the Guard.
+    partial = source.name == 'partial.rt'
+    choice = '[]' if len(bits) == 1 else ('[ true ]' if bool(variant) == partial else '[ false ]')
+    name = f'{creator}_{index}_{variant}'
+    parked = f'park_{name}'
+    agreement = 'tt'
+    for _ in bits:
+        agreement = '((refl, refl), ' + agreement + ')'
+    text = f"""
+abbrev {parked} : Option R.Park
+{parked} = R.park {index+1} typed_{creator} {choice}
+pub history_{name} : R.check lang_{creator} typed_{creator} {parked} {index} bits_{name} due_{name}
+history_{name} = (refl, {agreement}, order_{name})
+"""
+    goals = ['history_' + name]
+    if partial and len(bits) > 1:
+        # First field goes to the child. The first future is cleared
+        # only after completing the first await and before the second.
+        text += f"""
+pub moved_{name} : R.tracks {parked} (S.field (S.variable 3) 0 2) false ×
+    R.tracks {parked} (S.variable 12) {str(index == 0).lower()}
+moved_{name} = ((refl, refl), (refl, refl))
+"""
+        goals.append('moved_' + name)
+    return text, goals
+
+
+def fixture(reader, work, histories=False):
     definitions = ["""from Prim.Native.Nat use ℕ
 from std.List use List
 from std.Bool use Bool
 use Rattle.Order as O
 """, PRELUDE]
+    if histories:
+        definitions.append("use Rattle.Route as R\nfrom std.Option use Option\n")
     goals = []
     controls = []
     for source in [HERE / 'partial.rt', HERE.parents[2] / 'correspondence/layout.rt']:
@@ -243,6 +274,10 @@ pub order_{name} : O.right lang_{creator} typed_{creator} {index} bits_{name} du
 order_{name} = O.exact lang_{creator} typed_{creator} {index} bits_{name} due_{name} refl refl
 """)
                 goals.append('order_' + name)
+                if histories:
+                    proof, names = route(source, creator, index, variant, bits)
+                    definitions.append(proof)
+                    goals.extend(names)
                 if variant and len(due) >= 2:
                     controls.append((name, due))
                 count += 1
@@ -254,18 +289,22 @@ order_{name} = O.exact lang_{creator} typed_{creator} {index} bits_{name} due_{n
     return ''.join(definitions), goals, controls
 
 
-def check(work, reader, kernels):
-    text, goals, controls = fixture(reader, work)
+def check(work, reader, kernels, histories=False):
+    text, goals, controls = fixture(reader, work, histories)
     src = project(work)
     config = work / 'antt-project.json'
     data = json.loads(config.read_text())
     data['mounts']['RattleTrees'] = str(ROOT / 'logic/semantics/trees')
     config.write_text(json.dumps(data))
     with (src / 'Lib.antt').open('a') as lib:
-        for module in ['Restore', 'Order']:
+        modules = ['Restore', 'Order']
+        if histories:
+            modules.extend(['Save', 'Flags', 'History', 'Route'])
+        for module in modules:
             lib.write(f'pub mod {module}\n')
+            folder = HERE if module in ('Flags', 'History', 'Route') else HERE.parent
             file = module + '.antt'
-            (src / file).write_text((HERE.parent / file).read_text())
+            (src / file).write_text((folder / file).read_text())
         lib.write('pub mod Planned\n')
     proof = src / 'Planned.antt'
     proof.write_text(text)
@@ -276,6 +315,8 @@ def check(work, reader, kernels):
     if kernels:
         core = os.environ.get('ANTT_CORE', ROOT / 'build/cargo/release/antt-core')
         wanted = ['Rattle.Planned.' + key for key in goals]
+        if histories:
+            wanted.extend('Rattle.Route.' + name for name in ('project', 'decides', 'flag', 'declared'))
         output = subprocess.check_output([core, '--kernel', 'both', '--hashes',
                     '--allow-native-ext', 'nat,char,string',
                     *(arg for key in wanted for arg in ('--show', key)), cache], text=True)
@@ -288,6 +329,22 @@ def check(work, reader, kernels):
             if line.startswith(('kernel:', 'checked:', '-- content hash of the statement of ',
                                 '-- it rests on ', 'passed')):
                 print(line)
+    if histories:
+        from flags import mutations
+        first, second, guard = [name for name, _ in controls]
+        mutations(proof, cmd, env, [
+            (f'park_{first} = R.park 1 typed_{first.split("_")[0]} [ true ]',
+             f'park_{first} = R.park 1 typed_{first.split("_")[0]} [ false ]', 'history_' + first),
+            (f'park_{second} = R.park 2', f'park_{second} = R.park 1', 'history_' + second),
+            (f'park_{guard} = R.park 1 typed_{guard.split("_")[0]} [ false ]',
+             f'park_{guard} = R.park 1 typed_{guard.split("_")[0]} [ true ]', 'history_' + guard),
+            ('S.take (S.field (S.variable 3) 0 2)', 'S.take (S.field (S.variable 3) 1 2)',
+             'moved_' + first),
+            (f'R.tracks park_{second} (S.variable 12) false',
+             f'R.tracks park_{second} (S.variable 12) true', 'moved_' + second),
+            (f'R.tracks park_{first} (S.variable 12) true',
+             f'R.tracks park_{first} (S.variable 12) false', 'moved_' + first),
+        ])
     for (name, due), mutation in zip(controls, ['reorder', 'duplicate', 'omit'], strict=True):
         altered = {'reorder': due[::-1], 'duplicate': due + due[:1], 'omit': due[:-1]}[mutation]
         key = f'due_{name} = '
@@ -303,8 +360,9 @@ def check(work, reader, kernels):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--kernels', action='store_true')
+    parser.add_argument('--histories', action='store_true', help='derive the flag decisions from typed paths')
     parser.add_argument('--stdlib', type=Path, help='flat bootstrap standard library interfaces and exports')
     options = parser.parse_args()
     with tempfile.TemporaryDirectory() as directory:
         work = Path(directory)
-        check(work, build(work, options.stdlib), options.kernels)
+        check(work, build(work, options.stdlib), options.kernels, options.histories)

@@ -131,3 +131,38 @@ kernels check the resulting lists against quoted arms. They do not prove
 that the elaborator classified every part correctly, or that every flag
 valuation is reachable. Relating that classification to all executed
 histories still requires a proof.
+
+## From a branch decision to the parked inventory
+
+```sh
+python3 -B tests/native_effects/continuations/erasure/ownership/planner.py --histories --kernels
+```
+
+`Route.park` follows the quoted body up to a chosen pending state. Supply
+one Boolean per branch on the path. Every prior await completes. The
+selected await leaves its future live. The checker requires the exact
+kept list and cancellation body at the corresponding compiler site.
+The interpreter rejects missing or surplus choices and unsupported
+control flow, including loops and switches.
+
+For each of the seven planned inventories the checker replays the
+compiler's `Moves` predicates on the selected path. It checks each
+destruction decision against that place's initialization after all earlier
+drops. Both possible entry bits must yield the same result. In `partial.rt`
+installing the optional mark enables its drop. The first pair field stays
+empty after transfer, and the first future becomes empty only when the
+first await completes. In `layout.rt` choosing to skip consumes the guard
+before the await. Six extra mutations change a branch, pending site, moved
+field or expected future state.
+
+`Route.flag` proves that a valid MIR flag history with this phase sequence
+produces the predicted bit. `Route.declared` allows an arbitrary reserved
+local at the declaring scope. The path calculation assumes successful
+fall-through to the chosen await. It leaves open which choices a linked
+execution takes, whether it emits this history with the required typing
+and preservation facts, and how to justify the move analyzer for arbitrary
+programs.
+
+[Both kernels](route-evidence.txt) checked 9,812 items. All 22 selected
+statements reported no axioms. All 16 mutations failed, including the
+six path checks.
