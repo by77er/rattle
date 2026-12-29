@@ -140,7 +140,7 @@ sites_{owner} = refl
         channels = channelproof.checks(rows, routes, events)
         if channels or suspended.uses:
             output.append(Path(__file__).with_name("Ports.antt.in").read_text())
-            output.append(suspended.checks(events))
+            output.append(suspended.checks(events, plans))
             output.append(channels)
     return '\n'.join(output)
 

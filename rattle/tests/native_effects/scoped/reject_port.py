@@ -17,6 +17,16 @@ def reject(bundle, work):
                    [bundle/'resumable/resumable.theorem'])
     print('PASS rejected credit port for the debit request')
 
+    # The inner scope passes three ports to collect. Keep the split and
+    # handler intact but take the first operand instead of the second.
+    line, = (s for s in proof.splitlines() if s.startswith('pub channel_pair_4 : paired_ends '))
+    if line.count(' 0 2)') != 1 or proof.count(' : paired_ends ') != 4:
+        raise ValueError('missing nested channel evidence')
+    altered = proof.replace(line, line.replace(' 0 2)', ' 0 1)'))
+    expect_failure(bundle, work, altered, 'Path Bool false true',
+                   [bundle/'resumable/resumable.theorem'])
+    print('PASS rejected outer credit capture for the inner debit handler')
+
 
 if __name__ == '__main__':
     with tempfile.TemporaryDirectory() as tmp:
