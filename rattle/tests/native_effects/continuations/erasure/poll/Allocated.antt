@@ -3,10 +3,11 @@
 -- a frame layout. Recover it before asking for an allocation of that size.
 from Prim.Native.Nat use ℕ, ◌%◌
 from Rattle.body.specs.Erasure use LangItems
-from Rattle.body.specs.Checking use is_statement, is_well_formed_coroutine
-from Rattle.body.specs.Syntax use Coroutine, await
+from Rattle.body.specs.Checking use is_well_formed_coroutine
+from Rattle.body.specs.Syntax use Coroutine
 use Rattle.body.specs.Coroutines as C
 use Rattle.Coverage as V
+use Rattle.CheckedSites as Q
 use Rattle.Poll as P
 use Rattle.Restore as R
 use Rattle.Tag as T
@@ -66,8 +67,6 @@ mod _ (lang : LangItems) (c : Coroutine) (ctx : Context) (types : List M.Ty)
 
     pub cycle : (id : ℕ) (args : GenericArgs) → ctx.declarations.types id ≡ some m.frame
         → concrete ctx (C.mir_ty lang c c.frame) ≡ some (instance_of id args)
-        → (scope : List ℕ) (depth : ℕ) → is_statement lang c.function true scope depth
-             (await x.dest x.future x.polled x.witness x.state x.kept x.cleanup) ≡ true
         → (cert : fields xs cells) → S.compatible lang c ctx base types expected xs cells cert
         → (l : Layout) × (layout_of ctx.declarations (instance_of id args) ≡ some l ×
            (let region = range base.address l.size in
@@ -83,7 +82,11 @@ mod _ (lang : LangItems) (c : Coroutine) (ctx : Context) (types : List M.Ty)
             → ((y : ℕ) → R.member y xs → saved env child_type (C.local_of lang c y) ≡ some (expected y))
             → (p : Pointer) × (T.TagAt lang c ctx base p × D.outcome lang c m lowered checked ctx
                   types i x at base p expected me block region cells env child_type own before)))
-    cycle id args definition known scope depth eligible cert compatible =
+    cycle id args definition known cert compatible =
+        let source = Q.eligible lang c checked i x at in
+        let scope = source.0 in
+        let depth = source.1 in
+        let eligible = source.2 in
         let keeper = retained lang c scope x.future x.dest x.polled x.witness x.state x.kept x.cleanup
                          depth eligible in
         let found = layout (instance_of id args) known x.future xs cells keeper.0 cert in

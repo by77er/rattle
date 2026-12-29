@@ -1,0 +1,69 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- The flattened ordinal table drops scopes and target depths. Preserve
+-- a witness of both from the original recursive statement check.
+from Prim.Native.Nat use ℕ, ◌+◌, zero, suc
+from Rattle.body.specs.Checking use is_body, is_statement, are_arms, is_well_formed_coroutine
+from Rattle.body.specs.Erasure use LangItems
+from Rattle.body.specs.Syntax use Coroutine, Statement, Body, Arms, statements, inside, in_arms,
+    scope, branch, block, loop, switch, await, arm, otherwise, skip, seq
+from Rattle.Scope use Site, collect, append, cleanup
+from Rattle.Eligible use both
+from Rattle.FrameTypes use read
+from Rattle.Coverage use sites
+from RattleLanguage.Proofs.Options use All
+from std.Bool use true
+from std.List use List, ◌∷◌, [], ◌++◌
+from std.Option use some, some-injective, none-ne-some
+from std.Path use ◌≡◌, subst
+
+mod _ (lang : LangItems) (c : Coroutine) where
+  abbrev pub valid : Site → Type 0
+  valid x = (xs : List ℕ) × (depth : ℕ) × is_statement lang c.function true xs depth
+             (await x.dest x.future x.polled x.witness x.state x.kept x.cleanup) ≡ true
+
+  join : (a b : List Site) → All valid a → All valid b → All valid (a ++ b)
+  join [] b _ right = right
+  join (_ ∷ rest) b left right = (left.0, join rest b left.1 right)
+
+  select : (ss : List Site) (i : ℕ) (x : Site) → All valid ss → read ss i ≡ some x → valid x
+  select [] _ x _ h = absurd (none-ne-some x h)
+  select (_ ∷ _) zero x ok h = subst valid (some-injective _ _ h) ok.0
+  select (_ ∷ ss) (suc i) x ok h = select ss i x ok.1 h
+
+  mutual
+    pub body : (b : Body) (xs : List ℕ) (n : ℕ)
+        → is_body lang c.function true xs n b ≡ true → All valid (collect (statements b))
+    body skip xs n h = tt
+    body (seq _ s rest) xs n h =
+        rw (append (s ∷ inside s) (statements rest))
+            (join (collect (s ∷ inside s)) (collect (statements rest))
+              (step s xs n (both _ _ h).0) (body rest xs n (both _ _ h).1))
+
+    step : (s : Statement) (xs : List ℕ) (n : ℕ)
+        → is_statement lang c.function true xs n s ≡ true → All valid (collect (s ∷ inside s))
+    step (scope more b) xs n h = body b (more ++ xs) n h
+    step (branch _ a b) xs n h =
+        rw (append (statements a) (statements b))
+            (join (collect (statements a)) (collect (statements b))
+              (body a xs n (both _ _ (both _ _ h).0).1) (body b xs n (both _ _ h).1))
+    step (switch _ arms) xs n h = choices arms xs n (both _ _ h).0
+    step (block b) xs n h = body b xs (n + 1) h
+    step (loop b) xs n h = body b xs (n + 1) h
+    step (await d f p w s kept b) xs n h =
+        ((xs, n, h), rw (cleanup (statements b) (both _ _ h).1) tt)
+    step _ xs n h = tt
+
+    choices : (arms : Arms) (xs : List ℕ) (n : ℕ)
+        → are_arms lang c.function true xs n arms ≡ true → All valid (collect (in_arms arms))
+    choices (otherwise b) xs n h = body b xs n h
+    choices (arm _ b arms) xs n h =
+        rw (append (statements b) (in_arms arms))
+          (join (collect (statements b)) (collect (in_arms arms))
+             (body b xs n (both _ _ h).0) (choices arms xs n (both _ _ h).1))
+
+  pub eligible : is_well_formed_coroutine lang c ≡ true
+      → (i : ℕ) (x : Site) → read (sites lang c) i ≡ some x → valid x
+  eligible ok i x at =
+      let four = (both _ _ (both _ _ (both _ _ ok).0).0).0 in
+      let checked = (both _ _ (both _ _ (both _ _ four).0).0).0 in
+      select (sites lang c) i x (body c.function.body _ 0 (both _ _ checked).1) at

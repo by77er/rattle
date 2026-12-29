@@ -78,6 +78,9 @@ The proof follows the lowering rules.
 
 * `Clear.simple` proves ordinary statements cannot introduce labels.
   This includes address calculations, intrinsic expansion and calls.
+* `CheckedSites.eligible` recovers the scope, target depth and passing
+  statement check at any source index, including inside loops and
+  switch arms. `Allocated.cycle` uses this to derive child retention.
 * `Scope.hidden` rules out a checked await inside a stack allocation.
   Such a local would have to be kept, which the checker disallows.
 * `Align.await` proves that lowering one await contributes exactly one
@@ -149,9 +152,8 @@ from all later accesses, including the final store to that tag.
 The structural proof starts at a well-formed typed coroutine and
 successful lowering. The physical proof still needs an allocated frame,
 a base pointer with the right block provenance and alignment, and a
-concrete frame type resolving to the emitted definition. The selected
-await must pass the statement check in its scope. The state must fit
-in 32 bits. The child reply, scratch tag and parent result must fit
+concrete frame type resolving to the emitted definition. The state
+must fit in 32 bits. The child reply, scratch tag and parent result must fit
 the MIR local types. The concrete parent poll type must resolve.
 
 `Cells.fields` supplies each retained local's typed location and value.
@@ -183,7 +185,7 @@ The fixture uses the typed body quotation tool and the core interfaces.
 Omit `--fixture` to check just the general proofs and MIR controls.
 
 The script uses the parent erasure project's compiler specification
-slice, an empty temporary cache and both independent kernels. Thirty-three
+slice, an empty temporary cache and both independent kernels. Thirty-five
 negative controls include dropping reloads, passing the frame as
 context, losing an enclosing continuation, omitting loop reinstatement,
 forgetting the initial label, hiding a stack local, accepting a duplicate
@@ -192,4 +194,5 @@ The layout controls change the tag type, expose the niche, reuse a
 field index, remove the reserved slot or substitute alignment for size.
 The allocation controls select the destination instead of the retained
 child, shrink the frame region, move the base or weaken slot alignment.
+Two additional controls forget scope locals or the loop's new target.
 Each must fail in the named theorem.

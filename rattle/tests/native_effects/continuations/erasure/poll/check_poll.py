@@ -27,7 +27,7 @@ def check_poll(work, kernels, fixture):
             (src/file).write_text((HERE/file).read_text())
         for module in ('Call', 'Poll', 'Eligible', 'Nested', 'Clear', 'Scope', 'Align', 'Coverage',
                        'FrameWorld', 'Cells', 'Replay', 'Physical', 'WorldTest',
-                       'Placement', 'Geometry', 'Slots', 'Allocated'):
+                       'Placement', 'Geometry', 'Slots', 'CheckedSites', 'Allocated'):
             lib.write(f'pub mod {module}\n')
             file = f'{module}.antt'
             (src/file).write_text((HERE/'poll'/file).read_text())
@@ -67,6 +67,7 @@ def check_poll(work, kernels, fixture):
                   ('nonzero', 'locate', 'disjoint', 'legal', 'shaped_slots', 'physical')]
         goals += ['Rattle.WorldTest.' + name for name in
                   ('owned', 'preserved', 'overlap', 'wrong_block', 'misaligned', 'past_end', 'narrow')]
+        goals += ['Rattle.CheckedSites.body', 'Rattle.CheckedSites.eligible']
         goals += ['Rattle.Allocated.' + name for name in ('select', 'layout', 'cycle')]
         if fixture:
             goals += ['Rattle.Sites.' + name for name in
@@ -108,6 +109,9 @@ def check_poll(work, kernels, fixture):
         (src/'Allocated.antt', 'known x.future xs cells keeper.0', 'known x.dest xs cells keeper.0', 'cycle'),
         (src/'WorldTest.antt', 'G.At tag (record', 'G.At value (record', 'narrow'),
         (src/'WorldTest.antt', 'target.int_max_align ≡ 8', 'target.int_max_align ≡ 2', 'narrow'),
+        (src/'CheckedSites.antt', 'body b (more ++ xs) n h', 'body b xs n h', 'step'),
+        (src/'CheckedSites.antt', 'step (loop b) xs n h = body b xs (n + 1) h',
+         'step (loop b) xs n h = body b xs n h', 'step'),
         (src/'Coverage.antt', 'x.state ≡ suc i', 'x.state ≡ i', 'poll'),
         (src/'Coverage.antt', 'N.row lang c (suc i)', 'N.row lang c i', 'checked'),
         (src/'Align.antt', 'some (M.loop b ⨾ M.skip)', 'some (M.block b ⨾ M.skip)', 'loop'),
