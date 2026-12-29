@@ -164,10 +164,13 @@ Its poll function constructs the inner block, where `combine` runs.
 Swapping the two await spans would preserve their enclosing function
 and still put them in the wrong blocks. The driver checks the constructor
 chain against the active handlers at each site. A partial handler’s
-own await belongs to the parent block. At an ordinary closure, the
-driver records `closure_boundary` and checks the enclosing function.
-It cannot identify every caller of that closure or distinguish sibling
-blocks from ancestry alone.
+own await belongs to the parent block. To distinguish sibling handlers,
+the driver checks the typed constructor call’s parent and exact UTF-8
+span against the generated `async` block. Rebuild the request extractor
+to supply these `creation` rows. The compiler’s macro trace supplies the
+original span when a macro expands the surrounding item. At an ordinary
+closure, the driver records `closure_boundary` and checks the enclosing
+function. It cannot identify every caller of that closure.
 
 In `routes.json`, `suspension: true` marks a port use. Its source offset
 refers to the input of the suspension pass. Before checking routes, the

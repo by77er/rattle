@@ -8,6 +8,7 @@ use base::ItemId;
 use body::{Note, Place, Point, Ranged, RangedCoroutine, Rvalue, Statement, Variable};
 use borrowck::{Solution, Solved};
 use derivation::{Rule, Source};
+use std::collections::HashSet;
 use types::{Head, Rewritten, Tested, Ty};
 
 pub fn inventory(session: &mut driver::Session, roots: &[ItemId]) -> Result<String, String> {
@@ -59,6 +60,7 @@ pub fn inventory(session: &mut driver::Session, roots: &[ItemId]) -> Result<Stri
         }
         let solutions = borrowck::solve_item(&mut tested, typed.items(), &functions)
             .map_err(|e| format!("no lifetime solution for item {}: {:?}", root.to_bits(), e.as_slice()))?;
+        let mut nested = HashSet::new();
         for (position, (creator, body)) in typed.bodies().iter().enumerate() {
             let Some(coroutine) = body.coroutine() else { continue };
             let Some(frame) = RangedCoroutine::over(body.ranged(), coroutine) else {
@@ -68,6 +70,9 @@ pub fn inventory(session: &mut driver::Session, roots: &[ItemId]) -> Result<Stri
                 return Err(format!("missing lifetime solution for {}", creator.to_bits()));
             };
             describe(root, *creator, origin, frame, &mut out);
+            if *creator != root {
+                nested.insert(*creator);
+            }
             if let Some(expanded) = &expansion {
                 let f = frame.function();
                 for n in 0..f.on_cancel().end().index() {
@@ -85,6 +90,32 @@ pub fn inventory(session: &mut driver::Session, roots: &[ItemId]) -> Result<Stri
             }
             let source = Source::new(items, typed.items(), body.function());
             loans(creator.to_bits(), frame, source, solution, &mut out)?;
+        }
+        // A call to an async block's constructor carries the whole block
+        // span, even when the parent is an ordinary synchronous closure.
+        // Inspect every parent once, after emitting the creator records.
+        if nested.is_empty() { continue; }
+        for (parent, container) in typed.bodies() {
+            let f = container.ranged();
+            for n in 0..f.on_cancel().end().index() {
+                let point = Point::from_index(n);
+                if let Statement::Call(_, callee, _) = *f.statement(point)
+                    && let body::Callee::Function(id, _) = f.callee(callee)
+                    && nested.contains(&id)
+                {
+                    let span = f.site(point).span();
+                    let (start, len) = if let Some(expanded) = &expansion {
+                        let trace = expanded.origins.trace(expanded.file.file().input(), span);
+                        (expanded.span.start() + trace.in_item.start(), trace.in_item.len())
+                    } else {
+                        (span.start(), span.len())
+                    };
+                    out.push_str(&format!(
+                        "creation\t{}\t{}\t{n}\t{start}\t{}\n",
+                        id.to_bits(), parent.to_bits(), start + len,
+                    ));
+                }
+            }
         }
     }
     Ok(out)

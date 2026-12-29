@@ -13,7 +13,7 @@ from frame_binding import frames
 
 CASES = Path(__file__).resolve().parents[3]/'tests/native_effects/resumable'
 
-# Only the frame and await rows from the native --coroutines projection for
+# Only the frame, creation and await rows from the native --coroutines projection for
 # nested.rt. The first function is an elided forwarder with no await site.
 NESTED = """coroutines	1
 frame	14389736101139928459	14389736101139928459	8531378633731166868	722748588195771086	184054077950875006	source	11	26	3	48	48	184054077950875006
@@ -24,6 +24,23 @@ frame	6217449732159924507	11753102404703045402	13082959627174454980	421863987569
 await	6217449732159924507	1	10	1287	1357	1	7	8	18	11	13	7
 frame	17842349951063952973	11753102404703045402	5880347901502308398	16868830058455266232	15106359601760677844	source	0	19	1	50	50	15106359601760677844
 await	17842349951063952973	1	34	1523	1550	1	20	21	37	35	43	2	4	20
+creation	17842349951063952973	11753102404703045402	22	1037	1558
+creation	6217449732159924507	17842349951063952973	24	1279	1359
+"""
+SIBLINGS = """suspend effect Input { fn read() -> u8; }
+fn pair() -> (Option<u8>, Option<u8>) {
+    let first = handle { perform Input.read() } with { Input.read() => Some(1) };
+    let second = handle { perform Input.read() } with { Input.read() => Some(2) };
+    (first, second)
+}
+"""
+PAIR = """coroutines	1
+frame	10617725407666775927	6676854455493743070	2208502592495872952	3346522212544814314	3576496704834563010	source	0	14	1	10	10	3576496704834563010
+await	10617725407666775927	1	6	289	328	1	4	5	15	7	9	4
+frame	5405532986471690057	6676854455493743070	7133405590959741058	10382735514679306596	8130778291815857784	source	0	14	1	10	10	8130778291815857784
+await	5405532986471690057	1	6	753	792	1	4	5	15	7	9	4
+creation	10617725407666775927	6676854455493743070	16	281	330
+creation	5405532986471690057	6676854455493743070	41	745	794
 """
 COMBINE = 14389736101139928459
 NAMES = {COMBINE: 'app::combine', 11753102404703045402: 'app::test'}
@@ -70,10 +87,40 @@ class AwaitSpans(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'handler frame|ancestry'):
             check_delimiters(swapped, self.rows, calls, NAMES)
 
+    def test_same_depth_siblings(self):
+        # Both use exactly the same operation, type, parent, label and
+        # point. Only the constructor-call origins distinguish the blocks.
+        p = Program(SIBLINGS)
+        rows = frames(PAIR)
+        root = 6676854455493743070
+        names = {root: 'app::pair'}
+        calls = [(str(root), 'call', str(c)) for c in rows]
+        sites = await_spans.bind(p, rows, names)
+        blocks = check_delimiters(sites, rows, calls, names)
+        self.assertEqual([d['creation']['point'] for d in blocks], [16, 41])
+        a, b = [r['await'][0] for r in rows.values()]
+        a[2:4], b[2:4] = b[2:4], a[2:4]
+        swapped = await_spans.bind(p, rows, names)
+        with self.assertRaisesRegex(ValueError, 'wrong handler frame creation'):
+            check_delimiters(swapped, rows, calls, names)
+
+    def test_creation_provenance(self):
+        sites = await_spans.bind(self.p, self.rows, NAMES)
+        calls = [('11753102404703045402', 'call', '17842349951063952973'),
+                 ('5880347901502308398', 'call', '6217449732159924507')]
+        trace = self.rows[6217449732159924507]['creation']
+        trace[0][0] = '11753102404703045402'
+        with self.assertRaisesRegex(ValueError, 'wrong handler frame creation'):
+            check_delimiters(sites, self.rows, calls, NAMES)
+        trace.clear()
+        with self.assertRaisesRegex(ValueError, 'missing or duplicate handler creation'):
+            check_delimiters(sites, self.rows, calls, NAMES)
+
     def test_ordinary_closure_boundary(self):
         sites = await_spans.bind(self.p, self.rows, NAMES)
         calls = [('42', 'call', '17842349951063952973'),
                  ('5880347901502308398', 'call', '6217449732159924507')]
+        self.rows[17842349951063952973]['creation'][0][0] = '42'
         names = {**NAMES, 42: 'app::test::closure-5::Fn::call'}
         blocks = check_delimiters(sites, self.rows, calls, names)
         self.assertEqual([d['closure_boundary'] for d in blocks], [True, False])

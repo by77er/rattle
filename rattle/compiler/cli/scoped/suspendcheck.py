@@ -279,11 +279,17 @@ def expected(program, *, annotate=False):
                 let {channel}_borrow = &mut {channel}_port;
             """)
         child = 'rattle_scope_body'
-        yield from ('let', child, '=', 'async')
+        yield from ('let', child, '=')
+        if annotate:
+            yield 'begin_block', scope.start.start
+        yield 'async'
         yield from flatten(contracts)
         yield '{'
         yield from walk(scope.body.kids, scope.inside, inner)
-        yield from ('}', ';')
+        yield '}'
+        if annotate:
+            yield 'end_block', scope.start.start
+        yield ';'
         for key, channel, relay, payload, once, expression in handlers:
             q, r = program.effects[key]
             future = channel + '_future'

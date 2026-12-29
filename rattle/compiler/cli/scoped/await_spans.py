@@ -58,6 +58,7 @@ def generated(program):
     source = offsets(stage.source)
     emitted = offsets(program.code)
     stack = []
+    sites = []
     end = 0
     previous = None
     for event in suspendcheck.expected(stage, annotate=True):
@@ -68,10 +69,20 @@ def generated(program):
             if start not in active:
                 raise Diagnostic('await outside a resolved function')
             owner, handlers = active[start]
-            yield dict(crate=stage.crate, function=owner, kind=kind, target=target,
-                       handlers=handlers, parameters=sorted(stage.functions[owner].plan.row),
-                       offset=start, end=stop, byte_start=source[start], byte_end=source[stop],
-                       emitted_start=emitted[lo], emitted_end=emitted[end])
+            sites.append(dict(
+                crate=stage.crate, function=owner, kind=kind, target=target,
+                handlers=handlers, parameters=sorted(stage.functions[owner].plan.row),
+                offset=start, end=stop, byte_start=source[start], byte_end=source[stop],
+                emitted_start=emitted[lo], emitted_end=emitted[end]))
+        elif isinstance(event, tuple) and len(event) == 2:
+            action, offset = event
+            block = active[offset][1][0]
+            if action == 'begin_block' and current and current[0] == 'async':
+                block['emitted_start'] = emitted[current[1]]
+            elif action == 'end_block' and previous == '}':
+                block['emitted_end'] = emitted[end]
+            else:
+                raise Diagnostic('invalid generated handler block')
         elif isinstance(event, tuple):
             if current is None:
                 raise Diagnostic('missing generated await')
@@ -83,6 +94,8 @@ def generated(program):
             current = next(actual, None)
     if stack or current is not None:
         raise Diagnostic('incomplete generated await mapping')
+    # A nested await can precede the closing brace of its enclosing handler.
+    yield from sites
 
 
 def bind(program, records, names=None):

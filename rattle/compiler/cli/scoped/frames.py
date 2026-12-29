@@ -181,7 +181,8 @@ def check_delimiters(sites, records, calls, names):
         if kind == 'call' and target in constructors:
             parents[target].append(caller)
 
-    blocks, scopes, closures = {}, {}, {}
+    blocks, scopes, closures, creations = {}, {}, {}, {}
+    points = set()
     for site in sites:
         root = str(site['root'])
         ctor = str(site['constructor'])
@@ -193,6 +194,16 @@ def check_delimiters(sites, records, calls, names):
                     or scopes.setdefault(ctor, offset) != offset):
                 raise ValueError(f'wrong handler frame for {site["function"]} at {offset}')
             caller, = parents[ctor]
+            if offset not in creations:
+                rows = records[int(ctor)].get('creation', [])
+                if len(rows) != 1:
+                    raise ValueError(f'missing or duplicate handler creation at {offset}')
+                parent, point, lo, hi = map(int, rows[0])
+                if (point < 0 or (parent, point) in points or polls.get(caller, caller) != str(parent)
+                        or (lo, hi) != (handler['emitted_start'], handler['emitted_end'])):
+                    raise ValueError(f'wrong handler frame creation at {offset}')
+                points.add((parent, point))
+                creations[offset] = dict(parent=parent, point=point, emitted_start=lo, emitted_end=hi)
             # A closed handle can run inside a synchronous closure. Its
             # lexical root is known, but the caller of that closure need not
             # be. Record this boundary instead of assuming a parent poll.
@@ -213,7 +224,7 @@ def check_delimiters(sites, records, calls, names):
                 raise ValueError(f'wrong partial handler parent at {site["offset"]}')
 
     return [dict(offset=offset, constructor=int(ctor), caller=int(parents[ctor][0]),
-                 closure_boundary=offset in closures)
+                 closure_boundary=offset in closures, creation=creations[offset])
             for offset, ctor in sorted(blocks.items())]
 
 
