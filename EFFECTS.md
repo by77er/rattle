@@ -80,12 +80,13 @@ clean bootstrap and compiler-wide kernel checks in E24 outstanding. See the
 | Project and pinned libraries | [27 local suites](docs/effect-design/evidence/composable/run-f730c3ca8.json) on that revision and [27 hosted suites](docs/effect-design/evidence/composable/ci-f67f4d26f.json) on an earlier revision | A [new hosted run](https://github.com/by77er/rattle/actions/runs/52449333125) covers the linked parameters, poll transitions and both endpoint clients. |
 | Compiler release | [Clean build and validation procedure](rattle/bootstrap/check-composable.sh) | The compiler-wide recheck needs about 41 GB of RAM. Allow 100 GB of disk for the regression and proof builds. |
 
-## Proposed shared continuation foundation
+## Shared continuation foundation
 
 The [dependency-ordered implementation plan](docs/effect-design/TYPED-CONTINUATIONS.md)
 defines C0–C8, including separate async and effect adapters, proof obligations
-and rollout measurements. It is a proposal. It does not change the current
-backend or the E24 acceptance criteria.
+and rollout measurements. [Progress](docs/effect-design/TYPED-CONTINUATIONS.md#progress)
+is tracked separately from E24. C0 is active. Run focused checks during
+implementation and defer the full release verification to C8.
 
 ## Next acceptance work
 

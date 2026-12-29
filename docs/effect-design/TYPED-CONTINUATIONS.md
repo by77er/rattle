@@ -1,6 +1,6 @@
 # A shared continuation foundation for Rattle
 
-This is a proposed implementation plan. The [existing release obligations](../../EFFECTS.md#e24-p--continuation-preservation)
+This is the implementation tracker for the shared continuation project on `main`. The [existing release obligations](../../EFFECTS.md#e24-p--continuation-preservation)
 remain open. A new backend must earn its own evidence.
 
 Start with a private, typed description of a suspended computation. Give it
@@ -15,6 +15,33 @@ The [frame emitter](../../rattle/compiler/lower/src/emitter/frame.rt) and
 [resume dispatch](../../rattle/compiler/backend/codegen/optimizing/lowering/src/coroutine.rt)
 are the first places to look for reusable implementation and proofs. There
 is no general handler-facing continuation primitive there today.
+
+## Progress
+
+**0 of 9 deliverables accepted.** Implementation and focused checks proceed
+together. Full compiler verification, the clean bootstrap, optimized byte
+comparison and release-wide kernel checks run once the implementation is
+ready at C8. Existing release criteria still apply. The [E24 tracker](../../EFFECTS.md)
+records the separate source preservation obligations.
+
+| Work | Depends on | Status | Evidence required before closing |
+|---|---|---|---|
+| C0 Reference | — | In progress | Pinned inputs, equivalent request traces, ordinary control yielding on each attempt and reproducible timing |
+| C1 Semantics | C0 | Pending | Checked rules and distinguishing traces |
+| C2 Frame plan | C1 | Pending | Complete site inventory and binding relation |
+| C3 Ownership | C2 | Pending | Consumption, loans, pinning, cleanup and negative controls |
+| C4 Async | C3 | Pending | Existing future semantics and library compatibility |
+| C5 Effects | C3 | Pending | Local one-shot transfer and protocol cost checks |
+| C6 Preservation | C4, C5 | Pending | Composed proof over linked code and P1–P6 evidence |
+| C7 Resume | C6 | Pending | Typed answer return, cancellation and scoped borrowing |
+| C8 Release | C6, C7 | Deferred until implementation | Verified optimization, performance gates and full release evidence |
+
+C0 starts with three parallel tasks. One team builds the matched future
+control, another records the toolchain and library inputs, and a third
+builds the paired timing harness. The existing [settlement measurements](../../rattle/tests/native_effects/settlement/results/)
+provide context. The ordinary future in those results suspends only on
+the selected attempt and cannot serve as the matched control. C4 and C5
+can proceed independently once C3 passes.
 
 ## Deliverables in dependency order
 
