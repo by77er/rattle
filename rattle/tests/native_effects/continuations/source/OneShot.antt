@@ -1,0 +1,210 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- A local action receives the request, interrupted guards and current
+-- state. It has no access to the caller's continuation. The caller
+-- examines one tagged result to resume or propagate cancellation.
+from std.List use List, [], ◌∷◌, ◌++◌
+from std.Bool use Bool, true, false
+from std.Logic use ◌⊎◌, inl, inr
+from std.Path use ◌≡◌, refl, sym, ap, fun_ext, ◌∙◌
+use Rattle.Continuations as E
+use Rattle.ScopedFold as C
+
+mod _ {I : Type 0} (R : I → Type 0) (G S : Type 0) (drop : G → S → S) where
+  abbrev Events : Type 0
+  Events = List (E.Event R G S)
+
+  abbrev pub World : Type 0
+  World = S × (Events → Events)
+
+  abbrev push : E.Event R G S → World → World
+  push e q = (q.0, λ xs. q.1 (e ∷ xs))
+
+  abbrev change : (S → S) → World → World
+  change f q = (f q.0, (push (E.mutation q.0 (f q.0)) q).1)
+
+  abbrev free : G → World → World
+  free g q = (drop g q.0, (push (E.cleanup g q.0 (drop g q.0)) q).1)
+
+  abbrev drain : List G → World → World
+  drain [] q = q
+  drain (g ∷ gs) q = drain gs (free g q)
+
+  abbrev pub Out : Type 0 → Type 0 → Type 0
+  Out A B = (A ⊎ B) × World
+
+  abbrev pub Actions : Type 0 → Type 0
+  Actions B = (i : I) → List G → World → Out (R i) B
+
+  abbrev extend : {B : Type 0} → Actions B → List G → Actions B
+  extend op outer i inner = op i (inner ++ outer)
+
+  abbrev next : {A B D : Type 0} → Out A B → (A → World → Out D B) → Out D B
+  next (inl a, q) k = k a q
+  next (inr b, q) _ = (inr b, q)
+
+  abbrev leave : {A B D : Type 0} → Out A (D ⊎ B) → (A → World → Out D B) → Out D B
+  leave (inl a, q) k = k a q
+  leave (inr (inl d), q) _ = (inl d, q)
+  leave (inr (inr b), q) _ = (inr b, q)
+
+  abbrev relay : {A B D : Type 0} → Out A B → Out A (D ⊎ B)
+  relay (inl a, q) = (inl a, q)
+  relay (inr b, q) = (inr (inr b), q)
+
+  abbrev decide : {B D : Type 0} (i : I) → List G → Out (E.Choice R D i) B → Out (R i) (D ⊎ B)
+  decide i _ (inl (E.resume r), q) = (inl r, push (E.reply i r) q)
+  decide i gs (inl (E.refuse d), q) = (inr (inl d), drain gs (push (E.canceled i) q))
+  decide _ _ (inr b, q) = (inr (inr b), q)
+
+  abbrev select : {B D : Type 0} → Actions B → (i : I) → (b : Bool) →
+      (b ≡ true → Actions B → World → Out (E.Choice R D i) B) →
+      List G → World → Out (R i) (D ⊎ B)
+  select op i false _ gs q = relay (op i gs (push (E.relay i) q))
+  select op i true arm gs q = decide i gs (arm refl (extend op gs) q)
+
+  abbrev pub eval : {A B : Type 0} → E.Source R G S A → Actions B → World → Out A B
+  eval (E.pure a) _ q = (inl a, q)
+  eval (E.update f k) op q = eval (k (f q.0)) op (change f q)
+  eval (E.call i gs k) op q = next (op i gs (push (E.publish i) q)) (λ r. eval (k r) op)
+  eval (E.sequence body gs k) op q =
+      next (eval body (extend op gs) q) (λ a. eval (k a) op)
+  eval (E.delimit body finish accept arms) op q =
+      leave (eval body (λ i. select op i (accept i) (λ yes. eval (arms i yes))) q)
+        (λ a. eval (finish a) op)
+
+  mod _ (Z : Type 0) where
+    abbrev K : Type 0 → Type 0
+    K A = A → World → Z
+
+    abbrev finish : {A B : Type 0} → K A → K B → Out A B → Z
+    finish ok _ (inl a, q) = ok a q
+    finish _ stop (inr b, q) = stop b q
+
+    abbrev branch : {A B : Type 0} → K A → K B → K (A ⊎ B)
+    branch ok _ (inl a) = ok a
+    branch _ stop (inr b) = stop b
+
+    abbrev note : E.Event R G S → (World → Z) → World → Z
+    note e k q = k (push e q)
+
+    abbrev write : (S → S) → K S → World → Z
+    write f k q = k (f q.0) (change f q)
+
+    abbrev release : G → (World → Z) → World → Z
+    release g k q = k (free g q)
+
+    abbrev lift : {B : Type 0} → K B → Actions B → C.Handler R G S (World → Z)
+    lift stop op i gs k q = finish k stop (op i gs q)
+
+    abbrev cps : {A B : Type 0} → E.Source R G S A → Actions B → K A → K B → World → Z
+    cps p op ok stop = C.dispatch R G S (World → Z) note write release p ok (lift stop op)
+
+    drained : (gs : List G) (k : World → Z) (q : World) →
+        C.drain R G S (World → Z) note write release gs k q ≡ k (drain gs q)
+    drained [] _ _ = refl
+    drained (g ∷ gs) k q = drained gs k (free g q)
+
+    mod _ {B D : Type 0} (ok : K D) (stop : K B) where
+      resumes : {A : Type 0} (out : Out A B) (k : A → World → Out D B) (f : K A) →
+          ((a : A) (q : World) → f a q ≡ finish ok stop (k a q)) →
+          finish f stop out ≡ finish ok stop (next out k)
+      resumes (inl a, q) _ _ h = h a q
+      resumes (inr _, _) _ _ _ = refl
+
+      escapes : {A : Type 0} (out : Out A (D ⊎ B)) (k : A → World → Out D B) (f : K A) →
+          ((a : A) (q : World) → f a q ≡ finish ok stop (k a q)) →
+          finish f (branch ok stop) out ≡ finish ok stop (leave out k)
+      escapes (inl a, q) _ _ h = h a q
+      escapes (inr (inl _), _) _ _ _ = refl
+      escapes (inr (inr _), _) _ _ _ = refl
+
+      forwarded : {A : Type 0} (k : K A) (out : Out A B) →
+          finish k stop out ≡ finish k (branch ok stop) (relay out)
+      forwarded _ (inl _, _) = refl
+      forwarded _ (inr _, _) = refl
+
+      abbrev decide_k : Actions B → (i : I) → List G → K (R i) → K (E.Choice R D i)
+      decide_k op = C.decide R G S (World → Z) note write release ok (lift stop op)
+
+      decided : (op : Actions B) (i : I) (gs : List G) (k : K (R i)) (out : Out (E.Choice R D i) B) →
+          finish (decide_k op i gs k) stop out ≡ finish k (branch ok stop) (decide i gs out)
+      decided _ _ _ _ (inl (E.resume _), _) = refl
+      decided _ i gs _ (inl (E.refuse d), q) = drained gs (ok d) (push (E.canceled i) q)
+      decided _ _ _ _ (inr _, _) = refl
+
+      selected : (op : Actions B) (i : I) (b : Bool)
+          (arm : b ≡ true → E.Source R G S (E.Choice R D i)) →
+          ((yes : b ≡ true) (op' : Actions B) (k : K (E.Choice R D i)) (q : World) →
+              cps (arm yes) op' k stop q ≡ finish k stop (eval (arm yes) op' q)) →
+          C.pick R G S (World → Z) note write release ok (lift stop op) i b
+            (λ yes. C.dispatch R G S (World → Z) note write release (arm yes)) ≡
+          (λ gs k q. finish k (branch ok stop) (select op i b (λ yes. eval (arm yes)) gs q))
+      selected op i false _ _ =
+          fun_ext λ gs. fun_ext λ k. fun_ext λ q. forwarded k (op i gs (push (E.relay i) q))
+      selected op i true arm ih =
+          fun_ext λ gs. fun_ext λ k. fun_ext λ q.
+            ih refl (extend op gs) (decide_k op i gs k) q ∙
+            decided op i gs k (eval (arm refl) (extend op gs) q)
+
+    pub correct : {A B : Type 0} (p : E.Source R G S A) (op : Actions B)
+        (ok : K A) (stop : K B) (q : World) →
+        cps p op ok stop q ≡ finish ok stop (eval p op q)
+    correct (E.pure _) _ _ _ _ = refl
+    correct (E.update f k) op ok stop q = correct (k (f q.0)) op ok stop (change f q)
+    correct (E.call i gs k) op ok stop q =
+        resumes ok stop (op i gs (push (E.publish i) q)) (λ r. eval (k r) op)
+          (λ r. cps (k r) op ok stop) (λ r. correct (k r) op ok stop)
+    correct (E.sequence p gs k) op ok stop q =
+        correct p (extend op gs) (λ a. cps (k a) op ok stop) stop q ∙
+        resumes ok stop (eval p (extend op gs) q) (λ a. eval (k a) op)
+          (λ a. cps (k a) op ok stop) (λ a. correct (k a) op ok stop)
+    correct (E.delimit body ret accepts arms) op ok stop q =
+        let local : Actions (_ ⊎ _) = λ i. select op i (accepts i) (λ yes. eval (arms i yes)) in
+        let k : K _ = λ a. cps (ret a) op ok stop in
+        ap (λ h. C.dispatch R G S (World → Z) note write release body k h q)
+          (fun_ext λ i. selected ok stop op i (accepts i) (arms i)
+            (λ yes h f. correct (arms i yes) h f stop)) ∙
+        correct body local k (branch ok stop) q ∙
+        escapes ok stop (eval body local q) (λ a. eval (ret a) op) k
+          (λ a. correct (ret a) op ok stop)
+
+  mod _ (A : Type 0) (ambient : (i : I) → R i) where
+    abbrev Output : Type 0
+    Output = A × (S × Events)
+
+    abbrev root : Actions ⊥
+    root i _ q = (inl (ambient i), push (E.reply i (ambient i)) q)
+
+    abbrev done : A → World → Output
+    done a q = (a, (q.0, q.1 []))
+
+    abbrev impossible : ⊥ → World → Output
+    impossible x _ = absurd x
+
+    abbrev prepend : (Events → Events) → Output → Output
+    prepend f out = (out.0, (out.1.0, f out.1.1))
+
+    abbrev run_fold : E.Program R G S A → World → Output
+    run_fold p = C.fold R G S (World → Output) (note Output) (write Output) (release Output)
+        p done (lift Output impossible root)
+
+    history : (p : E.Program R G S A) (q : World) →
+        run_fold p q ≡ prepend q.1 (E.run R G S ambient drop p q.0)
+    history (E.done _) _ = refl
+    history (E.notice e p) q = history p (push e q)
+    history (E.change f k) q = history (k (f q.0)) (change f q)
+    history (E.dispose g p) q = history p (free g q)
+    history (E.request i _ k) q = history (k (ambient i)) (push (E.reply i (ambient i)) q)
+
+    abbrev pub run : E.Source R G S A → S → Output
+    run p s = finish Output done impossible (eval p root (s, λ xs. xs))
+
+    pub preserves : (p : E.Source R G S A) (s : S) →
+        E.run R G S ambient drop (E.lower R G S p) s ≡ run p s
+    preserves p s =
+        let q : World = (s, λ xs. xs) in
+        sym (history (E.lower R G S p) q) ∙
+        ap (λ f. f q)
+          (C.compile R G S (World → Output) (note Output) (write Output) (release Output)
+            p done (lift Output impossible root)) ∙
+        correct Output p root done impossible q

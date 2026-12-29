@@ -1,0 +1,36 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- The result-returning action implementation computes the same read
+-- history at any nesting depth, including the hidden child answers.
+from Prim.Native.Nat use ℕ
+from Prim.Native.String use String
+from std.List use []
+from std.Path use ◌≡◌, ap, sym, ◌∙◌
+use Rattle.OneShot as O
+use Rattle.SourceRun as X
+use Rattle.StackSource as S
+use Rattle.Continuations as E
+
+abbrev pub run : S.Scopes → ℕ × (Unit × X.Events)
+run h = O.run X.Reply Unit Unit (λ _ s. s) ℕ (λ _. 0) (X.program h) tt
+
+pub agrees : (h : S.Scopes) → X.run h ≡ run h
+agrees h = O.preserves X.Reply Unit Unit (λ _ s. s) ℕ (λ _. 0) (X.program h) tt
+
+pub exact : (h : S.Scopes) →
+    run h ≡ (X.result h, (tt, X.history h [])) ×
+    E.charge X.Reply Unit Unit (run h).1.1 ≡ X.requests h
+exact h = (sym (agrees h) ∙ X.execute h, rw (← agrees h) (X.count h))
+
+abbrev State : Type 0
+State = Unit
+
+abbrev summary : ℕ × (State × X.Events) → X.Outcome
+summary out = record { returned = out.0; trace = out.1.1;
+    quantity = E.charge X.Reply Unit Unit out.1.1; exit = X.status out.0 }
+
+abbrev pub action : {a b x y : String} {p q : S.Unit} → S.Pair a b x y p q → X.Outcome
+action (S.derived _ h _) = summary (run h)
+
+pub checked : {a b x y : String} {p q : S.Unit} (pair : S.Pair a b x y p q) →
+    X.source pair ≡ action pair
+checked (S.derived _ h _) = ap summary (agrees h)

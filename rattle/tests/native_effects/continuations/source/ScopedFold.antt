@@ -1,0 +1,160 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Implement delimiters by passing a return continuation and a dispatch
+-- function down the call chain. No Program, bind or handle tree is built
+-- by dispatch. The result carrier and primitive actions remain abstract.
+from std.List use List, [], ◌∷◌, ◌++◌
+from std.Bool use Bool, true, false
+from std.Path use ◌≡◌, refl, fun_ext, ap, ap₂, ◌∙◌
+use Rattle.Continuations as E
+
+mod _ {I : Type 0} (R : I → Type 0) (G S X : Type 0) where
+  abbrev pub Handler : Type 0
+  Handler = (i : I) → List G → (R i → X) → X
+
+  abbrev pub extend : Handler → List G → Handler
+  extend op outer i inner = op i (inner ++ outer)
+
+  mod _ (note : E.Event R G S → X → X) (write : (S → S) → (S → X) → X)
+      (free : G → X → X) where
+    abbrev pub fold : {A : Type 0} → E.Program R G S A → (A → X) → Handler → X
+    fold (E.done a) ret _ = ret a
+    fold (E.notice e p) ret op = note e (fold p ret op)
+    fold (E.change f k) ret op = write f λ s. fold (k s) ret op
+    fold (E.dispose g p) ret op = free g (fold p ret op)
+    fold (E.request i gs k) ret op = op i gs λ r. fold (k r) ret op
+
+    pub through : {A B : Type 0} (p : E.Program R G S A) (gs : List G)
+        (k : A → E.Program R G S B) (ret : B → X) (op : Handler) →
+        fold (E.bind R G S p gs k) ret op ≡ fold p (λ a. fold (k a) ret op) (extend op gs)
+    through (E.done _) _ _ _ _ = refl
+    through (E.notice e p) gs k ret op = ap (note e) (through p gs k ret op)
+    through (E.change f next) gs k ret op = ap (write f) (fun_ext λ s. through (next s) gs k ret op)
+    through (E.dispose g p) gs k ret op = ap (free g) (through p gs k ret op)
+    through (E.request i inner next) gs k ret op =
+        ap (op i (inner ++ gs)) (fun_ext λ r. through (next r) gs k ret op)
+
+    abbrev pub drain : List G → X → X
+    drain [] x = x
+    drain (g ∷ gs) x = free g (drain gs x)
+
+    drains : {A : Type 0} (gs : List G) (a : A) (ret : A → X) (op : Handler) →
+        fold (E.drain R G S gs a) ret op ≡ drain gs (ret a)
+    drains [] _ _ _ = refl
+    drains (g ∷ gs) a ret op = ap (free g) (drains gs a ret op)
+
+    mod _ {B : Type 0} (ret : B → X) (op : Handler) where
+      abbrev pub decide : (i : I) → List G → (R i → X) → E.Choice R B i → X
+      decide i _ k (E.resume r) = note (E.reply i r) (k r)
+      decide i gs _ (E.refuse b) = note (E.canceled i) (drain gs (ret b))
+
+      decision : (i : I) (gs : List G) (k : R i → E.Program R G S B) (c : E.Choice R B i) →
+          fold (E.decide R G S i gs k c) ret op ≡ decide i gs (λ r. fold (k r) ret op) c
+      decision _ _ _ (E.resume _) = refl
+      decision i gs _ (E.refuse b) = ap (note (E.canceled i)) (drains gs b ret op)
+
+      abbrev route : (i : I) → E.Route R G S B i → List G → (R i → X) → X
+      route i E.forward gs k = note (E.relay i) (op i gs k)
+      route i (E.catch clause) gs k = fold clause (decide i gs k) (extend op gs)
+
+      selected : (i : I) (gs : List G) (k : R i → E.Program R G S B) (h : E.Route R G S B i) →
+          fold (E.select R G S i gs k h) ret op ≡ route i h gs (λ r. fold (k r) ret op)
+      selected i gs k E.forward = refl
+      selected i gs k (E.catch clause) =
+          through clause gs (E.decide R G S i gs k) ret op ∙
+          ap (λ f. fold clause f (extend op gs)) (fun_ext (decision i gs k))
+
+      mod _ {A : Type 0} (finish : A → E.Program R G S B)
+          (arm : (i : I) → E.Route R G S B i) where
+        pub installed : (p : E.Program R G S A) →
+            fold (E.handle R G S finish arm p) ret op ≡
+              fold p (λ a. fold (finish a) ret op) (λ i. route i (arm i))
+        installed (E.done _) = refl
+        installed (E.notice e p) = ap (note e) (installed p)
+        installed (E.change f k) = ap (write f) (fun_ext λ s. installed (k s))
+        installed (E.dispose g p) = ap (free g) (installed p)
+        installed (E.request i gs k) =
+            selected i gs (λ r. E.handle R G S finish arm (k r)) (arm i) ∙
+            ap (route i (arm i) gs) (fun_ext λ r. installed (k r))
+
+      abbrev pub pick : (i : I) (accept : Bool) →
+          (accept ≡ true → (E.Choice R B i → X) → Handler → X) → List G → (R i → X) → X
+      pick i false _ gs k = note (E.relay i) (op i gs k)
+      pick i true arm gs k = arm refl (decide i gs k) (extend op gs)
+
+    abbrev pub dispatch : {A : Type 0} → E.Source R G S A → (A → X) → Handler → X
+    dispatch (E.pure a) ret _ = ret a
+    dispatch (E.update f k) ret op = write f λ s. dispatch (k s) ret op
+    dispatch (E.call i gs k) ret op =
+        note (E.publish i) (op i gs (λ r. dispatch (k r) ret op))
+    dispatch (E.sequence body gs k) ret op =
+        dispatch body (λ a. dispatch (k a) ret op) (extend op gs)
+    dispatch (E.delimit body finish accept arms) ret op =
+        dispatch body (λ a. dispatch (finish a) ret op)
+          (λ i. pick ret op i (accept i) (λ yes. dispatch (arms i yes)))
+
+    clause : {B : Type 0} (ret : B → X) (op : Handler) (i : I) (accept : Bool)
+        (arm : accept ≡ true → E.Source R G S (E.Choice R B i)) →
+        ((yes : accept ≡ true) (f : E.Choice R B i → X) (h : Handler) →
+          fold (E.lower R G S (arm yes)) f h ≡ dispatch (arm yes) f h) →
+        route ret op i (E.route R G S i accept (λ yes. E.lower R G S (arm yes))) ≡
+          pick ret op i accept (λ yes. dispatch (arm yes))
+    clause _ _ _ false _ _ = refl
+    clause ret op i true arm ih =
+        fun_ext λ gs. fun_ext λ k. ih refl (decide ret op i gs k) (extend op gs)
+
+    pub compile : {A : Type 0} (p : E.Source R G S A) (ret : A → X) (op : Handler) →
+        fold (E.lower R G S p) ret op ≡ dispatch p ret op
+    compile (E.pure _) _ _ = refl
+    compile (E.update f k) ret op = ap (write f) (fun_ext λ s. compile (k s) ret op)
+    compile (E.call i gs k) ret op =
+        ap (note (E.publish i)) (ap (op i gs) (fun_ext λ r. compile (k r) ret op))
+    compile (E.sequence body gs k) ret op =
+        through (E.lower R G S body) gs (λ a. E.lower R G S (k a)) ret op ∙
+        ap (λ f. fold (E.lower R G S body) f (extend op gs)) (fun_ext λ a. compile (k a) ret op) ∙
+        compile body (λ a. dispatch (k a) ret op) (extend op gs)
+    compile (E.delimit body finish accept arms) ret op =
+        installed ret op (λ a. E.lower R G S (finish a))
+            (λ i. E.route R G S i (accept i) (λ yes. E.lower R G S (arms i yes)))
+            (E.lower R G S body) ∙
+        ap₂ (fold (E.lower R G S body)) (fun_ext λ a. compile (finish a) ret op)
+            (fun_ext λ i. clause ret op i (accept i) (arms i) (λ yes. compile (arms i yes))) ∙
+        compile body (λ a. dispatch (finish a) ret op)
+          (λ i. pick ret op i (accept i) (λ yes. dispatch (arms i yes)))
+
+-- Observe all effects. Mutation and destruction see the state produced
+-- by the preceding action, including actions in a handler clause.
+mod _ {I : Type 0} (R : I → Type 0) (G S A : Type 0)
+    (ambient : (i : I) → R i) (drop : G → S → S) where
+  abbrev Result : Type 0
+  Result = S → A × (S × List (E.Event R G S))
+
+  abbrev record_event : E.Event R G S → Result → Result
+  record_event e next s = E.prepend R G S e (next s)
+
+  abbrev update : (S → S) → (S → Result) → Result
+  update f k s = E.prepend R G S (E.mutation s (f s)) (k (f s) (f s))
+
+  abbrev release : G → Result → Result
+  release g k s = E.prepend R G S (E.cleanup g s (drop g s)) (k (drop g s))
+
+  abbrev done : A → Result
+  done a s = (a, (s, []))
+
+  abbrev root : Handler R G S Result
+  root i _ k = record_event (E.reply i (ambient i)) (k (ambient i))
+
+  abbrev pub run : E.Source R G S A → Result
+  run p = dispatch R G S Result record_event update release p done root
+
+  read : (p : E.Program R G S A) (s : S) →
+      E.run R G S ambient drop p s ≡ fold R G S Result record_event update release p done root s
+  read (E.done _) _ = refl
+  read (E.notice e p) s = ap (E.prepend R G S e) (read p s)
+  read (E.change f k) s = ap (E.prepend R G S (E.mutation s (f s))) (read (k (f s)) (f s))
+  read (E.dispose g p) s = ap (E.prepend R G S (E.cleanup g s (drop g s))) (read p (drop g s))
+  read (E.request i _ k) s = ap (E.prepend R G S (E.reply i (ambient i))) (read (k (ambient i)) s)
+
+  pub preserves : (p : E.Source R G S A) (s : S) →
+      E.run R G S ambient drop (E.lower R G S p) s ≡ run p s
+  preserves p s = read (E.lower R G S p) s ∙
+      ap (λ k. k s) (compile R G S Result record_event update release p done root)
