@@ -470,3 +470,19 @@ The scheduler uses that log and memory replay to prove `MayEnd` with
 exit status zero and no external events. This is an existence proof for
 one 64-bit placement of each successful program. It leaves other
 placements, refused replies, cancellation and general handler bodies open.
+
+### Independent replay of the original nested client
+
+The [kernel transcript](shadow-kernels.txt) covers the original client
+with replies 29, 7 and 41. The proof inputs correspond to `817b5b1ab`,
+before the extraction of `CallTree`. At that revision, run the
+[commands above](#swapping-two-hidden-replies) with `--original-kernels`.
+The checker ran both `new` and `proved` over 801,499 items and reported
+no statement-only files. It printed hashes for `Program.theorem` and all
+71 public coverage statements, including `nested_thread`, `physical`,
+`machine`, `accounting` and `correspondence`.
+
+All 72 statements reported zero axiom dependencies. The replay enables
+the native natural number, character and string extensions. Of the 28,947
+items supporting `correspondence`, 14,581 used native answers. The
+swapped client has native verdict and mutation evidence only.
