@@ -18,7 +18,9 @@ def check_restore(work, kernels):
     mounts['mounts']['RattleTrees'] = str(ROOT/'logic/semantics/trees')
     config.write_text(json.dumps(mounts))
     with (src/'Lib.antt').open('a') as lib:
-        lib.write('pub mod Restore\n')
+        lib.write('pub mod Restore\npub mod Pin\n')
+    pin = src/'Pin.antt'
+    pin.write_text((HERE/'Pin.antt').read_text())
     proof = src/'Restore.antt'
     text = (HERE/'Restore.antt').read_text()
     proof.write_text(text)
@@ -29,7 +31,8 @@ def check_restore(work, kernels):
     if kernels:
         checker = os.environ.get('ANTT_CORE', ROOT/'build/cargo/release/antt-core')
         goals = ['Rattle.Restore.locate', 'Rattle.Restore.load_from', 'Rattle.Restore.restore',
-                 'Rattle.Restore.resume', 'Rattle.Restore.initial']
+                 'Rattle.Restore.resume', 'Rattle.Restore.initial', 'Rattle.Pin.resolve',
+                 'Rattle.Pin.stable', 'Rattle.Pin.pinned', 'Rattle.Pin.across']
         output = subprocess.check_output(
             [checker, '--kernel', 'both', '--hashes', '--allow-native-ext', 'nat,char,string',
              *(arg for goal in goals for arg in ('--show', goal)), cache], text=True)
@@ -42,7 +45,11 @@ def check_restore(work, kernels):
             if line.startswith(('kernel:', 'checked:', '-- content hash of the statement of ',
                                 '-- it rests on ', 'passed')):
                 print(line)
-    for original, mutation, goal in [
+    mutations = [
+        (pin, 'some (offset_by base item.offset)', 'some (offset_by base 0)', 'resolve'),
+        (pin, 'right.0 (C.local_of lang c x)', 'right.0 (C.local_of lang c 0)', 'across'),
+    ]
+    mutations.extend((proof, original, mutation, goal) for original, mutation, goal in [
         ('offset_by base field.offset ≡ p', 'offset_by base 0 ≡ p', 'locate'),
         ('mem p layout.size layout.align ≡ some bytes\n    pub decoded',
          'mem p layout.size 1 ≡ some bytes\n    pub decoded', 'load_from'),
@@ -51,7 +58,9 @@ def check_restore(work, kernels):
         ('→ restored (C.with_flags lang c kept) loads env', '→ restored kept loads env', 'restore'),
         ('(loads +++ body) env) body', '(loads +++ body) env) M.skip', 'resume'),
         ('(D.switch_of m.poll.body) 0 env', '(D.switch_of m.poll.body) 1 env', 'initial'),
-    ]:
+    ])
+    for proof, original, mutation, goal in mutations:
+        text = proof.read_text()
         if text.count(original) != 1:
             raise ValueError('stale restore mutation')
         proof.write_text(text.replace(original, mutation))
@@ -59,7 +68,7 @@ def check_restore(work, kernels):
         proof.write_text(text)
         lines = (result.stdout + result.stderr).splitlines()
         if result.returncode != 1 or not any(
-                'Restore.antt:' in line and f'in `{goal}`' in line and
+                f'{proof.name}:' in line and f'in `{goal}`' in line and
                 ('TypeMismatch:' in line or 'RewriteNoOccurrence:' in line) for line in lines):
             raise ValueError('unexpected mutation result\n' + '\n'.join(lines[-24:]))
         print(f'PASS rejected mutation in {goal}')

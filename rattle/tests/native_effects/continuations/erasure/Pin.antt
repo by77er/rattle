@@ -1,0 +1,97 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- A resident value is not spilled. For arbitrary snapshot contents,
+-- restoration computes its address from the same pinned allocation.
+from Prim.Native.Nat use ℕ
+from Rattle.body.specs.Erasure use LangItems
+from Rattle.body.specs.Syntax use Coroutine, home_of, in_frame
+use Rattle.body.specs.Coroutines as C
+from Rattle.Entry use binding
+from Rattle.Restore use FieldAt, Snapshot, ready, Ready, member, restored, restore, access, enters
+from RattleDenotation.Denotation use Flow
+from RattleDenotation.Operations use Op, Call
+from RattleTrees.Tree use Tree, ◌⊕◌
+from RattleDenotation.Context use Context, concrete
+from RattleDenotation.Expressions use Locals, offset_by
+from RattleLanguage.Layout use shape_of
+from RattleLanguage.Options use bind, ◌>>=◌
+use RattleLanguage.Syntax as M
+from RattleLanguage.Value use Pointer, Value, ptr
+from native.List use get_elem?
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr
+from std.Option use some, Option, some-injective
+from std.Path use refl, ◌≡◌, ap, sym, ◌∙◌, subst
+
+abbrev index : M.Place → ℕ
+index (M.field_of _ _ i) = i
+index _ = 0
+
+mod _ (lang : LangItems) (c : Coroutine) (ctx : Context) (base : Pointer) where
+  abbrev address : ℕ → Option Pointer
+  address x = do
+    place ← C.field_for lang c x
+    own ← concrete ctx (C.mir_ty lang c c.frame)
+    shape ← shape_of ctx.declarations own
+    item ← bind (get_elem? shape.variants 0) (λ fs. get_elem? fs (index place))
+    some (offset_by base item.offset)
+
+  abbrev pub resident : ℕ → Pointer → Type 0
+  resident x p = home_of c.function x ≡ some in_frame × address x ≡ some p
+
+  pub resolve : (x i : ℕ) (p : Pointer)
+      → C.field_for lang c x ≡ some (C.frame_field lang c i)
+      → FieldAt ctx base (C.mir_ty lang c c.frame) i p
+      → address x ≡ some p
+  resolve x i p slot field =
+      rw (slot, field.concrete_frame, field.shaped, field.found, field.at) refl
+
+  mod _ (types : List M.Ty) (mem : Snapshot) (expected : ℕ → Value) where
+    abbrev inputs : List ℕ → Type 0
+    inputs = ready lang c ctx types mem base expected
+
+    select_slot : (x : ℕ) (xs : List ℕ) → inputs xs → member x xs
+        → Ready lang c ctx types mem base expected x
+    select_slot x [] conditions h = absurd h
+    select_slot x (y ∷ ys) conditions (inl eq) = rw (eq) conditions.0
+    select_slot x (y ∷ ys) conditions (inr tail) = select_slot x ys conditions.1 tail
+
+    pub stable : (x : ℕ) (p : Pointer) → resident x p
+        → Ready lang c ctx types mem base expected x
+        → C.save lang c x ≡ some M.skip × expected x ≡ ptr p
+    stable x p old now =
+        let eq = some-injective _ _ (sym (resolve x now.index now.p now.field now.location) ∙ old.1) in
+        let read : expected x ≡ ptr now.p = subst (λ mode. access lang c ctx types mem base expected mode x now.ty now.p) old.0 now.source in
+        (rw (now.field, now.local_type, old.0) refl, read ∙ ap ptr eq)
+
+    pub pinned : (kept : List ℕ) (loads : M.Body)
+        → binding lang c kept loads → inputs (C.with_flags lang c kept)
+        → (env : Locals) → env 0 ≡ some (ptr base)
+        → (run : restored lang c ctx types mem base expected (C.with_flags lang c kept) loads env) ×
+          ((x : ℕ) (p : Pointer) → member x (C.with_flags lang c kept) → resident x p
+            → C.save lang c x ≡ some M.skip × run.0 (C.local_of lang c x) ≡ some (ptr p))
+    pinned kept loads ok conditions env frame =
+        let run = restore lang c ctx types mem base expected kept loads ok conditions env frame in
+        (run, λ x p found old.
+          let same = stable x p old (select_slot x (C.with_flags lang c kept) conditions found) in
+          (same.0, (run.1.2 x found).1 ∙ ap some same.1))
+
+  -- Poll and cancellation can have different local tables, continuations
+  -- and memory contents. The caller retains the pinned allocation.
+  pub across : (types₁ types₂ : List M.Ty) (before after : Snapshot)
+      (a b : ℕ → Value) (xs ys : List ℕ)
+      (start finish : Tree (Op ⊕ Call) Flow) (first second : M.Body)
+      → ready lang c ctx types₁ before base a (C.with_flags lang c xs)
+      → ready lang c ctx types₂ after base b (C.with_flags lang c ys)
+      → (left : enters lang c ctx types₁ before base a xs start first)
+      → (right : enters lang c ctx types₂ after base b ys finish second)
+      → (x : ℕ) → home_of c.function x ≡ some in_frame
+      → member x (C.with_flags lang c xs) → member x (C.with_flags lang c ys)
+      → C.save lang c x ≡ some M.skip ×
+        left.0 (C.local_of lang c x) ≡ right.0 (C.local_of lang c x)
+  across ts us before after a b xs ys start finish first second prev next left right x home l r =
+      let one = select_slot ts before a x (C.with_flags lang c xs) prev l in
+      let two = select_slot us after b x (C.with_flags lang c ys) next r in
+      let old : resident x one.p = (home, resolve x one.index one.p one.field one.location) in
+      let v = stable ts before a x one.p old one in
+      let w = stable us after b x one.p old two in
+      (v.0, (left.1.2 x l).1 ∙ ap some (v.1 ∙ sym w.1) ∙ sym (right.1.2 x r).1)
