@@ -42,7 +42,8 @@ Each row identifies the closest evidence for **that example**.
   [Preservation](../Preservation.md) states the extra machine premises.
 * **Exit** checks [both translations and their pure exits](../ExitSource.md)
   against exact texts and inventories, plus the local one-shot result,
-  trace and charge. Linked execution of those exits remains open.
+  trace and charge. The four local examples also have matching linked
+  executions for chosen allocation schedules.
 * **Cache** checks a particular forwarding grammar and three decisions
   against a [local machine execution](../forward/README.md).
 * **Freight** checks [both source texts](../FreightGrammar.antt),

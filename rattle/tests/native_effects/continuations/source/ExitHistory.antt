@@ -1,0 +1,61 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Recognize exactly one parse/adapter pair. Decode the request outcome
+-- from the actual carrier, then check the parser propagated Err(()) or
+-- returned Ok(byte + 1). Main's status alone cannot distinguish them.
+from Prim.Native.Nat use ℕ, zero, suc
+from RattleDenotation.Operations use call
+from RattleIntegers.Integer use pos
+from RattleLanguage.Types use same_type
+from RattleLanguage.Value use Value, int, aggregate, next_value, no_values
+use RattleLanguage.Syntax as M
+from std.Bool use cond, ◌&&◌
+from std.List use List, [], ◌∷◌
+from std.Option use Option, some, none
+from native.Bool use eqb, leb
+use Rattle.Continuations as E
+use Rattle.SourceRun as X
+use Rattle.Bindings as B
+use Rattle.Steps as T
+
+pub data Frame : Type 0 where
+  parse dispatch other : Frame
+
+pub data Phase : Type 0 where
+  start waiting reading : Phase
+  answer complete : Option ℕ → Phase
+
+abbrev extract : Value → Option Phase
+extract (aggregate ty zero (next_value (int M.u8 (pos n)) no_values)) =
+    cond (same_type ty (B.result B.byte) && leb n 255) (some (answer (some n))) none
+extract (aggregate ty (suc zero) (next_value Value.unit no_values)) =
+    cond (same_type ty (B.result B.byte)) (some (answer none)) none
+extract _ = none
+
+abbrev parsed : Option ℕ → Value → Option Phase
+parsed (some n) (aggregate ty zero (next_value (int M.u16 (pos m)) no_values)) =
+    cond (same_type ty (B.result B.word) && eqb m (suc n)) (some (complete (some n))) none
+parsed none (aggregate ty (suc zero) (next_value Value.unit no_values)) =
+    cond (same_type ty (B.result B.word)) (some (complete none)) none
+parsed _ _ = none
+
+mod _ (adapter : ℕ) where
+  abbrev scan : List Frame → Phase → List T.Event → Option X.Events
+  scan [] (complete (some n)) [] = some [ E.publish X.read, E.reply X.read n ]
+  scan [] (complete none) [] = some [ E.publish X.read, E.canceled X.read ]
+  scan _ _ [] = none
+  scan stack state (T.access _ _ ∷ rest) = scan stack state rest
+  scan stack state (T.invoke (call k _ _) ∷ rest) =
+      cond (eqb k.id B.target.id)
+        (elim state [ start ↦ scan (parse ∷ stack) waiting rest | _ ↦ none ])
+        (cond (eqb k.id adapter)
+          (elim state [ waiting ↦ scan (dispatch ∷ stack) reading rest | _ ↦ none ])
+          (scan (other ∷ stack) state rest))
+  scan (dispatch ∷ stack) reading (T.reply v ∷ rest) =
+      elim (extract v) [ none ↦ none | some state ↦ scan stack state rest ]
+  scan (parse ∷ stack) (answer n) (T.reply v ∷ rest) =
+      elim (parsed n v) [ none ↦ none | some state ↦ scan stack state rest ]
+  scan (other ∷ stack) state (T.reply _ ∷ rest) = scan stack state rest
+  scan _ _ (T.reply _ ∷ _) = none
+
+  abbrev pub observe : List T.Event → Option X.Events
+  observe = scan [] start

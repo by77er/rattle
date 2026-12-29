@@ -1,0 +1,40 @@
+Linked local exits. Native theorem, typing and verdict checks, no separate linked kernel replay.
+Replay with python3 -Bu tests/native_effects/continuations/source/exit_link.py "$out" --mutations
+Ran build, verify, reject and stale in stages on these inputs.
+ed5e98e22349b136e5856a5c20dcb8933698b34ff648f74cc4b3e9e557254169  ExitHistory.antt
+f66555a0637cf97588655980863b15590c3dd3325abcf04ba013d948808adf6b  ExitThread.antt.in
+bf9d6d7d023bef44b43b540cc0d2787dd59975ac26904624af0c04550d9c4043  exit_link.py
+4993c1ee4642b2677e83743adae7f8a82382d6a322895dc77d37fabcf04ccbc0  exits.py
+7f0a26f23dd3448da5ac25e6092d24d46ca6b623af8b9e47a6a0a6e5eecb5b12  ExitSource.antt
+1d4647cde0f49df20ff48c7880e282ef0ffb9d686cefcfce411a22fdab3bdfd3  ExitRun.antt
+7dc6c5ac38c66ef2ab1375c87dc6c7b1833734944ae881728f1d9ea022078783  effects
+c561ac6319aa76513e21b5cd5d46901867f0b8373bd708709d037a372c2826b3  extractor
+95ccd8255bd1dffdae67cf4394020bac97749b745c4538647d8a73b68ec83426  core.theorem
+699a271af43823f4db1f9c4e68ba976580586d22a974aab82629c2808fa1bf6d  checked/Kept/input.rt
+e6b6b742da086042418a27a101dc2b4a62a86694a483570f00688c6de07e81c9  checked/Kept/input.theorem
+PASS Kept native exit 0 afdea6deb14e9207c0dbd8ae61e5f25bb4d1ef146f7fe2eed2629cd8d02ea002
+PASS Refused native exit 0 afdea6deb14e9207c0dbd8ae61e5f25bb4d1ef146f7fe2eed2629cd8d02ea002
+PASS Predicate native exit 1 9249a4137b3153daa4c0ab0c397e6a43495f5d12f9e949de4f75e76c747b20a9
+PASS Recovered native exit 0 afdea6deb14e9207c0dbd8ae61e5f25bb4d1ef146f7fe2eed2629cd8d02ea002
+PASS linked Kept unchanged executable
+8f9ae55bc5b6fbd15a14520eb5a57c3fe18417efbf7e98a10d7652f4860c6273  checked/Kept/app.rt
+67bf37b61c5713ff65c8e51ff5a85000f84dc66e7bf6610710d0fc232a9121d6  checked/Kept/app.theorem
+70b41f33237964be377dc1178e5065176b4c6a140e76b6096e9f7b95616fe6e4  checked/Kept/proof/checked.cache/TreeBudget.Coverage.oantt
+PASS linked Refused unchanged executable
+3691125d35f1e76c760d9cec35cd641473c2db1fece960fe3589f588f77e7ad6  checked/Refused/app.rt
+c3bc47793e8980ebba5b9fda4b2106cd38a66c9008507210439b798486f9113a  checked/Refused/app.theorem
+b593712e34a6e6d5b9f23a421dc6cf7db02a92a6db1b5000e1ada42ef619aee4  checked/Refused/proof/checked.cache/TreeBudget.Coverage.oantt
+PASS linked Predicate unchanged executable
+49abbb27211152ac8acf27d7ea1f98a18843d825d2f0810bc4911f13c8ceafc5  checked/Predicate/app.rt
+04cd2874fe66437013adf2b3024e61fbbe2dcc947c3644b7aafa79d3bf5b5466  checked/Predicate/app.theorem
+a06fb4a897b532755741fba7d2a23cb331f07252d25e275b97131002b298d211  checked/Predicate/proof/checked.cache/TreeBudget.Coverage.oantt
+PASS linked Recovered unchanged executable
+9c9c9b829049455b7fdaf0ad137541dfece0cf5d7d56d7fde64c9354258c75c2  checked/Recovered/app.rt
+e352192f0db5479e729faaeb931f21a988f3a334aa259c153f52f7e014f565e5  checked/Recovered/app.theorem
+d390a2c6d40baa2b440a4bf7072ee4840b4b86d3e9b14ebc6bd0c0db9fe3836d  checked/Recovered/proof/checked.cache/TreeBudget.Coverage.oantt
+PASS rejected missed, no_adapter, wrong_status, refused, wrong_byte, uncharged
+PASS rejected Kept source paired with Refused machine despite identical executable
+error: computed as far as they go, the two types differ only where one has `C.reply SourceRun.read 41` (expected) and the other has `C.canceled SourceRun.read` (found)
+  expected type `decode script ≡ some (X.returns checked).1`, but this has type `decode script ≡ decode script`
+
+found 1 error

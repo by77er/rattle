@@ -42,9 +42,46 @@ the selected statement hashes.
 | Predicate | 255 | 256 == 42 | 1 |
 | Recovered | none | fallback true | 0 |
 
-The first two cases show why an exit status alone cannot certify the
-trace. These observations concern the one-shot semantics. Connecting
-the new exit branches to linked MIR execution remains open. The
-grammar also leaves out nested handlers, calls in exits and arbitrary
-expressions. The Python reader proposes witnesses. Checking their
-indices in AnTT is essential for the text equality guarantee.
+## Linking an exit to the machine history
+
+Kept and Refused both return status zero. They even compile to
+**byte-for-byte identical executables**. Keep the Refused application
+theorem, types and MIR fixed, but supply Kept's scoped witness. The
+linked checker rejects just the trace comparison. It expected a reply
+of 41 and found cancellation. The native result could not tell those
+cases apart.
+
+[ExitThread](ExitThread.antt.in) checks each crate's complete inventory
+and compares the lowered typed bodies with the functions in the native
+verdict. It checks the selected dictionary and reader publication,
+replays calls and memory operations, then constructs a machine execution
+from the program's initial state to the status predicted by the
+one-shot computation. [ExitHistory](ExitHistory.antt) scans the call
+stack of *that execution*. It requires exactly one dispatch inside a
+parser invocation and decodes the adapter's result. For a reply it
+checks that the parser returns the word one greater than the byte.
+For a refusal it checks that the parser propagates the unit error.
+The observed events must agree with the source and charge one request.
+
+With `build/effects`, the checked core library, Linux logic and the
+[typed body extractor](../erasure/quote/) available, run from `rattle/`
+
+```sh
+work=$(mktemp -d)
+python3 -Bu tests/native_effects/continuations/source/exit_link.py "$work/run" --mutations
+```
+
+Set `TYPED_QUOTE` to select the extractor executable. Use `--case Predicate`
+to check a single example. Add `--kernels` for separate rechecks of the
+large linked caches. The [linked results](exit-link-evidence.txt)
+record the native checks and controls separately from the smaller
+source kernel replay above.
+
+These are witnesses for four executions with particular allocation
+choices. They leave other legal schedules and allocations open. The
+proof does not establish general frontend correctness. The harness
+reads the scoped units, checks that their emitted bytes are the files
+used for quotation and compilation, and supplies typed bodies. The
+kernel checks the quotation indices and the bodies' lowering against
+the linked program. The grammar still leaves out nested handlers,
+calls in exits and arbitrary expressions.
