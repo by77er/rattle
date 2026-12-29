@@ -131,6 +131,13 @@ an outstanding charge. The proof works for every price by operation
 identity. To apply it to a compiled program we still need to check the
 projection of its machine events. P5 remains open for the full language.
 
+Both kernels checked [one-shot action preservation](rattle/tests/native_effects/continuations/source/OneShot.md)
+for every C1 source term. A reply resumes the caller once and an escape
+skips it. The result, state and complete event history agree with the
+reference semantics. The [interrupted clause proof](rattle/tests/native_effects/continuations/source/clause/README.md)
+accounts for abandonment without repeating cleanup. Source coverage
+and correspondence with actual MIR remain separate obligations.
+
 ## Next acceptance work
 
 1. Complete [E24-P, continuation preservation](#e24-p--continuation-preservation). Generalize the E24 proofs from typed direct expressions, checked coroutine arms, the nested capture proof and the reservation client to the executable frontend. Direct parameters and installed locals now have linked operand equations. The remaining work includes proving completeness of the source projection, establishing that the static capture and spill equations describe live values on every resume path, and deriving a path and cost bound for each producer.

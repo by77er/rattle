@@ -1,6 +1,6 @@
 kernel: new
 kernel: proved
-checked: 9065 items
+checked: 9206 items
 -- content hash of the statement of "Rattle.World.run": ddfcdfddceb0bae043bc5d17ba53c4b433cfdf375623eb2f23de79eac4c2e370; 0 level parameters
 -- it rests on 369 other items; items that took an answer from native code: 102; axioms: none
 -- content hash of the statement of "Rattle.World.retired": 8914c0a7a4b634f1b11d2043f93787616d6db09223b7e8d66e9a1e6645881f9b; 0 level parameters
@@ -39,6 +39,22 @@ checked: 9065 items
 -- it rests on 1043 other items; items that took an answer from native code: 491; axioms: none
 -- content hash of the statement of "Rattle.SourceRun.charged": d6653231eeec8a732349ed185e198af6aea6285df7617afdff00565aacda6f72; 0 level parameters
 -- it rests on 205 other items; items that took an answer from native code: 19; axioms: none
+-- content hash of the statement of "Rattle.OneShotRead.exact": d4a2ead8760cc222f66c60ac32d5e427b0a92e5b1b8a1e1403a731f5574d9d87; 0 level parameters
+-- it rests on 282 other items; items that took an answer from native code: 34; axioms: none
+-- content hash of the statement of "Rattle.OneShotRead.checked": f7ea5977e7c9cd3d5bed4c2b45fe0693fd1c43e08237e75666429c4dcad0458c; 0 level parameters
+-- it rests on 221 other items; items that took an answer from native code: 76; axioms: none
+-- content hash of the statement of "Rattle.OneShot.correct": 256857ff304a9fc58e2c527621f50639c0211507ec907d6dc707950eca9b9420; 0 level parameters
+-- it rests on 65 other items; items that took an answer from native code: 1; axioms: none
+-- content hash of the statement of "Rattle.OneShot.preserves": 3bafb1805fe42008b2333f8c92e05f51e98fcb404a9923852c0274b5561abc4c; 0 level parameters
+-- it rests on 119 other items; items that took an answer from native code: 1; axioms: none
+-- content hash of the statement of "Rattle.ScopedFold.through": 0c4b6d6e44b4b3356aa0507dd321fc43135a9dd5c3658e5ebf0263cca128c56d; 0 level parameters
+-- it rests on 15 other items; items that took an answer from native code: 1; axioms: none
+-- content hash of the statement of "Rattle.ScopedFold.installed": 891b96eece9a2be66c0414ba899ceba76ef833fd80220dfc7903f93d72a1d9ad; 0 level parameters
+-- it rests on 37 other items; items that took an answer from native code: 1; axioms: none
+-- content hash of the statement of "Rattle.ScopedFold.compile": 747b35c336f1488ffc5b9e9009ef6b8aa9d21f2a8746a94779241c1864602276; 0 level parameters
+-- it rests on 52 other items; items that took an answer from native code: 1; axioms: none
+-- content hash of the statement of "Rattle.ScopedFold.preserves": ddd29c659041a04d941c9b083a10b1776a248c5e3ec944d73d2e2917525f8d3b; 0 level parameters
+-- it rests on 68 other items; items that took an answer from native code: 1; axioms: none
 -- content hash of the statement of "Rattle.Ledger.seq": 8da685d02ce28a44617549cb5921fa33cfaa3fb56efece16e1edc0515912dc3e; 0 level parameters
 -- it rests on 151 other items; items that took an answer from native code: 10; axioms: none
 -- content hash of the statement of "Rattle.Ledger.delimiter": b8bbbb680650e80c1d55766e8a5a8c5c899394f7750f596596570b30ac33746f; 0 level parameters
@@ -122,6 +138,16 @@ rejected stale action read
 rejected wrong provenance
 rejected double free
 rejected missing zero-size free
+rejected suppress publication
+rejected insert a wake before resuming
+rejected repeat interrupted cleanup
+rejected forget enclosing cancellation
+rejected restore stale state
+rejected reverse guard order
+rejected skip interrupted cleanup
+rejected republish forwarded operation
+rejected lose interrupted guards
+rejected replace post-mutation state
 rejected erase publication
 rejected double relay credit
 rejected skip refusal charge
