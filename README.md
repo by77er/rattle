@@ -1,235 +1,280 @@
 # Algebraic effects in Rattle
 
-Suppose you're debugging a parser. You'd like to print each byte as the parser reads it. You want to keep the tracing calls in the code so you can turn them on again later, but the production parser must be usable by callers that allow no I/O.
+Suppose you're testing a function that checks whether a deadline has passed. You want to run the same code just before the deadline and just after it. You could pass a clock to the function. But what if the code that actually reads the clock is several calls away?
 
-Let's give the parser one operation, `observe`, and let its caller decide what happens when the parser requests it. We'll use the same code to check that tracing preserves the input, that production stays silent and that a test program stays within its tracing budget.
+An *effect* names an operation a computation can request. A *handler* supplies an implementation for a particular stretch of code. We can choose a clock at the point where we run the test and read it wherever we need the time.
 
-> This fork is experimental. Verification of the modified compiler is incomplete.
+> The scoped syntax is available through the experimental effects driver. Rattle checks the generated program. The general proof that translation preserves source behavior and the clean compiler release checks are still in progress.
 
-## Giving an operation a contract
+## Choosing a clock
 
-We'll start with the part of the parser that handles a single byte. Put these definitions in a crate called `requests`.
-
-```rattle
-pub trait Tap {
-    fn observe(&self, byte: u8) -> u8
-        ensures { result ≡ byte };
-}
-
-pub fn inspect<H: Tap>(tap: &H, byte: u8) -> u8
-    ensures { result ≡ byte }
-{
-    tap.observe(byte)
-}
-```
-
-Whenever `inspect(tap, byte)` returns, the parser gets the original byte back. The contract on `observe` is enough to prove that. If a tracing implementation tried to replace a nonprinting byte with a space before returning it, the proof would fail.
-
-What permissions does `inspect` need? We've left its `effects` clause out on purpose. The answer depends on the handler we pass in.
-
-## Choosing a handler
-
-A *handler* is the implementation that answers a request. In a second crate, `adapters`, we'll write two handlers. The production one just hands the byte back.
+Let's declare an operation and give it a simple implementation. We'll measure time in ticks that fit in a byte.
 
 ```rattle
-use requests::{Tap, inspect};
+effect Clock {
+    fn now() -> u8;
+}
 
 #[derive(Clone, Copy)]
-pub struct Silent;
+struct Fixed { value: u8 }
 
-impl Tap for Silent {
-    fn observe(&self, byte: u8) -> u8
-        effects {}
-    {
-        byte
-    }
+handler Clock for Fixed {
+    fn now(&self) -> u8 { self.value }
 }
 ```
 
-The empty `effects {}` gives callers a useful guarantee. If we later add a write to `Silent::observe`, the compiler will reject the change even if we still return the right byte.
+`Clock` describes what we can ask for. Each `Fixed` value carries its own answer. Leaving the receiver out of the declaration gives the handler shared access by default. Now we can write the part that needs the time.
 
-The debugging handler tries to write the byte to standard error. If the write fails, the parser should still see the original input.
+```rattle
+fn read() -> u8 { perform Clock.now() }
+
+fn expired(deadline: u8) -> bool {
+    read() > deadline
+}
+```
+
+`perform` requests an operation from the current handler. The driver infers that `read` needs a clock and that `expired` inherits that requirement. Neither function has to know how we get the time.
+
+Let's run the test with two different clocks.
+
+```rattle
+fn main() -> u8 {
+    handle {
+        if !expired(10) { return 1; }
+        let hidden = handle { expired(10) } with { Clock => Fixed { value: 5 } };
+        if hidden { return 2; }
+        if expired(10) { 0 } else { 3 }
+    } with { Clock => Fixed { value: 20 } }
+}
+```
+
+The first call sees 20, so the deadline has passed. The inner `handle` installs a clock that reads 5. When we leave that block, the next call sees 20 again. The program returns zero.
+
+The nearest binding for the requested effect wins. A block can supply several effects, or handle just one and leave the others to its caller. If we remove the outer clock, the first and last calls still need one. The driver reports the unhandled request and the calls that led to it.
+
+## What crosses a function call?
+
+`Clock` is a *direct* effect. The driver gives `read` a hidden handler argument and arranges for `expired` to pass it along. The operation returns like any other method call. Nothing needs to save the rest of the computation.
+
+Rattle's borrowing rules apply to the handler. We can share a clock that only reads its state. A counter that changes on each request needs exclusive access. If we need two counters, we can give them distinct names.
+
+```rattle
+effect Counter {
+    fn advance(&mut self, by: u8) -> u8;
+}
+instance Left: Counter;
+instance Right: Counter;
+```
+
+A binding such as `with { Left => &mut a, Right => &mut b }` lets the computation update either counter. Binding both to `&mut a` would create overlapping exclusive loans. Rattle rejects it.
+
+We can also redirect a request to an enclosing binding. In `handle { pair() } with { Left => forward Right, Right => forward Left }`, each name on the right refers to the surrounding scope. The two rules exchange the counters for the duration of `pair()`.
+
+## Proving something about every handler
+
+Suppose we want to trace the bytes going into a parser. A debugging handler might print the byte and a production handler might do nothing. Either way the parser must get the original byte back.
+
+Put this code in a crate called `provider`.
+
+```rattle
+pub effect Tap {
+    fn observe(value: u8) -> u8
+        ensures { result ≡ value };
+}
+
+pub fn inspect(value: u8) -> u8
+    ensures { result ≡ value }
+{
+    perform Tap.observe(value)
+}
+
+pub fn relay(value: u8) -> u8
+    ensures { result ≡ value }
+{
+    inspect(value)
+}
+```
+
+The proof of `inspect` uses the contract of `observe`. The proof of `relay` uses the contract of `inspect`. We can check both before choosing a handler.
+
+Here is a client crate called `app`.
 
 ```rattle
 #[derive(Clone, Copy)]
-pub struct Trace;
+struct Silent;
 
-impl Tap for Trace {
-    #[unconfined]
-    fn observe(&self, byte: u8) -> u8
-        effects { call_on "write" 2 }
-    {
-        let payload = [byte];
-        match std::io::write(2, &payload) {
-            Ok(_) => (),
-            Err(_) => (),
-        };
-        byte
-    }
+handler provider::Tap for Silent {
+    fn observe(value: u8) -> u8 { value }
 }
-```
 
-Why do we need both annotations? Rattle requires `#[unconfined]` to call `std::io::write`. The `effects` clause then limits the permission to writes on file descriptor 2. Removing the attribute makes the call illegal. Changing the descriptor in the write to 1 would violate the limit.
-
-Now we can give the two entry points in `adapters` different permissions.
-
-```rattle
-pub fn production(byte: u8) -> u8
-    ensures { result ≡ byte }
-    effects {}
+fn read(value: u8) -> u8
+    ensures { result ≡ value }
 {
-    inspect(&Silent, byte)
-}
-
-#[unconfined]
-pub fn debug(byte: u8) -> u8
-    ensures { result ≡ byte }
-    effects { call_on "write" 2 }
-{
-    inspect(&Trace, byte)
-}
-```
-
-Rattle infers that `inspect` needs the permissions of `tap.observe(byte)`. It keeps that dependence on `tap` across the crate boundary. When we pass `&Silent`, the required permissions are empty. When we pass `&Trace`, they include the write.
-
-Try replacing `&Silent` with `&Trace` in `production`. The return value still satisfies `ensures`, but the call no longer fits inside `effects {}`. That's why it's worth writing the limit on `production` even when inference can find it for us.
-
-Inference only applies when the compiler can account for the whole body. Otherwise Rattle uses its usual default. If that leaves a caller unable to prove a narrow limit, write the clause on the helper explicitly.
-
-## Catching a duplicate request
-
-Let's exercise both entry points in a crate called `app`.
-
-```rattle
-#[unconfined]
-fn main() -> u8
-    effects { call_on "write" 2 }
-{
-    let b = adapters::production(b'R');
-    if adapters::debug(b) == b { 0 } else { 1 }
-}
-```
-
-Both calls return `b'R'`. We requested two observations and attempted one write. Now imagine we accidentally insert this line before the call to `debug`.
-
-```rattle
-let b = adapters::production(b);
-```
-
-The result is the same. We still attempt just one write. Both permission checks pass. How can we catch the extra request?
-
-Give the request checker a policy. For this example we want at most two calls to `Tap::observe` starting at `app::main`.
-
-```json
-{
-  "root": "app::main",
-  "scope": "initial",
-  "limits": { "requests::Tap::observe": 2 }
-}
-```
-
-The checker follows the calls through `production`, `debug` and `inspect`. Each entry into an `observe` handler costs one request, even when that handler is `Silent`. The original program passes. With the extra line we'd need a limit of three. We can keep the limit at two and remove the duplicate instead.
-
-Choose the scope to match the question you're asking. `initial` follows verified helpers on the initial thread. It excludes indirect calls, calls inside handlers and work on other threads. Use `all` to include spawned workers and nested calls to the selected implementations. This policy limits the total across the selected calls. It can't tell whether we observed two different bytes or the same byte twice. A program that never calls `observe` also meets the bound.
-
-## Trying two replies to one request
-
-So far each request has returned once. Suppose we're testing a switch. We want to feed it `true` and then `false`, recording the previous state each time. We'd like to write the state change once and let a handler supply both inputs.
-
-Here's the handler. It gets a function `k` that takes the next input and returns the previous state.
-
-```rattle
-use core::marker::Unconditional;
-use effects::handle;
-
-#[derive(Clone, Copy)]
-struct Flip;
-
-pub trait Sequence {
-    fn feed<K: FnMut(bool) -> bool + Drop + Unconditional>(&self, k: K) -> (bool, bool);
-}
-
-impl Sequence for Flip {
-    fn feed<K: FnMut(bool) -> bool + Drop + Unconditional>(&self, mut k: K) -> (bool, bool) {
-        let first = k(true);
-        let second = k(false);
-        (first, second)
-    }
-}
-```
-
-Where does `k` come from? Inside `handle!`, the code after `perform` becomes a closure. We call that closure the *continuation*. The macro passes it to `feed` as the last argument.
-
-```rattle
-fn advance<H: Sequence>(h: &H, slot: &mut bool) -> (bool, bool) {
-    handle! {
-        let reply: bool = perform h.feed();
-        let previous = *slot;
-        *slot = reply;
-        previous
-    }
-}
-```
-
-Start with `let mut slot = false;` and call `advance(&Flip, &mut slot)`. Each call to `k` picks up at the binding of `reply`.
-
-| Call | Previous state returned | State left in `slot` |
-| --- | --- | --- |
-| `k(true)` | `false` | `true` |
-| `k(false)` | `true` | `false` |
-
-The result is `(false, true)`. The second call sees the first call's mutation. If each reply had started from the original state, we'd have got `(false, false)`.
-
-The `FnMut` bound lets `feed` resume sequentially while the continuation holds an exclusive borrow. Changing it to `Fn` would rule out the assignment through `slot`. Changing it to `FnOnce` would rule out the second call. The `Drop` bound allows a handler to skip the continuation altogether.
-
-## Cancelling a pending request
-
-What if the caller needs to decide later whether to supply a reply? `handle!` captures the rest of a lexical block. With `suspend!` we can package the work into a value, called a *frame*, and pass it to the caller. The frame has two ways to finish, `resume` and `cancel`. Both consume it.
-
-Suppose we allow one attempt to send a payload. Cancelling after the attempt starts should still spend the credit. If we charged only when a reply arrived, a caller could keep cancelling and retrying for free.
-
-We'll use `Quota::issue` to spend the credit before suspending. It returns a permit that borrows the payload. Our example ends when we release that borrow, so we can test the accounting without a network.
-
-```rattle
-#![total]
-
-use effects::forward::{Cancel, Resume};
-use effects::quota::Quota;
-use effects::rows::{once, pair, run_head};
-use effects::suspend;
-
-fn handle(payload: &u8, stop: bool) -> u8
-    ensures { result ≡ 1 }
-{
-    let mut quota = Quota::new(1);
-    let permit = quota.issue(payload).unwrap();
-    let waiting = suspend! {
-        resume (reply: u8) { let _sent = permit.resume(()); reply }
-        cancel { permit.cancel(); 0 }
-    };
-    let decide = |cancel: bool| -> bool
-        spec { λ run. total (λ _ _. no_effects) (λ _ _. ⊤) run (λ _ b result. result ≡ b) }
-    { cancel };
-    let (cancel, pending) = run_head(pair(once(decide), waiting), stop);
-    assert!(cancel == stop);
-    if cancel { pending.cancel(); } else { pending.resume(7); }
-    quota.finish()
+    provider::relay(value)
 }
 
 fn main() -> u8
     ensures { result ≡ 0 }
 {
-    let payload = 7;
-    assert!(handle(&payload, false) == 1);
-    assert!(handle(&payload, true) == 1);
-    0
+    let byte = handle { read(42) } with { provider::Tap => Silent };
+    if byte == 42 { 0 } else { 1 }
 }
 ```
 
-Follow the call with `stop == true`. Issuing the permit spends the only credit. The frame now holds the permit, and we need to ask `decide` whether to cancel without giving it the permit.
+Try changing the body of `Silent::observe` to `0`. The implementation would violate the operation's contract for every nonzero byte. We don't have to find a failing call in `main` to catch the mistake.
 
-That's what `run_head(pair(once(decide), waiting), stop)` does. The pair forms a *row*, an ordered collection whose first entry is a callback we can invoke once. `run_head` calls that entry with `stop` and returns the untouched tail alongside the answer. It needs only the callback's permissions. Here the tail is our pending frame.
+We can ask three different questions about this program.
 
-The callback returns `true`, so `pending.cancel()` runs the cancellation branch and consumes the permit. With `stop == false`, `pending.resume(7)` runs the other branch instead. In both cases `quota.finish()` returns one.
+* **What answer may a handler give?** The `ensures` clause requires the original byte.
+* **What may the program do?** A primitive permission ceiling such as `effects {}` rules out I/O and panic. A tracing implementation that writes to standard error needs permission for that write. `effects { call_on "write" 2 }` limits the descriptor. Rattle's confinement rules still apply. A permission to write doesn't require a write, and an empty ceiling doesn't promise termination.
+* **How often may we ask?** Calling `observe` twice could return exactly the same byte and make no additional system calls. A request budget can still catch the duplicate.
 
-A quota counts permits issued by a particular counter. If we created a fresh quota on every retry, each attempt would have its own credit. To limit retries for one payload, keep the same quota across attempts. To check how often the program actually requested a send, put a request bound on the send operation itself.
+When a request count matters, pass an optional policy file to the checker with `--policy observe.json`. The project manifest stays unchanged. You can check the same program with a different budget by selecting a different file. Here is `observe.json`.
+
+```json
+{
+  "root": "app::main",
+  "scope": "initial",
+  "limits": {"provider::Tap::observe": 1}
+}
+```
+
+The checker must prove that execution starting at `app::main` requests at most one observation. There is no runtime cutoff. Insert a second `read(42)` inside the same handler and the bound fails, even with `Silent`. The `initial` scope follows verified helpers on the initial thread. It excludes indirect calls, the bodies of handlers and other threads. Use `all` to include nested calls to the selected implementations and spawned workers.
+
+## When the handler can stop the computation
+
+What if a handler should be able to decline a request? Suppose we read a number, ask a gate whether we may use it and then read a second number. A negative answer should let us finish the calculation. Cancellation should skip the second read and leave the caller's slot alone.
+
+We declare the operations with `suspend effect` so their handlers can choose whether to resume.
+
+```rattle
+suspend effect Sequence {
+    fn next(previous: u8) -> u8;
+}
+suspend effect Gate {
+    fn enter(count: u8) -> bool;
+}
+
+fn next(last: u8) -> u8 {
+    perform Sequence.next(last)
+}
+
+fn combine(slot: &mut u8) -> u16
+    ensures { result ≤ 510 }
+    canceled { slot.new ≡ slot.old }
+{
+    let first = next(*slot);
+    let admitted = perform Gate.enter(first);
+    let second = next(first);
+    *slot = second;
+    if admitted { first as u16 + second as u16 } else { 0 }
+}
+```
+
+The *continuation* is the work waiting for a reply. At `Gate.enter(first)` it includes the second call to `next`, the assignment and the final calculation. The caller's exclusive loan of `slot` stays live while that work is pending.
+
+Notice where we put the assignment. The `ensures` clause bounds a successful result. The `canceled` clause promises to restore the original slot on cancellation. Moving the assignment before the second read would leave a path where that read could be cancelled after the write.
+
+Let's put the gate inside the sequence handler.
+
+```rattle
+fn test(stop: bool) -> (Option<Option<u16>>, u8, u8) {
+    let mut slot = 7;
+    let mut count = 0u8;
+    let result = handle {
+        handle { combine(&mut slot) } with {
+            Gate.enter(n) => if stop { None } else { Some(n != 0) },
+        }
+    } with {
+        Sequence.next(key) => {
+            count = count.saturating_add(1);
+            Some(if key == 7 { 40 } else if key == 40 { 2 } else { 0 })
+        },
+    };
+    (result, slot, count)
+}
+```
+
+The first request passes through the gate's block to the outer sequence handler. Its reply, 40, travels back through `next` to `combine`. Now the inner handler gets to decide what happens.
+
+| Gate reply | Result of the outer block | Final slot | Sequence requests |
+| --- | --- | --- | --- |
+| `Some(true)` | `Some(Some(42))` | 2 | 2 |
+| `Some(false)` | `Some(Some(0))` | 2 | 2 |
+| `None` | `Some(None)` | 7 | 1 |
+
+The test produces the first and last rows. To try the middle row, change `Some(n != 0)` to `Some(false)` and call `test(false)`. Both Boolean replies resume the computation. Only `None` cancels it. The two layers of `Option` tell us which block finished. The outer handler can finish successfully even when the inner one cancels.
+
+A handler can give the whole block a different answer type by providing both exit clauses. For example, add these clauses alongside `Gate.enter` to turn a cancelled calculation into zero.
+
+```rattle
+return value => value,
+cancel => 0,
+```
+
+The inner block now produces a `u16`. Change the first member of the return type of `test` to `Option<u16>` to match the new outer result. The caller loses the distinction between cancellation and a successful zero. Keep the nested answer if that distinction matters.
+
+## Requiring a reply
+
+Sometimes a clause must reply whenever it returns. Starting from the original `test`, replace the gate clause with this one.
+
+```rattle
+Gate.enter(n) once k => k.resume(n != 0),
+```
+
+`k` is the right to supply one reply. Rattle won't let the clause copy it or quietly drop it. Calling `resume` consumes it and produces a receipt for the driver. The driver can then continue the computation. The call to `resume` itself doesn't return the final sum.
+
+A caller can use this in a proof. If the gate block returned `None`, the handler's contract would have to admit a final refusal. The generated clause promises a `Some` reply, so that case is impossible. This tells us what happens on return. Termination is a separate obligation.
+
+The driver represents suspended work with pinned futures. Calls that may suspend carry the state needed to continue. A direct operation or an ordinary helper that cannot suspend still runs as a regular call. An enclosing task can cancel even when a particular clause must reply.
+
+For a bounded search we might want to try two answers. One way to do that is to reply with a pair of candidates and run an explicit `FnMut` closure once for each candidate. The second call sees the first call's mutations. This keeps a single owner of the pending future. It gives us no way to copy an arbitrary suspended stack.
+
+## Counting a request that gets cancelled
+
+Imagine that asking for a reservation spends one attempt. If we charge only when the reply arrives, a caller can cancel and retry for free. We can charge the operation when the request becomes visible to its handler.
+
+```rattle
+suspend effect Reserve {
+    fn ask(key: u8) -> u8 charges count;
+}
+```
+
+The surrounding computation supplies `count: &mut u8`. The driver passes the counter through the functions that need it. Their contracts can mention `count.old` and `count.new`. The producer cannot reset the counter in its body.
+
+A request needs room for one increment. An unpolled request costs nothing. Publishing it spends one attempt, and cancellation leaves that charge in place. Starting with zero, a producer that promises `count.new ≤ 1` must rule out a second publication even if both replies would be identical. This counter measures publications. The number of times a handler runs is a separate property.
+
+## Checking the examples
+
+From the repository root, start in `rattle/` with the matching Rattle development toolchain installed. Build the driver inputs once.
+
+```sh
+cd rattle
+bazel build --output_groups=default //compiler/cli/rattle:rattle.effects_dev //compiler/cli/requests
+install -Dm755 bazel-bin/compiler/cli/rattle/rattle.effects_dev build/effects
+bazel build --//bazel:rattle=//:native_effects //effects //tests/native_effects/app //tests/native_effects/bench:inputs
+```
+
+The examples above are included in the tree. Each invocation writes to a fresh directory. Dependencies come before clients.
+
+```sh
+driver=compiler/cli/scoped/check.py
+cases=tests/native_effects
+out=$(mktemp -d)
+
+python3 -B "$driver" --core --native -o "$out/clock" app="$cases/scoped/clock.rt"
+python3 -B "$driver" --core --policy "$cases/scoped/observe.json" -o "$out/tap" \
+    provider="$cases/scoped/provider.rt" app="$cases/scoped/client.rt"
+python3 -B "$driver" --core --suspend --native -o "$out/nested" app="$cases/resumable/nested.rt"
+"$out/nested/checked/app"
+```
+
+The driver checks the generated Rattle program and its typing. `--native` also requests a linked executable and an unconditional verdict. A policy requires that verdict too. Look in `$out/nested/app/src/` to see the generated functions and in `$out/nested/routes.json` to see how the driver resolved each request.
+
+The driver checks the translation against the source tokens. The native proof also checks selected connections in the linked program, including which port a request uses. These checks can catch a swapped handler even when both handlers have the same type. The general proof relating every source continuation to every reachable execution of the generated code remains open.
+
+## Further reading
+
+* [Scoped syntax, inference and examples](docs/effect-design/COMPOSABLE-GUIDE.md)
+* [Proofs and remaining assumptions](docs/effect-design/COMPOSABLE-VERIFICATION.md)
+* [Project plan and acceptance checks](EFFECTS.md)
