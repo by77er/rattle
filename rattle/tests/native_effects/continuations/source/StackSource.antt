@@ -1,0 +1,244 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Cross-crate synchronous grammar. A scope executes its child (if any),
+-- discards that answer, then calls the exported parser. The parser calls
+-- the private reader. The reader publishes exactly one unit request.
+from Prim.Native.Nat use ℕ, suc, ◌+◌
+from Prim.Native.String use String, len, ◌++◌
+from native.Bool use leb
+from std.Bool use Bool, true, false, cond, not, ◌&&◌
+from std.List use List, [], ◌∷◌, ◌++◌ as append
+from std.Path use ◌≡◌, ap, refl
+from direct.Projection use display, digits
+
+pub data Scopes : Type 0 where
+  one : ℕ → Scopes
+  around : ℕ → Scopes → Scopes
+
+abbrev pub valid : Bool → Scopes → Bool
+valid charged (one v) = leb v 255
+valid charged (around v inner) = not charged && leb v 255 && valid charged inner
+
+abbrev key : String
+key = "Input.read"
+
+abbrev imported : String
+imported = "input::" ++ key
+
+abbrev tag : String
+tag = "RattleScopeOp5_Input_read"
+
+abbrev license : String
+license = "// SPDX-License-Identifier: Apache-2.0\n"
+
+abbrev requires : String
+requires = "requires { calls.old ≤ 254 }"
+
+abbrev clauses : Bool → String → String
+clauses lowered sep = requires ++ sep ++ cond lowered
+    ("ensures { elim result [ Ok result ↦ ( calls.new ≡ calls.old + 1 ) | Err _ ↦ ⊤ ] }" ++ sep ++
+     "ensures { elim result [ Ok _ ↦ ⊤ | Err _ ↦ ( calls.new ≡ calls.old + 1 ) ] }")
+    ("ensures { calls.new ≡ calls.old + 1 }" ++ sep ++ "canceled { calls.new ≡ calls.old + 1 }")
+
+abbrev provider_start : Bool → String
+provider_start c = license ++ "suspend effect Input {\n    fn read() -> u8" ++
+    cond c " charges calls" "" ++ ";\n}\n\nfn read() -> u8" ++
+    cond c ("\n    " ++ clauses false "\n    " ++ "\n") " " ++ "{\n    "
+
+abbrev between : Bool → String
+between c = "\n}\n\npub fn parse() -> u16\n    ensures { 0 < result × result ≤ 256 }" ++
+    cond c ("\n    " ++ clauses false "\n    ") "" ++ "\n{\n    "
+
+abbrev pub provider : Bool → String
+provider c = provider_start c ++ "perform Input.read()" ++ between c ++ "read() as u16 + 1\n}\n"
+
+abbrev app_start : Bool → String
+app_start c = license ++ cond c
+    "fn process(calls: &mut u8) -> Option<u16>\n    requires { calls.old ≤ 254 }\n    ensures { calls.new ≡ calls.old + 1 }\n{\n    "
+    "fn main() -> u8 {\n    let result = "
+
+abbrev app_end : Bool → String
+app_end c = cond c
+    "\n}\n\nfn main() -> u8 {\n    let mut calls = 0;\n    let result = process(&mut calls);\n    match result {\n        Some(42) if calls == 1 => 0,\n        _ => 1,\n    }\n}\n"
+    ";\n    match result {\n        Some(42) => 0,\n        _ => 1,\n    }\n}\n"
+
+abbrev opening : Bool → String
+opening c = "handle " ++ cond c (clauses false " " ++ " ") "" ++ "{ "
+
+abbrev answer : ℕ → String
+answer v = "Some(" ++ display (digits v) ++ ")"
+
+abbrev closing : Bool → ℕ → String
+closing outer v = " } with {" ++ cond outer "\n        " " " ++ imported ++ "() => " ++
+    answer v ++ "," ++ cond outer "\n    }" " }"
+
+abbrev pub source : Bool → Bool → Scopes → String
+source c outer (one v) = opening c ++ "input::parse()" ++ closing outer v
+source c outer (around v inner) = opening c ++ source c false inner ++ "; input::parse()" ++ closing outer v
+
+abbrev pub application : Bool → Scopes → String
+application c h = app_start c ++ source c true h ++ app_end c
+
+-- Rows, route and publication records carry no arbitrary source text.
+-- Offsets are half-open byte intervals relative to each file.
+pub data Site : Type 0 where
+  site : (caller target operation receiver : String) (active : List ℕ)
+      (start end generated_start generated_end charge : ℕ) → Site
+
+pub data Scope : Type 0 where
+  scope : (index start end : ℕ) (arm : String) (inside : List String) → Scope
+
+pub data Unit : Type 0 where
+  unit : (operation payload reply counter : String)
+      (rows : List (String × List String)) (scopes : List Scope) (sites : List Site) → Unit
+
+abbrev pub counter : Bool → String
+counter c = cond c "calls" ""
+
+abbrev signature : Bool → String → String → String
+signature c name ty = "fn " ++ name ++
+    "<RattleScopeCancel, RattleScopeAction0: ::core::ops::FnMut(" ++ tag ++
+    ", ()) -> ::core::result::Result<u8, RattleScopeCancel> + ::core::marker::Unconditional + ::core::ops::Drop>(" ++
+    cond c "calls: &mut u8, " "" ++ "rattle_scope_arg0: &mut RattleScopeAction0) -> ::core::result::Result<" ++
+    ty ++ ", RattleScopeCancel> "
+
+abbrev ok : String
+ok = "{ ::core::result::Result::Ok({\n    "
+
+abbrev reader : Bool → String
+reader c = license ++ "\n\n" ++ signature c "read" "u8" ++
+    cond c (clauses true "\n    " ++ "\n") "" ++ ok ++
+    "({ let rattle_scope_payload = (()); " ++ cond c "*calls += 1; " ""
+
+abbrev publish : String
+publish = "rattle_scope_arg0(" ++ tag ++ ", rattle_scope_payload)"
+
+abbrev parser : Bool → String
+parser c = reader c ++ publish ++ " })?\n}) }\n\npub " ++ signature c "parse" "u16" ++
+    "ensures { elim result [ Ok result ↦ ( 0 < result × result ≤ 256 ) | Err _ ↦ ⊤ ] }" ++
+    cond c ("\n    " ++ clauses true "\n    ") "" ++ "\n" ++ ok
+
+abbrev actual : Bool → String → String
+actual c receiver = "(" ++ cond c "calls, " "" ++ receiver ++ ")"
+
+abbrev pub lower_provider : Bool → String
+lower_provider c = parser c ++ "read" ++ actual c "rattle_scope_arg0" ++
+    "? as u16 + 1\n}) }\n\n#[derive(Drop)]\npub struct " ++ tag ++ ";\n"
+
+abbrev pub input_inventory : Bool → Unit
+input_inventory c =
+    let a = len (provider_start c) in
+    let b = a + len ("perform Input.read()" ++ between c) in
+    let p = len (reader c) in
+    let q = len (parser c) in
+    unit imported "()" "u8" (counter c)
+        (("read", key ∷ []) ∷ ("parse", key ∷ []) ∷ []) []
+        (site "read" key key "rattle_scope_arg0" [] a (a + len "perform Input.read()")
+            p (p + len publish) (cond c 1 0) ∷
+         site "parse" "read" key "rattle_scope_arg0" [] b (b + len "read()")
+            q (q + len ("read" ++ actual c "rattle_scope_arg0")) 0 ∷ [])
+
+abbrev pub action : ℕ → String
+action n = "rattle_scope_site" ++ display (digits n)
+
+abbrev begin : Bool → ℕ → ℕ → String
+begin c n v =
+    let a = action n in
+    "{ let rattle_scope_result = { let mut " ++ a ++
+    "_arm = |_: ()| -> ::core::option::Option<u8> { " ++ answer v ++ " }; let mut " ++ a ++
+    " = |_: ::input::" ++ tag ++ ", rattle_scope_arg: ()| -> ::core::result::Result<u8, ()> { match " ++
+    a ++ "_arm(rattle_scope_arg) { ::core::option::Option::Some(v) => ::core::result::Result::Ok(v), ::core::option::Option::None => ::core::result::Result::Err(()) } }; let " ++
+    a ++ "_ref = &mut " ++ a ++ "; (|" ++ cond c "calls: &mut u8" "" ++ "| -> ::core::result::Result<_, ()>  " ++
+    cond c (clauses true " " ++ " ") "" ++ " { ::core::result::Result::Ok({ "
+
+abbrev finish : Bool → String
+finish c = "? }) })(" ++ counter c ++ ") }; let rattle_scope_answer = match rattle_scope_result { ::core::result::Result::Ok(rattle_scope_value) => { ::core::option::Option::Some(rattle_scope_value) }, ::core::result::Result::Err(()) => { ::core::option::Option::None } }; rattle_scope_answer }"
+
+pub record Body : Type 0 where
+  pub code : String
+  pub scopes : List Scope
+  pub sites : List Site
+
+-- f is the offset immediately before the child (or before the call
+-- when no child exists). t is the emitted offset before this scope.
+abbrev wrap : Bool → Bool → ℕ → ℕ → ℕ → List ℕ → ℕ → ℕ → Body → Body
+wrap c outer n p t env v f child =
+    let receiver = action n ++ "_ref" in
+    let prefix = begin c n v ++ child.code in
+    let call = "input::parse" ++ actual c receiver in
+    let g = t + len prefix in
+    let stop = f + len "input::parse()" in
+    record {
+        code = prefix ++ call ++ finish c;
+        scopes = scope n p (stop + len (closing outer v)) imported (imported ∷ []) ∷ child.scopes;
+        sites = append child.sites (site (cond c "process" "main") "input::parse" imported receiver
+            (n ∷ env) f stop g (g + len call) 0 ∷ [])
+    }
+
+abbrev pub scan : Bool → Bool → ℕ → ℕ → ℕ → List ℕ → Scopes → Body
+scan c outer n p t env (one v) =
+    wrap c outer n p t env v (p + len (opening c)) record { code = ""; scopes = []; sites = [] }
+scan c outer n p t env (around v inner) =
+    let a = p + len (opening c) in
+    let child = scan c false (suc n) a (t + len (begin c n v)) (n ∷ env) inner in
+    wrap c outer n p t env v (a + len (source c false inner ++ "; "))
+        record { code = child.code ++ "; "; scopes = child.scopes; sites = child.sites }
+
+abbrev pub body : Bool → Scopes → Body
+body c h = scan c true 1 (len (app_start c)) (len (app_start c)) [] h
+
+abbrev pub lower_app : Bool → Scopes → String
+lower_app c h = app_start c ++ (body c h).code ++ app_end c
+
+abbrev pub app_inventory : Bool → Scopes → Unit
+app_inventory c h =
+    unit imported "()" "u8" (counter c)
+        (append (cond c (("process", []) ∷ []) []) (("main", []) ∷ []))
+        (body c h).scopes (body c h).sites
+
+pub data Pair : String → String → String → String → Unit → Unit → Type 0 where
+  derived : (c : Bool) (h : Scopes) → valid c h ≡ true →
+      Pair (provider c) (application c h) (lower_provider c) (lower_app c h)
+           (input_inventory c) (app_inventory c h)
+
+-- Forget byte positions only. The independent walk visits child scopes
+-- first, then routes each parser invocation through the top binding.
+pub data Use : Type 0 where
+  via : (target operation receiver : String) (env : List ℕ) (charge : ℕ) → Use
+
+abbrev pub routes : List Site → List Use
+routes [] = []
+routes (site _ f op recv env _ _ _ _ k ∷ tail) = via f op recv env k ∷ routes tail
+
+abbrev pub uses : Unit → List Use
+uses (unit _ _ _ _ _ _ sites) = routes sites
+
+abbrev visit : ℕ → List ℕ → Use
+visit n env = via "input::parse" imported (action n ++ "_ref") (n ∷ env) 0
+
+abbrev pub itinerary : ℕ → List ℕ → Scopes → List Use
+itinerary n env (one _) = visit n env ∷ []
+itinerary n env (around _ inner) =
+    append (itinerary (suc n) (n ∷ env) inner) (visit n env ∷ [])
+
+joined : (a b : List Site) → routes (append a b) ≡ append (routes a) (routes b)
+joined [] b = refl
+joined (site f g op x env a b p q c ∷ tail) more =
+    ap (λ rest. via g op x env c ∷ rest) (joined tail more)
+
+pub lexical : (c outer : Bool) (n p t : ℕ) (env : List ℕ) (h : Scopes)
+    → routes (scan c outer n p t env h).sites ≡ itinerary n env h
+lexical c outer n p t env (one _) = refl
+lexical c outer n p t env (around v inner) =
+    let a = p + len (opening c) in
+    let b = t + len (begin c n v) in
+    let child = scan c false (suc n) a b (n ∷ env) inner in
+    let f = a + len (source c false inner ++ "; ") in
+    let last = wrap c outer n p t env v f record { code = child.code ++ "; "; scopes = []; sites = [] } in
+    rw (joined child.sites last.sites, lexical c false (suc n) a b (n ∷ env) inner) refl
+
+-- Helper edges add no publication. The only charge is attached to the
+-- terminal request in the provider, before observing the action result.
+pub charging : (c : Bool) → uses (input_inventory c) ≡
+    (via key key "rattle_scope_arg0" [] (cond c 1 0) ∷
+     via "read" key "rattle_scope_arg0" [] 0 ∷ [])
+charging c = refl

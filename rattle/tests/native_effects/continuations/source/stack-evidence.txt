@@ -1,0 +1,28 @@
+kernel: new
+kernel: proved
+checked: 5620 items
+-- content hash of the statement of "direct.StackSource.lexical": 0f90ffe080cc5ac1b511a9932c1bc0c7cd127055d0ae7164e3b39a864a7412e3; 0 level parameters
+-- it rests on 71 other items; items that took an answer from native code: 40; axioms: none
+-- content hash of the statement of "direct.StackSource.charging": 24fd360522028335e6d51847c34acf7a71d9220288b2113868b37527f6aeaae9; 0 level parameters
+-- it rests on 58 other items; items that took an answer from native code: 33; axioms: none
+-- content hash of the statement of "direct.Handled.checked": fd6fa04eaed1a6222d171fa12e15b2229fcd77866c5ff96b360b1ae7740e8b5c; 0 level parameters
+-- it rests on 86 other items; items that took an answer from native code: 58; axioms: none
+-- content hash of the statement of "direct.Shadow.checked": b67da78592d62db856fe5d3024facb856d159d9ac7a90bd45c251baaff95cc9f; 0 level parameters
+-- it rests on 86 other items; items that took an answer from native code: 58; axioms: none
+-- content hash of the statement of "direct.Counted.checked": f985e6e2ca93215752dfe62d2b02ad64a2bda2beeade6113e6890de8e55ac7cb; 0 level parameters
+-- it rests on 86 other items; items that took an answer from native code: 58; axioms: none
+passed
+rejected stale original
+rejected missing propagated row
+rejected wrong reply
+rejected character instead of byte offset
+rejected wrong invocation end
+rejected altered contract
+rejected wrong scope extent
+rejected lost enclosing action
+rejected bypassed inner action
+rejected failed reinstatement
+rejected removed increment
+rejected uncharged publication
+rejected charged helper
+rejected wrong counter

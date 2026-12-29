@@ -1,0 +1,21 @@
+// SPDX-License-Identifier: Apache-2.0
+suspend effect Input {
+    fn read() -> u8 charges calls;
+}
+
+fn read() -> u8
+    requires { calls.old ≤ 254 }
+    ensures { calls.new ≡ calls.old + 1 }
+    canceled { calls.new ≡ calls.old + 1 }
+{
+    perform Input.read()
+}
+
+pub fn parse() -> u16
+    ensures { 0 < result × result ≤ 256 }
+    requires { calls.old ≤ 254 }
+    ensures { calls.new ≡ calls.old + 1 }
+    canceled { calls.new ≡ calls.old + 1 }
+{
+    read() as u16 + 1
+}

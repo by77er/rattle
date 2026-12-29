@@ -15,11 +15,11 @@ abbrev inc : List ℕ → List ℕ
 inc [] = 1 ∷ []
 inc (d ∷ ds) = cond (eqb d 9) (0 ∷ inc ds) (suc d ∷ ds)
 
-abbrev digits : ℕ → List ℕ
+abbrev pub digits : ℕ → List ℕ
 digits zero = 0 ∷ []
 digits (suc n) = inc (digits n)
 
-abbrev display : List ℕ → String
+abbrev pub display : List ℕ → String
 display [] = ""
 display (d ∷ ds) = display ds ++
     cond (eqb d 0) "0" (cond (eqb d 1) "1" (cond (eqb d 2) "2" (cond (eqb d 3) "3"

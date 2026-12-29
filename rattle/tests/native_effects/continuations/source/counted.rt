@@ -1,0 +1,18 @@
+// SPDX-License-Identifier: Apache-2.0
+fn process(calls: &mut u8) -> Option<u16>
+    requires { calls.old ≤ 254 }
+    ensures { calls.new ≡ calls.old + 1 }
+{
+    handle requires { calls.old ≤ 254 } ensures { calls.new ≡ calls.old + 1 } canceled { calls.new ≡ calls.old + 1 } { input::parse() } with {
+        input::Input.read() => Some(41),
+    }
+}
+
+fn main() -> u8 {
+    let mut calls = 0;
+    let result = process(&mut calls);
+    match result {
+        Some(42) if calls == 1 => 0,
+        _ => 1,
+    }
+}
