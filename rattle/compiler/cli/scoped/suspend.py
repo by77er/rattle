@@ -324,6 +324,23 @@ class Program:
             self.fail(nodes[marker], "missing or unbalanced return clause type")
         return self.source[nodes[start].start:nodes[end-1].end], end
 
+    def check_operation_clause(self, nodes):
+        # Unlike return/cancel exits, each operation arm becomes a synchronous
+        # callback. Its source is copied verbatim after direct elaboration.
+        for i, node in enumerate(nodes):
+            if (node.text == "perform" and word(nodes, i-1) not in (".", "::")
+                    and NAME.fullmatch(word(nodes, i+1))):
+                name, j = path(nodes, i+1)
+                key = name + "." + word(nodes, j+1)
+                if word(nodes, j) == "." and word(nodes, j+2) == "(" and key in self.effects:
+                    self.fail(node, f"cannot suspend for {key} inside an operation clause")
+            # A macro can consume an arbitrary token tree (stringify!
+            # for example). Leave its expansion to the native checker.
+            macro = (word(nodes, i-1) == "!" and NAME.fullmatch(word(nodes, i-2))
+                     and word(nodes, i-2) not in ("if", "while", "return", "match"))
+            if node.kids and not macro:
+                self.check_operation_clause(node.kids)
+
     def arms(self, group):
         # Operation closures may inspect local state, but cannot suspend.
         nodes, arms, exits, i = group.kids, {}, {}, 0
@@ -382,6 +399,7 @@ class Program:
                 end += 1
             if start == end:
                 self.fail(nodes[i], "missing handler body")
+            self.check_operation_clause(nodes[start:end])
             expr = self.source[nodes[start].start:nodes[end-1].end]
             if continuation:
                 mandatory.add(key)
