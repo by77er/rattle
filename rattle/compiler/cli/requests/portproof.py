@@ -25,13 +25,17 @@ class Parameters:
                        if name.startswith('resumable::impl-Port-') and name.endswith('::' + method)]
             if matches:
                 self.requests[method], = matches
+        counters = defaultdict(set)
+        for _, route in self.uses:
+            if route.get('counter'):
+                counters[self.ids(route)[0]].add(route['counter'])
         for _, route in self.uses:
             ctor, owner = self.ids(route)
             if not route['elided']:
                 # The frame pointer and task precede user arguments in poll.
                 # The quoted constructor and restore equations check this layout.
                 self.stops[owner] = [n + 2 for name, n in self.arguments[ctor].items()
-                                     if name.startswith('rattle_scope_arg')]
+                                     if name.startswith('rattle_scope_arg') or name in counters[ctor]]
 
     def ids(self, route):
         fn = qualified(route['crate'], route['function'])
@@ -57,7 +61,15 @@ class Parameters:
             destination, slots = sites[owner].setdefault(route['offset'], (target, {}))
             if destination != target or slot in slots:
                 raise ValueError(f"ambiguous port {route['key']} in {route['function']}")
-            slots[slot] = index, term, local, ctor, route['elided']
+            slots[slot] = f'port_operand_{index}', term, local, ctor, route['elided']
+            # A correct receiver cannot compensate for charging another
+            # mutable byte. Match both operands at this same call site.
+            if route.get('counter'):
+                charge = route['counter_slot']
+                counter = args.get(route['counter'])
+                if counter is None or charge in slots or route['elided']:
+                    raise ValueError('missing or ambiguous counter parameter')
+                slots[charge] = f'charge_operand_{index}', f'some {counter}', counter + 2, ctor, False
             keys[owner][route['key']] = None
 
         for owner, calls in sites.items():
@@ -80,9 +92,8 @@ class Parameters:
             ordinals = match_order(plan, actual, expected, failure)
             for ordinal, (_, slots) in zip(ordinals, calls.values(), strict=True):
                 arity = len(events[owner][ordinal][2])
-                for slot, (index, term, _, ctor, elided) in slots.items():
+                for slot, (name, term, _, ctor, elided) in slots.items():
                     position = arity + slot if slot < 0 else slot
-                    name = f'port_operand_{index}'
                     fn = f'(executable_program.functions {owner})'
                     if elided:
                         left = f'linked_origin [] {fn} {ordinal} {position}'

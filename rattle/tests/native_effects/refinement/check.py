@@ -74,6 +74,9 @@ def check(tmp, native):
     if sites != [("refinement::classify", "request", 1), ("refinement::reserve", "request_counted", 1)]:
         raise ValueError(f"unexpected request sites in the MIR audit: {sites}")
     if native:
+        proof = (bundle / "checked/Lib.antt").read_text()
+        if proof.count("pub charge_operand_0 : poll_port ") != 1:
+            raise ValueError("missing linked counter at Reserve.ask")
         subprocess.run([bundle / "checked/app"], check=True, timeout=15)
     print("PASS typed suspension proof and frame audit", flush=True)
     return bundle

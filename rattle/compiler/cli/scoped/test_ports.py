@@ -66,3 +66,29 @@ class Ports(unittest.TestCase):
         events[0], events[1] = events[1], events[0]
         with self.assertRaisesRegex(ValueError, 'wrong linked port debit.amount'):
             params.checks({'2': events})
+
+    def test_linked_counter_is_distinct_from_ordinary_mutable_argument(self):
+        import sys
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'requests'))
+        from portproof import Parameters
+        program = Program("""
+            suspend effect E { fn read() -> u8 charges fee; }
+            fn get(x: &mut u8) -> u8 { perform E.read() }
+            fn relay(x: &mut u8) -> u8 { get(x) }
+        """)
+        routes = ports.validate(program.suspended, program.code)
+        rows = [('fn', '5', 'resumable::impl-Port-T::request_counted')]
+        for key, name in [(1, 'get'), (3, 'relay')]:
+            rows += [('fn', str(key), 'app::'+name),
+                     ('fn', str(key+1), 'app::'+name+'::future::impl-Future::poll')]
+            rows += [('arg', str(key), str(i), label)
+                     for i, label in enumerate(('x', 'fee', 'rattle_scope_arg0'))]
+        params = Parameters(rows, routes)
+        events = {'2': [('call', '5', ['v4', 'v3', '?'])],
+                  '4': [('call', '1', ['v2', 'v3', 'v4'])]}
+        self.assertEqual(params.checks(events).count('pub charge_operand_'), 2)
+        for owner in events:
+            events[owner][0][2][1] = 'v2'
+            with self.assertRaisesRegex(ValueError, 'wrong linked port'):
+                params.checks(events)
+            events[owner][0][2][1] = 'v3'

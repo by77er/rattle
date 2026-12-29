@@ -32,6 +32,16 @@ def expected(program, fn, plan, stack, numbers):
                      mixed=True, callback=False, suspension=True,
                      parameter_use=target is not None and plan is program.functions[fn].plan,
                      target=target, call_end=ends.get(offset), elided=program.functions[fn].elided)
+        if key in program.charges:
+            counter = program.charges[key]
+            if target in program.effects:
+                # Receiver first, followed by the counter and payload.
+                position = 1
+            else:
+                row = program.external[target] if target in program.external else sorted(program.needs(target))
+                counters = program.counters(row)
+                position = counters.index(counter) - len(counters) - len(row)
+            route.update(counter=counter, counter_slot=position)
         return (method, slot, receiver), route
 
     for _, item, target in sorted(actions, key=lambda entry: entry[0]):
