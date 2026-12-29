@@ -129,3 +129,55 @@ and asynchronous frames require other proofs. The witness describes
 effect-bearing calls only. In particular the ordinary call from `main`
 to `process` has no hidden action argument. This evidence alone makes
 no claim about machine execution, MIR or arbitrary source parsing.
+
+## Following the typed receiver
+
+Two calls can occupy the right source intervals while borrowing different
+handlers. [Receivers.antt](Receivers.antt) checks where each receiver
+operand came from in the quoted typed functions. Its `paths` claim
+includes the [span census](../local/Spans.antt) and checks the following
+chain for every scope, using the same typed records throughout.
+
+1. The parent builds an arm closure, borrows it shared into an action,
+   borrows the action uniquely, and moves a unique reborrow into field
+   zero of the body closure. The three nominal closure IDs must match
+   the compiler's numbering for that lexical scope.
+2. The body method reborrows that field through its own `self` and passes
+   the result to the parser at that scope's exact emitted byte interval.
+   The parser receives the action type and its `FnMut` implementation.
+   Nested bodies get a separate installation. The call following an inner
+   scope must still borrow the enclosing body's field.
+3. The parser reborrows its action parameter and passes its generic
+   arguments unchanged to the reader. The reader reborrows the action
+   again and invokes `FnMut` with the request tag and payload. In the
+   charged variant the typed counter update uses checked addition by one
+   and writes through the counter parameter before the call.
+4. The action's `FnMut` adapter shares its own `self` with `Fn`, forwarding
+   its argument tuple. That method borrows the captured arm through field
+   zero. Method lookup checks the nominal type, access, implementation
+   and method IDs. It rejects missing or ambiguous matches.
+
+The check walks typed statements in compiler order. It requires a single
+definition for the tracked action temporaries. Its claim concerns static
+operands. Borrow validity, dominance, execution order on reachable paths,
+the result computed by an arm, and the meaning of dispatch at run time
+still require the language and compiler proofs. The standalone test
+trusts extraction of the typed records. [The linked check](../local/link.py)
+can use the same `paths` claim alongside lowering and verdict equations.
+
+With a built core, `build/effects` and the `typed_body_quote` target
+(or their `RATTLE` and `TYPED_QUOTE` overrides), run
+
+```sh
+python3 -B receiver.py --kernels --mutations
+```
+
+The driver re-extracts both crates for each fixture. It also adds a
+third nested scope to exercise restoration through an intermediate body.
+Each negative test changes the typed quotation, checks that the span
+census still succeeds, then requires the receiver proof to fail. These
+mutations test the strength of the certificate independently of which
+programs the Rattle type checker would accept.
+
+[Recorded results](receiver-evidence.txt) cover both kernels, four
+positive claims and twelve mutations that preserved all call spans.

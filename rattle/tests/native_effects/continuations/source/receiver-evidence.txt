@@ -1,0 +1,24 @@
+kernel: new
+kernel: proved
+checked: 6753 items
+-- content hash of the statement of "TreeBudget.Handled.verified": b04ccc11a1d664fb3e623e20a2510ccbe6d90687ff0ab32228771d595bf72c2e; 0 level parameters
+-- it rests on 271 other items; items that took an answer from native code: 170; axioms: none
+-- content hash of the statement of "TreeBudget.Shadow.verified": 1cdacb9b4df695f854690bdc91c98481ea3d7f83053a1e037ef2a0ce4b6f2f40; 0 level parameters
+-- it rests on 275 other items; items that took an answer from native code: 174; axioms: none
+-- content hash of the statement of "TreeBudget.Counted.verified": 528bc87e99f430eed14cfce2d3a61aad18d72d73200b0fa5945b4426c6250c9b; 0 level parameters
+-- it rests on 272 other items; items that took an answer from native code: 171; axioms: none
+-- content hash of the statement of "TreeBudget.Triple.verified": 893ea0770c64512f70c5c2d2a77fe9f72a5cd859429592f6bd38107903111516; 0 level parameters
+-- it rests on 279 other items; items that took an answer from native code: 178; axioms: none
+passed
+retained spans, rejected shared installation
+retained spans, rejected lost action move
+retained spans, rejected different nominal adapter
+retained spans, rejected generic forwarding changed
+retained spans, rejected shared receiver at publication
+retained spans, rejected misidentified tag
+retained spans, rejected wrong captured field
+retained spans, rejected wrong nested target
+retained spans, rejected wrong restored operand
+retained spans, rejected wrapper uses different arm
+retained spans, rejected doubled charge
+retained spans, rejected counter and action swapped
