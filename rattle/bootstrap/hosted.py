@@ -13,10 +13,12 @@ STATEMENTS = {
     'abstract': ['effects.Lower.correct', 'effects.Suspension.exact',
                  'effects.Suspension.verified', 'effects.Suspension.cancel_all'],
     'application': ['Program.theorem', 'Rattle-app-crate-proofs.Bridge.match_tree',
-                    'Rattle-app-crate-proofs.Bridge.bounded', 'TreeBudget.sites_8531378633731166868'],
+                    'Rattle-app-crate-proofs.Bridge.bounded', 'TreeBudget.sites_8531378633731166868',
+                    'TreeBudget.port_operand_2', 'TreeBudget.channel_pair_4'],
     'reservation': ['Program.theorem', 'Rattle-refinement-crate-proofs.Endpoint.refine',
                     'Rattle-refinement-crate-proofs.admission-returns',
-                    'Rattle-refinement-crate-proofs.transaction-returns'],
+                    'Rattle-refinement-crate-proofs.transaction-returns',
+                    'TreeBudget.port_operand_0', 'TreeBudget.channel_pair_1'],
     'checkout': ['Program.theorem', *(f'TreeBudget.linux{i}' for i in range(4))],
 }
 

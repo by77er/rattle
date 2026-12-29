@@ -72,7 +72,9 @@ if [[ ${2:-} == --native || ${2:-} == --all ]]; then
     recheck_verdict application app "$b" \
         --show Rattle-app-crate-proofs.Bridge.match_tree \
         --show Rattle-app-crate-proofs.Bridge.bounded \
-        --show TreeBudget.sites_8531378633731166868
+        --show TreeBudget.sites_8531378633731166868 \
+        --show TreeBudget.port_operand_2 \
+        --show TreeBudget.channel_pair_4
 
     mkdir "$out/reservation"
     python3 -B - "$out/reservation" <<'PYTHON'
@@ -90,7 +92,9 @@ PYTHON
     recheck_verdict reservation refinement "$c" \
         --show Rattle-refinement-crate-proofs.Endpoint.refine \
         --show Rattle-refinement-crate-proofs.admission-returns \
-        --show Rattle-refinement-crate-proofs.transaction-returns
+        --show Rattle-refinement-crate-proofs.transaction-returns \
+        --show TreeBudget.port_operand_0 \
+        --show TreeBudget.channel_pair_1
 fi
 if [[ ${2:-} == --checkout || ${2:-} == --all ]]; then
     # Recompile the exact checked input to retain the application and
