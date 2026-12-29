@@ -1,7 +1,7 @@
 -- SPDX-License-Identifier: Apache-2.0
 from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌≤◌
 from std.List use List, [], ◌∷◌
-from std.Path use ◌≡◌, refl, subst
+from std.Path use ◌≡◌, refl, subst, ap
 from std.Logic use ◌⊎◌, inl, inr, ⊎_elim
 from effects.Direct use Outline, requires, checked, charge, label
 from effects.Source use Code as Plan, lower as plan
@@ -9,7 +9,7 @@ from effects.Budget use summary
 from effects.Trees use stateful, ask, done
 from effects.Lower use Expr, Env, Op, Answer, lower, run
 from effects.Suspension use Phase, dropping, Steps, stop, more, issue, wait, cancel, release, preserve, within, checked as accepted, lower as compile, Expr as Program, Env as Table, exact
-from effects.Suspension use Op as Request, Reply, Code, safe, parked, running, Step, resume
+from effects.Suspension use Op as Request, Reply, Code, unwind, safe, parked, running, Step, resume
 
 -- A synchronous handler services one parked request. The inner dictionary
 -- may use a different family of operations. Both programs share state.
@@ -217,3 +217,83 @@ mod _ {I J G S A : Type 0} (R D : I → Type 0) (U V : J → Type 0)
         descend p (intro _ sub) i eq =
             let step = advance i (fair i).0 (fair i).1 in
             descend (point step.0) (sub (point step.0) (subst (smaller (point step.0)) eq step.1)) step.0 refl
+
+  -- Read the destructor log from the actions themselves. The suffix
+  -- lets us describe a prefix of cleanup without requiring it to finish.
+  abbrev pub record_drop : {p : Point} {s : S} {n b : ℕ} {q : Point} {t : S} {m c : ℕ}
+      → Action p s n b q t m c → List G → List G
+  record_drop (publish _ _ _ _ _ _) rest = rest
+  record_drop (poll _ _ _ _ _ _) rest = rest
+  record_drop (abort _ _ _ _ _ _) rest = rest
+  record_drop (dispose g _ _ _ _) rest = g ∷ rest
+  record_drop (dispatch _ _ _ _ _ _ _ _ _ _ _ _) rest = rest
+
+  abbrev pub log : {p : Point} {s : S} {n b : ℕ} {q : Point} {t : S} {m c : ℕ}
+      → Path p s n b q t m c → List G → List G
+  log (here _ _ _ _) rest = rest
+  log (next a tail) rest = record_drop a (log tail rest)
+
+  abbrev pub draining : Point → Type 0
+  draining (running _) = ⊥
+  draining (parked _ _ _) = ⊥
+  draining (dropping _) = Unit
+
+  abbrev pub stack : Point → List G
+  stack (running _) = []
+  stack (parked _ gs _) = gs
+  stack (dropping gs) = gs
+
+  abbrev pub finish : List G → S → ℕ → S × ℕ
+  finish = unwind U V G reserve drop
+
+  abbrev pub remainder : Point → S → ℕ → ℕ → Point → S → ℕ → ℕ → List G → Type 0
+  remainder p s n b q t m c gs = draining p →
+      draining q × (gs ≡ stack p ×
+        (finish (stack q) t m ≡ finish (stack p) s n ×
+         finish (stack q) t c ≡ finish (stack p) s b))
+
+  pub prepend : {p : Point} {s : S} {n b : ℕ} {q u : Point} {t w : S} {m c l d : ℕ}
+      → (a : Action p s n b q t m c) (gs : List G)
+      → remainder q t m c u w l d gs → remainder p s n b u w l d (record_drop a gs)
+  prepend (publish _ _ _ _ _ _) gs tail h = absurd h
+  prepend (poll _ _ _ _ _ _) gs tail h = absurd h
+  prepend (abort _ _ _ _ _ _) gs tail h = absurd h
+  prepend (dispose g _ _ _ _) gs tail h =
+      let rest = tail tt in
+      (rest.0, (ap (λ xs. g ∷ xs) rest.1.0, rest.1.1))
+  prepend (dispatch _ _ _ _ _ _ _ _ _ _ _ _) gs tail h = absurd h
+
+  pub ordered : {p : Point} {s : S} {n b : ℕ} {q : Point} {t : S} {m c : ℕ}
+      → (path : Path p s n b q t m c)
+      → remainder p s n b q t m c (log path (stack q))
+  ordered (here _ _ _ _) h = (h, (refl, (refl, refl)))
+  ordered (next first rest) h = prepend first _ (ordered rest) h
+
+  pub drain : (gs : List G) (s : S) (n b : ℕ) →
+      Path (dropping gs) s n b (dropping []) (finish gs s n).0 (finish gs s n).1 (finish gs s b).1
+  drain [] s n b = here _ s n b
+  drain (g ∷ gs) s n b =
+      next (dispose g gs s n b) (drain gs (drop g s).0 (n + (drop g s).1) (b + (drop g s).1))
+
+  -- Every reachable parked continuation can be canceled. For *any*
+  -- completed cleanup, recover the log and both balances, even when
+  -- two distinct resources have indistinguishable effects on state.
+  pub cancel_trace : (law : (op : Op R D) (t : S) → pre op t → post op t (step op t).0 (step op t).1)
+      → (body : Program U V G A) (env : Table U V G) (s : S)
+      → accepted U V G reserve drop before after owns released cap result canceled body env s
+      → (q : Request U V G) (gs : List G) (k : Reply U V G q → Code U V G A)
+        (t : S) (m c : ℕ)
+      → Path (running (compile U V G body env [] done)) s 0 0 (parked q gs k) t m c
+      → Path (parked q gs k) t m c (dropping []) (finish gs t m).0 (finish gs t m).1 (finish gs t c).1 ×
+        ((w : S) (l d : ℕ) (tail : Path (dropping gs) t m c (dropping []) w l d)
+          → log tail [] ≡ gs × ((w, l) ≡ finish gs t m × ((w, d) ≡ finish gs t c ×
+            (d ≤ l × (l ≤ cap × canceled w l)))))
+  cancel_trace law body env s ok q gs k t m c prefix =
+      let live = trace law prefix
+                    (rw (exact U V G reserve drop before after owns released cap result canceled body env [] done) ok)
+                    omega in
+      let cancellation = abort q gs k t m c in
+      (next cancellation (drain gs t m c), λ w l d tail.
+        let final = (trace law (next cancellation tail) live.1.1 live.1.0).1 in
+        let events = (ordered tail tt).1 in
+        (events.0, (events.1.0, (events.1.1, final))))

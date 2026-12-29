@@ -94,6 +94,8 @@ reject_mixed 's/(running (k out.0)) out.1/(running (k out.0)) s/g' TypeMismatch
 reject_mixed 's/s n b (parked q gs k) s n b$/s n b (parked q gs k) s n (b + 1)/' TypeMismatch simulate
 reject_mixed 's/(n + (drop g s).1) (b + (drop g s).1)/n (b + (drop g s).1)/' TacticRefused simulate
 reject_mixed 's/^  active (poll _ _ _ _ _ _) = ⊥$/  active (poll _ _ _ _ _ _) = Unit/' TypeMismatch decreases
+reject_mixed 's/^  record_drop (dispose g _ _ _ _) rest = g ∷ rest$/  record_drop (dispose g _ _ _ _) rest = rest/' TypeMismatch prepend
+echo "PASS rejected an omitted disposal event"
 echo "PASS rejected counting a parked poll as progress"
 echo "PASS rejected charging on a wait and omitting the cleanup charge"
 echo "PASS rejected an underfunded handler and a stale state on resume"

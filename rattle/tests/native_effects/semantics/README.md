@@ -520,3 +520,25 @@ The model treats each direct handler and destructor as a total operation.
 The theorem leaves open whether a linked implementation can loop inside
 one of these operations, whether the scheduler eventually replies or
 cancels, and whether a particular program can get stuck.
+
+### Which resources did cancellation actually release?
+
+Suppose the inner and outer guards each release a reservation, with
+identical changes to state and identical prices. Checking only the final
+state and price would miss a reversal of those guards. `Mixed.log` reads
+the resource from each disposal action. `Mixed.ordered` proves that during
+cleanup the log so far followed by the remaining stack is exactly the
+original stack. The suite rejects a missing log entry.
+
+For every parked request reached from a checked expression, including
+after earlier resumptions, `Mixed.cancel_trace` constructs a path that
+cancels and finishes cleanup. It also proves that **every** complete
+cleanup from that cancellation disposes the saved entries once each,
+innermost first, and reaches the state, reservation total and actual
+spend calculated by running the destructors in that order. The canceled
+contract holds and both totals fit the cap.
+
+This counts entries in the modeled stack. Proving that a linked frame
+contains each live resource exactly once requires a separate argument.
+A future dropped before its first poll has no parked request in this
+model and lies outside the theorem.

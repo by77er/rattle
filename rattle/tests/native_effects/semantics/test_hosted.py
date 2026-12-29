@@ -29,7 +29,8 @@ class HostedEvidence(unittest.TestCase):
             path = root/'abstract.summary'
             original = path.read_text()
             for required in ('effects.Direct.checked', 'effects.Mixed.resume_checked',
-                             'effects.Mixed.verified', 'effects.Mixed.no_spin'):
+                             'effects.Mixed.verified', 'effects.Mixed.no_spin',
+                             'effects.Mixed.cancel_trace'):
                 with self.subTest(statement=required), self.assertRaises(ValueError):
                     path.write_text(original.replace(required, 'missing'))
                     hosted.kernels(root, revision)
