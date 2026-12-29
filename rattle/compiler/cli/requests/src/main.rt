@@ -5,6 +5,7 @@
 mod flow;
 
 use base::ItemId;
+use body::{Home, Variable};
 use cli::arguments::{Arguments, Step};
 use mir::{Declaration};
 use pool::Pool;
@@ -83,6 +84,7 @@ fn run(words: &[String]) -> Result<(), String> {
                         out.push_str(&format!("arg\t{caller}\t{n}\t{name}\n"));
                     }
                 }
+                locals(&session, f.id(), f.item().get(), &mut out)?;
             }
             flow::emit(items, f.item().get(), caller, &mut out);
         }
@@ -101,4 +103,43 @@ fn parameter(function: syntax::Function<'_>, n: usize) -> Option<&str> {
         },
     };
     if name.origin() == syntax::Origin::Source { Some(name.as_str()) } else { None }
+}
+
+// Ordinary function lowering starts variables at zero, with parameters first.
+// Flags and scratch locals follow the declarations (lower/src/emitter.rt).
+// Expanded bodies have different source coordinates, and an address-taken
+// binding's local holds a pointer to storage rather than the value itself.
+fn locals(
+    session: &driver::Session,
+    id: ItemId,
+    mir: mir::Function<'_>,
+    out: &mut String,
+) -> Result<(), String> {
+    let Some((typed, None)) = session.try_typed_bodies(id)
+        .map_err(|e| cli::render::errors(session, &e))?
+    else { return Ok(()) };
+    let owner = id.to_bits();
+    for (item, body) in typed.bodies() {
+        if *item != id || body.coroutine().is_some() { continue; }
+        let ranged = body.ranged();
+        let count = ranged.variable_count();
+        let arity = mir.parameters.len();
+        if ranged.parameter_count() as usize != arity
+            || count as usize > arity + mir.variables.len()
+        {
+            return Err(format!("inconsistent local numbering in {owner}"));
+        }
+        if !ranged.has_names() { continue; }
+        for index in ranged.parameter_count()..count {
+            let variable = Variable::from_index(index);
+            let site = ranged.declared_at(variable);
+            if site.has_name() && ranged.declaration(variable).home == Home::InLocal {
+                let name = ranged.name(site);
+                // Absolute byte offset of the binding identifier in the lowered file.
+                let start = site.span().start();
+                out.push_str(&format!("local\t{owner}\t{index}\t{start}\t{name}\n"));
+            }
+        }
+    }
+    Ok(())
 }
