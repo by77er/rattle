@@ -1,0 +1,147 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Reuse the physical replay. Each allocating transition consumes a
+-- raw choice. No other transition advances that list.
+from Prim.Native.Nat use ℕ, zero, suc
+from RattleDenotation.Program use Program
+from RattleLanguage.Target use bits64
+from RattleLanguage.Value use Value
+from std.Logic use inl, inr
+from std.Path use ◌≡◌, refl
+use TreeBudget.Forced as F
+use TreeBudget.Choices as C
+use TreeBudget.Limit as L
+use TreeBudget.NestedWorld as Y
+use TreeBudget.NestedPick as P
+use TreeBudget.Slots as S
+use TreeBudget.World as W
+
+abbrev after : F.Tape → ℕ → F.Tape
+after tape zero = tape
+after tape (suc n) = C.later (after tape n)
+
+abbrev pub raw : F.Tape → S.Cells
+raw tape i = C.first (after tape i)
+
+mod _ (p : Program) (v : Value) where
+  abbrev pub maps : F.Tape → S.Cells → Type 0
+  maps tape xs =
+      L.maps p v 0 1 (raw tape 0) (xs 0) ×
+      L.maps p v 8 8 (raw tape 1) (xs 1) ×
+      L.maps p v 8 8 (raw tape 2) (xs 2) ×
+      L.maps p v 0 1 (raw tape 3) (xs 3) ×
+      L.maps p v 8 8 (raw tape 4) (xs 4) ×
+      L.maps p v 8 8 (raw tape 5) (xs 5) ×
+      L.maps p v 0 1 (raw tape 6) (xs 6) ×
+      L.maps p v 8 8 (raw tape 7) (xs 7) ×
+      L.maps p v 8 8 (raw tape 8) (xs 8)
+
+  pub same : (tape : F.Tape) → maps tape (raw tape)
+  same tape = (inl refl, inl refl, inl refl, inl refl, inl refl, inl refl, inl refl, inl refl, inl refl)
+
+  pub replay : (wide : p.declarations.target.pointer_size ≡ bits64) →
+      (xs a : S.Cells) → Y.Legal a p.declarations.target →
+      P.Match p.declarations.target wide xs a →
+      (tape : F.Tape) → maps tape xs →
+      F.script p v (Y.operations a) W.initial (Y.finish a) tape
+  unfolding Y.run
+  replay wide xs a ok picks tape h =
+      let e0 = Y.run a p.declarations.target ok in
+      let e1 = e0.3 in
+      let e2 = e1.3 in
+      let e3 = e2.3 in
+      let e4 = e3.3 in
+      let e5 = e4.3 in
+      let e6 = e5.3 in
+      let e7 = e6.3 in
+      let e8 = e7.3 in
+      let e9 = e8.3 in
+      let e10 = e9.3 in
+      let e11 = e10.3 in
+      let e12 = e11.3 in
+      let e13 = e12.3 in
+      let e14 = e13.3 in
+      let e15 = e14.3 in
+      let e16 = e15.3 in
+      let e17 = e16.3 in
+      let e18 = e17.3 in
+      let e19 = e18.3 in
+      let e20 = e19.3 in
+      let e21 = e20.3 in
+      let e22 = e21.3 in
+      let e23 = e22.3 in
+      let e24 = e23.3 in
+      let e25 = e24.3 in
+      let e26 = e25.3 in
+      let e27 = e26.3 in
+      let e28 = e27.3 in
+      let e29 = e28.3 in
+      let e30 = e29.3 in
+      let e31 = e30.3 in
+      let e32 = e31.3 in
+      (a 0, e0.1, after tape 1, e0.2, refl,
+       C.select p v (Y.at a 0) 0 1 (after tape 0) (a 0)
+          (L.adapt p v (Y.at a 0) 0 1 (raw tape 0) (xs 0) (a 0) h.0 picks.cell0),
+      (a 1, e1.1, after tape 2, e1.2, refl,
+       C.select p v (Y.at a 1) 8 8 (after tape 1) (a 1)
+          (L.adapt p v (Y.at a 1) 8 8 (raw tape 1) (xs 1) (a 1) h.1 picks.cell1),
+      (tt, e2.1, after tape 2, e2.2, refl, (λ _ _ eq. inr (refl, eq)),
+      (tt, e3.1, after tape 2, e3.2, refl, (λ _ _ eq. inr (refl, eq)),
+      (a 2, e4.1, after tape 3, e4.2, refl,
+       C.select p v (Y.at a 4) 8 8 (after tape 2) (a 2)
+          (L.adapt p v (Y.at a 4) 8 8 (raw tape 2) (xs 2) (a 2) h.2 picks.cell2),
+      (tt, e5.1, after tape 3, e5.2, refl, (λ _ _ eq. inr (refl, eq)),
+      (a 3, e6.1, after tape 4, e6.2, refl,
+       C.select p v (Y.at a 6) 0 1 (after tape 3) (a 3)
+          (L.adapt p v (Y.at a 6) 0 1 (raw tape 3) (xs 3) (a 3) h.3 picks.cell3),
+      (a 4, e7.1, after tape 5, e7.2, refl,
+       C.select p v (Y.at a 7) 8 8 (after tape 4) (a 4)
+          (L.adapt p v (Y.at a 7) 8 8 (raw tape 4) (xs 4) (a 4) h.4 picks.cell4),
+      (tt, e8.1, after tape 5, e8.2, refl, (λ _ _ eq. inr (refl, eq)),
+      (tt, e9.1, after tape 5, e9.2, refl, (λ _ _ eq. inr (refl, eq)),
+      (a 5, e10.1, after tape 6, e10.2, refl,
+       C.select p v (Y.at a 10) 8 8 (after tape 5) (a 5)
+          (L.adapt p v (Y.at a 10) 8 8 (raw tape 5) (xs 5) (a 5) h.5 picks.cell5),
+      (tt, e11.1, after tape 6, e11.2, refl, (λ _ _ eq. inr (refl, eq)),
+      (a 6, e12.1, after tape 7, e12.2, refl,
+       C.select p v (Y.at a 12) 0 1 (after tape 6) (a 6)
+          (L.adapt p v (Y.at a 12) 0 1 (raw tape 6) (xs 6) (a 6) h.6 picks.cell6),
+      (a 7, e13.1, after tape 8, e13.2, refl,
+       C.select p v (Y.at a 13) 8 8 (after tape 7) (a 7)
+          (L.adapt p v (Y.at a 13) 8 8 (raw tape 7) (xs 7) (a 7) h.7 picks.cell7),
+      (tt, e14.1, after tape 8, e14.2, refl, (λ _ _ eq. inr (refl, eq)),
+      (tt, e15.1, after tape 8, e15.2, refl, (λ _ _ eq. inr (refl, eq)),
+      (a 8, e16.1, after tape 9, e16.2, refl,
+       C.select p v (Y.at a 16) 8 8 (after tape 8) (a 8)
+          (L.adapt p v (Y.at a 16) 8 8 (raw tape 8) (xs 8) (a 8) h.8 picks.cell8),
+      (tt, e17.1, after tape 9, e17.2, refl, (λ _ _ eq. inr (refl, eq)),
+      (tt, e18.1, after tape 9, e18.2, refl, (λ _ _ eq. inr (refl, eq)),
+      (tt, e19.1, after tape 9, e19.2, refl, (λ _ _ eq. inr (refl, eq)),
+      (tt, e20.1, after tape 9, e20.2, refl, (λ _ _ eq. inr (refl, eq)),
+      (tt, e21.1, after tape 9, e21.2, refl, (λ _ _ eq. inr (refl, eq)),
+      (tt, e22.1, after tape 9, e22.2, refl, (λ _ _ eq. inr (refl, eq)),
+      (tt, e23.1, after tape 9, e23.2, refl, (λ _ _ eq. inr (refl, eq)),
+      (tt, e24.1, after tape 9, e24.2, refl, (λ _ _ eq. inr (refl, eq)),
+      (tt, e25.1, after tape 9, e25.2, refl, (λ _ _ eq. inr (refl, eq)),
+      (tt, e26.1, after tape 9, e26.2, refl, (λ _ _ eq. inr (refl, eq)),
+      (tt, e27.1, after tape 9, e27.2, refl, (λ _ _ eq. inr (refl, eq)),
+      (tt, e28.1, after tape 9, e28.2, refl, (λ _ _ eq. inr (refl, eq)),
+      (tt, e29.1, after tape 9, e29.2, refl, (λ _ _ eq. inr (refl, eq)),
+      (tt, e30.1, after tape 9, e30.2, refl, (λ _ _ eq. inr (refl, eq)),
+      (tt, e31.1, after tape 9, e31.2, refl, (λ _ _ eq. inr (refl, eq)),
+      (tt, e32.1, after tape 9, e32.2, refl, (λ _ _ eq. inr (refl, eq)),
+      e32.3)))))))))))))))))))))))))))))))))
+
+idle : (a : S.Cells) → F.idle (Y.finish a)
+idle _ zero = refl
+idle _ (suc zero) = refl
+idle _ (suc (suc zero)) = refl
+idle _ (suc (suc (suc zero))) = refl
+idle _ (suc (suc (suc (suc zero)))) = refl
+idle _ (suc (suc (suc (suc (suc zero))))) = refl
+idle _ (suc (suc (suc (suc (suc (suc zero)))))) = refl
+idle _ (suc (suc (suc (suc (suc (suc (suc zero))))))) = refl
+idle _ (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))) = refl
+idle _ (suc (suc (suc (suc (suc (suc (suc (suc (suc _))))))))) = refl
+
+pub clean : (a : S.Cells) → F.clean (Y.finish a)
+clean a = (idle a, refl)

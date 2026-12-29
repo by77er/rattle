@@ -1,0 +1,107 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Find an eight-byte slot in a finite address range. Bisect the range
+-- once per existing block and keep the half clear of that block.
+from RattleLanguage.Target use Target, bits64, address_space
+from RattleLanguage.MemoryOp use allocate_stack
+from RattleMachine.World use World, perform_plain
+from RattleMemory.Result use impossible
+from std.Logic use ◌⊎◌, inl, inr
+use TreeBudget.NestedWorld as Y
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌*◌, ◌≤◌, ◌%◌
+from RattleLanguage.Bytes use overlap, range
+from RattleLanguage.Options use all
+from RattleMemory.Memory use is_clear_of, Block, Memory
+from native.Bool use ltb, eqb
+from std.Bool use Bool, true, false
+from std.List use [], ◌∷◌
+from std.Path use ◌≡◌, refl
+
+abbrev pub small : Memory → Type 0
+small [] = Unit
+small (b ∷ xs) = (ltb b.addresses.size 9 ≡ true) × small xs
+
+-- Units of eight bytes. Leave one vacant unit between the halves so
+-- that even an unaligned block cannot overlap both.
+abbrev pub width : Memory → ℕ
+width [] = 1
+width (_ ∷ xs) = width xs + 1 + width xs
+
+abbrev slot : Memory → ℕ → Type 0
+slot xs base = (i : ℕ) × (base ≤ i) × (i + 1 ≤ base + width xs) ×
+    (all (is_clear_of (range (8 * i) 8)) xs ≡ true)
+
+clear : (b : Block) (a : ℕ) → overlap b.addresses (range a 8) ≡ false →
+    is_clear_of (range a 8) b ≡ true
+clear b a h = live b.live refl
+  where
+    live : (v : Bool) → b.live ≡ v → is_clear_of (range a 8) b ≡ true
+    live true alive = rw (alive, h) refl
+    live false dead = rw (dead) refl
+
+pub room : (xs : Memory) → small xs → (base : ℕ) → slot xs base
+room [] _ base = (base, omega, omega, refl)
+room (b ∷ xs) h base =
+    let first = room xs h.1 base in
+    let last = room xs h.1 (base + width xs + 1) in
+    divide first last (ltb b.addresses.start (8 * (base + width xs))) refl
+  where
+    divide : slot xs base → slot xs (base + width xs + 1) → (low : Bool) → ltb b.addresses.start (8 * (base + width xs)) ≡ low →
+        slot (b ∷ xs) base
+    divide _ next true left =
+        let disjoint : overlap b.addresses (range (8 * next.0) 8) ≡ false =
+            grind_qf only (left, h.0, next.1) in
+        (next.0, omega (next.1), omega (next.2), rw (clear b (8 * next.0) disjoint, next.3) refl)
+    divide next _ false right =
+        let disjoint : overlap b.addresses (range (8 * next.0) 8) ≡ false =
+            grind_qf only (right, next.2) in
+        (next.0, next.1, omega (next.2), rw (clear b (8 * next.0) disjoint, next.3) refl)
+
+pub aligned : (i : ℕ) → eqb ((8 * i) % 8) 0 ≡ true
+aligned i = grind
+
+empty : (xs : Memory) → all (is_clear_of (range 1 0)) xs ≡ true
+empty [] = refl
+empty (b ∷ xs) = live (empty xs) b.live refl
+  where
+    live : all (is_clear_of (range 1 0)) xs ≡ true → (v : Bool) → b.live ≡ v → all (is_clear_of (range 1 0)) (b ∷ xs) ≡ true
+    live prior true h =
+        let apart : overlap b.addresses (range 1 0) ≡ false = grind in
+        rw (h, apart, prior) refl
+    live prior false h = rw (h, prior) refl
+
+mod _ (t : Target) (wide : t.pointer_size ≡ bits64) where
+  abbrev pub pick : World → ℕ → ℕ → ℕ → ℕ → Type 0
+  pick w n k x a =
+      (x ≡ a) ⊎ (perform_plain t 0 (allocate_stack n k) x w ≡ impossible)
+
+  abbrev pub result : World → ℕ → ℕ → ℕ → Type 0
+  result w n k x = (a : ℕ) × Y.Valid t n k a w × pick w n k x a
+
+  choose : (w : World) (n k x : ℕ) → (fallback : ℕ) → Y.Valid t n k fallback w → result w n k x
+  choose w n k x fallback ok =
+      split (ltb 0 x) (eqb (x % k) 0) (ltb (x + n) (address_space t))
+        (all (is_clear_of (range x n)) w.memory) refl refl refl refl
+    where
+      split : (p q r s : Bool) → ltb 0 x ≡ p → eqb (x % k) 0 ≡ q → ltb (x + n) (address_space t) ≡ r →
+          all (is_clear_of (range x n)) w.memory ≡ s → result w n k x
+      split false q r s hp hq hr hs = (fallback, ok, inr (rw (hp) refl))
+      split true false r s hp hq hr hs = (fallback, ok, inr (rw (hp, hq) refl))
+      split true true false s hp hq hr hs = (fallback, ok, inr (rw (hp, hq, hr) refl))
+      split true true true false hp hq hr hs = (fallback, ok, inr (rw (hp, hq, hr, hs) refl))
+      split true true true true hp hq hr hs =
+          (x, record { positive = hp; aligned = hq; small = hr; free = hs }, inl refl)
+
+  pub arm : (w : World) (x : ℕ) → result w 0 1 x
+  arm w x = choose w 0 1 x 1 record {
+      positive = refl; aligned = refl; small = rw (wide) refl; free = empty w.memory
+    }
+
+  pub pointer : (w : World) (x : ℕ) → small w.memory → ltb (width w.memory) 1024 ≡ true →
+      result w 8 8 x
+  pointer w x short few =
+      let spot = room w.memory short 1 in
+      choose w 8 8 x (8 * spot.0) record {
+        positive = grind_qf only spot.1; aligned = aligned spot.0;
+        small = rw (wide) (grind_qf only (few, spot.2)); free = spot.3
+      }

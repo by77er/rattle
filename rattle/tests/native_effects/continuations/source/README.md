@@ -486,3 +486,30 @@ All 72 statements reported zero axiom dependencies. The replay enables
 the native natural number, character and string extensions. Of the 28,947
 items supporting `correspondence`, 14,581 used native answers. The
 swapped client has native verdict and mutation evidence only.
+
+### Replaying arbitrary nested allocations
+
+[NestedWorld](NestedWorld.antt) checks all 33 memory operations for
+any legal placement of the nine blocks. At each allocation, the address
+must be positive, aligned and in range. Its bytes must be free at that
+point in the actual memory history. The machine may give a zero-sized
+block the same address as a live object. Provenance still distinguishes
+the blocks.
+
+[NestedPick](NestedPick.antt) reads nine raw allocator choices. It keeps
+each legal choice. It can replace a choice only by proving that the
+machine returns `impossible` for that allocation. This also lets the
+checker complete a path whose tape ends before the ninth allocation.
+[Space](Space.antt) finds a free slot by bisecting an interval with
+an eight-byte gap between its halves. Each existing block has at most
+eight bytes and can overlap at most one half.
+
+[NestedTape](NestedTape.antt) checks exactly which steps consume choices
+and proves the final stack is empty. [NestedBound](NestedBound.antt)
+turns a family of valid executions indexed by the nine choices into
+a single bound on active machine steps. To use that theorem for a
+particular program, the thread proof must still supply the family.
+
+Run `python3 -B nested_memory.py --kernels --mutations` in this directory.
+The [standalone transcript](nested-memory.txt) checks the memory and
+bound lemmas independently of the linked MIR.

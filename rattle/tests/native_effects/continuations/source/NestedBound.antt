@@ -1,0 +1,59 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Bound all active execution steps independently of the nine choices.
+-- The proof ranges over addresses. The generated program never does.
+from Prim.Native.Nat use ℕ, ◌≤◌
+from RattleDenotation.Program use Program
+from RattleLanguage.Target use address_space, bits64
+from RattleLanguage.Value use Value
+from RattleMachine.Machine use State, Steps
+from native.List use get_or
+from std.List use List, [], ◌∷◌
+from std.Path use ◌≡◌
+use TreeBudget.Forced as F
+use TreeBudget.Legal as A
+use TreeBudget.Limit as L
+use TreeBudget.NestedTape as N
+use TreeBudget.Slots as S
+use TreeBudget.Steps as T
+
+abbrev cells : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → S.Cells
+cells a b c d e f g h i n = get_or [ a, b, c, d, e, f, g, h, i ] n 0
+
+pub nine : (k : ℕ) (cost : S.Cells → ℕ) → (n : ℕ) ×
+    ((a b c d e f g h i : ℕ) → a ≤ k → b ≤ k → c ≤ k → d ≤ k → e ≤ k → f ≤ k → g ≤ k → h ≤ k → i ≤ k →
+        cost (cells a b c d e f g h i) ≤ n)
+nine k cost =
+    let inner = λ (a b c d e f : ℕ). L.three k (λ g h i. cost (cells a b c d e f g h i)) in
+    let middle = λ (a b c : ℕ). L.three k (λ d e f. (inner a b c d e f).0) in
+    let outer = L.three k (λ a b c. (middle a b c).0) in
+    (outer.0, λ a b c d e f g h i x y z u v w l m n.
+       omega ((inner a b c d e f).1 g h i l m n, (middle a b c).1 d e f u v w, outer.1 a b c x y z))
+
+mod _ (p : Program) (v : Value) (start : State) where
+  abbrev pub family : S.Cells → Type 0
+  family xs = (n : ℕ) × (log : List T.Event) ×
+      ((tape : F.Tape) → N.maps p v tape xs → F.valid p v n (F.visible log) tape start)
+
+  pub uniform : p.declarations.target.pointer_size ≡ bits64 →
+      ((xs : S.Cells) → family xs) →
+      (n : ℕ) × ((end : State) (run : Steps p start end) → F.active p v run ≤ n)
+  uniform wide build =
+      let t = p.declarations.target in
+      let cap = nine (address_space t) (λ xs. (build xs).0) in
+      (cap.0, λ end run.
+          let tape = F.choices p v run in
+          let raw = N.raw tape in
+          let a = A.normalize t wide 0 1 (raw 0) in
+          let b = A.normalize t wide 8 8 (raw 1) in
+          let c = A.normalize t wide 8 8 (raw 2) in
+          let d = A.normalize t wide 0 1 (raw 3) in
+          let e = A.normalize t wide 8 8 (raw 4) in
+          let f = A.normalize t wide 8 8 (raw 5) in
+          let g = A.normalize t wide 0 1 (raw 6) in
+          let h = A.normalize t wide 8 8 (raw 7) in
+          let i = A.normalize t wide 8 8 (raw 8) in
+          let cert = build (cells a.0 b.0 c.0 d.0 e.0 f.0 g.0 h.0 i.0) in
+          let ok = cert.2 tape (a.2, b.2, c.2, d.2, e.2, f.2, g.2, h.2, i.2) in
+          let done = F.bounded p v cert.0 run (F.visible cert.1) ok in
+          let limit = cap.1 a.0 b.0 c.0 d.0 e.0 f.0 g.0 h.0 i.0 a.1 b.1 c.1 d.1 e.1 f.1 g.1 h.1 i.1 in
+          omega (done.1, limit))

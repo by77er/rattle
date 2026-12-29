@@ -1,0 +1,68 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- The i-th world is determined entirely by earlier allocations.
+from Prim.Native.Nat use ℕ
+from RattleLanguage.Target use Target, bits64
+from native.List use get_or
+from std.List use List, [], ◌∷◌
+from std.Path use ◌≡◌, refl
+use TreeBudget.Slots as S
+use TreeBudget.Space as A
+use TreeBudget.NestedWorld as Y
+
+abbrev cells : List ℕ → S.Cells
+cells xs i = get_or xs i 0
+
+mod _ (t : Target) (wide : t.pointer_size ≡ bits64) (raw : S.Cells) where
+  pub record Match (p : S.Cells) : Type 0 where
+    pub cell0 : A.pick t wide (Y.at p 0) 0 1 (raw 0) (p 0)
+    pub cell1 : A.pick t wide (Y.at p 1) 8 8 (raw 1) (p 1)
+    pub cell2 : A.pick t wide (Y.at p 4) 8 8 (raw 2) (p 2)
+    pub cell3 : A.pick t wide (Y.at p 6) 0 1 (raw 3) (p 3)
+    pub cell4 : A.pick t wide (Y.at p 7) 8 8 (raw 4) (p 4)
+    pub cell5 : A.pick t wide (Y.at p 10) 8 8 (raw 5) (p 5)
+    pub cell6 : A.pick t wide (Y.at p 12) 0 1 (raw 6) (p 6)
+    pub cell7 : A.pick t wide (Y.at p 13) 8 8 (raw 7) (p 7)
+    pub cell8 : A.pick t wide (Y.at p 16) 8 8 (raw 8) (p 8)
+
+  pub choose : (p : S.Cells) × Y.Legal p t × Match p
+  choose =
+      let p0 = cells [] in
+      let a0 = A.arm t wide (Y.at p0 0) (raw 0) in
+      let p1 = cells [ a0.0 ] in
+      let a1 = A.pointer t wide (Y.at p1 1) (raw 1) (refl, tt) refl in
+      let p2 = cells [ a0.0, a1.0 ] in
+      let a2 = A.pointer t wide (Y.at p2 4) (raw 2) (refl, (refl, tt)) refl in
+      let p3 = cells [ a0.0, a1.0, a2.0 ] in
+      let a3 = A.arm t wide (Y.at p3 6) (raw 3) in
+      let p4 = cells [ a0.0, a1.0, a2.0, a3.0 ] in
+      let a4 = A.pointer t wide (Y.at p4 7) (raw 4) (refl, (refl, (refl, (refl, tt)))) refl in
+      let p5 = cells [ a0.0, a1.0, a2.0, a3.0, a4.0 ] in
+      let a5 = A.pointer t wide (Y.at p5 10) (raw 5) (refl, (refl, (refl, (refl, (refl, tt))))) refl in
+      let p6 = cells [ a0.0, a1.0, a2.0, a3.0, a4.0, a5.0 ] in
+      let a6 = A.arm t wide (Y.at p6 12) (raw 6) in
+      let p7 = cells [ a0.0, a1.0, a2.0, a3.0, a4.0, a5.0, a6.0 ] in
+      let a7 = A.pointer t wide (Y.at p7 13) (raw 7) (refl, (refl, (refl, (refl, (refl, (refl, (refl, tt))))))) refl in
+      let p8 = cells [ a0.0, a1.0, a2.0, a3.0, a4.0, a5.0, a6.0, a7.0 ] in
+      let a8 = A.pointer t wide (Y.at p8 16) (raw 8) (refl, (refl, (refl, (refl, (refl, (refl, (refl, (refl, tt)))))))) refl in
+      (cells [ a0.0, a1.0, a2.0, a3.0, a4.0, a5.0, a6.0, a7.0, a8.0 ],
+       record {
+         slot0 = a0.1;
+         slot1 = a1.1;
+         slot2 = a2.1;
+         slot3 = a3.1;
+         slot4 = a4.1;
+         slot5 = a5.1;
+         slot6 = a6.1;
+         slot7 = a7.1;
+         slot8 = a8.1
+       }, record {
+         cell0 = a0.2;
+         cell1 = a1.2;
+         cell2 = a2.2;
+         cell3 = a3.2;
+         cell4 = a4.2;
+         cell5 = a5.2;
+         cell6 = a6.2;
+         cell7 = a7.2;
+         cell8 = a8.2
+       })

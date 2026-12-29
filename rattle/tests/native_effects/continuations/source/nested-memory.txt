@@ -1,0 +1,27 @@
+kernel: new
+kernel: proved
+checked: 8318 items
+-- content hash of the statement of "Rattle.NestedWorld.run": 4d8c08a04bf2aed59f6a85d4dc4abc68865045e0a5c286610d6e1d011aa097dd; 0 level parameters
+-- it rests on 382 other items; items that took an answer from native code: 109; axioms: none
+-- content hash of the statement of "Rattle.NestedWorld.retired": 48705f97be1dc0ed74339e7533b07ab7cfa2f18ab5301c80b75b686b3a2c464d; 0 level parameters
+-- it rests on 124 other items; items that took an answer from native code: 58; axioms: none
+-- content hash of the statement of "Rattle.Space.room": 67b3a3d4d64e0af6450973259e652104f422f936c42ece41b963ec415a19f29a; 0 level parameters
+-- it rests on 229 other items; items that took an answer from native code: 34; axioms: none
+-- content hash of the statement of "Rattle.Space.arm": a92ae6c7521bf73d493c854d15e34030beaec4ae9f95840b65b8db7705aaf5d1; 0 level parameters
+-- it rests on 314 other items; items that took an answer from native code: 78; axioms: none
+-- content hash of the statement of "Rattle.Space.pointer": bc06b2bddc9a51fde53a5958d961ef5e1a1a57c055970212b7bb74f0c6f09444; 0 level parameters
+-- it rests on 354 other items; items that took an answer from native code: 88; axioms: none
+-- content hash of the statement of "Rattle.NestedPick.choose": 04211a6b8dcd8182a37fcb13a7f76dac48ea7c43c848f0d52478e400fbf9cbb6; 0 level parameters
+-- it rests on 394 other items; items that took an answer from native code: 120; axioms: none
+-- content hash of the statement of "Rattle.NestedTape.replay": a2710c22be9353f753585489a42f19648e395293590c2c9db5d21c33f5e7cdff; 0 level parameters
+-- it rests on 484 other items; items that took an answer from native code: 166; axioms: none
+-- content hash of the statement of "Rattle.NestedTape.clean": 75bd880dd0f4f681ffabc08c8e0c5ee4f1e050af1ac41db65c6be300b58736cd; 0 level parameters
+-- it rests on 136 other items; items that took an answer from native code: 63; axioms: none
+-- content hash of the statement of "Rattle.NestedBound.nine": b782fc0b6759d33b8c4dc4f894bc09e722b9ef6821b949875d900ccda4c689c0; 0 level parameters
+-- it rests on 145 other items; items that took an answer from native code: 10; axioms: none
+-- content hash of the statement of "Rattle.NestedBound.uniform": 121c2e46e673469e22990d3a38aa301db4e5d834d2106e727535c6d8301542f9; 0 level parameters
+-- it rests on 1086 other items; items that took an answer from native code: 508; axioms: none
+passed
+rejected null fallback
+rejected ignored ninth choice
+rejected allocation did not consume choice
