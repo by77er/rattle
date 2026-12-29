@@ -1,0 +1,183 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- A certificate for every parser invocation in a reader tree. Depth and
+-- byte values come from the checked source. Destination identities come
+-- from the typed writes, and all method lookups use the linked program.
+from Prim.Native.Nat use ℕ, suc, zero
+from Prim.Native.String use String
+from std.Bool use true, false, cond
+from std.List use List, [], ◌∷◌, reverse, map
+from std.Option use some, none, Option
+from std.Path use ◌≡◌, subst
+from RattleLanguage.Types use instance_of, to_args
+from RattleLanguage.Value use Callee, ptr, aggregate, to_values, same_callee
+from RattleLanguage.Bytes use from_offset, Bytes
+from RattleLanguage.Layout.Scalars use pointer_layout
+from RattleLanguage.MemoryOp use load
+from RattleDenotation.Program use Program, enter
+from RattleDenotation.Expressions use offset_by, read_callee
+from RattleDenotation.Context use Context, concrete
+from RattleLanguage.Syntax use ◌⨾◌
+use RattleLanguage.Syntax as M
+from RattleDenotation.Operations use call
+from TreeBudget.Steps use Runs, Log, access
+from TreeBudget.Spans use Units
+from TreeBudget.body.specs.Lowering use lower_function
+from TreeBudget.body.specs.Erasure use LangItems
+use TreeBudget.Shadow as N
+use TreeBudget.Receivers as R
+use TreeBudget.Callback as C
+use TreeBudget.Bindings as B
+use TreeBudget.Requests as J
+use TreeBudget.Trace as T
+use TreeBudget.Walk as W
+use TreeBudget.Parse as Q
+use TreeBudget.Install as I
+use TreeBudget.Frame as F
+use TreeBudget.Order as A
+use TreeBudget.StackSource as S
+use TreeBudget.SourceRun as X
+use TreeBudget.TypedHistory as H
+use TreeBudget.ReadPath as Path
+use TreeBudget.ReadProtocol as Protocol
+
+-- This is the entire transcript from parser entry. The adapter receives
+-- the same address and the operation tuple. Its shared method loads the
+-- pointer stored in the actual capture layout and invokes that arm.
+abbrev follow : (p : Program) (e : N.Edge) (v : ℕ) →
+    N.Capture p → Bytes → ℕ → Log
+follow p e v slot bytes offset =
+    let pointer = pointer_layout p.declarations.target 1 in
+    let op = load (offset_by slot.base offset) pointer.size pointer.align in
+    let shared = call (C.callee e.shared) [ ptr slot.base, W.request ] (B.result B.byte) in
+    let tuple = instance_of 17940755541278097690 (to_args [ B.cancel ]) in
+    let option = instance_of 17723169604853152851 (to_args [ B.byte ]) in
+    let arm = call (C.callee e.clause) [ ptr slot.target, C.tuple tuple ] option in
+    let reply = aggregate option 1 (to_values [ Q.byte v ]) in
+    T.one shared (J.response v) (λ tail. access op bytes ∷ T.one arm reply T.empty tail)
+
+abbrev stored : (p : Program) (e : N.Edge) →
+    F.slot p.declarations (N.action e) → N.Capture p → Bytes
+stored p e layout slot =
+    let d = p.declarations in
+    let field = F.capture d (N.action e) layout in
+    from_offset 0 (I.stored d (N.action e) field slot.target)
+
+abbrev sequence : (p : Program) (e : N.Edge) (v : ℕ) →
+    N.Capture p → Bytes → ℕ → Type 0
+sequence p e v slot bytes offset =
+    Runs p (enter p (J.parser e slot.base)) (J.answer v)
+        (J.log e slot.base v (follow p e v slot bytes offset))
+
+pub restore : (p : Program) (e : N.Edge) (v : ℕ) (layout : F.slot p.declarations (N.action e))
+    (slot : N.Capture p) (bytes : Bytes) (offset : ℕ) →
+    bytes ≡ stored p e layout slot × offset ≡ 0 →
+    sequence p e v slot bytes offset → sequence p e v slot (stored p e layout slot) 0
+restore p e v layout slot bytes offset equal run =
+    subst (λ off. sequence p e v slot (stored p e layout slot) off) equal.1
+      (subst (λ b. sequence p e v slot b offset) equal.0 run)
+
+pub record Layer : Type 0 where
+    pub nominal : R.Triple
+    pub edge : N.Edge
+
+-- A compatible callee alone does not identify the argument. In the
+-- linked wrapper the parser receives a reborrow of field zero of self.
+-- Require the three consecutive instructions and use the actual type
+-- environment to resolve both referents and the generic call.
+abbrev reborrow : Context → Layer → M.Body → Type 0
+reborrow c l
+    (M.assign x (M.load (M.field_of (M.deref (M.copy zero) owner) zero zero)) ⨾
+     M.assign y (M.address_of (M.deref (M.copy a) action)) ⨾
+     M.call _ f (M.copy b ∷ []) ⨾ _) =
+    x ≡ a × y ≡ b ×
+    concrete c owner ≡ some (instance_of l.nominal.2 (to_args [ B.ptr ])) ×
+    concrete c action ≡ some (N.action l.edge) ×
+    read_callee c (λ _. none) f ≡ some (J.parse_id l.edge)
+reborrow c l (_ ⨾ rest) = reborrow c l rest
+reborrow _ _ M.skip = ⊥
+
+abbrev operand : Program → Layer → Type 0
+operand p l = elim (p.functions l.edge.caller) as (λ _. Type 0) [
+    none ↦ ⊥ | some f ↦ reborrow (N.ctx p l.edge.caller []) l f.body ]
+
+abbrev pub matches : Program → Layer → ℕ → Type 0
+matches p layer depth =
+    let e = layer.edge in
+    let a = layer.nominal in
+    e.depth ≡ depth × e.arm ≡ a.0 × e.action ≡ a.1 × e.caller ≡ R.method a.2 true ×
+    e.witness ≡ R.dictionary a.1 true × e.adapter ≡ R.method a.1 true ×
+    e.shared ≡ R.method a.1 false × e.clause ≡ R.method a.0 false × N.selected p e × operand p layer
+
+pub record Execution (p : Program) (l : Layer) (depth v : ℕ) : Type 0 where
+    pub identities : matches p l depth
+    pub layout : F.slot p.declarations (N.action l.edge)
+    pub parse : (slot : N.Capture p) →
+        sequence p l.edge v slot (stored p l.edge layout slot) 0
+
+-- Each receipt includes a proof of the execution used to build its log.
+-- Receipts are stored in lexical order. The linked schedule must visit
+-- the same adapters in reverse, with a terminating path for each call.
+pub record Receipt (p : Program) : Type 0 where
+    pub layer : Layer
+    pub depth : ℕ
+    pub value : ℕ
+    pub execution : Execution p layer depth value
+
+mod _ (p : Program) where
+  abbrev all : ℕ → S.Scopes → List (Receipt p) → Type 0
+  all depth (S.one v) (r ∷ []) = r.depth ≡ depth × r.value ≡ v
+  all depth (S.around v h) (r ∷ more) = r.depth ≡ depth × r.value ≡ v × all (suc depth) h more
+  all _ _ _ = ⊥
+
+  abbrev adapter : Receipt p → Callee
+  adapter r = C.callee r.layer.edge.adapter
+
+  abbrev select : List (Receipt p) → Callee → Option ℕ
+  select [] _ = none
+  select (r ∷ rest) k = cond (same_callee k (adapter r)) (some r.depth) (select rest k)
+
+  -- Concatenate parser subtraces. No assumption of equal load addresses
+  -- or a shared frame between an inner call and its enclosing caller.
+  abbrev trace : (ℕ → N.Capture p) → List (Receipt p) → Log
+  trace slots [] tail = tail
+  trace slots (r ∷ rest) tail =
+      let e = r.layer.edge in
+      let s = slots r.depth in
+      let bytes = stored p e r.execution.layout s in
+      let path = J.log e s.base r.value (follow p e r.value s bytes 0) in
+      trace slots rest (T.one (J.parser e s.base) (J.answer r.value) path tail)
+
+  abbrev certified : Units → S.Scopes → List (Receipt p) → Type 0
+  certified app h ls =
+      let names = map adapter ls in
+      let n = X.requests h in
+      -- main, n wrappers, parser, reader, adapter
+      R.installed app n ≡ some (map (λ (r : Receipt p). r.layer.nominal) ls) ×
+      A.itinerary p names (suc (suc (suc (suc n)))) ≡ some (reverse names) ×
+      all 1 h ls ×
+      ((slots : ℕ → N.Capture p) →
+          let log = trace slots ls [] in
+          Path.observe (select ls) log ≡ some (X.run h) ×
+          Protocol.observe (select ls) log ≡ Protocol.contract n (X.run h).1.1)
+
+abbrev pub verified : {a b x y : String} {u v : S.Unit} →
+    S.Pair a b x y u v → (p : Program) → Units → Units → List (Receipt p) → Type 0
+verified (S.derived false h ok) p input app ls =
+    H.certificate (S.derived false h ok) input app × certified p app h ls
+verified (S.derived true _ _) _ _ _ _ = ⊥
+
+-- Require a *present* lowered function for each typed item. Equality of
+-- failed lowering and failed lookup cannot establish this relation.
+abbrev linked : Program → Units → List LangItems → Type 0
+linked p [] [] = Unit
+linked p ((id, f) ∷ fs) (lang ∷ langs) =
+    lower_function lang f ≡ p.functions id ×
+    (elim (p.functions id) [ none ↦ false | some _ ↦ true ]) ≡ true ×
+    linked p fs langs
+linked _ _ _ = ⊥
+
+abbrev pub complete : {a b x y : String} {u v : S.Unit} →
+    S.Pair a b x y u v → (p : Program) → Units → Units →
+    List LangItems → List LangItems → List (Receipt p) → Type 0
+complete source p input app libs client ls =
+    linked p input libs × linked p app client × verified source p input app ls

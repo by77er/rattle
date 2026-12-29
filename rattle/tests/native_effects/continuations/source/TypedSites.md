@@ -82,15 +82,48 @@ python3 -B "$dir/site_link.py" --provider tests/native_effects/resumable/input.r
     --client "$dir/shadow.rt"
 ```
 
-Without file arguments the driver uses the six-scope example.
-The [native verdict](site-link-native.txt) checked 28 typed items and
-67 public claims. The executable was byte-identical with and without
-the supplemental proof and exited with the status predicted by the source.
-The controls rejected an extra function outside the grammar, a stale
-emission and a changed inner reply paired with the original theorem.
-Use `--kernels` to replay the linked proof independently.
+### What happens at a parser call?
 
-The native compiler theorem and the separate typed history certificate
-do not establish a dynamic trace for all programs in this grammar.
-[The nested machine proof](README.md#from-nested-handlers-to-machine-execution)
-checks that stronger condition for the two three-scope clients.
+For an uncharged reader, [NativeRead](NativeRead.antt) requires an
+execution proof for every scope. The proof generator proposes method
+identifiers. The checker starts at the typed writes in the client and
+follows each wrapper into its body. It checks the arm, action and wrapper
+types at those writes, resolves the parser's actual type arguments, and
+looks up the reader's `FnMut` method in the linked program. The number of
+scopes comes from the source tree. There is no table of accepted depths.
+
+The linked wrapper must load field zero of its own receiver, reborrow
+that value and pass the resulting local as the parser's sole argument.
+The checker resolves the referents and parser callee in that wrapper's
+type environment. The `complete_read` claim also requires every typed
+function in both crates to lower to a present definition in that same
+linked program.
+
+For example, two adjacent scopes in the default fixture both answer 41.
+At each call the parser reborrows the action pointer and the reader
+passes it together with the operation tag and payload to the selected
+adapter. The shared method loads the captured arm pointer, the arm
+returns `Some(41)`, and the parser returns `Ok(42)`. The proof checks
+the linked thread steps through all of those calls and returns. The two
+calls have different method identities even though they return the same
+value.
+
+The linked control-flow check expands calls from `main` to the selected
+adapters and requires all returning paths to visit them in reverse
+installation order. The certificate concatenates the parser subtraces in
+that order. Two independent decoders check their result, publication and
+reply history, and the handler depth of each event against the source.
+
+The parser proof accepts any valid pair of capture addresses at each
+depth and supplies the bytes that storing the arm pointer would produce.
+It does not prove the wrappers allocate those addresses, write those bytes
+or reach the parser. [The nested machine proof](README.md#from-nested-handlers-to-machine-execution)
+checks those steps for the two three-scope clients. For charged readers
+this driver only checks the static claims. The separate charged proof
+handles their counter operations.
+
+Without file arguments the driver uses the six-scope example. The
+[native verdict](site-link-native.txt) checked 28 typed items. Adding
+the proof left the executable byte-identical. Use `--kernels` for
+independent replay. The earlier independent results above cover the
+standalone typed history proof only.

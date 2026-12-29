@@ -351,3 +351,29 @@ verified _ _ _ = false
 abbrev pub paths : {a b x y : String} → {p q : Source.Unit}
     → Source.Pair a b x y p q → Units → Units → Type 0
 paths {q = q} checked input app = covers checked input app × (verified q input app ≡ true)
+
+-- Extract all installed triples from the actual write destinations.
+-- This projection uses nominal types even when local names are opaque.
+abbrev pub Triple : Type 0
+Triple = ℕ × ℕ × ℕ
+
+abbrev placed : S.Function → List S.Statement → Option Triple
+placed f (S.write (S.variable a) _ ∷ S.assign _ (S.borrow T.shared _) ∷
+          S.write (S.variable b) _ ∷ S.assign _ (S.borrow T.unique _) ∷
+          S.assign _ (S.borrow T.unique _) ∷ S.write (S.variable w) _ ∷ _) =
+    elim (nominal (ty f a)) [ none ↦ none | some arm ↦
+    elim (nominal (ty f b)) [ none ↦ none | some action ↦
+    elim (nominal (ty f w)) [ none ↦ none | some wrapper ↦
+        some (arm, action, wrapper) ] ] ]
+placed _ _ = none
+
+abbrev follow : Units → ℕ → S.Function → Option (List Triple)
+follow fs zero f = elim (placed f (tape f)) [ none ↦ some [] | some _ ↦ none ]
+follow fs (suc k) f =
+    elim (placed f (tape f)) [ none ↦ none | some edge ↦
+    elim (resolve fs true edge.2) [ none ↦ none | some owner ↦
+    elim (follow fs k owner) [ none ↦ none | some rest ↦ some (edge ∷ rest) ] ] ]
+
+abbrev pub installed : Units → ℕ → Option (List Triple)
+installed [] _ = none
+installed ((_, f) ∷ fs) k = follow fs k f

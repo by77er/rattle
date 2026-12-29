@@ -110,14 +110,21 @@ abbrev find : Table → Callee → Option Computation
 find [] _ = none
 find ((id, reply) ∷ rest) k = cond (same_callee id k) (some reply) (find rest k)
 
-abbrev expand : Program → Table → ℕ → Callee → Option (List Callee)
+abbrev cut : List Callee → Callee → Bool
+cut [] _ = false
+cut (x ∷ xs) k = cond (same_callee x k) true (cut xs k)
+
+abbrev expand : Program → List Callee → ℕ → Callee → Option (List Callee)
 expand _ _ zero _ = none
-expand p table (suc fuel) k = elim (find table k) [
-    some _ ↦ some [ k ]
-  | none ↦ bind (direct p k) λ ks. bind (traverse (expand p table fuel) ks) λ calls. some (join calls) ]
+expand p table (suc fuel) k = cond (cut table k)
+    (some [ k ])
+    (bind (direct p k) λ ks. bind (traverse (expand p table fuel) ks) λ calls. some (join calls))
+
+abbrev pub itinerary : Program → List Callee → ℕ → Option (List Callee)
+itinerary p cuts fuel = expand p cuts fuel (C.callee 12930405624297993497)
 
 abbrev pub schedule : Program → Table → Option (List Callee)
-schedule p table = expand p table 8 (C.callee 12930405624297993497)
+schedule p table = itinerary p (map (λ (x : Callee × Computation). x.0) table) 8
 
 abbrev pub linked : {a b x y : String} {u v : S.Unit} →
     S.Pair a b x y u v → Program → Table → Type 0

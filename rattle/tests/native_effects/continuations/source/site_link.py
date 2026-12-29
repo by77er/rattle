@@ -7,6 +7,7 @@ import re
 import subprocess
 import tempfile
 
+import native_read
 import receiver
 from receiver import render
 from shadow import link
@@ -105,6 +106,10 @@ pub found_{key} : (elim (linked.functions {key}) [ none ↦ false | some _ ↦ t
 found_{key} = refl
 '''
     values = re.findall(rb'input::Input\.read\(\) => Some\(([0-9]+)\)', raw[1].read_bytes())
+    charged = b'charges calls' in raw[0].read_bytes()
+    if not charged:
+        imports, dynamic = native_read.stage(src, units, client, values)
+        proof = imports + proof + dynamic
     expected = int(int(values[-1]) != 41)
     proof += f'''
 pub status : (X.source checked).exit ≡ {expected}
@@ -116,10 +121,28 @@ publications = refl
     goals = re.findall(r'^pub (\w+) :', proof, re.M)
     need({'typed_sites', 'typed_tree', 'typed_history', 'typed_action', 'status', 'publications'} <= set(goals),
          'missing source or typed history claim')
+    if not charged:
+        required = {'native_read', 'complete_read'} | {f'execution_Site{i + 1}' for i in range(len(values))}
+        need(required <= set(goals), 'missing uncharged reader dispatch proof')
     return src, goals, expected, len(values), len(ids)
 
 
 def reject(root, originals, proofs):
+    good = root / 'good'
+    src = good / 'src'
+    file = src / 'Coverage.antt'
+    original = file.read_text()
+    try:
+        file.write_text(original + native_read.wrong_claims())
+        result = link.placement.verdict(good, src, 'wrong', proofs)
+        log = result.stdout
+        need(result.returncode and not (good / 'wrong').exists() and log.count('error:') == 3
+             and all(marker in log for marker in ('parse_log_Site4', 'edge_Site3 slot.target',
+                                                 'witness = edge_Site4.witness')),
+             'unexpected dispatch diagnostics\n' + log[:1200])
+    finally:
+        file.write_text(original)
+    print('PASS rejected a same-reply adapter, wrong pointer operand and wrong FnMut witness')
     # A valid extra item is still outside this closed grammar.
     try:
         prepare(root / 'unsupported', [originals[0], originals[1] + '\nfn spare() -> u8 { 0 }\n'])
