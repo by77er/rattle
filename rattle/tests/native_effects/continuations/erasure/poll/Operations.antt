@@ -1,0 +1,55 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- MIR helper bodies selected by Mark::drop in partial.rt.
+from std.List use [], ◌∷◌
+use RattleLanguage.Syntax as M
+from RattleLanguage.Syntax use ◌⨾◌
+from native.List use get_elem?
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+abbrev pub arithmetic : M.BinaryOp → M.Body
+arithmetic op =
+    M.assign 2 (M.binary op (M.int M.u32) (M.copy 0) (M.copy 1)) ⨾
+    M.return (M.copy 2) ⨾ M.skip
+
+abbrev pub checked : M.BinaryOp → Option M.Function → Type 0
+checked _ none = ⊥
+checked op (some f) = f.body ≡ arithmetic op × get_elem? (M.local_types f) 2 ≡ some (M.int M.u32)
+
+abbrev pub cell : M.Place
+cell = M.field_of (M.deref (M.copy 0) (M.generic 1)) 0 0
+
+abbrev pub get : M.Body
+get = M.assign 3 (M.address_of cell) ⨾ M.assign 2 (M.operand (M.copy 3)) ⨾
+    M.assign 1 (M.load (M.deref (M.copy 2) (M.generic 0))) ⨾ M.return (M.copy 1) ⨾ M.skip
+
+abbrev pub getter : Option M.Function → Type 0
+getter none = ⊥
+getter (some f) = f.body ≡ get × get_elem? (M.local_types f) 3 ≡ some M.raw_pointer ×
+    get_elem? (M.local_types f) 2 ≡ some M.raw_pointer × get_elem? (M.local_types f) 1 ≡ some (M.generic 0)
+
+abbrev pub replace : M.Body
+replace =
+    M.assign 5 (M.address_of cell) ⨾ M.assign 3 (M.operand (M.copy 5)) ⨾
+    M.assign 6 (M.operand (M.copy 3)) ⨾ M.assign 4 (M.load (M.deref (M.copy 6) (M.generic 0))) ⨾
+    M.store (M.deref (M.copy 3) (M.generic 0)) (M.copy 1) ⨾
+    M.assign 7 (M.operand (M.constant M.unit 0)) ⨾ M.assign 2 (M.operand (M.copy 4)) ⨾
+    M.return (M.copy 2) ⨾ M.skip
+
+abbrev pub replacing : Option M.Function → Type 0
+replacing none = ⊥
+replacing (some f) = f.body ≡ replace × get_elem? (M.local_types f) 5 ≡ some M.raw_pointer ×
+    get_elem? (M.local_types f) 3 ≡ some M.raw_pointer × get_elem? (M.local_types f) 6 ≡ some M.raw_pointer ×
+    get_elem? (M.local_types f) 4 ≡ some (M.generic 0) × get_elem? (M.local_types f) 7 ≡ some M.unit ×
+    get_elem? (M.local_types f) 2 ≡ some (M.generic 0)
+
+abbrev pub inner : M.Body
+inner =
+    M.call 3 (M.function 3940835048488218954 [ M.known 0 ]) [ M.copy 0, M.copy 1 ] ⨾
+    M.store (M.deref (M.copy 2) (M.generic 0)) (M.copy 3) ⨾
+    M.assign 4 (M.address_of (M.deref (M.copy 2) (M.generic 0))) ⨾
+    M.call 8 (M.method (M.known 1) 13506221361873095196 0 []) [ M.copy 4 ] ⨾ M.skip
+
+abbrev pub setter : Option M.Function → Type 0
+setter none = ⊥
+setter (some f) = f.body ≡ M.with_storage 2 (M.generic 0) inner ⨾ M.return (M.constant M.unit 0) ⨾ M.skip

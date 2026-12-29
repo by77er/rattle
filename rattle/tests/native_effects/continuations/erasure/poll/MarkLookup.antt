@@ -1,0 +1,63 @@
+-- SPDX-License-Identifier: Apache-2.0
+from Prim.Native.Nat use ℕ
+use TreeBudget.Operations as O
+from RattleDenotation.Denotation use context_of
+from RattleDenotation.Expressions use read_callee
+from RattleLanguage.Value use Callee
+from RattleLanguage.Options use ◌>>=◌
+from std.List use [], ◌∷◌
+from RattleDenotation.Program use Program
+from RattleGuarantees.Guarantee use Claim
+from RattleGuarantees.Verified use IsCorrectForAllInputs
+from RattleLinuxInputs.Inputs use Inputs, linux_loader
+from package.Program use theorem as compiled_program
+from std.Path use refl, ◌≡◌
+use TreeBudget.Source as S
+from TreeBudget.body.specs.Lowering use lower_function, method_ref
+from TreeBudget.body.specs.Coroutines use lower_coroutine, convention
+from TreeBudget.Published use poll_id
+from std.Option use Option, some, none
+use RattleLanguage.Syntax as M
+
+abbrev checked_program {κ μ} : {p : Program} {entry : ℕ} {claim : Inputs → Claim {κ, μ}}
+    → IsCorrectForAllInputs linux_loader p entry claim → Program
+checked_program {p = p} _ = p
+
+abbrev linked : Program
+linked = checked_program (compiled_program {0}).correct
+
+pub linked_poll : (elim (lower_coroutine S.lang_778220812208187969 S.typed_778220812208187969) [
+    none ↦ ⊥ | some m ↦ linked.functions (poll_id 778220812208187969) ≡ some m.poll ])
+unfolding TreeBudget.base.specs.Item.child_id
+linked_poll = refl
+
+pub linked_mark : linked.functions 521110214662392824 ≡
+    lower_function S.lang_521110214662392824 S.typed_521110214662392824
+linked_mark = refl
+
+abbrev resolved : Option Callee
+resolved =
+  let lang = S.lang_778220812208187969 in
+  let c = S.typed_778220812208187969 in
+  do
+    machine ← lower_coroutine lang c
+    ctx ← context_of linked.declarations machine.poll []
+    read_callee ctx (λ _. none) (method_ref lang c.function (convention lang c) 9 lang.drop 0 [])
+
+pub called : (elim resolved [ none ↦ ⊥ | some f ↦ f.id ≡ 521110214662392824 × f.generic_args ≡ [] ])
+called = (refl, refl)
+
+pub get : O.getter (linked.functions 3307330067152784311)
+get = (refl, refl, refl, refl)
+
+pub mul : O.checked (M.mul M.saturating) (linked.functions 7452615276899768601)
+mul = (refl, refl)
+
+pub add : O.checked (M.add M.saturating) (linked.functions 10859791371785502130)
+add = (refl, refl)
+
+pub replace : O.replacing (linked.functions 3940835048488218954)
+replace = (refl, refl, refl, refl, refl, refl, refl)
+
+pub set : O.setter (linked.functions 5136462543255861942)
+set = refl

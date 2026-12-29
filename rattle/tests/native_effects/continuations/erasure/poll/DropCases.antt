@@ -27,34 +27,34 @@ from std.Path use refl, ◌≡◌
 pub checked : is_well_formed_coroutine lang exchange ≡ true
 checked = refl
 
-abbrev extra : Place
+abbrev pub extra : Place
 extra = variable 6
 
-abbrev tail : Place
+abbrev pub tail : Place
 tail = field (variable 3) 1 2
 
-abbrev slot : ℕ → ℕ → M.Place
+abbrev pub slot : ℕ → ℕ → M.Place
 slot x ty = M.deref (M.copy (C.local_of lang exchange x)) (C.mir_ty lang exchange ty)
 
-abbrev kept : ℕ → List ℕ
+abbrev pub kept : ℕ → List ℕ
 kept i = elim (get_elem? (C.awaits (statements exchange.function.body)) i) [
     some pair ↦ pair.0 | none ↦ [] ]
 
-abbrev body : ℕ → Body
+abbrev pub body : ℕ → Body
 body i = elim (get_elem? (C.awaits (statements exchange.function.body)) i) [
     some pair ↦ pair.1 | none ↦ skip ]
 
 mod _ (ctx : Context) (target : Place → Callee) (address : Place → Pointer) where
-  abbrev resolve : D.Resolve
+  abbrev pub resolve : D.Resolve
   resolve _ p w = record { place = p; witness = w; target = target p; address = address p }
 
-  abbrev event : Place → Witness → I.Event
+  abbrev pub event : Place → Witness → I.Event
   event p w = resolve (λ _. none) p w
 
-  abbrev next : Locals → Place → Witness → Locals
+  abbrev pub next : Locals → Place → Witness → Locals
   next = D.after lang exchange resolve
 
-  abbrev runtime : Locals → Place → Witness → M.Place → Type 0
+  abbrev pub runtime : Locals → Place → Witness → M.Place → Type 0
   runtime env p w source =
       let a = address p in
       let e = I.entered lang exchange env a in
@@ -72,7 +72,7 @@ mod _ (ctx : Context) (target : Place → Callee) (address : Place → Pointer) 
       item = refl; method = refl; slot = source; direct = direct; resolves = facts.0;
       fits = facts.1; shallow = facts.2; lookup = facts.3 }
 
-  abbrev facts : Locals → ℕ → Bool → Type 0
+  abbrev pub facts : Locals → ℕ → Bool → Type 0
   facts env child b =
       let second = next env (variable child) 8 in
       let last = next second extra 9 in
@@ -85,7 +85,7 @@ mod _ (ctx : Context) (target : Place → Callee) (address : Place → Pointer) 
        cond b [ event extra 9, event tail 9 ] [ event tail 9 ]
 
   mod _ (m : C.StateMachine) (lowered : C.lower_coroutine lang exchange ≡ some m) where
-    abbrev result : Locals → ℕ → ℕ → Bool → Type 0
+    abbrev pub result : Locals → ℕ → ℕ → Bool → Type 0
     result env i child b =
         B.supported lang exchange m lowered (kept i) resolve ctx (body i) env ×
         D.events lang exchange resolve (body i) env ≡ calls child b

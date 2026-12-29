@@ -51,7 +51,7 @@ fitting shape fs usable found =
     let exact = rw found at each in
     grind_qf only exact
 
-fits : (shape : Shape) (fs : List Field) (i : ℕ) (f : Field)
+pub fits : (shape : Shape) (fs : List Field) (i : ℕ) (f : Field)
     → all (field_fits shape) fs ≡ true → get_elem? fs i ≡ some f → field_fits shape f ≡ true
 fits shape [] _ _ _ h = absurd (none-ne-some _ h)
 fits shape (x ∷ _) zero f ok h = rw (← some-injective _ _ h) (both _ _ ok).0

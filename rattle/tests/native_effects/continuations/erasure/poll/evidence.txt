@@ -1,6 +1,6 @@
 kernel: new
 kernel: proved
-checked: 12751 items
+checked: 12898 items
 -- content hash of the statement of "Rattle.Call.accept": 1806118b3289b60ae88aa62332f1d3bdb5e202e3c479877e1a4d2c7936050f42; 0 level parameters
 -- it rests on 973 other items; items that took an answer from native code: 405; axioms: none
 -- content hash of the statement of "Rattle.Call.invoke": 8ee3671186466328bba4d071944dab858f3a1c8ae9b512b00db7d6a73d2b3db8; 0 level parameters
@@ -249,6 +249,40 @@ checked: 12751 items
 -- it rests on 2444 other items; items that took an answer from native code: 693; axioms: none
 -- content hash of the statement of "Rattle.DropCycle.complete": c54fcf55d67ca45306d31599cd80716e67dcf0157dade18f884c0b0a8b14c8be; 0 level parameters
 -- it rests on 2719 other items; items that took an answer from native code: 848; axioms: none
+-- content hash of the statement of "Rattle.DropSlots.direct": 60252a27629a1ea2a26cba8a29a41f3e593e262dc595859715e160a048549ff3; 0 level parameters
+-- it rests on 547 other items; items that took an answer from native code: 257; axioms: none
+-- content hash of the statement of "Rattle.DropSlots.pair": 335cdbda92a0ea686359d1fa086ad93a6516213c4ad8f4f713dcbe048f5183d4; 0 level parameters
+-- it rests on 560 other items; items that took an answer from native code: 263; axioms: none
+-- content hash of the statement of "Rattle.DropSlots.subfield": 59bd5d576ec010086824c6690c51758045260cccaa3c1c6d5dcfe0acddb47113; 0 level parameters
+-- it rests on 2456 other items; items that took an answer from native code: 816; axioms: none
+-- content hash of the statement of "Rattle.DropBounds.direct": 9354195e39b7888bc660e9699b6a779dd20cc638520f455dc00f5fed3691061e; 0 level parameters
+-- it rests on 737 other items; items that took an answer from native code: 361; axioms: none
+-- content hash of the statement of "Rattle.DropBounds.projection": b7ceb387298f2a9433b0de3f37b667cc41dafa14585abeb0ed4de78b72f0c86b; 0 level parameters
+-- it rests on 735 other items; items that took an answer from native code: 362; axioms: none
+-- content hash of the statement of "Rattle.DropBounds.positive": c0926dbc00138dc988ff2440dbe15dff8b3482798d5b6d259b15a4c8912b1919; 0 level parameters
+-- it rests on 162 other items; items that took an answer from native code: 15; axioms: none
+-- content hash of the statement of "Rattle.DropBounds.protected": 65f2d9506502d37fed897013767fc31fd0d4e3204164bf57e23d944e9d724273; 0 level parameters
+-- it rests on 3054 other items; items that took an answer from native code: 1171; axioms: none
+-- content hash of the statement of "Rattle.DropBounds.first": 3c3c36bf9b031f9499359b374784a1c04fb3dc37004e1bba035f41d61bd38065; 0 level parameters
+-- it rests on 119 other items; items that took an answer from native code: 56; axioms: none
+-- content hash of the statement of "Rattle.DropBounds.second": 6ed8f53059c650acb0c60b176072caaeddc8e52a32d260511a10be9a5847d4c1; 0 level parameters
+-- it rests on 119 other items; items that took an answer from native code: 56; axioms: none
+-- content hash of the statement of "Rattle.More.fetch": 3f6e175171d4523938548aff0ea3c43fcba34c0630dcffc52d0e0512356ebeeb; 0 level parameters
+-- it rests on 985 other items; items that took an answer from native code: 409; axioms: none
+-- content hash of the statement of "Rattle.More.field": 8b044f2bfed90ee9d749eca49a5bf93fc8118cafab483defb84a9c3ec0630ff5; 0 level parameters
+-- it rests on 990 other items; items that took an answer from native code: 412; axioms: none
+-- content hash of the statement of "Rattle.Cell.get": fb4c58a5445f1d0f1dc1c58c494ded22bef750167282da7db462a73a9cc8481a; 0 level parameters
+-- it rests on 1004 other items; items that took an answer from native code: 423; axioms: none
+-- content hash of the statement of "Rattle.Cell.replace": f95deaeddcd957302ef7c8e73993f3bcadeea9b97e514c08a9706baed6a4ff40; 0 level parameters
+-- it rests on 1023 other items; items that took an answer from native code: 436; axioms: none
+-- content hash of the statement of "Rattle.Digits.result": f78e44a21b0a3af98cda229ff412d48d1566859fcf0fb81fbf0d26695ca448b3; 0 level parameters
+-- it rests on 978 other items; items that took an answer from native code: 407; axioms: none
+-- content hash of the statement of "Rattle.Digits.paths": 16d210d2ffceef742c21386b184643d99acdee6ad91cf7de45d4e612b3ccdbbb; 0 level parameters
+-- it rests on 657 other items; items that took an answer from native code: 321; axioms: none
+-- content hash of the statement of "Rattle.Mark.checked": bc9f29f9524e48f75f047ee28f8a3a9a3d479c0fe4166c0df3b5c9011d80801e; 0 level parameters
+-- it rests on 407 other items; items that took an answer from native code: 136; axioms: none
+-- content hash of the statement of "Rattle.Mark.execute": 7e1a89433c0584fbcc4e2e06a984365ee7493729b07ec7c5382657c50a40bf51; 0 level parameters
+-- it rests on 1206 other items; items that took an answer from native code: 530; axioms: none
 -- content hash of the statement of "Rattle.DropCases.checked": d974731b87903622a0d385ada2d7f5aeaedab3b1226053290a22f9bacf7fc219; 0 level parameters
 -- it rests on 146 other items; items that took an answer from native code: 57; axioms: none
 -- content hash of the statement of "Rattle.DropCases.first": 6ddaae3ad41c0d12ce33bfe60f2c64df22423105c2c1e8c797e4eba015ba433f; 0 level parameters
@@ -324,6 +358,12 @@ PASS rejected mutation in FrameWorld.write
 PASS rejected mutation in FrameWorld.read
 PASS rejected mutation in WorldTest.wrong_block
 PASS rejected mutation in WorldTest.overlap
+PASS rejected mutation in DropBounds.second
+PASS rejected mutation in DropBounds.first
+PASS rejected mutation in Mark.execute
+PASS rejected mutation in Mark.checked
+PASS rejected mutation in Digits.paths
+PASS rejected mutation in Cell.replace
 PASS rejected mutation in DropCases.first
 PASS rejected mutation in DropCases.second
 PASS rejected mutation in DropCases.repeated

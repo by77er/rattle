@@ -227,6 +227,34 @@ for each enabled call. A skipped drop needs no such call evidence.
   overwrite the bit. `DropCases.repeated` checks that retesting the
   optional mark after a different destructor still skips it.
 
+## What a mark does
+
+The marks all point to one log. Their own storage must stay separate
+even though each destructor updates that same log.
+
+* `DropBounds.protected` proves disjoint byte ranges and unequal
+  addresses for the child, the retained tuple field and, when present,
+  the optional mark. `DropSlots.pair` gets separation of the containing
+  slots from the legal physical schedule. `subfield` uses the actual
+  tuple layout to bound the retained field. The proof requires the
+  restored frame pointers, the address evaluations from `DropCases`,
+  a tuple shape fitting its slot and a nonempty second field.
+* `Mark.execute` runs the lowered `Mark::drop` body with a readable
+  receiver. It loads the log pointer twice, calls `get`, multiplies
+  the reply by ten, reads the digit and adds it, then calls `set` on
+  the same pointer with that sum. It returns unit on a unit reply.
+  The proof requires typed replies and a stable receiver snapshot.
+* `Cell.get` and `Cell.replace` run the helpers at a typed cell
+  location. Both read the old value. Given a valid write, `replace`
+  stores the new value and returns the old one. `Digits.result` runs
+  the binary helper, and `Digits.paths` checks every decimal step
+  used by the fixture against saturating u32 arithmetic.
+* The application verdict checks in `MarkLookup.antt` tie the poll
+  and destructor quotations to linked functions. They resolve
+  witness 9 in the poll's instantiated context to `Mark::drop` and
+  check the linked bodies of both arithmetic functions and all three
+  cell helpers, including the `set` wrapper.
+
 ## Proof boundary
 
 The structural proof starts at a well-formed typed coroutine and
@@ -261,9 +289,11 @@ The machine replay ends at cleanup entry. The chain theorem continues
 in the MIR denotation with retained roots, directly addressable drops,
 inert notes and refreshes of retained frame variables. It assumes
 valid addresses, resolved callees within the depth limit, and normal
-unit replies. It does not run the callees or prove their effects on
-memory. The guard-slot result leaves duplicate unguarded calls,
-aliasing between distinct slots, arbitrary cleanup control flow,
+unit replies. The mark and helper proofs are separate executions.
+They do not yet compose memory across calls, execute the stack
+allocation and old-value drop in `set`, or run the child destructor.
+The guard-slot result leaves duplicate unguarded calls, general
+aliasing outside the three receiver ranges, arbitrary cleanup control flow,
 exclusive consumption of the frame and exactly-once destruction
 across callers as separate obligations. A proof that all reachable
 states satisfy the premises remains open.
@@ -272,11 +302,12 @@ states satisfy the premises remains open.
 
 From this directory run `python3 -B check_poll.py --kernels --fixture`.
 Set `ANTT`, `ANTT_CORE` and `TYPED_QUOTE` to override the local binaries.
-The fixtures use the typed body quotation tool and the core interfaces.
+The fixtures use the typed body quotation tool with `--stack` support
+and the core interfaces.
 Omit `--fixture` to check just the general proofs and MIR controls.
 
 The script uses the parent erasure project's compiler specification
-slice, an empty temporary cache and both independent kernels. Fifty-four
+slice, an empty temporary cache and both independent kernels. Sixty
 negative controls include dropping reloads, passing the frame as
 context, losing an enclosing continuation, omitting loop reinstatement,
 forgetting the initial label, hiding a stack local, accepting a duplicate
@@ -292,5 +323,20 @@ condition, select state zero, substitute the initial cleanup, skip physical
 loads or reuse the pre-publication world. Chain controls change the
 guard decision, clear value, reply environment, reloaded state,
 protected slot or observed calls. The fixture controls select the wrong
-child, ignore the optional mark or permit a repeated drop. Each must
-fail in the named theorem.
+child, ignore the optional mark, permit a repeated drop or select
+the wrong slot. They also substitute the log for the digit, write
+the old value, miscompute the last digit or return the new value
+from `replace`. Each must fail in the named theorem.
+
+For linked lookup run the following from the Rattle project directory.
+
+```sh
+python3 -B tests/native_effects/continuations/erasure/poll/check_mark.py
+```
+
+This uses the same native compiler, core caches and Linux logic as
+`ownership/linked.py`. Pass an existing `partial.rt` application
+theorem as a positional argument to reuse it. The verdict also runs
+all eight cases in the executable. The poll evidence covers the
+standalone proofs. Replaying the native verdict in both kernels
+requires a separate `check_mark.py --kernels` run.

@@ -1,0 +1,130 @@
+-- SPDX-License-Identifier: Apache-2.0
+from Prim.Native.Nat use ℕ
+use Rattle.Save as S
+-- Cell::get reads through the address of its first field.
+use Rattle.Restore as R
+use Rattle.More as F
+use Rattle.Operations as O
+from RattleDenotation.Context use Context, has_type
+from RattleDenotation.Expressions use Locals, update, read as operand
+from RattleDenotation.Denotation use normally, returning, run_body, run_statement, finish_with, and_then
+use RattleLanguage.Syntax as M
+from RattleLanguage.Syntax use ◌⨾◌
+from RattleLanguage.Value use Value, ptr, Pointer, unit
+from RattleTrees.Proofs.Tree use pure-bind
+from RattleTrees.Tree use pure
+from native.List use get_elem?
+from std.List use List
+from std.Bool use true
+from std.Option use some
+from std.Path use refl, ◌≡◌, ◌∙◌, ap
+
+abbrev done : M.Body
+done = M.return (M.copy 1) ⨾ M.skip
+
+abbrev read : M.Body
+read = M.assign 1 (M.load (M.deref (M.copy 2) (M.generic 0))) ⨾ done
+
+abbrev copy : M.Body
+copy = M.assign 2 (M.operand (M.copy 3)) ⨾ read
+
+pub get : (ctx : Context) (mem : R.Snapshot) (cell location : Pointer) (old : Value)
+    (env : Locals) (types : List M.Ty)
+    → env 0 ≡ some (ptr cell)
+    → get_elem? types 3 ≡ some M.raw_pointer
+    → get_elem? types 2 ≡ some M.raw_pointer
+    → get_elem? types 1 ≡ some (M.generic 0)
+    → R.FieldAt ctx cell (M.generic 1) 0 location
+    → R.Readable ctx types mem (M.generic 0) location old
+    → has_type ctx (ptr location) M.raw_pointer ≡ true
+    → has_type ctx old (M.generic 0) ≡ true
+    → R.advance mem 1 (run_body ctx types O.get env) ≡ some (pure (returning old))
+get ctx mem cell location old env types first raw pointer ty h saved valid fits =
+    let v = ptr location in
+    let a = update env 3 v in
+    let b = update a 2 v in
+    let start = R.address ctx types env 3 O.cell location copy
+        (R.locate ctx cell (M.generic 1) env 0 location first h) (M.raw_pointer, (raw, valid)) in
+    let finish : finish_with ctx types a 2 v ≡ pure (normally b) = rw (pointer, valid) refl in
+    let step : run_statement ctx types (M.assign 2 (M.operand (M.copy 3))) a ≡ pure (normally b) =
+        pure-bind v (finish_with ctx types a 2) ∙ finish in
+    let next : run_body ctx types copy a ≡ run_body ctx types read b =
+        rw (step) (pure-bind (normally b) (and_then (run_body ctx types read))) in
+    let fetch = F.fetch ctx types mem b 1 (M.deref (M.copy 2) (M.generic 0))
+        location saved.layout saved.bytes old done 0
+        (rw (saved.known, saved.sized) refl) saved.valid saved.decoded (M.generic 0, (ty, fits)) in
+    ap (R.advance mem 1) (start ∙ next) ∙ fetch ∙
+      ap some (pure-bind (returning old) (and_then (run_body ctx types M.skip)))
+
+mod _ (ctx : Context) (types : List M.Ty) where
+  move : (env : Locals) (target : ℕ) (src : M.Operand) (v : Value) (more : M.Body)
+      → operand ctx env src ≡ some v → R.fits ctx types target v
+      → run_body ctx types (M.assign target (M.operand src) ⨾ more) env ≡
+          run_body ctx types more (update env target v)
+  move env target src v more reads fits =
+      let next = update env target v in
+      let finish : finish_with ctx types env target v ≡ pure (normally next) =
+          rw (fits.1.0, fits.1.1) refl in
+      let step : run_statement ctx types (M.assign target (M.operand src)) env ≡ pure (normally next) =
+          rw (reads) (pure-bind v (finish_with ctx types env target) ∙ finish) in
+      rw (step) (pure-bind (normally next) (and_then (run_body ctx types more)))
+
+abbrev end : M.Body
+end = M.return (M.copy 2) ⨾ M.skip
+
+abbrev recall : M.Body
+recall = M.assign 2 (M.operand (M.copy 4)) ⨾ end
+
+abbrev resume : M.Body
+resume = M.assign 7 (M.operand (M.constant M.unit 0)) ⨾ recall
+
+abbrev store : M.Body
+store = M.store (M.deref (M.copy 3) (M.generic 0)) (M.copy 1) ⨾ resume
+
+abbrev fetch : M.Body
+fetch = M.assign 4 (M.load (M.deref (M.copy 6) (M.generic 0))) ⨾ store
+
+abbrev duplicate : M.Body
+duplicate = M.assign 6 (M.operand (M.copy 3)) ⨾ fetch
+
+abbrev point : M.Body
+point = M.assign 3 (M.operand (M.copy 5)) ⨾ duplicate
+
+pub replace : (ctx : Context) (before after : R.Snapshot) (put : S.Writer)
+    (cell location : Pointer) (old fresh : Value) (env : Locals) (types : List M.Ty)
+    → env 0 ≡ some (ptr cell) → env 1 ≡ some fresh
+    → get_elem? types 5 ≡ some M.raw_pointer
+    → get_elem? types 3 ≡ some M.raw_pointer
+    → get_elem? types 6 ≡ some M.raw_pointer
+    → get_elem? types 4 ≡ some (M.generic 0)
+    → get_elem? types 7 ≡ some M.unit
+    → get_elem? types 2 ≡ some (M.generic 0)
+    → R.FieldAt ctx cell (M.generic 1) 0 location
+    → R.Readable ctx types before (M.generic 0) location old
+    → S.Writable ctx (M.generic 0) location fresh put before after after
+    → has_type ctx (ptr location) M.raw_pointer ≡ true
+    → has_type ctx old (M.generic 0) ≡ true
+    → (tail : _) × (R.advance before 1 (run_body ctx types O.replace env) ≡ some tail
+       × S.drain put 1 before tail ≡ some (after, pure (returning old)))
+replace ctx before after put cell location old fresh env types first arg raw pointer ptr6 ty unit7 ty2 h saved w valid fits =
+    let v = ptr location in
+    let a = update env 5 v in
+    let b = update a 3 v in
+    let c = update b 6 v in
+    let d = update c 4 old in
+    let e = update d 7 unit in
+    let start = R.address ctx types env 5 O.cell location point
+        (R.locate ctx cell (M.generic 1) env 0 location first h) (M.raw_pointer, (raw, valid)) in
+    let left = move ctx types a 3 (M.copy 5) v duplicate refl (M.raw_pointer, (pointer, valid)) in
+    let right = move ctx types b 6 (M.copy 3) v fetch refl (M.raw_pointer, (ptr6, valid)) in
+    let loaded = F.fetch ctx types before c 4 (M.deref (M.copy 6) (M.generic 0))
+        location saved.layout saved.bytes old store 0
+        (rw (saved.known, saved.sized) refl) saved.valid saved.decoded (M.generic 0, (ty, fits)) in
+    let written = S.send ctx types put before after after d 3 1 (M.generic 0)
+          location fresh resume 0 refl arg w in
+    let next = move ctx types d 7 (M.constant M.unit 0) unit recall refl (M.unit, (unit7, refl)) in
+    let last = move ctx types e 2 (M.copy 4) old end refl (M.generic 0, (ty2, fits)) in
+    let exit = pure-bind (returning old) (and_then (run_body ctx types M.skip)) in
+    (run_body ctx types store d,
+      (ap (R.advance before 1) (start ∙ left ∙ right) ∙ loaded,
+       written ∙ ap (λ t. some (after, t)) (next ∙ last ∙ exit)))

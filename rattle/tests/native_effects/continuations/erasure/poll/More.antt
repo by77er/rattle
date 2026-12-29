@@ -1,0 +1,79 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Stop at the remainder of a body after a successful physical load.
+-- Restore.fetch instead consumes a prefix ending in normal completion.
+from Prim.Native.Nat use ℕ, suc
+from RattleDenotation.Context use Context, performs
+from RattleDenotation.Expressions use Locals, evaluate, update
+from RattleDenotation.Operations use Op, Call, on_memory
+from RattleDenotation.Denotation use
+    Flow, normally, run_body, run_statement, finish_with, and_then, or_fault
+from RattleLanguage.Bytes use Bytes
+from RattleLanguage.Layout use Layout
+from RattleLanguage.MemoryOp use load
+use RattleLanguage.Syntax as M
+from RattleLanguage.Syntax use ◌⨾◌
+from RattleLanguage.Value use Pointer, Value, ptr
+from RattleTrees.Proofs.Tree use root-node, node-bind, pure-bind
+from RattleTrees.Tree use Tree, Node, node, op, pure, ◌>>=◌, ◌⊕◌
+from std.List use List
+from std.Logic use inl
+from std.Option use some
+from std.Path use refl, ◌≡◌, ap
+use Rattle.Restore as R
+from Rattle.Restore use Snapshot, advance
+
+abbrev Trace : Type 0
+Trace = Tree (Op ⊕ Call) Flow
+
+abbrev Readout : Type 0
+Readout = Node (Op ⊕ Call) Flow Trace
+
+mod _ (ctx : Context) (types : List M.Ty) where
+  abbrev pub fits : ℕ → Value → Type 0
+  fits = R.fits ctx types
+
+  finish : (env : Locals) (target : ℕ) (value : Value) → fits target value
+      → finish_with ctx types env target value ≡ pure (normally (update env target value))
+  finish env target value h = rw (h.1.0, h.1.1) refl
+
+  pub fetch : (mem : Snapshot) (env : Locals) (target : ℕ) (place : M.Place)
+      (p : Pointer) (layout : Layout) (bytes : Bytes) (value : Value) (rest : M.Body) (n : ℕ)
+      → evaluate ctx env (M.load place) ≡
+          performs (on_memory (load p layout.size layout.align)) layout.decode
+      → mem p layout.size layout.align ≡ some bytes
+      → layout.decode bytes ≡ some value → fits target value
+      → advance mem (suc n) (run_body ctx types (M.assign target (M.load place) ⨾ rest) env)
+        ≡ advance mem n (run_body ctx types rest (update env target value))
+  fetch mem env target place p layout bytes value rest n eval valid decoded ok =
+      let request = on_memory (load p layout.size layout.align) in
+      let loaded = λ (bs : Bytes). or_fault (layout.decode bs) in
+      let first : Node (Op ⊕ Call) Value (Tree (Op ⊕ Call) Value) = op (inl request) loaded in
+      let complete = finish_with ctx types env target in
+      let more = and_then (run_body ctx types rest) in
+      let second : Readout = op (inl request) (λ bs. loaded bs >>= complete) in
+      let final : Readout = op (inl request) (λ bs. (loaded bs >>= complete) >>= more) in
+      let step : run_statement ctx types (M.assign target (M.load place)) env ≡ node second =
+          rw (eval) (node-bind first complete) in
+      let whole : run_body ctx types (M.assign target (M.load place) ⨾ rest) env ≡ node final =
+          rw (step) (node-bind second more) in
+      let resumed : ((loaded bytes >>= complete) >>= more) ≡
+              run_body ctx types rest (update env target value) =
+          rw (decoded, pure-bind value complete, finish env target value ok)
+            (pure-bind (normally (update env target value)) more) in
+      rw (whole, root-node final, valid) (ap (advance mem n) resumed)
+
+  pub field : (mem : Snapshot) (env : Locals) (base : Pointer) (ty : M.Ty)
+      (index target : ℕ) (p : Pointer) (value : Value) (own : M.Ty) (rest : M.Body)
+      → env 1 ≡ some (ptr base)
+      → (at : R.FieldAt ctx base ty index p)
+      → (read : R.Readable ctx types mem own p value)
+      → at.field_type ≡ read.own → fits target value
+      → let place = M.field_of (M.deref (M.copy 1) ty) 0 index in
+        advance mem 1 (run_body ctx types (M.assign target (M.load place) ⨾ rest) env)
+           ≡ some (run_body ctx types rest (update env target value))
+  field mem env base ty index target p value own rest initial h read same fit =
+      fetch mem env target (M.field_of (M.deref (M.copy 1) ty) 0 index) p read.layout
+        read.bytes value rest 0
+        (rw (initial, h.concrete_frame, h.sized, h.shaped, h.found, h.defined, h.typed,
+             h.at, same, read.sized) refl)
+        read.valid read.decoded fit

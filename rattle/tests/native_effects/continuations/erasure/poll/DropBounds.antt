@@ -1,0 +1,134 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- The child, conditional mark and remaining tuple field have distinct
+-- receiver storage. This says nothing about the log they all point to.
+from Prim.Native.Nat use ℕ, ◌<◌, ◌≤◌
+from Rattle.Partial use lang_778220812208187969 as lang, typed_778220812208187969 as exchange
+use Rattle.body.specs.Coroutines as C
+from Rattle.body.specs.Syntax use Place, variable, in_frame, home_of
+use Rattle.DropCases as B
+use Rattle.DropRefresh as J
+use Rattle.DropSlots as U
+use Rattle.Cells as F
+use Rattle.Slots as S
+use Rattle.Restore as R
+use Rattle.FrameWorld as W
+from RattleDenotation.Context use Context, gives, concrete
+from RattleDenotation.Expressions use Locals, evaluate
+from RattleLanguage.Value use Value, ptr, Pointer, Callee
+from RattleLanguage.Types use Concrete, GenericArgs, instance_of
+from RattleLanguage.Bytes use Range
+use RattleLanguage.Syntax as M
+from RattleTrees.Tree use ret
+from native.Bool use eqb
+from std.List use List
+from std.Logic use inl, inr
+from std.Bool use Bool, true, false
+from std.Option use some, none, some-injective
+from std.Path use refl, ◌≡◌, ap
+
+extract : (p q : Pointer) → gives (ptr p) ≡ gives (ptr q) → p ≡ q
+extract p q eq = ap (λ a. elim a [ ret (ptr x) ↦ x | _ ↦ p ]) (some-injective _ _ eq)
+
+abbrev pub apart : Pointer → ℕ → Pointer → ℕ → Type 0
+apart p n q k = W.separated p n q k ≡ true × eqb p.address q.address ≡ false
+
+pub positive : (p q : Pointer) (n k : ℕ) → W.separated p n q k ≡ true
+    → 0 < n → 0 < k → apart p n q k
+positive p q n k sep a b = (sep, grind_qf only (sep, a, b))
+
+mod _ (ctx : Context) where
+  pub direct : (env : Locals) (x ty : ℕ) (p q : Pointer)
+      → env (C.local_of lang exchange x) ≡ some (ptr p)
+      → evaluate ctx env (M.address_of (B.slot x ty)) ≡ gives (ptr q) → p ≡ q
+  direct env x ty p q old observed = check (concrete ctx (C.mir_ty lang exchange ty)) refl
+    where
+      check : (o : std.Option.Option Concrete) → concrete ctx (C.mir_ty lang exchange ty) ≡ o → p ≡ q
+      check none found = absurd (std.Option.none-ne-some _ (rw (old, found) at observed))
+      check (some own) found = extract p q (rw (old, found) at observed)
+
+  abbrev pair_type : M.Ty
+  pair_type = C.mir_ty lang exchange 3
+
+  pub projection : (env : Locals) (base p q : Pointer)
+      → env (C.local_of lang exchange 3) ≡ some (ptr base)
+      → R.FieldAt ctx base pair_type 1 p
+      → evaluate ctx env (M.address_of (M.field_of (B.slot 3 3) 0 1)) ≡ gives (ptr q)
+      → p ≡ q
+  projection env base p q old h observed = extract p q
+      (rw (old, h.concrete_frame, h.sized, h.shaped, h.found, h.defined, h.typed, h.at) at observed)
+
+  mod _ (m : C.StateMachine) (lowered : C.lower_coroutine lang exchange ≡ some m)
+      (base : Pointer) (expected : ℕ → Value) (cells : List F.Cell) (i : ℕ) where
+    abbrev types : List M.Ty
+    types = M.local_types m.poll
+
+    abbrev xs : List ℕ
+    xs = C.with_flags lang exchange (B.kept i)
+
+    mod _ (cert : F.fields lang exchange ctx types base expected xs cells)
+        (ok : S.compatible lang exchange ctx base types expected xs cells cert)
+        (block : ℕ) (region : Range) (tag : F.Cell) (legal : F.legal block region cells tag) where
+      abbrev cell : (n : ℕ) → R.member n xs → F.Cell
+      cell n h = U.at lang exchange ctx types base expected n xs cells h cert
+
+      pub protected : (child : ℕ) (live : R.member child xs) (extra : R.member 6 xs)
+          (pair : R.member 3 xs)
+          → home_of exchange.function child ≡ some in_frame
+          → eqb 3 child ≡ false → eqb 6 child ≡ false
+          → (p : Pointer) (field : R.FieldAt ctx (cell 3 pair).p pair_type 1 p)
+          → (id : ℕ) (args : GenericArgs) → field.own ≡ instance_of id args
+          → field.shape.size ≤ (cell 3 pair).size → 0 < field.field.layout.size
+          → (target : Place → Callee) (address : Place → Pointer) (env : Locals) (b : Bool)
+          → J.held lang exchange (B.kept i) m lowered ctx base expected cells cert env
+          → B.facts ctx target address env child b
+          → let a = address B.extra in
+            let d = address (variable child) in
+            let t = address B.tail in
+            let size = field.field.layout.size in
+            let n = (cell child live).size in
+            let k = (cell 6 extra).size in
+            apart t size d n × (b ≡ true → apart t size a k × apart a k d n)
+      protected child live extra pair frame distinct different p field id args kind fits nonempty
+          target address env b old facts =
+          let parent = U.direct lang exchange ctx types base expected 3 xs cells pair cert ok refl in
+          let mark = U.direct lang exchange ctx types base expected 6 xs cells extra cert ok refl in
+          let task = U.direct lang exchange ctx types base expected child xs cells live cert ok frame in
+          let f = cell 3 pair in
+          let e = cell 6 extra in
+          let d = cell child live in
+          let after = B.next ctx target address env (variable child) 8 in
+          let last = B.next ctx target address after B.extra 9 in
+          let keep = J.preserve lang exchange (B.kept i) m lowered ctx base expected cells cert
+                       (B.resolve ctx target address) in
+          let second = keep env (variable child) 8 old in
+          let final = keep after B.extra 9 second in
+          let child_addr = direct env child 4 d.p (address (variable child))
+                           (old.1 child live d.p task.0) facts.1.0 in
+          let tail_addr = projection last f.p p (address B.tail)
+                           (final.1 3 pair f.p parent.0) field facts.3.0 in
+          let sep = U.pair lang exchange ctx types base expected block region tag in
+          let inside = U.subfield ctx f pair_type 1 p field id args kind fits in
+          let left = inside d (sep 3 child xs cells pair live cert legal distinct) in
+          let right = inside e (sep 3 6 xs cells pair extra cert legal refl) in
+          let split = sep 6 child xs cells extra live cert legal different in
+          (rw (← tail_addr, ← child_addr) (positive p d.p _ _ left nonempty task.1),
+           λ taken.
+             let extra_addr = direct after 6 2 e.p (address B.extra)
+                   (second.1 6 extra e.p mark.0) (facts.2 taken).0 in
+             rw (← tail_addr, ← child_addr, ← extra_addr)
+                 (positive p e.p _ _ right nonempty mark.1,
+                  positive e.p d.p _ _ split mark.1 task.1))
+
+-- Discharge the static membership and residency inputs of protected
+-- for both checked suspensions, including their different child ids.
+abbrev pub active : ℕ → ℕ → Type 0
+active i n =
+    let xs = C.with_flags lang exchange (B.kept i) in
+    R.member n xs × R.member 6 xs × R.member 3 xs ×
+    home_of exchange.function n ≡ some in_frame × eqb 3 n ≡ false × eqb 6 n ≡ false
+
+pub first : active 0 12
+first = (inr (inr (inr (inr (inl refl)))), inr (inr (inr (inl refl))), inr (inl refl), refl, refl, refl)
+
+pub second : active 1 19
+second = (inr (inr (inr (inl refl))), inr (inr (inl refl)), inl refl, refl, refl, refl)

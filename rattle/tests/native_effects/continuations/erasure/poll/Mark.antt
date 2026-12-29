@@ -1,0 +1,159 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Run the body of Mark::drop, exposing the calls to core. A snapshot
+-- describes the Mark itself, separate from the interior mutable log.
+from Prim.Native.Nat use ℕ
+from Rattle.MarkBody use lang_521110214662392824 as lang, typed_521110214662392824 as mark
+from Rattle.body.specs.Lowering use lower_function
+use Rattle.Call as A
+use Rattle.Restore as R
+use Rattle.More as F
+use Rattle.Tag as T
+from RattleDenotation.Context use Context, has_type
+from RattleDenotation.Denotation use run_body, returning, Flow, and_then
+from RattleDenotation.Expressions use Locals, update
+from RattleDenotation.Operations use Op, Call, call
+use RattleLanguage.Syntax as M
+from RattleLanguage.Syntax use ◌⨾◌
+from RattleLanguage.Types use Concrete, scalar, lookup
+from RattleLanguage.Value use Value, unit, ptr, Pointer
+from RattleTrees.Tree use Tree, root, pure, op, ◌⊕◌
+from RattleTrees.Proofs.Tree use pure-bind
+from native.List use get_elem?
+from std.Bool use true
+from std.List use List, [], ◌∷◌
+from std.Logic use inr
+from std.Option use Option, some, none
+from std.Path use refl, ◌≡◌, ap, ◌∙◌
+
+abbrev Trace : Type 0
+Trace = Tree (Op ⊕ Call) Flow
+
+abbrev u : M.Ty
+u = M.int M.u32
+
+abbrev field : ℕ → M.Place
+field i = M.field_of (M.deref (M.copy 1) (M.generic 0)) 0 i
+
+abbrev finish : M.Body
+finish = M.return (M.constant M.unit 0) ⨾ M.skip
+
+abbrev set : M.Body
+set = M.call 6 (M.function 5136462543255861942 [ M.known 1, M.known 2 ]) [ M.copy 2, M.copy 3 ] ⨾ finish
+
+abbrev add : M.Body
+add = M.call 3 (M.function 10859791371785502130 []) [ M.copy 4, M.copy 8 ] ⨾ set
+
+abbrev digit : M.Body
+digit = M.assign 8 (M.load (field 1)) ⨾ add
+
+abbrev mul : M.Body
+mul = M.call 4 (M.function 7452615276899768601 []) [ M.copy 5, M.constant u 10 ] ⨾ digit
+
+abbrev get : M.Body
+get = M.call 5 (M.function 3307330067152784311 [ M.known 1 ]) [ M.copy 7 ] ⨾ mul
+
+abbrev again : M.Body
+again = M.assign 7 (M.load (field 0)) ⨾ get
+
+abbrev log : M.Body
+log = M.assign 2 (M.load (field 0)) ⨾ again
+
+abbrev start : M.Body
+start = M.assign 1 (M.address_of (M.deref (M.copy 0) (M.generic 0))) ⨾ log
+
+abbrev pub shape : Option M.Function → Type 0
+shape none = ⊥
+shape (some f) =
+    let types = M.local_types f in
+    f.body ≡ start × get_elem? types 1 ≡ some M.non_null × get_elem? types 2 ≡ some M.non_null ×
+    get_elem? types 7 ≡ some M.non_null × get_elem? types 5 ≡ some u × get_elem? types 4 ≡ some u ×
+    get_elem? types 8 ≡ some u × get_elem? types 3 ≡ some u × get_elem? types 6 ≡ some M.unit
+
+pub checked : shape (lower_function lang mark)
+checked = (refl, refl, refl, refl, refl, refl, refl, refl, refl)
+
+abbrev pub ask : Trace → ℕ → List Concrete → List Value → Concrete → Value → (Trace → Type 0) → Type 0
+ask t id args vs ty reply post = (k : Value → Trace) ×
+    (root t ≡ op (inr (call (record { id = id; generic_args = args }) vs ty)) k × post (k reply))
+
+abbrev pub load : R.Snapshot → ℕ → Trace → (Trace → Type 0) → Type 0
+load mem n t post = (next : Trace) × (R.advance mem n t ≡ some next × post next)
+
+abbrev pub interaction : R.Snapshot → Pointer → Concrete → Value → Value → Value → Value → Trace → Type 0
+interaction mem cell witness d old product sum t =
+    load mem 2 t λ getter.
+    ask getter 3307330067152784311 [ scalar u ] [ ptr cell ] (scalar u) old λ times.
+    ask times 7452615276899768601 [] [ old, T.value 10 ] (scalar u) product λ read.
+    load mem 1 read λ plus.
+    ask plus 10859791371785502130 [] [ product, d ] (scalar u) sum λ setter.
+    ask setter 5136462543255861942 [ scalar u, witness ] [ ptr cell, sum ] (scalar M.unit) unit λ done.
+    done ≡ pure (returning unit)
+
+abbrev pub types : List M.Ty
+types = elim (lower_function lang mark) [ none ↦ [] | some f ↦ M.local_types f ]
+
+abbrev pub body : M.Body
+body = elim (lower_function lang mark) [ none ↦ M.skip | some f ↦ f.body ]
+
+mod _ (ctx : Context) (mem : R.Snapshot) (receiver cell : Pointer) (witness : Concrete)
+    (d old product sum : Value) where
+  pub record Inputs : Type 0 where
+    pub log_ptr : Pointer
+    pub log_at : R.FieldAt ctx receiver (M.generic 0) 0 log_ptr
+    pub log_read : R.Readable ctx types mem M.non_null log_ptr (ptr cell)
+    pub log_type : log_at.field_type ≡ log_read.own
+    pub digit_ptr : Pointer
+    pub digit_at : R.FieldAt ctx receiver (M.generic 0) 1 digit_ptr
+    pub digit_read : R.Readable ctx types mem u digit_ptr d
+    pub digit_type : digit_at.field_type ≡ digit_read.own
+    pub reference : has_type ctx (ptr receiver) M.non_null ≡ true
+    pub shared : has_type ctx (ptr cell) M.non_null ≡ true
+    pub stored : has_type ctx d u ≡ true
+    pub from_get : has_type ctx old u ≡ true
+    pub times : has_type ctx product u ≡ true
+    pub plus : has_type ctx sum u ≡ true
+    pub arg : lookup ctx.environment 1 ≡ some (scalar u)
+    pub impl : lookup ctx.environment 2 ≡ some witness
+
+  pub execute : (env : Locals) → env 0 ≡ some (ptr receiver) → Inputs
+      → interaction mem cell witness d old product sum (run_body ctx types body env)
+  execute env first h =
+      let a = update env 1 (ptr receiver) in
+      let b = update a 2 (ptr cell) in
+      let c = update b 7 (ptr cell) in
+      let e = update c 5 old in
+      let f = update e 4 product in
+      let g = update f 8 d in
+      let j = update g 3 sum in
+      let address = R.address ctx types env 1 (M.deref (M.copy 0) (M.generic 0)) receiver log
+           (rw (first, h.log_at.concrete_frame) refl) (M.non_null, (refl, h.reference)) in
+      let left = F.field ctx types mem a receiver (M.generic 0) 0 2 h.log_ptr (ptr cell)
+          M.non_null again refl h.log_at h.log_read h.log_type (M.non_null, (refl, h.shared)) in
+      let right = F.field ctx types mem b receiver (M.generic 0) 0 7 h.log_ptr (ptr cell)
+          M.non_null get refl h.log_at h.log_read h.log_type (M.non_null, (refl, h.shared)) in
+      let initial = ap (R.advance mem 2) address ∙ R.after_read mem _ _ 1 left ∙ right in
+      let getter = A.invoke ctx types c 5 (M.function 3307330067152784311 [ M.known 1 ])
+          [ M.copy 7 ] mul (record { id = 3307330067152784311; generic_args = [ scalar u ] })
+          [ ptr cell ] (scalar u) refl refl (rw (h.arg) refl) refl refl in
+      let times = A.invoke ctx types e 4 (M.function 7452615276899768601 [])
+          [ M.copy 5, M.constant u 10 ] digit (record { id = 7452615276899768601; generic_args = [] })
+          [ old, T.value 10 ] (scalar u) refl refl refl refl refl in
+      let read = F.field ctx types mem f receiver (M.generic 0) 1 8 h.digit_ptr d
+          u add refl h.digit_at h.digit_read h.digit_type (u, (refl, h.stored)) in
+      let plus = A.invoke ctx types g 3 (M.function 10859791371785502130 [])
+          [ M.copy 4, M.copy 8 ] set (record { id = 10859791371785502130; generic_args = [] })
+          [ product, d ] (scalar u) refl refl refl refl refl in
+      let setter = A.invoke ctx types j 6 (M.function 5136462543255861942 [ M.known 1, M.known 2 ])
+          [ M.copy 2, M.copy 3 ] finish
+          (record { id = 5136462543255861942; generic_args = [ scalar u, witness ] })
+          [ ptr cell, sum ] (scalar M.unit) refl refl (rw (h.arg, h.impl) refl) refl refl in
+      let ended : A.reply ctx types j 6 finish unit ≡ pure (returning unit) =
+          A.accept ctx types j 6 finish unit (M.unit, (refl, refl)) ∙
+          pure-bind (returning unit) (and_then (run_body ctx types M.skip)) in
+      (run_body ctx types get c, (initial, (A.reply ctx types c 5 mul, (getter,
+        rw (A.accept ctx types c 5 mul old (u, (refl, h.from_get)))
+          (A.reply ctx types e 4 digit, (times,
+           rw (A.accept ctx types e 4 digit product (u, (refl, h.times)))
+             (run_body ctx types add g, (read, (A.reply ctx types g 3 set, (plus,
+              rw (A.accept ctx types g 3 set sum (u, (refl, h.plus)))
+                (A.reply ctx types j 6 finish, (setter, ended))))))))))))

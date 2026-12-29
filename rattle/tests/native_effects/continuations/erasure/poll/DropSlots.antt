@@ -1,0 +1,92 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Recover each variable's occupied range from a legal save schedule.
+from Prim.Native.Nat use ℕ, ◌<◌, ◌≤◌
+from Rattle.body.specs.Erasure use LangItems
+from Rattle.body.specs.Syntax use Coroutine, home_of, in_frame
+use Rattle.Restore as R
+use Rattle.Cells as F
+use Rattle.Slots as S
+use Rattle.FrameWorld as W
+use Rattle.Geometry as G
+from RattleDenotation.Context use Context
+from RattleLanguage.Layout use layout_within, shape_of
+from RattleLanguage.Proofs.Usable.Layouts use instance_is_usable, is_proper_within
+from RattleLanguage.Bytes use Range
+from RattleLanguage.Types use GenericArgs, instance_of
+from RattleLanguage.Value use Pointer, ptr, Value
+from native.List use get_elem?
+from Rattle.Cleanup use invert
+use RattleLanguage.Syntax as M
+from native.Bool use eqb
+from std.List use List, [], ◌∷◌
+from std.Bool use true, false, false≢true
+from std.Logic use inl, inr
+from std.Option use some
+from std.Path use ◌≡◌, ap, sym, ◌∙◌, subst
+
+abbrev pub separate : F.Cell → F.Cell → Type 0
+separate a b = W.separated a.p a.size b.p b.size ≡ true
+
+mod _ (lang : LangItems) (c : Coroutine) (ctx : Context) (types : List M.Ty)
+    (base : Pointer) (expected : ℕ → Value) where
+  abbrev fields : List ℕ → List F.Cell → Type 0
+  fields = F.fields lang c ctx types base expected
+
+  abbrev pub at : (x : ℕ) (xs : List ℕ) (cells : List F.Cell)
+      → R.member x xs → fields xs cells → F.Cell
+  at _ [] _ h _ = absurd h
+  at _ (_ ∷ _) [] _ cert = absurd cert
+  at _ (_ ∷ _) (a ∷ _) (inl _) _ = a
+  at x (_ ∷ xs) (_ ∷ cells) (inr h) cert = at x xs cells h cert.1
+
+  pub direct : (x : ℕ) (xs : List ℕ) (cells : List F.Cell) (h : R.member x xs)
+      (cert : fields xs cells) → S.compatible lang c ctx base types expected xs cells cert
+      → home_of c.function x ≡ some in_frame
+      → let a = at x xs cells h cert in expected x ≡ ptr a.p × 0 < a.size
+  direct _ [] _ h _ _ _ = absurd h
+  direct _ (_ ∷ _) [] _ cert _ _ = absurd cert
+  direct x (y ∷ _) (a ∷ _) (inl same) cert ok home =
+      let field = cert.0 in
+      let resident = ap (home_of c.function) (sym same) ∙ home in
+      let value = subst (λ h. F.mode lang c ctx types base expected h y field.ty a field.location.field.layout)
+                       resident field.stored in
+      (ap expected same ∙ value.0, ok.2)
+  direct x (_ ∷ xs) (_ ∷ cells) (inr h) cert ok home = direct x xs cells h cert.1 ok.4 home
+
+  later : (x : ℕ) (xs : List ℕ) (cells : List F.Cell) (h : R.member x xs)
+      (cert : fields xs cells) (a tag : F.Cell) → F.disjoint a cells tag → separate (at x xs cells h cert) a
+  later _ [] _ h _ _ _ _ = absurd h
+  later _ (_ ∷ _) [] _ cert _ _ _ = absurd cert
+  later _ (_ ∷ _) (_ ∷ _) (inl _) _ _ _ clear = clear.0.0
+  later x (_ ∷ xs) (_ ∷ cells) (inr h) cert a tag clear = later x xs cells h cert.1 a tag clear.1
+
+  pub pair : (block : ℕ) (region : Range) (tag : F.Cell) (x y : ℕ)
+      (xs : List ℕ) (cells : List F.Cell) (h : R.member x xs) (k : R.member y xs)
+      (cert : fields xs cells) → F.legal block region cells tag → eqb x y ≡ false
+      → separate (at x xs cells h cert) (at y xs cells k cert)
+  pair _ _ _ _ _ [] _ h _ _ _ _ = absurd h
+  pair _ _ _ _ _ (_ ∷ _) [] _ _ cert _ _ = absurd cert
+  pair _ _ _ x y (_ ∷ _) (_ ∷ _) (inl i) (inl j) _ _ ne =
+      absurd (false≢true (sym ne ∙ (grind_qf only (i, j))))
+  pair _ _ tag x y (_ ∷ xs) (a ∷ cells) (inl _) (inr k) cert legal _ =
+      grind_qf only (later y xs cells k cert.1 a tag legal.1)
+  pair _ _ tag x y (_ ∷ xs) (a ∷ cells) (inr h) (inl _) cert legal _ =
+      later x xs cells h cert.1 a tag legal.1
+  pair block region tag x y (_ ∷ xs) (_ ∷ cells) (inr h) (inr k) cert legal ne =
+      pair block region tag x y xs cells h k cert.1 legal.2 ne
+
+pub subfield : (ctx : Context) (whole : F.Cell) (ty : M.Ty) (i : ℕ) (p : Pointer)
+    (h : R.FieldAt ctx whole.p ty i p) (id : ℕ) (args : GenericArgs)
+    → h.own ≡ instance_of id args → h.shape.size ≤ whole.size
+    → (other : F.Cell) → separate whole other
+    → W.separated p h.field.layout.size other.p other.size ≡ true
+subfield ctx whole ty i p h id args kind fits other apart =
+    let dec = ctx.declarations in
+    let depth = dec.limits.max_type_depth in
+    let shaped = ap (shape_of dec) (sym kind) ∙ h.shaped in
+    let usable = instance_is_usable dec (layout_within dec depth) (is_proper_within dec depth)
+                   id args h.shape shaped in
+    let row = invert (get_elem? h.shape.variants 0) _ h.field h.found in
+    let good = G.fitting h.shape row.0 usable row.1.0 in
+    let field = G.fits h.shape row.0 i h.field good row.1.1 in
+    rw (← h.at) (grind_qf only (apart, field, fits))

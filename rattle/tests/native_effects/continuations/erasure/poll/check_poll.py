@@ -29,7 +29,7 @@ def check_poll(work, kernels, fixture):
                        'FrameWorld', 'Cells', 'Replay', 'Physical', 'WorldTest',
                        'Placement', 'Geometry', 'Slots', 'CheckedSites', 'PollTypes', 'Cancellation', 'Allocated',
                        'DropHead', 'DropStore', 'DropInvoke', 'DropChain', 'DropOnce',
-                       'DropRefresh', 'DropReady', 'DropCycle'):
+                       'DropRefresh', 'DropReady', 'DropCycle', 'DropSlots'):
             lib.write(f'pub mod {module}\n')
             file = f'{module}.antt'
             (src/file).write_text((HERE/'poll'/file).read_text())
@@ -39,6 +39,13 @@ def check_poll(work, kernels, fixture):
             (src/'Quoted.antt').write_text(extract(HERE/'poll/nested.rt'))
             lib.write('pub mod Partial\npub mod DropCases\n')
             (src/'Partial.antt').write_text(extract(HERE/'ownership/partial.rt'))
+            from check_mark import quotation
+            lib.write('pub mod MarkBody\n')
+            (src/'MarkBody.antt').write_text(quotation())
+            for module in ('DropBounds', 'More', 'Operations', 'Cell', 'Digits', 'Mark'):
+                lib.write(f'pub mod {module}\n')
+                file = f'{module}.antt'
+                (src/file).write_text((HERE/'poll'/file).read_text())
             (src/'DropCases.antt').write_text((HERE/'poll/DropCases.antt').read_text())
             (src/'Sites.antt').write_text((HERE/'poll/Sites.antt').read_text())
     proof = src/'Poll.antt'
@@ -85,9 +92,15 @@ def check_poll(work, kernels, fixture):
                 ('DropOnce', ('spent', 'scratch', 'silent', 'once')),
                 ('DropRefresh', ('preserve', 'refresh')),
                 ('DropReady', ('start', 'agrees', 'preserve', 'chain')),
-                ('DropCycle', ('complete',))):
+                ('DropCycle', ('complete',)),
+                ('DropSlots', ('direct', 'pair', 'subfield'))):
             goals.extend('Rattle.' + module + '.' + name for name in names)
         if fixture:
+            goals += ['Rattle.DropBounds.' + name for name in
+                      ('direct', 'projection', 'positive', 'protected', 'first', 'second')]
+            goals += ['Rattle.' + name for name in
+                      ('More.fetch', 'More.field', 'Cell.get', 'Cell.replace',
+                       'Digits.result', 'Digits.paths', 'Mark.checked', 'Mark.execute')]
             goals += ['Rattle.DropCases.' + name for name in ('checked', 'first', 'second', 'repeated')]
             goals += ['Rattle.Sites.' + name for name in
                       ('checked', 'matched', 'ordinals', 'site1', 'site2', 'site3', 'eligible', 'covered')]
@@ -176,6 +189,14 @@ def check_poll(work, kernels, fixture):
     ])
     if fixture:
         mutations.extend([
+            (src/'DropBounds.antt', 'active 1 19', 'active 1 12', 'second'),
+            (src/'DropBounds.antt', 'active 0 12', 'active 0 6', 'first'),
+            (src/'Mark.antt', '[ ptr cell, sum ] (scalar M.unit) unit',
+             '[ ptr cell, old ] (scalar M.unit) unit', 'execute'),
+            (src/'Mark.antt', 'field 1)) ⨾ add', 'field 0)) ⨾ add', 'checked'),
+            (src/'Digits.antt', '1430 1432', '1430 1423', 'paths'),
+            (src/'Cell.antt', 'some (after, pure (returning old))',
+             'some (after, pure (returning fresh))', 'replace'),
             (src/'DropCases.antt', 'result env 0 12 b', 'result env 0 19 b', 'first'),
             (src/'DropCases.antt', 'result env 1 19 b', 'result env 1 19 true', 'second'),
             (src/'DropCases.antt', 'tail 9) extra ≡ false', 'tail 9) extra ≡ true', 'repeated'),
