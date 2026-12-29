@@ -96,5 +96,16 @@ def elaborate(root, compiler, common, src, program, dependencies):
 
         selected, report = infer(original, check_mir)
         if report:
-            src.write_text(lower(selected))
+            final = Program(selected, name, summaries)
+            # Inference changes the lengths of markers before later
+            # installations. Keep original source positions while using
+            # the byte offsets of the file actually sent to the compiler.
+            for old, new in zip(program.direct.routes, final.direct.routes, strict=True):
+                for key in ('binding_byte', 'direct_binding_byte'):
+                    if key in new:
+                        old[key] = new[key]
+                if old != dict(new, offset=old['offset']):
+                    raise Diagnostic('branch inference changed a direct receiver')
+            program.suspended, program.code = final.suspended, final.code
+            src.write_text(final.emit())
             (src.parent.parent / "branches.json").write_text(json.dumps(report, indent=2) + "\n")

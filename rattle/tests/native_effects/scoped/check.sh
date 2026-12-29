@@ -107,6 +107,11 @@ example aliases "${native[@]}" pair="$dir/pair.rt" app="$dir/aliases.rt"
 example generic "${native[@]}" app="$dir/generic.rt"
 example install "${native[@]}" app="$dir/install.rt"
 example mixed "${native[@]}" --suspend app="$dir/mixed.rt"
+example mixed_ordinary "${native[@]}" --suspend app="$dir/mixed_ordinary.rt"
+if [[ ${1:-} == --native ]]; then
+    [[ $(grep -c '^pub linked_receiver_' "$out/mixed_ordinary/checked/Lib.antt") == 5 ]]
+    [[ $(grep -c '^pub installed_receiver_' "$out/mixed_ordinary/checked/Lib.antt") == 3 ]]
+fi
 if [[ ${1:-} == --native ]]; then
     "${check[@]}" "${pair[@]}" --policy "$dir/observe.json" -o "$out/native"
     "$out/native/checked/app"

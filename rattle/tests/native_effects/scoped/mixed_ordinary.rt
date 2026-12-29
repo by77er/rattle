@@ -1,0 +1,30 @@
+// SPDX-License-Identifier: Apache-2.0
+// Unicode prefix λ
+effect Clock { fn now() -> u8; }
+suspend effect Input { fn read() -> u8; }
+#[derive(Clone, Copy)]
+struct Fixed { value: u8 }
+handler Clock for Fixed { fn now(&self) -> u8 { self.value } }
+
+fn read_clock() -> u8 { perform Clock.now() }
+fn delegated() -> u8 { read_clock() }
+fn sum() -> u16 {
+    let byte = perform Input.read();
+    byte as u16 + delegated() as u16
+}
+fn parse() -> u16 { sum() }
+
+fn main() -> u8 {
+    let outer = Fixed { value: 1 };
+    handle {
+        if delegated() != 1 { return 1; }
+        let result = handle { parse() } with { Input.read() => Some(41) };
+        let nested = handle { delegated() } with { Clock => Fixed { value: 2 } };
+        if nested != 2 { return 2; }
+        if read_clock() != 1 { return 3; }
+        match result {
+            Some(42) => 0,
+            _ => 4,
+        }
+    } with { Clock => &outer }
+}

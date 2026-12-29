@@ -3,6 +3,7 @@
 
 from lower import Diagnostic, Program as Direct
 from suspend import Program as Suspended
+import mixed
 
 
 class Program:
@@ -18,6 +19,7 @@ class Program:
         self.suspended = Suspended(self.direct.emit(),crate,
                                    [dep['suspended'] for dep in deps])
         self.code = self.suspended.emit()
+        mixed.link(self.direct, self.suspended, self.code)
 
     def summary(self):
         return dict(format='rattle-combined-1',crate=self.direct.crate,
