@@ -1,0 +1,61 @@
+// SPDX-License-Identifier: Apache-2.0
+use core::future::Future;
+use core::task::{Context, Poll, Waker};
+
+// Every attempt yields once. A second poll acknowledges the checkpoint.
+#[derive(Drop)]
+struct Checkpoint { first: bool }
+
+impl Future for Checkpoint {
+    type Output = ();
+
+    fn poll(&pin mut self, context: &mut Context<'_>) -> Poll<()> {
+        if self.first {
+            self.first = false;
+            context.waker().wake_by_ref();
+            return Poll::Pending;
+        }
+        Poll::Ready(())
+    }
+
+    fn finish(pin self) {}
+}
+
+async fn checkout<G: Gateway>(gateway: &G, book: &mut Journal, amount: u8, allowed: bool, fail_until: u8)
+    requires { 0 < amount × book.old.held ≡ 0 × book.old.attempts ≡ 0 }
+    requires { book.old.approved ≡ false × book.old.paid ≡ 0 × book.old.review ≡ false }
+    ensures { book.new.held ≡ 0 × book.new.attempts ≤ 3 × book.new.approved ≡ allowed }
+    ensures { book.new.paid ≡ 0 ⊎ (book.new.approved ≡ true × book.new.paid ≡ amount × fail_until < book.new.attempts × book.new.review ≡ false) }
+    ensures { book.new.review ≡ false }
+    canceled {
+        book.new.held ≡ 0 × book.new.paid ≡ 0 × book.new.attempts ≤ 3
+        × (book.new ≡ book.old ⊎ (book.new.approved ≡ true × allowed ≡ true
+           × book.new.review ≡ true × 0 < book.new.attempts))
+    }
+{
+    let mut hold = reserve(book, amount);
+    let yes = gateway.authorize(amount, allowed);
+    if !yes { return; }
+    let token = approve(&mut hold, yes);
+    let request = begin(&mut hold, token);
+    Checkpoint { first: true }.await;
+    if gateway.capture(request, fail_until) {
+        commit(hold);
+        return;
+    }
+    let token = decline(&mut hold);
+    let request = begin(&mut hold, token);
+    Checkpoint { first: true }.await;
+    if gateway.capture(request, fail_until) {
+        commit(hold);
+        return;
+    }
+    let token = decline(&mut hold);
+    let request = begin(&mut hold, token);
+    Checkpoint { first: true }.await;
+    if gateway.capture(request, fail_until) {
+        commit(hold);
+        return;
+    }
+    let _ = decline(&mut hold);
+}

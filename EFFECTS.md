@@ -32,7 +32,7 @@ and time support it against the ordinary implementation.
   verification at cancellation took 20.03 s with effects and 17.98 s with
   a future. With refunds those times were 19.74 s and 19.34 s.
 - [ ] Compare individual generated proof changes.
-- [ ] Publish the results and scope limits in the README-linked comparison.
+- [x] Publish the results and scope limits in the README-linked [comparison](rattle/tests/native_effects/settlement/COMPARISON.md).
 
 ## How to read progress
 

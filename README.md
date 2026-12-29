@@ -184,7 +184,7 @@ fn main() -> u8 {
 
 The inner handler in `preview` answers missing-price requests. A review request passes through it to the outer handler in `review`. The mutable borrow ends when that block finishes, so we can read the report. Any other caller of `preview` now has to account for `Review` too, even though the signature hasn't changed.
 
-Both runs flag product 7. The first returns 900 cents. In the second, product 99 has no known price, so the total is `None`. **Cancellation leaves completed writes in place.** If we only want to publish reports for complete invoices, we can wait for a successful total before sharing the report.[^importer]
+Both runs flag product 7. The first returns 900 cents. In the second, product 99 has no known price, so the total is `None`. **Cancellation leaves completed writes in place.** If we only want to publish reports for complete invoices, we can wait for a successful total before sharing the report.[^settlement]
 
 ## Checking the examples
 
@@ -241,4 +241,4 @@ Runtime figures cover 20 paired runs of binaries built without proofs. Each buil
 * [Direct-handler benchmark and methodology](docs/effect-design/evidence/composable/f730c3ca8/README.md)
 * [Project plan and acceptance checks](EFFECTS.md)
 
-[^importer]: [Warehouse importer walkthrough](rattle/tests/native_effects/importer/README.md) and [ordinary Rattle vs. effects, with measurements](rattle/tests/native_effects/importer/COMPARISON.md).
+[^settlement]: [What changes when a payment can be interrupted?](rattle/tests/native_effects/settlement/COMPARISON.md) compares ordinary Rattle, futures and effects across five changes.

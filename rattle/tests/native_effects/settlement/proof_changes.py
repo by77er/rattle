@@ -20,13 +20,24 @@ def hashes(checker, root, suspended, names):
         caches.extend([root/'resumable/resumable.contracts.cache',
                        root/'resumable/resumable.theorem.cache'])
     caches.extend([root/'app/app.theorem.cache', root/'checked/app.cache'])
+    show = []
+    for file in sorted((root/'app/app.theorem.cache').glob('Rattle-app-crate-answers*.oantt')):
+        lines = file.read_bytes().splitlines()
+        module, = [line.removeprefix(b'--@ module ').decode() for line in lines if line.startswith(b'--@ module ')]
+        interface, = [json.loads(line.removeprefix(b'--@ interface ')) for line in lines
+                      if line.startswith(b'--@ interface ')]
+        for entry in interface['exports']:
+            show.extend(['--show', module + '.' + entry['spelling']])
     cmd = [checker, '--kernel', 'new', '--hashes', '-j', '2', '--process-memory', '9GiB',
            '--step-limit', '400000000000', '--memory-limit', '256GiB', '--arena-nodes', '4000000000',
            '--allow-native-ext', 'nat,char,string', '--allow-axioms', 'Prim.Axiom.lem,Prim.Axiom.ac',
-           '--show', 'Program.theorem', *caches]
+           '--show', 'Program.theorem', *show, *caches]
     listing = root/'listing'
-    with listing.open('w') as stream:
-        proc = subprocess.run(cmd, stdout=stream, stderr=subprocess.STDOUT)
+    with listing.open('w') as stream, subprocess.Popen(cmd, stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT, text=True) as proc:
+        for line in proc.stdout:
+            if not line.startswith('-- content hash of "'):
+                stream.write(line)
     if proc.returncode:
         raise RuntimeError(listing.read_text()[-1600:])
     return parse(listing, names)
@@ -36,13 +47,13 @@ def parse(listing, names):
     answers = {}
     with listing.open() as stream:
         for line in stream:
-            match = re.fullmatch(r'-- content hash of "Rattle-app-crate-answers(?:[.][^"]+)?[.]([^".]+)": '
-                                 r'([0-9a-f]{64}) ([0-9a-f]{64})\n', line)
+            match = re.fullmatch(r'-- content hash of the statement of "Rattle-app-crate-answers(?:[.][^"]+)?[.]([^".]+)": '
+                                 r'([0-9a-f]{64}); .*', line.rstrip())
             if match and match[1] in names:
                 key = match[1]
-                pair = dict(interface=match[2], body=match[3])
-                if answers.setdefault(key, pair) != pair:
-                    raise ValueError(f'conflicting hashes for {key}')
+                if key in answers:
+                    raise ValueError(f'duplicate statement for {key}')
+                answers[key] = match[2]
     if sorted(answers) != names:
         raise ValueError(f'unmatched answers: {set(names) ^ set(answers)}')
     return answers

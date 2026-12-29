@@ -1,0 +1,28 @@
+{
+  "frontend_revision": "de0e0490d32ca59de95e99abbbc27643eb0ae308",
+  "tools": {
+    "build/effects": "7dc6c5ac38c66ef2ab1375c87dc6c7b1833734944ae881728f1d9ea022078783",
+    "build/antt": "d0c5009a2caf3a12c0257a93821281ee17e197efe77560d6b2658cbfbcccb6fe",
+    "bazel-bin/compiler/cli/requests/requests": "0ae92391deefc6d2c1a9ef719a825d0b54dfcbcf16ba4d785839886ffd4ad2ca"
+  },
+  "repeats": 8192,
+  "opaque": true,
+  "stages": [
+    {
+      "stage": 4,
+      "source_sha256": "347b404cae2f19aed0663f3aed124a448b1503f613a94ed22a904ac127f0109f",
+      "binary_sha256": "23d21ecadac0483854434bc2b4c334d02b5c9d153ff724eaf4a444cd81ed7ea7",
+      "bytes": 83936,
+      "answers": 92,
+      "cases": 73728
+    },
+    {
+      "stage": 5,
+      "source_sha256": "3df90135f3a1a37f07705f62ecaa250df9c8da77a1cc6d7b560f3467a009ddba",
+      "binary_sha256": "be26827295b73c93754bdb7f7ae7bcf51d8cbbd84b9b40958609bbd1ebc3b3f7",
+      "bytes": 83936,
+      "answers": 109,
+      "cases": 73728
+    }
+  ]
+}
