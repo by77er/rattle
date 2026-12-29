@@ -18,12 +18,15 @@ class Program:
                              suspending=suspending)
         self.suspended = Suspended(self.direct.emit(),crate,
                                    [dep['suspended'] for dep in deps])
+        # Branch inference may replace the executable plan. Export the
+        # original source fingerprint to dependencies in either case.
+        self._declared = self.suspended
         self.code = self.suspended.emit()
         mixed.link(self.direct, self.suspended, self.code)
 
     def summary(self):
         return dict(format='rattle-combined-1',crate=self.direct.crate,
-                    direct=self.direct.summary(),suspended=self.suspended.summary())
+                    direct=self.direct.summary(),suspended=self._declared.summary())
 
     def emit(self):
         return self.code

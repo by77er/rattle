@@ -46,6 +46,7 @@ fn choose() -> (u8, u8) {
 }
 """
         p = Program(marker + (CASES/'mixed_ordinary.rt').read_text())
+        summary = p.summary()
         offsets = [r['offset'] for r in p.direct.routes]
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -55,5 +56,6 @@ fn choose() -> (u8, u8) {
                 replay.elaborate(root, 'compiler', [], source, p, [])
             self.assertIn('shared let reply', source.read_text())
             self.assertEqual(source.read_text(), p.emit())
+            self.assertEqual(summary, p.summary())
             self.assertEqual(offsets, [r['offset'] for r in p.direct.routes])
             self.assertEqual(p.direct.routes[6]['binding_byte'], source.read_bytes().index(b'rattle_direct_2'))
