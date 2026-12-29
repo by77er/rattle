@@ -1,0 +1,113 @@
+-- SPDX-License-Identifier: Apache-2.0
+from Prim.Native.Nat use ℕ, ◌+◌, zero, suc
+from Rattle.body.specs.Erasure use LangItems
+from Rattle.body.specs.Syntax use Coroutine, Declaration, in_local, Place, Home, home_of
+from Rattle.body.specs.Checking use is_local
+from Rattle.Eligible use both
+use Rattle.body.specs.Coroutines as C
+use Rattle.body.specs.Lowering as L
+use Rattle.Restore as R
+use Rattle.Tag as T
+from Rattle.Cleanup use invert
+from RattleDenotation.Context use Context
+from RattleLanguage.Options use traverse
+use RattleLanguage.Syntax as M
+from native.List use length, length-map, get_elem?
+from native.Nat use suc-add, zero-add, add-zero
+from std.Bool use true, false, not, false≢true
+from std.List use List, ◌∷◌, [], ◌++◌, append_assoc, map
+from std.Option use some, some-injective, none-ne-some, Option
+from std.Path use refl, ◌≡◌, ap, sym, ◌∙◌
+
+skip : (xs ys : List M.Ty) (i : ℕ) → get_elem? (xs ++ ys) (length xs + i) ≡ get_elem? ys i
+skip [] ys i = rw (zero-add i) refl
+skip (_ ∷ xs) ys i = rw (suc-add (length xs) i) (skip xs ys i)
+
+before : (ds : List Declaration) (f : Declaration → M.Ty) (rest : List M.Ty) (i : ℕ) (d : Declaration)
+    → get_elem? ds i ≡ some d → get_elem? (map f ds ++ rest) i ≡ some (f d)
+before [] _ _ _ d h = absurd (none-ne-some d h)
+before (_ ∷ _) f _ zero d h = ap (λ v. some (f v)) (some-injective _ _ h)
+before (_ ∷ ds) f rest (suc i) d h = before ds f rest i d h
+
+local_home : (home : Option Home)
+    → not (elim home [ some in_local ↦ false | _ ↦ true ]) ≡ true → home ≡ some in_local
+local_home (some in_local) _ = refl
+local_home _ h = absurd (false≢true h)
+
+mod _ (lang : LangItems) (c : Coroutine) (m : C.StateMachine)
+    (lowered : C.lower_coroutine lang c ≡ some m) where
+  abbrev poll_type : M.Ty
+  poll_type = C.mir_ty lang c c.poll
+
+  -- Denotation uses this table at function entry and on each fresh poll.
+  pub types : M.local_types m.poll ≡ [ M.non_null, M.non_null ] ++ (C.locals lang c ++ [ poll_type ])
+  types =
+      let fields = invert (traverse (C.field_type lang c) (C.unshared lang c)) _ m lowered in
+      let poll = invert (C.poll lang c) _ m fields.1.1 in
+      let d = invert (C.drop lang c) _ m poll.1.1 in
+      let source = L.lower_body lang c.function (C.convention lang c) c.function.body in
+      let restore = C.restore_all lang c (C.parameters lang c) in
+      let both = invert (L.in_order [ restore, source ]) _ poll.0 poll.1.0 in
+      sym (ap (λ r. M.local_types r.poll) (some-injective _ _ d.1.1))
+        ∙ sym (ap M.local_types (some-injective _ _ both.1.1))
+
+  pub lookup : (i : ℕ) → get_elem? (M.local_types m.poll) (C.local_of lang c i)
+      ≡ get_elem? (C.locals lang c ++ [ poll_type ]) i
+  lookup i = rw (types) (skip [ M.non_null, M.non_null ] _ i)
+
+  pub result : get_elem? (M.local_types m.poll) (C.local_of lang c (length (C.locals lang c))) ≡ some poll_type
+  result =
+      lookup (length (C.locals lang c))
+        ∙ ap (get_elem? (C.locals lang c ++ [ poll_type ])) (sym (add-zero _))
+        ∙ skip (C.locals lang c) [ poll_type ] 0
+
+  abbrev local : Declaration → M.Ty
+  local x = elim x.home [ in_local ↦ C.mir_ty lang c x.ty | _ ↦ M.non_null ]
+
+  abbrev flag : Place → M.Ty
+  flag _ = M.bool
+
+  abbrev scratch : List M.Ty
+  scratch = [ M.non_null, M.non_null, M.usize, C.u32, M.unit, M.raw_pointer, M.non_null, M.non_null ]
+
+  abbrev a : List M.Ty
+  a = map local c.function.variables
+
+  abbrev b : List M.Ty
+  b = map flag c.function.flagged
+
+  list : C.locals lang c ++ [ poll_type ] ≡ a ++ (b ++ (scratch ++ [ poll_type ]))
+  list = append_assoc (a ++ b) scratch [ poll_type ] ∙ append_assoc a b (scratch ++ [ poll_type ])
+
+  pub variable : (xs : List ℕ) (x : ℕ) → is_local lang c.function true xs x ≡ true
+      → (d : Declaration) × (get_elem? c.function.variables x ≡ some d × d.home ≡ in_local ×
+          get_elem? (M.local_types m.poll) (C.local_of lang c x) ≡ some (C.mir_ty lang c d.ty))
+  variable xs x h =
+      let located = local_home (home_of c.function x) (both _ _ (both _ _ h).0).1 in
+      let declaration = invert (get_elem? c.function.variables x) _ in_local located in
+      let d = declaration.0 in
+      let home = some-injective _ _ declaration.1.1 in
+      let correct : local d ≡ C.mir_ty lang c d.ty = rw (home) refl in
+      (d, (declaration.1.0, home, lookup x ∙ ap (λ ts. get_elem? ts x) list
+        ∙ before c.function.variables local _ x d declaration.1.0 ∙ ap some correct))
+
+  pub temporary : (i : ℕ)
+      → get_elem? (M.local_types m.poll) (L.scratch lang c.function (C.shifted lang c) i)
+          ≡ get_elem? (scratch ++ [ poll_type ]) i
+  temporary i =
+      let f = c.function in
+      let position : length f.variables + length f.flagged + i ≡ length a + (length b + i) =
+          grind_qf only (length-map f.variables local, length-map f.flagged flag) in
+      lookup _ ∙ ap (get_elem? (C.locals lang c ++ [ poll_type ])) position
+        ∙ ap (λ ts. get_elem? ts (length a + (length b + i))) list
+        ∙ skip a _ (length b + i) ∙ skip b _ i
+
+  pub tag : get_elem? (M.local_types m.poll) (C.tag lang c) ≡ some C.u32
+  tag = temporary 3
+
+  pub cursor : get_elem? (M.local_types m.poll) (C.cursor lang c) ≡ some M.non_null
+  cursor = temporary 0
+
+  pub tagged : (ctx : Context) (state : ℕ) → T.valid state
+      → R.fits ctx (M.local_types m.poll) (C.tag lang c) (T.value state)
+  tagged ctx state h = (C.u32, (tag, rw (T.encode ctx state h) refl))

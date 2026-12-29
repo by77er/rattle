@@ -1,6 +1,6 @@
 kernel: new
 kernel: proved
-checked: 12319 items
+checked: 12367 items
 -- content hash of the statement of "Rattle.Call.accept": 1806118b3289b60ae88aa62332f1d3bdb5e202e3c479877e1a4d2c7936050f42; 0 level parameters
 -- it rests on 973 other items; items that took an answer from native code: 405; axioms: none
 -- content hash of the statement of "Rattle.Call.invoke": 8ee3671186466328bba4d071944dab858f3a1c8ae9b512b00db7d6a73d2b3db8; 0 level parameters
@@ -171,12 +171,28 @@ checked: 12319 items
 -- it rests on 182 other items; items that took an answer from native code: 63; axioms: none
 -- content hash of the statement of "Rattle.CheckedSites.eligible": 19b7d1b7121bc4f8c42d2be36095b77a31f7e6db5c807206cd8c364e345de6ef; 0 level parameters
 -- it rests on 221 other items; items that took an answer from native code: 75; axioms: none
+-- content hash of the statement of "Rattle.PollTypes.types": 5841f4dffaf1b739c108d773cfd13ffd944ea6dd2c2cd039a00aee1cdf364ce8; 0 level parameters
+-- it rests on 500 other items; items that took an answer from native code: 166; axioms: none
+-- content hash of the statement of "Rattle.PollTypes.lookup": d357a94ddae9fe88ede2aeb13b8c7572568bd38944d8a30af7794e33f7f224e1; 0 level parameters
+-- it rests on 1585 other items; items that took an answer from native code: 238; axioms: none
+-- content hash of the statement of "Rattle.PollTypes.result": 40cf00d3bfd5755d2f989bff3fcaa62682957f4de7046d40b32040ded137d191; 0 level parameters
+-- it rests on 1591 other items; items that took an answer from native code: 242; axioms: none
+-- content hash of the statement of "Rattle.PollTypes.variable": b7175eec853890a2fe06e349139b15b94a569a9fdf3c9390177d9c303d270a46; 0 level parameters
+-- it rests on 1614 other items; items that took an answer from native code: 243; axioms: none
+-- content hash of the statement of "Rattle.PollTypes.temporary": cbb95de8b03dc496ced99c00fa501d3e5a93ccc0b772e7d1e6cb9a201f45faa0; 0 level parameters
+-- it rests on 1609 other items; items that took an answer from native code: 243; axioms: none
+-- content hash of the statement of "Rattle.PollTypes.tag": 5b1cdd24e1bfbd839305a863f1cb88ec7c2fbbe080ef87786e7f9ab5f1088dc0; 0 level parameters
+-- it rests on 1612 other items; items that took an answer from native code: 245; axioms: none
+-- content hash of the statement of "Rattle.PollTypes.cursor": 1571e3bb7254bcc1b058f2e3d8efb2e90c0f0737c2dd910ab3be5983e4ec9735; 0 level parameters
+-- it rests on 1612 other items; items that took an answer from native code: 245; axioms: none
+-- content hash of the statement of "Rattle.PollTypes.tagged": 228ce8bba34c3631fd9b651cd5afd0ac81c8e677a0b8f043a611cf13c43588cd; 0 level parameters
+-- it rests on 1858 other items; items that took an answer from native code: 429; axioms: none
 -- content hash of the statement of "Rattle.Allocated.select": efa945614e79bf1ac9aba9aaee54068ccb8cc491d3e0fde4a7334e24498fe8d2; 0 level parameters
 -- it rests on 540 other items; items that took an answer from native code: 253; axioms: none
 -- content hash of the statement of "Rattle.Allocated.layout": a5abeb071a3fb2f0fd898ba7cd0635bb6b0313ea3c24a727e8d3d8c3bf1c42d6; 0 level parameters
 -- it rests on 561 other items; items that took an answer from native code: 255; axioms: none
--- content hash of the statement of "Rattle.Allocated.cycle": 18e0df07ea44f71348de933ab35c61e3549fe6048f3000e66de3ea15401fec6c; 0 level parameters
--- it rests on 4673 other items; items that took an answer from native code: 2070; axioms: none
+-- content hash of the statement of "Rattle.Allocated.cycle": 6b7b1d06b52fed5bd569ae25089fbe60e6b425d0c5f1dd543c723e02af407148; 0 level parameters
+-- it rests on 4724 other items; items that took an answer from native code: 2092; axioms: none
 -- content hash of the statement of "Rattle.Sites.checked": 4b439351971b2126cd06d7509ed79e46af786cab1f7e63a6b821c87451e504f8; 0 level parameters
 -- it rests on 146 other items; items that took an answer from native code: 57; axioms: none
 -- content hash of the statement of "Rattle.Sites.matched": 27a0f61236f9b42942c7a672a2af3e562bfc4ae5681e11d0911e043192ee1846; 0 level parameters
@@ -212,6 +228,10 @@ PASS rejected mutation in WorldTest.narrow
 PASS rejected mutation in WorldTest.narrow
 PASS rejected mutation in CheckedSites.step
 PASS rejected mutation in CheckedSites.step
+PASS rejected mutation in PollTypes.tag
+PASS rejected mutation in PollTypes.types
+PASS rejected mutation in PollTypes.result
+PASS rejected mutation in Allocated.cycle
 PASS rejected mutation in Coverage.poll
 PASS rejected mutation in Coverage.checked
 PASS rejected mutation in Align.loop

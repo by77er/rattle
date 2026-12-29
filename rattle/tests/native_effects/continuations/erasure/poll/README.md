@@ -146,6 +146,21 @@ from all later accesses, including the final store to that tag.
 * `Slots.nonzero` shows that `field_for` reserves index zero for the tag.
   `Slots.locate` ties the locations supplied by `Cells.fields` to the same
   shape. `Slots.legal` applies the geometry proof to the whole schedule.
+* `WorldTest.narrow` exercises a four-byte access at the start of an
+  eight-byte slot at offset eight. Its required alignment divides the
+  field alignment.
+
+## Which locals the poll uses
+
+`Allocated.cycle` runs with the same table as the MIR denotation,
+`M.local_types m.poll`. `PollTypes.types` recovers it from the
+successful lowering. The first two entries are pointers to the frame
+and context. Variables, flags, scratch slots and the parent result
+follow them. `PollTypes.variable` uses the statement check to find
+the child result declaration and prove its local has the erased
+source type. `PollTypes.tagged` uses the exact scratch index and the
+state's 32-bit bound to prove that both tag writes fit. The parent
+result lookup follows from `PollTypes.result`.
 
 ## Proof boundary
 
@@ -153,8 +168,9 @@ The structural proof starts at a well-formed typed coroutine and
 successful lowering. The physical proof still needs an allocated frame,
 a base pointer with the right block provenance and alignment, and a
 concrete frame type resolving to the emitted definition. The state
-must fit in 32 bits. The child reply, scratch tag and parent result must fit
-the MIR local types. The concrete parent poll type must resolve.
+must fit in 32 bits. The concrete parent poll type must resolve.
+The child and parent Pending values must encode at their respective
+erased types. The proof derives the corresponding MIR local checks.
 
 `Cells.fields` supplies each retained local's typed location and value.
 The values must be available after the child reply. Spills must encode
@@ -185,7 +201,7 @@ The fixture uses the typed body quotation tool and the core interfaces.
 Omit `--fixture` to check just the general proofs and MIR controls.
 
 The script uses the parent erasure project's compiler specification
-slice, an empty temporary cache and both independent kernels. Thirty-five
+slice, an empty temporary cache and both independent kernels. Thirty-nine
 negative controls include dropping reloads, passing the frame as
 context, losing an enclosing continuation, omitting loop reinstatement,
 forgetting the initial label, hiding a stack local, accepting a duplicate
@@ -194,5 +210,6 @@ The layout controls change the tag type, expose the niche, reuse a
 field index, remove the reserved slot or substitute alignment for size.
 The allocation controls select the destination instead of the retained
 child, shrink the frame region, move the base or weaken slot alignment.
-Two additional controls forget scope locals or the loop's new target.
-Each must fail in the named theorem.
+Other controls forget scope locals, the loop's new target or a pointer
+parameter, shift scratch or result indices, or swap the child reply
+with the destination. Each must fail in the named theorem.
