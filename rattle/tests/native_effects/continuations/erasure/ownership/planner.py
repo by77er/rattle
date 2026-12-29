@@ -261,6 +261,27 @@ pub cancel_{name} : G.selected {actual} {parked} {bit}
 cancel_{name} = G.cancel {actual} {parked} {bit} {direct} (refl, refl, (refl, refl))
 """
         goals.append('cancel_' + name)
+        # The decision is read from install in exchange and skip in
+        # conditional. No flag value is supplied on fresh entry.
+        arg = 2 if partial else 1
+        decision = str(bool(variant) == partial).lower()
+        upstream = f'lang_{creator} typed_{creator} {index} {arg} {decision} {bit}'
+        combined = f'{upstream} (S.variable {local}) {witness}'
+        text += f"""
+pub input_{name} : U.result {upstream}
+input_{name} = U.prove {upstream} (refl, refl, refl, refl, refl, λ ctx types. (refl, refl))
+pub fresh_{name} : U.fresh {combined} {parked}
+fresh_{name} = U.start {combined} {parked} input_{name} {direct} (refl, refl, (refl, refl)) refl
+"""
+        goals.extend(['input_' + name, 'fresh_' + name])
+        for previous in range(index + 1):
+            resume = f'resumed_{name}_{previous}'
+            args = f'{combined} {previous} {index - previous} {parked}'
+            text += f"""
+pub {resume} : U.resumed {args}
+{resume} = U.resume {args} fresh_{name} (refl, refl, refl, λ ctx types. refl)
+"""
+            goals.append(resume)
     return text, goals
 
 
@@ -271,7 +292,7 @@ from std.Bool use Bool
 use Rattle.Order as O
 """, PRELUDE]
     if histories:
-        definitions.append("use Rattle.Route as R\nuse Rattle.Guard as G\nfrom std.Option use Option\n")
+        definitions.append("use Rattle.Route as R\nuse Rattle.Guard as G\nuse Rattle.Upstream as U\nfrom std.Option use Option\n")
     goals = []
     controls = []
     for source in [HERE / 'partial.rt', HERE.parents[2] / 'correspondence/layout.rt']:
@@ -321,6 +342,45 @@ def guard_mutations(src, cmd, env):
     ])
 
 
+def upstream_mutations(proof, cmd, env, first, second, guard):
+    # Give both sides of every rejected theorem the same changed inputs.
+    # The certificate must fail against the actual emitted body.
+    code = proof.read_text()
+    parent, child = first.split('_')[0], guard.split('_')[0]
+    wrong = {
+        'lost_install': (parent, '0 2 true false'),
+        'extra_install': (parent, '0 2 false true'),
+        'wrong_argument': (parent, '0 1 true true'),
+        'stale_second': (parent, '1 2 true false'),
+        'past_last_site': (parent, '2 2 true true'),
+        'lost_take': (child, '0 1 true true'),
+    }
+    bad = ''
+    for name, (creator, values) in wrong.items():
+        args = f'lang_{creator} typed_{creator} {values}'
+        bad += f"""
+pub {name} : U.result {args}
+{name} = U.prove {args} (refl, refl, refl, refl, refl, λ ctx types. (refl, refl))
+"""
+    # Enter at the second label and try to skip an earlier poll again.
+    resume = f'lang_{parent} typed_{parent} 1 2 true true (S.variable 6) 9 1 1 park_{second}'
+    bad += f"""
+pub stale_label : U.resumed {resume}
+stale_label = U.resume {resume} fresh_{second} (refl, refl, refl, λ ctx types. refl)
+"""
+    proof.write_text(code + bad)
+    try:
+        result = subprocess.run(cmd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    finally:
+        proof.write_text(code)
+    for name in [*wrong, 'stale_label']:
+        if result.returncode != 1 or not any(
+                f'{proof.name}:' in line and f'in `{name}`' in line and 'TypeMismatch:' in line
+                for line in result.stdout.splitlines()):
+            raise ValueError(f'unexpected mutation result for {name}\n' + result.stdout[-1800:])
+        print('PASS rejected', name)
+
+
 def check(work, reader, kernels, histories=False):
     text, goals, controls = fixture(reader, work, histories)
     src = project(work)
@@ -331,10 +391,10 @@ def check(work, reader, kernels, histories=False):
     with (src / 'Lib.antt').open('a') as lib:
         modules = ['Restore', 'Order']
         if histories:
-            modules.extend(['Save', 'Flags', 'History', 'Route', 'Guard'])
+            modules.extend(['Save', 'Flags', 'History', 'Route', 'Guard', 'Upstream'])
         for module in modules:
             lib.write(f'pub mod {module}\n')
-            folder = HERE if module in ('Flags', 'History', 'Route', 'Guard') else HERE.parent
+            folder = HERE if module in ('Flags', 'History', 'Route', 'Guard', 'Upstream') else HERE.parent
             file = module + '.antt'
             (src / file).write_text((folder / file).read_text())
         lib.write('pub mod Planned\n')
@@ -351,6 +411,9 @@ def check(work, reader, kernels, histories=False):
             wanted.extend('Rattle.Route.' + name for name in ('project', 'decides', 'flag', 'declared'))
             wanted.extend('Rattle.Guard.' + name for name in
                           ('write', 'assign', 'invoke', 'prefix', 'guard', 'specialize', 'cancel'))
+            wanted.extend('Rattle.Upstream.' + name for name in (
+                'stopped', 'previous', 'through', 'sets', 'established', 'prove',
+                'binding', 'carry', 'start', 'resume'))
         output = subprocess.check_output([core, '--kernel', 'both', '--hashes',
                     '--allow-native-ext', 'nat,char,string',
                     *(arg for key in wanted for arg in ('--show', key)), cache], text=True)
@@ -366,6 +429,7 @@ def check(work, reader, kernels, histories=False):
     if histories:
         from flags import mutations
         first, second, guard = [name for name, _ in controls]
+        upstream_mutations(proof, cmd, env, first, second, guard)
         guard_mutations(src, cmd, env)
         mutations(proof, cmd, env, [
             (f'park_{first} = R.park 1 typed_{first.split("_")[0]} [ true ]',

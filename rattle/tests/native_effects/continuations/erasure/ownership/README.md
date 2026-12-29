@@ -204,3 +204,46 @@ cover arbitrary control flow in a cleanup prefix.
 run. All 38 selected statements reported no axioms. The run rejected 21
 mutations. The five new ones remove a destination check on an assignment
 or call, discard the child prefix, force the call, or force the skip.
+
+## From input to the child's poll result
+
+`Upstream.antt` takes a direct route through the emitted MIR. The earlier
+history lemmas still apply to supplied phase sequences. For these three
+arms the new proof derives the bit from execution without assuming
+`History.valid`, a list of flag writes or an initial flag value.
+
+The fresh entry starts with the body after argument setup. In `exchange`
+the caller supplies the Boolean `install` in its parameter local. In
+`conditional` the parameter is `skip`. The proof checks both choices.
+It follows the actual branch to the last assignment of the flag, then
+checks the instructions up to the switch on the selected child's poll
+result. A type error on assignment faults before it can reach the switch.
+An earlier child returning Pending terminates that poll invocation. Only
+Ready can continue to the second site in the same invocation.
+
+The statement is an equality of operation trees. Replacing the remainder
+of the poll at the switch with any continuation that agrees on locals
+with the predicted bit leaves the tree unchanged. This keeps the earlier
+calls, stores, faults and possible divergence. It makes no claim that a
+particular input must reach a particular suspension.
+
+The continuation also receives a proof for saving and restoring the flag.
+`Upstream.binding` derives the matching save and load fragments from the
+compiler's cancellation code for that site. Given the runtime frame and
+storage conditions, the saved bit reaches a fresh invocation. It can
+specialize the guarded destructor after dropping the child, or start a
+new poll at the resume label. The resumed cases check the compiler's
+label lookup and load prefix, then preserve the restored bit through
+the next child poll. The eight cases include both input values at each
+of the three labels and resuming the first child before reaching the
+second child.
+
+The proof covers the quoted bodies of `partial.rt` and `layout.rt`.
+Initial argument setup, selection of the entry label by the linked
+machine and the runtime storage conditions remain separate obligations.
+It does not infer a general rule for loops or arbitrary handler bodies.
+
+[Both kernels](upstream-evidence.txt) checked 10,102 items. All 68
+selected statements reported no axioms. The 28 rejected mutations
+include wrong input locals, reversed predictions, a stale flag at
+the second poll, a missing state and an incorrect resume path.

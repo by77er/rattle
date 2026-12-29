@@ -1,6 +1,6 @@
 -- SPDX-License-Identifier: Apache-2.0
 -- Preserve a reserved flag through MIR calls and scratch assignments.
-from Prim.Native.Nat use ℕ
+from Prim.Native.Nat use ℕ, zero
 use Rattle.body.specs.Lowering as L
 use Rattle.body.specs.Coroutines as C
 use Rattle.Order as O
@@ -17,11 +17,11 @@ from Rattle.body.specs.Types use Witness
 from Rattle.body.specs.Lowering use ◌+++◌
 from Rattle.Restore use sequence
 from RattleDenotation.Context use Context, concrete, has_type
-from RattleDenotation.Expressions use Locals, evaluate, update, callee_too_deep, read_callee, read
+from RattleDenotation.Expressions use Locals, evaluate, update, callee_too_deep, read_callee, read, store_action
 from RattleDenotation.Operations use Op, Call, for_tables, reserve, call
 from RattleDenotation.Tables use late_method
 from RattleDenotation.Denotation use Flow, normally, run_statement, run_body, and_then, finish_with,
-    run_rvalue, reserving, aborting, or_fault
+    run_action, choose_nans, run_rvalue, reserving, aborting, or_fault
 from RattleLanguage.Options use bind, only_if, is_some, traverse, any
 use RattleLanguage.Syntax as M
 from RattleLanguage.Syntax use ◌⨾◌
@@ -51,10 +51,10 @@ mod _ (x : ℕ) (b : Bool) where
       → ((env : Locals) → held env → f (normally env) ≡ g (normally env))
       → (t >>= f) ≡ (t >>= g)
 
-  pass : (env : Locals) → held env → preserves (pure (normally env))
+  pub pass : (env : Locals) → held env → preserves (pure (normally env))
   pass env bit f g equal = pure-bind (normally env) f ∙ equal env bit ∙ sym (pure-bind (normally env) g)
 
-  fail : preserves (node fault)
+  pub fail : preserves (node fault)
   fail f g equal = fault-bind f ∙ sym (fault-bind g)
 
   via : {A : Type 0} (t : Tree (Op ⊕ Call) A) (k : A → FlowTree)
@@ -62,7 +62,7 @@ mod _ (x : ℕ) (b : Bool) where
   via t k good f g equal =
       bind_assoc t k f ∙ ap (λ h. t >>= h) (λ i a. good a f g equal i) ∙ sym (bind_assoc t k g)
 
-  reserve_first : (needed : Bool) (t : FlowTree)
+  pub reserve_first : (needed : Bool) (t : FlowTree)
       → preserves t → preserves (reserving needed for_tables t)
   reserve_first false t good f g equal = good f g equal
   reserve_first true t good f g equal =
@@ -106,6 +106,8 @@ mod _ (x : ℕ) (b : Bool) where
   abbrev clean : M.Statement → Type 0
   clean (M.assign target _) = eqb x target ≡ false
   clean (M.call target _ _) = eqb x target ≡ false
+  clean (M.store _ _) = Unit
+  clean (M.Statement.cond (M.constant M.bool zero) _ M.skip) = Unit
   clean _ = ⊥
 
   abbrev pub clear : M.Body → Type 0
@@ -113,10 +115,16 @@ mod _ (x : ℕ) (b : Bool) where
   clear (s ⨾ rest) = clean s × clear rest
 
   mod _ (ctx : Context) (types : List M.Ty) where
-    step : (env : Locals) (s : M.Statement) → held env → clean s
+    pub step : (env : Locals) (s : M.Statement) → held env → clean s
         → preserves (run_statement ctx types s env)
     step env (M.assign target value) bit safe = assign ctx types env target value bit safe
     step env (M.call target name args) bit safe = invoke ctx types env target name args bit safe
+    step env (M.store place value) bit safe =
+        via (choose_nans (read ctx env value)) _ λ nans.
+        via (run_action (store_action ctx env place value nans)) _ λ _. pass env bit
+    step env (M.Statement.cond (M.constant M.bool zero) resume M.skip) bit safe =
+        let choose = λ (v : Bool). cond v (run_body ctx types resume env) (run_body ctx types M.skip env) in
+        rw (pure-bind false choose) (pass env bit)
     step env _ _ safe = absurd safe
 
     pub prefix : (code : M.Body) (env : Locals) → held env → clear code
@@ -161,22 +169,26 @@ mod _ (x : ℕ) (b : Bool) where
             finish true = sequence ctx types rest invoke e
             finish false = sequence ctx types rest M.skip e
 
-  abbrev safe : M.Body → Bool
+  abbrev pub safe : M.Body → Bool
   safe M.skip = true
   safe (M.assign to _ ⨾ rest) = cond (eqb x to) false (safe rest)
   safe (M.call to _ _ ⨾ rest) = cond (eqb x to) false (safe rest)
+  safe (M.store _ _ ⨾ rest) = safe rest
+  safe (M.Statement.cond (M.constant M.bool zero) _ M.skip ⨾ rest) = safe rest
   safe _ = false
 
   split : (same ok : Bool) → cond same false ok ≡ true → same ≡ false × ok ≡ true
   split true ok h = absurd (false≢true h)
   split false ok h = (refl, h)
 
-  checked : (body : M.Body) → safe body ≡ true → clear body
+  pub checked : (body : M.Body) → safe body ≡ true → clear body
   checked M.skip h = tt
   checked (M.assign to _ ⨾ rest) h =
       let pair = split (eqb x to) (safe rest) h in (pair.0, checked rest pair.1)
   checked (M.call to _ _ ⨾ rest) h =
       let pair = split (eqb x to) (safe rest) h in (pair.0, checked rest pair.1)
+  checked (M.store _ _ ⨾ rest) h = (tt, checked rest h)
+  checked (M.Statement.cond (M.constant M.bool zero) _ M.skip ⨾ rest) h = (tt, checked rest h)
   checked _ h = absurd (false≢true h)
 
 -- Only hints. The equality in shape checks the entire emitted code,

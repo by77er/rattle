@@ -1,0 +1,404 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- The part of a poll preceding a specific dispatch on the child's tag.
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌
+from RattleDenotation.Coroutine use from_label
+use Rattle.body.specs.Coroutines as C
+use Rattle.body.specs.Lowering as L
+from Rattle.body.specs.Erasure use LangItems
+from Rattle.body.specs.Syntax use Coroutine, Place, statements
+from Rattle.body.specs.Lowering use ◌+++◌
+use Rattle.Guard as G
+use Rattle.Save as S
+use Rattle.Restore as R
+use Rattle.Route as P
+use Rattle.History as H
+use Rattle.Entry as E
+use Rattle.Cleanup as K
+from Rattle.body.specs.Types use Witness
+from Rattle.Restore use sequence
+from RattleDenotation.Context use Context, as_bits, has_type
+from RattleDenotation.Expressions use Locals, read, update, scalar_value
+from RattleDenotation.Operations use Op, Call, for_tables
+from RattleDenotation.Tables use late_method
+from RattleDenotation.Denotation use
+    Flow, normally, returning, exiting, and_then, run_body, run_arms, run_statement,
+    reserving, or_fault, finish_with
+from RattleLanguage.Options use bind, is_some, only_if
+use RattleLanguage.Syntax as M
+from RattleLanguage.Syntax use ◌⨾◌
+from RattleLanguage.Value use Value, bool, ptr, Pointer
+from RattleTrees.Proofs.Tree use bind_assoc, pure-bind, fault-bind
+from RattleTrees.Tree use Tree, ◌⊕◌, ◌>>=◌
+from native.Bool use eqb, eqb-eq-true_iff, eqb-eq-false_iff
+from native.Nat use suc-ne-zero
+from native.List use get_elem?, length
+from std.Bool use Bool, false, true, cond, false≢true, ◌&&◌
+from std.List use List, [], ◌∷◌, map
+from std.Option use Option, none, some
+from std.Path use refl, ap, sym, ◌≡◌, ◌∙◌
+
+abbrev Trace : Type 0
+Trace = Tree (Op ⊕ Call) Flow
+
+abbrev Next : Type 0
+Next = Locals → Trace
+
+-- Fall-through is impossible on the Pending path, independently of
+-- the operations before the return, their replies, and any faults.
+abbrev pub stops : M.Body → Bool
+stops M.skip = false
+stops (M.return _ ⨾ _) = true
+stops (_ ⨾ rest) = stops rest
+
+mod _ (ctx : Context) (types : List M.Ty) where
+  abbrev run : M.Body → Next
+  run = run_body ctx types
+
+  abbrev first : M.Statement → Locals → Trace
+  first s e = reserving (is_some (late_method s)) for_tables (run_statement ctx types s e)
+
+  mod _ (f g : Next) where
+    abbrev same : Trace → Type 0
+    same t = (t >>= and_then f) ≡ (t >>= and_then g)
+
+    chain : (t : Trace) (rest : M.Body) → ((e : Locals) → same (run rest e))
+        → same (t >>= and_then (run rest))
+    chain t rest valid =
+        let k = and_then (run rest) in
+        bind_assoc t k (and_then f)
+        ∙ ap (λ h. t >>= h) (λ i flow. advance flow i)
+        ∙ sym (bind_assoc t k (and_then g))
+      where
+        advance : (flow : Flow) → same (and_then (run rest) flow)
+        advance (normally e) = valid e
+        advance (returning v) = pure-bind (returning v) (and_then f)
+            ∙ sym (pure-bind (returning v) (and_then g))
+        advance (exiting d e) = pure-bind (exiting d e) (and_then f)
+            ∙ sym (pure-bind (exiting d e) (and_then g))
+
+    pub stopped : (body : M.Body) (env : Locals)
+        → stops body ≡ true → same (run body env)
+    stopped M.skip env h = absurd (false≢true h)
+    stopped (M.return src ⨾ rest) env h = inspect (read ctx env src)
+      where
+        inspect : (value : Option Value) →
+            same (or_fault (bind value (λ v. some (returning v))) >>= and_then (run rest))
+        inspect none = rw (fault-bind (and_then (run rest)))
+            (fault-bind (and_then f) ∙ sym (fault-bind (and_then g)))
+        inspect (some v) = rw (pure-bind (returning v) (and_then (run rest)))
+            (pure-bind (returning v) (and_then f) ∙ sym (pure-bind (returning v) (and_then g)))
+    stopped (s ⨾ rest) env h = chain (first s env) rest (λ e. stopped rest e h)
+
+    -- A switch in a previous await can only continue after Ready.
+    -- Its Pending arm ends in a return. Both paths retain every effect.
+    pub previous : (src : M.Operand) (pending : M.Body) (env : Locals)
+        → stops pending ≡ true → f env ≡ g env
+        → same (run_statement ctx types (M.switch src (M.arm [ 0 ] pending (M.otherwise M.skip))) env)
+    previous src pending env terminal eq =
+        let bits = or_fault (bind (read ctx env src) as_bits) in
+        let k = λ (n : ℕ). run_arms ctx types (M.arm [ 0 ] pending (M.otherwise M.skip)) n env in
+        bind_assoc bits k (and_then f)
+        ∙ ap (λ h. bits >>= h) (λ i n. choice n i)
+        ∙ sym (bind_assoc bits k (and_then g))
+      where
+        choice : (n : ℕ) → same (run_arms ctx types (M.arm [ 0 ] pending (M.otherwise M.skip)) n env)
+        choice zero = stopped pending env terminal
+        choice (suc n) = rw ((eqb-eq-false_iff (suc n) 0).1 (suc-ne-zero n)) (pure-bind (normally env) (and_then f) ∙ eq
+            ∙ sym (pure-bind (normally env) (and_then g)))
+
+  reassociate : (t : Trace) (k f : Next)
+      → (t >>= and_then k >>= and_then f) ≡ (t >>= and_then (λ e. k e >>= and_then f))
+  reassociate t k f =
+      bind_assoc t (and_then k) (and_then f) ∙ ap (λ h. t >>= h) (λ i flow. move flow i)
+    where
+      move : (flow : Flow) → (and_then k flow >>= and_then f) ≡
+          and_then (λ e. k e >>= and_then f) flow
+      move (normally e) = refl
+      move (exiting d e) = pure-bind (exiting d e) (and_then f)
+      move (returning v) = pure-bind (returning v) (and_then f)
+
+  mod _ (x : ℕ) (b : Bool) where
+    abbrev pub segment : M.Body → Type 0
+    segment M.skip = Unit
+    segment (M.switch _ (M.arm (zero ∷ []) pending (M.otherwise M.skip)) ⨾ rest) =
+        stops pending ≡ true × segment rest
+    segment (s ⨾ rest) = G.safe x b (s ⨾ M.skip) ≡ true × segment rest
+
+    abbrev agree : Next → Next → Type 0
+    agree f g = (e : Locals) → e x ≡ some (bool b) → f e ≡ g e
+
+    pub through : (body : M.Body) (env : Locals) (f g : Next)
+        → env x ≡ some (bool b) → segment body → agree f g → same f g (run body env)
+    through M.skip env f g bit ok h =
+        pure-bind (normally env) (and_then f) ∙ h env bit ∙ sym (pure-bind (normally env) (and_then g))
+    through (M.switch src (M.arm (zero ∷ []) pending (M.otherwise M.skip)) ⨾ rest) env f g bit ok h =
+        let s = M.switch src (M.arm [ 0 ] pending (M.otherwise M.skip)) in
+        let t = first s env in
+        reassociate t (run rest) f
+        ∙ previous (λ e. run rest e >>= and_then f) (λ e. run rest e >>= and_then g)
+            src pending env ok.0 (through rest env f g bit ok.1 h)
+        ∙ sym (reassociate t (run rest) g)
+    through (s ⨾ rest) env f g bit ok h =
+        let good = G.checked x b (s ⨾ M.skip) ok.0 in
+        let one = G.step x b ctx types env s bit good.0 in
+        let kept = G.reserve_first x b (is_some (late_method s)) (run_statement ctx types s env) one in
+        reassociate (first s env) (run rest) f
+        ∙ kept (and_then (λ e. run rest e >>= and_then f)) (and_then (λ e. run rest e >>= and_then g))
+            (λ e eq. through rest e f g eq ok.1 h)
+        ∙ sym (reassociate (first s env) (run rest) g)
+
+    abbrev pub audit : M.Body → Bool
+    audit M.skip = true
+    audit (M.switch _ (M.arm (zero ∷ []) pending (M.otherwise M.skip)) ⨾ rest) =
+        stops pending && audit rest
+    audit (s ⨾ rest) = G.safe x b (s ⨾ M.skip) && audit rest
+
+    split : (a d : Bool) → a && d ≡ true → a ≡ true × d ≡ true
+    split true d h = (refl, h)
+    split false d h = absurd (false≢true h)
+
+    audited : (body : M.Body) → audit body ≡ true → segment body
+    audited M.skip h = tt
+    audited (M.switch _ (M.arm (zero ∷ []) pending (M.otherwise M.skip)) ⨾ rest) h =
+        let pair = split (stops pending) (audit rest) h in (pair.0, audited rest pair.1)
+    audited (s ⨾ rest) h =
+        let pair = split (G.safe x b (s ⨾ M.skip)) (audit rest) h in (pair.0, audited rest pair.1)
+
+    abbrev pub setter : M.Statement
+    setter = M.assign x (M.operand (M.constant M.bool (cond b 1 0)))
+
+    -- Uninitialized or arbitrarily initialized before this assignment.
+    -- A failing destination type check faults and does not reach the poll.
+    pub sets : (env : Locals) → G.preserves x b (run_statement ctx types setter env)
+    sets env = rw (constant b, pure-bind (bool b) (finish_with ctx types env x))
+        (inspect (get_elem? types x))
+      where
+        constant : (v : Bool) → scalar_value ctx M.bool (cond v 1 0) ≡ some (bool v)
+        constant true = refl
+        constant false = refl
+
+        accept : (ok : Bool) → G.preserves x b
+            (or_fault (bind (only_if ok (update env x (bool b))) λ e. some (normally e)))
+        accept false = G.fail x b
+        accept true = G.pass x b (update env x (bool b)) (rw ((eqb-eq-true_iff x x).1 refl) refl)
+
+        inspect : (ty : Option M.Ty) → G.preserves x b (or_fault
+            (bind (bind ty (λ t. only_if (has_type ctx (bool b) t) (update env x (bool b))))
+              λ e. some (normally e)))
+        inspect none = G.fail x b
+        inspect (some t) = accept (has_type ctx (bool b) t)
+
+    pub established : (head rest : M.Body) (env : Locals) (f g : Next)
+        → audit rest ≡ true → agree f g
+        → same f g (run (head +++ (setter ⨾ rest)) env)
+    established head rest env f g ok equal =
+        rw (← sequence ctx types (setter ⨾ rest) head env)
+          (chain f g (run head env) (setter ⨾ rest) after)
+      where
+        after : (e : Locals) → same f g (run (setter ⨾ rest) e)
+        after e =
+            reassociate (first setter e) (run rest) f
+            ∙ sets e (and_then (λ t. run rest t >>= and_then f))
+                (and_then (λ t. run rest t >>= and_then g))
+                (λ next bit. through rest next f g bit (audited rest ok) equal)
+            ∙ sym (reassociate (first setter e) (run rest) g)
+
+-- Structural hints. Every split is checked by equality against the
+-- complete compiler output, including all instructions on each side.
+abbrev body_of : Option M.Body → M.Body
+body_of none = M.skip
+body_of (some body) = body
+
+abbrev input : M.Body → M.Body × M.Body × M.Body
+input M.skip = (M.skip, M.skip, M.skip)
+input (M.Statement.cond _ yes_body _ ⨾ rest) = (M.skip, yes_body, rest)
+input (s ⨾ rest) = let parts = input rest in (s ⨾ parts.0, parts.1, parts.2)
+
+abbrev cut : ℕ → M.Body → M.Body × M.Body
+cut _ M.skip = (M.skip, M.skip)
+cut zero (M.switch _ _ ⨾ rest) = (M.skip, rest)
+cut (suc n) (M.switch op arms ⨾ rest) =
+    let parts = cut n rest in (M.switch op arms ⨾ parts.0, parts.1)
+cut n (s ⨾ rest) = let parts = cut n rest in (s ⨾ parts.0, parts.1)
+
+abbrev latest : ℕ → M.Body → Option (M.Body × M.Body)
+latest _ M.skip = none
+latest x (M.assign y value ⨾ rest) = elim (latest x rest) [
+    none ↦ cond (eqb x y) (some (M.skip, rest)) none
+  | some pair ↦ some (M.assign y value ⨾ pair.0, pair.1) ]
+latest x (s ⨾ rest) = bind (latest x rest) λ pair. some (s ⨾ pair.0, pair.1)
+
+abbrev strip : M.Body → M.Body → M.Body
+strip M.skip suffix = suffix
+strip (_ ⨾ xs) (_ ⨾ ys) = strip xs ys
+strip _ M.skip = M.skip
+
+mod _ (lang : LangItems) (c : Coroutine) (index arg : ℕ) (choice b : Bool) where
+  abbrev x : ℕ
+  x = C.local_of lang c (length c.function.variables)
+  abbrev y : ℕ
+  y = C.local_of lang c arg
+  abbrev source : Option M.Body
+  source = L.lower_body lang c.function (C.convention lang c) c.function.body
+  abbrev pub raw : M.Body
+  raw = body_of source
+  abbrev parts : M.Body × M.Body × M.Body
+  parts = input raw
+  abbrev branch : M.Statement
+  branch = M.Statement.cond (M.copy y) parts.1 M.skip
+  abbrev path : M.Body
+  path = parts.0 +++ (cond choice parts.1 M.skip +++ parts.2)
+  abbrev around : M.Body × M.Body
+  around = elim (latest x (cut index path).0) [ none ↦ (M.skip, M.skip) | some pair ↦ pair ]
+  abbrev pub pending : Option M.Body
+  pending = bind (get_elem? (C.awaits (statements c.function.body)) index) λ entry.
+      C.if_pending lang c (suc index)
+        (L.in_order (map (C.save lang c) (C.with_flags lang c entry.0)))
+  abbrev pub dispatch : M.Body
+  dispatch = M.switch (M.copy (C.tag lang c))
+      (M.arm [ 0 ] (body_of pending) (M.otherwise M.skip)) ⨾ (cut index path).1
+
+  abbrev pub before : M.Body
+  before = (cut index path).0
+
+  abbrev pub shape : Type 0
+  shape =
+      source ≡ some raw ×
+      raw ≡ parts.0 +++ (branch ⨾ parts.2) × G.safe y choice parts.0 ≡ true ×
+      pending ≡ some (body_of pending) × path ≡ before +++ dispatch ×
+      ((ctx : Context) (types : List M.Ty) →
+        before ≡ around.0 +++ (setter ctx types x b ⨾ around.1) ×
+        audit ctx types x b around.1 ≡ true)
+
+  -- K can proceed in any way at the switch, provided that on the
+  -- predicted flag value it runs the actual remainder of this poll.
+  abbrev pub result : Type 0
+  result = shape × ((ctx : Context) (types : List M.Ty) (env : Locals) (k : Next)
+      → env y ≡ some (bool choice)
+      → ((e : Locals) → e x ≡ some (bool b) → run_body ctx types dispatch e ≡ k e)
+      → run_body ctx types raw env ≡ (run_body ctx types before env >>= and_then k))
+
+  pub prove : shape → result
+  prove ok =
+      (ok, λ ctx types env k bit eq.
+       let exact = ok.5 ctx types in
+       let source_eq = ap (λ code. run_body ctx types code env) ok.1 in
+       let decide = G.guard y choice ctx types parts.0 parts.1 parts.2 env bit
+            (G.checked y choice parts.0 ok.2) in
+       let at = ap (λ code. run_body ctx types code env) ok.4 in
+       source_eq ∙ decide ∙ at ∙ sym (sequence ctx types dispatch before env)
+       ∙ rw (exact.0) (established ctx types x b around.0 around.1 env (run_body ctx types dispatch) k exact.1 eq))
+
+  mod _ (p : Place) (w : Witness) where
+    abbrev tail : M.Body
+    tail = C.set_state lang c (suc index) +++ (C.return_poll lang c 0 [] +++ M.skip)
+
+    -- Construct the save/load binding from the compiler's selected
+    -- cancellation site. No supplied list of flag instructions or
+    -- premise about what a call in the poll prefix preserves.
+    abbrev candidate : P.Park → Option M.Arms
+    candidate r = C.cancel_from lang c (suc index) [ (r.kept, r.cleanup) ]
+
+    abbrev tested : P.Park → M.Arms
+    tested r = elim (candidate r) [ none ↦ M.otherwise M.skip | some arms ↦ arms ]
+
+    abbrev pub pair : P.Park → Type 0
+    pair r = candidate r ≡ some (tested r)
+
+    pub binding : (r : P.Park) → pair r → (loads : M.Body) × E.binding lang c r.kept loads
+    binding r ok =
+        let arm = K.dispatch_arms lang c (suc index) [ (r.kept, r.cleanup) ] (tested r) ok in
+        (arm.0, E.pair_slots lang c (C.with_flags lang c r.kept) arm.0 arm.3.0)
+
+    mod _ (r : P.Park) (ctx : Context) (types : List M.Ty) where
+      abbrev fields : List ℕ
+      fields = C.with_flags lang c r.kept
+
+      abbrev pub carries : Locals → Type 0
+      carries e =
+          e x ≡ some (bool b) ×
+          ((put : S.Writer) (finished final : R.Snapshot) (base : Pointer) (expected : ℕ → Value)
+           (before_save : R.Snapshot) (body : M.Body)
+           → S.plan lang c ctx types put finished final base expected fields before_save
+           → e 0 ≡ some (ptr base)
+           → S.available lang c ctx types put finished final base expected fields e
+           → (loads : M.Body) × (save : M.Body) ×
+             (C.restore_all lang c r.kept ≡ some loads × pending ≡ some (save +++ tail) ×
+              S.saved lang c ctx types put finished final base expected fields before_save save tail e ×
+              ((fresh : Locals) → fresh 0 ≡ some (ptr base) →
+               (entry : R.enters lang c ctx types final base expected r.kept
+                 (run_body ctx types (loads +++ body) fresh) body) ×
+               (entry.0 x ≡ some (bool b) ×
+                ((suffix : M.Body) →
+                   run_body ctx types (G.code lang c index p w +++ suffix) entry.0 ≡
+                   run_body ctx types (G.direct lang c index p w b suffix) entry.0)))))
+
+      pub carry : pair r → G.identifies lang c index p w (some r) b
+          → G.result lang c index p w → (e : Locals) → e x ≡ some (bool b) → carries e
+      carry built site shape e bit =
+          let proof = binding r built in
+          let saved = proof.1.0 in
+          let emitted : pending ≡ some (saved +++ tail) = rw (site.0, proof.1.1.0) refl in
+          (bit, λ put finished final base expected before_save body plan frame avail.
+            let crossing = S.roundtrip lang c ctx types put finished final base expected
+                  r.kept before_save proof.0 tail body e proof.1 plan frame avail in
+            let kept = H.retained lang c ctx types [] p [] put finished final base expected
+                  r.kept shape.0.0 site.1 in
+            (proof.0, saved, (proof.1.1.1, emitted, crossing.0, λ fresh at.
+               let restored = crossing.1 fresh at in
+               let actual = restored.1 (length c.function.variables) kept ∙ bit in
+               (restored.0, (actual, λ suffix. shape.1 ctx types restored.0.0 b suffix actual)))))
+
+    abbrev pub fresh : Option P.Park → Type 0
+    fresh none = ⊥
+    fresh (some r) =
+        result × pair r × G.identifies lang c index p w (some r) b × G.result lang c index p w ×
+        ((ctx : Context) (types : List M.Ty) (env : Locals) (k : Next)
+         → env y ≡ some (bool choice)
+         → ((e : Locals) → carries r ctx types e → run_body ctx types dispatch e ≡ k e)
+         → run_body ctx types raw env ≡ (run_body ctx types before env >>= and_then k))
+
+    pub start : (r : Option P.Park) → result → G.result lang c index p w
+        → G.identifies lang c index p w r b
+        → elim r [ none ↦ ⊥ | some selected ↦ pair selected ] → fresh r
+    start none ok _ site built = absurd site
+    start (some r) ok shape site built =
+        (ok, built, site, shape, λ ctx types env k bit h.
+          ok.1 ctx types env k bit (λ e value. h e (carry r ctx types built site shape e value)))
+
+    -- Entering at a resume label bypasses the initial assignment. The
+    -- previous dispatch supplies the bit via carries after restoration.
+    -- The prefix here includes a fresh call to the child's poll.
+    mod _ (j gap : ℕ) where
+      abbrev reloads : Option M.Body
+      reloads = bind (get_elem? (C.awaits (statements c.function.body)) j)
+          (λ entry. C.restore_all lang c entry.0)
+      abbrev land : Option M.Body
+      land = from_label (suc j) raw
+      abbrev pub resumed_prefix : M.Body
+      resumed_prefix = (cut gap (strip (body_of reloads) (body_of land))).0
+
+      abbrev pub resume_shape : Type 0
+      resume_shape =
+          j + gap ≡ index × reloads ≡ some (body_of reloads) ×
+          land ≡ some (body_of reloads +++ (resumed_prefix +++ dispatch)) ×
+          ((ctx : Context) (types : List M.Ty) → audit ctx types x b resumed_prefix ≡ true)
+
+      abbrev pub resumed : Option P.Park → Type 0
+      resumed none = ⊥
+      resumed (some r) =
+          fresh (some r) × resume_shape ×
+          ((ctx : Context) (types : List M.Ty) (env : Locals) (k : Next)
+           → env x ≡ some (bool b)
+           → ((e : Locals) → carries r ctx types e → run_body ctx types dispatch e ≡ k e)
+           → run_body ctx types (resumed_prefix +++ dispatch) env ≡
+              (run_body ctx types resumed_prefix env >>= and_then k))
+
+      pub resume : (r : Option P.Park) → fresh r → resume_shape → resumed r
+      resume none impossible ok = absurd impossible
+      resume (some r) fresh_proof ok =
+          (fresh_proof, ok, λ ctx types env k bit eq.
+             sym (sequence ctx types dispatch resumed_prefix env)
+             ∙ through ctx types x b resumed_prefix env (run_body ctx types dispatch) k bit
+                (audited ctx types x b resumed_prefix (ok.3 ctx types))
+                (λ e val. eq e (carry r ctx types fresh_proof.1 fresh_proof.2 fresh_proof.3 e val)))
