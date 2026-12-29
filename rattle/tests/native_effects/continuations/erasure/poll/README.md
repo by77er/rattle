@@ -413,10 +413,21 @@ the ten releases entered, including the four that never returned.
 `Agreement.preserves` checks the publication count for every C1 prefix
 under this projection.
 
-This is a handwritten model of two awaits. The mapping from the linked
-constructor and poll identities to C1 operations is fixture-specific.
-Each child yields once. The driver immediately polls again when its
-budget permits. A refusal corresponds to an outstanding operation
+[InputSchedule](InputSchedule.antt) reads the launch arguments from
+the typed body of `main`, the initial `YieldOnce` bit from `release`
+and the updated bit from `YieldOnce::poll`. Stepping the resulting
+scheduler determines which operation can reply at each budget.
+[InputLink](InputLink.antt) checks all three lowerings against the linked
+functions and compares each derived C1 result, including its entire
+event list, with the result used by the driver proof.
+
+[InputGrammar](InputGrammar.antt) regenerates the source from the bits,
+arguments and predicted results. It uses fixed fragments for the rest
+of the program and requires byte equality, so even a change to a comment
+requires updating the grammar. The schedule assumes the closed
+two-await grammar. This check leaves general frontend correctness and
+the mapping of arbitrary functions to C1 operations open.
+The driver immediately polls again when its budget permits. A refusal corresponds to an outstanding operation
 followed by unwinding without a reply. There is no separate cancellation
 instruction. The projection rejects external wakes and relays, which
 do not occur here. The machine proof covers one legal placement, finite
@@ -430,6 +441,14 @@ From the Rattle project root, run the application comparison with
 `python3 -B tests/native_effects/continuations/erasure/ownership/linked.py --agreement`.
 Add `--kernels` for independent replay. The command requires the same
 compiler and standard library artifacts as the linked driver test.
+
+For a quicker check of the schedule and exact source without linking, run
+`python3 -B tests/native_effects/continuations/erasure/ownership/source_schedule.py`
+with the typed quotation tool available. This rejects twelve source
+changes and three independent changes to the typed input. They include
+skipping a poll, releasing the wrong mark, starting with a ready child,
+repeating a request and changing an expected result. The final check
+restores the original inputs.
 
 From this directory run `python3 -B check_poll.py --kernels --fixture`.
 Set `ANTT`, `ANTT_CORE` and `TYPED_QUOTE` to override the local binaries.
