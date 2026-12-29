@@ -2,17 +2,23 @@
 -- Observe calls and replies in the recorded thread. The place argument
 -- is the receiver selected by order. Compare address AND block identity
 -- on each operation, even when control passed through Pending.
-from Prim.Native.Nat use ℕ, zero, suc
+from Prim.Native.Nat use ℕ, zero, suc, ◌-◌
 from RattleDenotation.Operations use call, Invocation
 from RattleLanguage.Value use Value, Pointer, Provenance, to_block, ptr, unit, bool, int,
     aggregate, no_values, next_value
+from RattleLanguage.MemoryOp use store
+from RattleLanguage.Bytes use read_number, Bytes
+from RattleLanguage.Target use Endianness, little_endian
+from RattleLanguage.Types use Declarations, instance_of, no_args
+from RattleLanguage.Layout use shape_of
+from RattleLanguage.Layout.Shapes use Field
 from RattleIntegers.Integer use pos
 use RattleLanguage.Syntax as M
-from std.List use List, [], ◌∷◌, ◌++◌
+from std.List use List, map, [], ◌∷◌, ◌++◌
 from std.Bool use Bool, false, true, cond, ◌&&◌, and-eq-true_iff, false≢true
 from std.Option use Option, none, some
 from std.Path use ◌≡◌, refl, ap
-from native.Bool use eqb, eqb-eq-true_iff
+from native.Bool use eqb, eqb-eq-true_iff, leb
 use TreeBudget.Steps as T
 use TreeBudget.Orders as O
 use TreeBudget.Continuations as E
@@ -20,7 +26,8 @@ use TreeBudget.Continuations as E
 pub data Mark : Type 0 where
   begin : ℕ → Mark
   finish : Bool → ℕ → ℕ → ℕ → ℕ → ℕ → Mark
-  issue : O.Request → Mark
+  issue relayed : O.Request → Mark
+  write : ℕ → ℕ → ℕ → Mark
   reply : (i : O.Request) → O.Response i → Mark
   parked refused dropped malformed : Mark
   arrive decided answered delivered : ℕ → Mark
@@ -92,12 +99,25 @@ phase (call k _ _ ∷ _) args =
         [ answered c ]
     response _ = [ malformed ]
 
+-- The compiler forwards a stock operation directly through the borrowed
+-- dictionary. Identify a crossed Carrier delimiter by its active poll on
+-- the call stack. There is no second runtime request for that relay.
+abbrev active : List Invocation → Bool
+active [] = false
+active (call k _ _ ∷ rest) = cond (eqb k.id scope_poll) true (active rest)
+
+abbrev boundary : List Invocation → List Mark → List Mark
+boundary (call k _ _ ∷ stack) (issue i ∷ []) = cond (active stack)
+    (cond (eqb k.id fulfill_poll) [ issue i, relayed i ] [ malformed ])
+    (cond (eqb k.id place) [ issue i ] [ malformed ])
+boundary _ _ = [ malformed ]
+
 abbrev opening : Option Pointer → List Invocation → ℕ → List Value → List Mark
 opening p stack id args =
     cond (eqb id order) (start args)
-    (cond (eqb id reserve) (stock p args)
-    (cond (eqb id dispatch) (ship p args)
-    (cond (eqb id release) (free p args)
+    (cond (eqb id reserve) (boundary stack (stock p args))
+    (cond (eqb id dispatch) (boundary stack (ship p args))
+    (cond (eqb id release) (boundary stack (free p args))
     (cond (eqb id carrier) (handle args)
     (cond (eqb id set) (phase stack args) [])))))
   where
@@ -157,6 +177,17 @@ abbrev capture : List Value → Option Pointer
 capture (_ ∷ ptr p ∷ []) = some p
 capture _ = none
 
+-- Record every store to the borrowed allocation during place, including
+-- stores outside Stock methods. Offsets are relative to the loan. Reject
+-- writes below the receiver or values that cannot be decoded.
+abbrev writes : Pointer → Pointer → ℕ → Bytes → List Mark
+writes p q n bytes =
+    cond (identity 0 p.provenance 0 q.provenance)
+      (cond (leb p.address q.address)
+        (elim (read_number little_endian n bytes) [
+             some value ↦ [ write (q.address - p.address) n value ]
+           | none ↦ [ malformed ] ]) [ malformed ]) []
+
 abbrev pub read : List Invocation → Option Pointer → List T.Event → List Mark
 read [] none [] = []
 read _ _ [] = [ malformed ]
@@ -166,7 +197,49 @@ read stack p (T.invoke (call k args ty) ∷ rest) =
 read [] _ (T.reply _ ∷ _) = [ malformed ]
 read (call k args _ ∷ stack) p (T.reply v ∷ rest) =
     closing k.id args v ++ read stack (cond (eqb k.id place) none p) rest
+read stack (some p) (T.access (store q n _ bytes) _ ∷ rest) =
+    writes p q n bytes ++ read stack (some p) rest
 read stack p (T.access _ _ ∷ rest) = read stack p rest
+
+-- The comparison uses the offsets and widths computed by the linked
+-- language layout, including any compiler reordering of fields.
+abbrev available : ℕ × ℕ
+available = (4, 1)
+abbrev weight : ℕ × ℕ
+weight = (0, 2)
+abbrev held : ℕ × ℕ
+held = (5, 1)
+abbrev shipped : ℕ × ℕ
+shipped = (6, 1)
+abbrev released : ℕ × ℕ
+released = (7, 1)
+abbrev freight : ℕ × ℕ
+freight = (2, 2)
+
+abbrev describe : Declarations → Option (Endianness × ℕ × List (List (ℕ × ℕ)))
+describe d = elim (shape_of d (instance_of 413087429110767063 no_args)) [
+    none ↦ none
+    | some s ↦ some (d.target.endianness, s.size,
+        map (map (λ (f : Field). (f.offset, f.layout.size))) s.variants) ]
+
+abbrev pub layout : Declarations → Type 0
+layout d = describe d ≡ some (little_endian, 8,
+    [ [ available, weight, held, shipped, released, freight ] ])
+
+abbrev field : (ℕ × ℕ) → ℕ → Mark
+field slot value = write slot.0 slot.1 value
+
+-- The concrete Bin layout places grams_each and freight first, then
+-- the four byte fields in declaration order. An unavailable reservation
+-- has a no-op abstract state update and performs no concrete write.
+abbrev changes : O.Bin → O.Bin → List Mark
+changes before after =
+    cond (leb 1 after.held)
+        [ field available after.available, field held after.held ]
+    (cond (eqb before.held 0) []
+    (cond (leb 1 after.shipped)
+        [ field shipped after.shipped, field held after.held, field freight after.freight ]
+        [ field released after.released, field available after.available, field held after.held ]))
 
 abbrev encode : List O.Event → List Mark
 encode [] = []
@@ -175,8 +248,8 @@ encode (E.publish i ∷ xs) = issue i ∷ encode xs
 encode (E.reply (O.quote _) c ∷ xs) = decided c ∷ answered c ∷ delivered c ∷ encode xs
 encode (E.reply i v ∷ xs) = reply i v ∷ encode xs
 encode (E.canceled (O.quote _) ∷ xs) = refused ∷ dropped ∷ encode xs
-encode (E.mutation _ _ ∷ xs) = encode xs
-encode (E.relay _ ∷ xs) = encode xs
+encode (E.mutation before after ∷ xs) = changes before after ++ encode xs
+encode (E.relay i ∷ xs) = relayed i ∷ encode xs
 encode (_ ∷ xs) = malformed ∷ encode xs
 
 abbrev pub episode : ℕ → List Mark
@@ -213,3 +286,16 @@ pub wrong_loan :
     ship (some (location 8192 1)) [ ptr (location 8193 1), int M.u16 (pos 475) ] ≡ [ malformed ] ×
     free none [ ptr (location 8192 1) ] ≡ [ malformed ]
 wrong_loan = (refl, refl, refl)
+
+abbrev pub relays : List Mark → ℕ
+relays [] = 0
+relays (relayed _ ∷ xs) = suc (relays xs)
+relays (_ ∷ xs) = relays xs
+
+abbrev pub stores : List Mark → ℕ
+stores [] = 0
+stores (write _ _ _ ∷ xs) = suc (stores xs)
+stores (_ ∷ xs) = stores xs
+
+pub inventory : relays expected ≡ 4 × stores expected ≡ 10
+inventory = (refl, refl)

@@ -95,14 +95,22 @@ inside the waiting loop does not count as a second publication.
   the direct release call. The rejected request has no reply.
 - Insufficient stock returns zero grams without asking the carrier.
 
-Together the three orders publish seven requests and receive six replies.
-The machine's external platform trace is empty. The counts come from
-internal calls on this execution. They are independent of any executable
-request policy.
+The four C1 relay notices correspond to three reservations and one
+dispatch made by `fulfill` with the carrier's poll still on the stack.
+Release takes place outside that poll. A relay does not add another
+request. Together the orders publish seven requests and receive six
+replies, even though the external platform trace is empty.
+
+The replay also compares **all ten stores** to the borrowed allocation
+during the three calls to `place`. It checks field offsets and widths
+against the linked `Bin` layout and checks each value in execution order
+against the C1 updates. Each successful reservation writes the available
+and held quantities. Dispatch writes shipped, held and freight. Release
+writes released, available and held. The unavailable reservation leaves
+the bin unchanged and produces no store.
 
 This is a closed client. Reconstructing its syntax does not prove a general
 interpretation of Rattle source. The abstract invariant covers all input
 quantities. The [linked replay](freight-history-evidence.txt) establishes
-one execution of the three cases in `main`. The projection compares
-operation boundaries and final receipts, omitting individual stock writes
-and the abstract forwarding notices.
+one execution of the three cases in `main`. Its counts describe that
+execution. They do not enforce a request budget on other callers.
