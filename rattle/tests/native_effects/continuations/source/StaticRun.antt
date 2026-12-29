@@ -1,0 +1,46 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Check a finite read-only script against the actual machine operations.
+from RattleLanguage.MemoryOp use find_static, load
+from RattleLanguage.Target use Target
+from RattleMachine.World use World, perform_plain
+from RattleMemory.Result use Result, done
+from Rattle.Install use Event
+from Rattle.World use replay
+from std.List use List, [], ◌∷◌
+from std.Path use refl, ◌≡◌
+
+abbrev answer : {A : Type 0} → A → Result A → A
+answer fallback (done value) = value
+answer fallback _ = fallback
+
+mod _ (t : Target) where
+
+  abbrev pub end : List Event → World → World
+  end [] w = w
+  end ((find_static id, p) ∷ xs) w =
+        end xs (answer (p, w) (perform_plain t 0 (find_static id) tt w)).1
+  end ((load p n a, b) ∷ xs) w =
+        end xs (answer (b, w) (perform_plain t 0 (load p n a) tt w)).1
+  end _ w = w
+
+  abbrev pub checks : List Event → World → Type 0
+  checks [] _ = Unit
+  checks ((find_static id, p) ∷ xs) w =
+      let act = perform_plain t 0 (find_static id) tt w in
+      let after = (answer (p, w) act).1 in
+      act ≡ done (p, after) × checks xs after
+  checks ((load p n a, b) ∷ xs) w =
+      let act = perform_plain t 0 (load p n a) tt w in
+      let after = (answer (b, w) act).1 in
+      act ≡ done (b, after) × checks xs after
+  checks _ _ = ⊥
+
+  pub verified : (xs : List Event) (w : World) → checks xs w → replay t xs w (end xs w)
+  verified [] w ok = refl
+  verified ((find_static id, p) ∷ xs) w ok =
+      let after = (answer (p, w) (perform_plain t 0 (find_static id) tt w)).1 in
+      (tt, after, ok.0, verified xs after ok.1)
+  verified ((load p n a, b) ∷ xs) w ok =
+      let after = (answer (b, w) (perform_plain t 0 (load p n a) tt w)).1 in
+      (tt, after, ok.0, verified xs after ok.1)
+  verified _ _ bad = absurd bad

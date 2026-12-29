@@ -534,8 +534,10 @@ the final release are open.
 
 The [direct service proof](rattle/tests/native_effects/continuations/source/Service.md)
 connects inferred helper arguments to a parked caller in the C1 semantics.
-It preserves the result, state and charge for this direct grammar. The
-nested compiled read client also reaches a machine return with nine stack
+It preserves the result, state and charge for this direct grammar. A
+[linked execution](rattle/tests/native_effects/continuations/source/DirectThread.antt.in)
+checks all eight direct replies against the compiled sample's initialized
+memory. The nested compiled read client also reaches a machine return with nine stack
 blocks released at one placement. Neither result covers arbitrary mixed MIR.
 
 Current evidence includes the [translation audit](rattle/compiler/cli/scoped/suspendcheck.py),

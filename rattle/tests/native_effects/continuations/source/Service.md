@@ -50,3 +50,31 @@ Run the [source checks](README.md#reproduction) to regenerate this
 example and its [kernel evidence](evidence.txt). The direct program's
 native verdict is separate. The parked caller is an AnTT model. A
 machine execution linking this caller to a compiled service remains open.
+
+## Following the reads into the machine
+
+For the direct sample, [the linked verdict](DirectThread.antt.in)
+uses the program from the executable theorem. It resolves generic
+method calls in the actual caller environments. Four promoted constants
+supply the receivers. Each address comes from that constant's position
+in the program's static table. The checker runs the machine's initializer
+and verifies each lookup and load against the resulting memory.
+
+The call tree includes four quotes. Each quote calls the clock method,
+a helper and the price method. Matching every call to its return leaves
+eight method replies. These must agree with the source keys, order and
+values. The number of replies must equal the cost of the direct program
+with one unit per read. The proof joins that check to the thread and
+memory events of the same terminating execution.
+
+After the [source reproduction](README.md#reproduction), run from
+`rattle/` with the same output path and kernel checker.
+
+```sh
+python3 -B "$dir/direct_link.py" "$out" --work "$(mktemp -d)" --kernels --mutations
+```
+
+The verdict uses the concrete function, trait implementation and static
+identifiers from this fixture. These names and the source bytes are
+inputs to the checker. It proves a legal execution starting at Rattle
+main for one static placement. The parked caller above remains a model.
