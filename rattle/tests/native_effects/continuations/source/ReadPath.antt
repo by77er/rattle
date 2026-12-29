@@ -1,0 +1,93 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Decode the actual caller stack. The decoder has no source pair,
+-- predicted values, maximum depth or expected request count as input.
+from Prim.Native.Nat use ℕ, zero, suc
+from Prim.Native.String use String
+from RattleDenotation.Program use Program
+from RattleDenotation.Platform use Event
+from RattleDenotation.Operations use call
+from RattleMachine.Machine use State, Steps, halted, returned
+from RattleIntegers.Integer use pos
+from RattleLanguage.Types use same_type
+from RattleLanguage.Value use Value, Callee, int, aggregate, next_value, no_values
+use RattleLanguage.Syntax as M
+from std.Bool use cond, ◌&&◌
+from std.List use List, [], ◌∷◌, reverse
+from std.Option use Option, some, none
+from std.Path use ◌≡◌
+from native.Bool use eqb, leb
+use Rattle.StackSource as S
+use Rattle.Continuations as E
+use Rattle.SourceRun as X
+use Rattle.Bindings as B
+use Rattle.Steps as T
+use Rattle.Forced as F
+use Rattle.ActionPath as Path
+
+abbrev pub Output : Type 0
+Output = ℕ × (Unit × X.Events)
+
+pub data Frame : Type 0 where
+  parse dispatch other : Frame
+
+pub data Phase : Type 0 where
+  idle : Option ℕ → Phase
+  waiting reading : Phase
+  answered : ℕ → Phase
+
+-- Only the parser returns the u16 retained by the program. Check every
+-- discarded intermediate result as well as the outermost result.
+abbrev parsed : ℕ → Value → Option ℕ
+parsed n (aggregate ty zero (next_value (int M.u16 (pos m)) no_values)) =
+    cond (same_type ty (B.result B.word) && eqb m (suc n)) (some m) none
+parsed _ _ = none
+
+abbrev response : Value → Option ℕ
+response (aggregate ty zero (next_value (int M.u8 (pos n)) no_values)) =
+    cond (same_type ty (B.result B.byte) && leb n 255) (some n) none
+response _ = none
+
+mod _ (select : Callee → Option ℕ) where
+  abbrev frame : Callee → Frame
+  frame k = cond (eqb k.id B.target.id) parse (elim (select k) [ some _ ↦ dispatch | none ↦ other ])
+
+  -- Exactly one adapter between parser entry and return. Pending calls,
+  -- invalid tags, unmatched returns and extra requests fail closed.
+  abbrev scan : List Frame → Phase → X.Events → List T.Event → Option Output
+  scan [] (idle (some v)) events [] = some (v, (tt, reverse events))
+  scan _ _ _ [] = none
+  scan stack state events (T.access _ _ ∷ rest) = scan stack state events rest
+  scan stack state events (T.invoke (call k _ _) ∷ rest) =
+      elim (frame k) [
+          parse ↦ elim state [ idle _ ↦ scan (parse ∷ stack) waiting events rest | _ ↦ none ]
+        | dispatch ↦ elim state [
+            waiting ↦ scan (dispatch ∷ stack) reading (E.publish X.read ∷ events) rest | _ ↦ none ]
+        | other ↦ scan (other ∷ stack) state events rest ]
+  scan (dispatch ∷ stack) reading events (T.reply v ∷ rest) =
+      elim (response v) [ none ↦ none | some n ↦
+          scan stack (answered n) (E.reply X.read n ∷ events) rest ]
+  scan (parse ∷ stack) (answered n) events (T.reply v ∷ rest) =
+      elim (parsed n v) [ none ↦ none | some m ↦ scan stack (idle (some m)) events rest ]
+  scan (other ∷ stack) state events (T.reply _ ∷ rest) = scan stack state events rest
+  scan _ _ _ (T.reply _ ∷ _) = none
+
+  abbrev pub observe : List T.Event → Option Output
+  observe = scan [] (idle none) []
+
+abbrev syntax : {a b x y : String} {left right : S.Unit} → S.Pair a b x y left right → S.Scopes
+syntax (S.derived _ h _) = h
+
+mod _ {a b x y : String} {left right : S.Unit} (pair : S.Pair a b x y left right) where
+  abbrev pub run : Output
+  run = Path.action X.Reply Unit Unit ℕ (λ _ s. s) (λ _. 0) (X.program (syntax pair)) tt
+
+  abbrev pub source : Output
+  source = X.run (syntax pair)
+
+  pub returns : (select : Callee → Option ℕ) (p : Program) (v : Value)
+      {start : State} (u : Value) (tr : List Event)
+      (r : Steps p start (halted (returned u) tr)) (xs : List T.Event) (n : ℕ) →
+      F.full p v n xs (F.choices p v r) start → observe select xs ≡ some run →
+      u ≡ v × tr ≡ [] × observe select (F.history p v r []) ≡ some source
+  returns select p v = Path.returns X.Reply Unit Unit ℕ (λ _ s. s) (λ _. 0) (X.program (syntax pair)) tt
+      (observe select) p v

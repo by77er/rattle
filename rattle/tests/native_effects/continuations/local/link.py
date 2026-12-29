@@ -77,7 +77,7 @@ def with_source(src, originals, emitted, libraries, groups):
     for module in ('Receivers', 'TypedSites', 'TypedHistory'):
         modules[module] = (HERE.parent/'source'/(module+'.antt')).read_text()
     modules['Call'] = (HERE.parent/'erasure/poll/Call.antt').read_text()
-    for module in ('ScopedFold', 'OneShot', 'OneShotRead', 'Parse', 'Callback', 'Install', 'Frame', 'Return', 'World', 'Choices', 'Legal', 'Limit'):
+    for module in ('ScopedFold', 'OneShot', 'OneShotRead', 'ActionPath', 'ReadPath', 'Parse', 'Callback', 'Install', 'Frame', 'Return', 'World', 'Choices', 'Legal', 'Limit'):
         modules[module] = (HERE.parent/'source'/(module+'.antt')).read_text().replace('Rattle.', 'TreeBudget.')
     for module in ('Reply', 'Publication', 'Boundary', 'Bindings', 'Walk', 'Witness', 'Steps', 'Trace', 'Execution', 'Forced', 'Meter', 'SourceRun', 'Observation'):
         modules[module] = (HERE/(module+'.antt')).read_text().replace('Rattle.', 'TreeBudget.')
@@ -205,6 +205,7 @@ def linked(work, source, theorem, binary, deps=(), *, kernels=False, providers=(
                  'use TreeBudget.Install as I\n'
                  'use TreeBudget.Frame as F\n'
                  'from RattleLanguage.Value use Pointer, Callee\n'
+                 'use TreeBudget.ReadPath as ReadPath\n'
                  'use TreeBudget.ReadProtocol as RP\n'
                  'use TreeBudget.Preservation as Preserve\n'
                  'use TreeBudget.Witness as H\n'
@@ -264,7 +265,7 @@ def linked(work, source, theorem, binary, deps=(), *, kernels=False, providers=(
         caches = [p.with_suffix(ext) for p in deps for ext in ('.contracts.cache', '.theorem.cache')]
         caches.append(theorem.with_suffix('.theorem.cache'))
         goals = re.findall(r'^pub (\w+) :', proof, re.M)
-        if originals and not {'typed_sites', 'typed_tree', 'typed_history', 'typed_action'} <= set(goals):
+        if originals and not {'typed_sites', 'typed_tree', 'typed_history', 'typed_action', 'action_returns'} <= set(goals):
             raise ValueError('missing typed site proof')
         if len(goals) < 2 * (1+len(libraries)) + len(all_groups):
             raise ValueError('missing linked statements')

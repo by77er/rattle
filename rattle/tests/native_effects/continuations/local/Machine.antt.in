@@ -160,7 +160,8 @@ pub schedule : (a b c : ℕ) →
        Limit.maps linked R.status 8 8 (Choices.first (Choices.later tape)) b →
        Limit.maps linked R.status 8 8 (Choices.first (Choices.later (Choices.later tape))) c →
        Paths.full linked R.status n xs tape start) ×
-    RP.observe select xs ≡ Preserve.letters checked
+    RP.observe select xs ≡ Preserve.letters checked ×
+    ReadPath.observe select xs ≡ some (ReadPath.run checked)
 schedule a b c =
     let d = linked.declarations in
     let picks = Legal.choose d.target refl a b c in
@@ -188,7 +189,7 @@ schedule a b c =
             (elim picks.6 [ inl eq ↦ inl eq | inr bad ↦ inr (bad u v) ])) in
       Paths.certify linked R.status paths.0 World.initial end refl refl tape
         (subst⁻¹ (λ xs. Paths.script linked R.status xs World.initial end tape) exact memory)
-        (Choices.clean x y z u v)), refl)
+        (Choices.clean x y z u v)), refl, refl)
 
 pub build_schedule : (a b c : ℕ) →
     (n : ℕ) × (xs : List Steps.Event) × O.refines checked xs ×
@@ -266,3 +267,13 @@ pub preservation : (s : State) → Starts linked (T.main linked) s →
 preservation =
     let h = Preserve.establish checked linked (T.main linked) select start family execution uniform in
     Preserve.all_starts checked linked (T.main linked) select start unique_start h
+
+pub action_returns : (u : Value) (tr : List Platform) (run : Run linked start (halted (returned u) tr)) →
+    u ≡ R.status × tr ≡ [] ×
+    ReadPath.observe select (Paths.history linked R.status run []) ≡ some (ReadPath.source checked)
+action_returns u tr run =
+    let tape = Paths.choices linked R.status run in
+    let c = schedule (Choices.first tape) (Choices.first (Choices.later tape))
+        (Choices.first (Choices.later (Choices.later tape))) in
+    ReadPath.returns checked select linked R.status u tr run c.1 c.0
+        (c.4 tape (inl refl) (inl refl) (inl refl)) c.6
