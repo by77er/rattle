@@ -130,3 +130,33 @@ mod _ (target : Target) (limits : CompilationConfig)
   verified_local {loader = loader} verdict creator lang c machine before old new later lowers defines placement =
       (published loader.exports verdict.typed creator machine before old new later defines placement,
        linked_local loader.exports verdict.typed creator lang c machine before old new later lowers defines placement)
+
+-- Lookup must select each emitted function, even in the presence of
+-- earlier definitions from unrelated crates. The final Unit marks the
+-- end of the emitted list. An omitted destructor imposes no obligation.
+abbrev pub agrees : (ℕ → Option M.Function) → Functions → Type 0
+agrees lookup [] = Unit
+agrees lookup (first ∷ rest) = lookup first.0 ≡ some first.1 × agrees lookup rest
+
+block : (all prefix methods later : Functions)
+    → are_distinct (ids all) no_entries ≡ true
+    → all ≡ prefix ++ (methods ++ later)
+    → agrees (with_id all) methods
+block all prefix [] later ok placement = tt
+block all prefix (first ∷ rest) later ok placement =
+    let tail = rest ++ later in
+    let unique = subst (λ fs. are_distinct (ids fs) no_entries ≡ true) placement ok in
+    let selected = ap (λ fs. with_id fs first.0) placement
+          ∙ (found prefix first.0 first.1 tail no_entries unique).1 in
+    let step = placement ∙ sym (append_assoc prefix (first ∷ []) tail) in
+    (selected, block all (prefix ++ (first ∷ [])) rest later ok step)
+
+pub linked_block : (target : Target) (limits : CompilationConfig)
+    (system : String → Option SystemCall) (crates : List CrateCode)
+    (exports : List ℕ) → ProgramIsTyped target limits exports crates
+    → (prefix methods later : Functions)
+    → (all_code crates).functions ≡ prefix ++ (methods ++ later)
+    → agrees (link target limits system crates).functions methods
+linked_block target limits system crates exports typed prefix methods later placement =
+    block (all_code crates).functions prefix methods later
+      (distinct (all_code crates) (λ i. (typed.agree i).1)) placement

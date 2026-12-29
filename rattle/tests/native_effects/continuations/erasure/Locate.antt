@@ -7,7 +7,7 @@ from Rattle.body.specs.Types use term_at, named
 use Rattle.body.specs.Coroutines as C
 from Rattle.FrameMethods use functions_of
 from Rattle.FrameTypes use read, effective
-from Rattle.Published use poll_id, local, verified_local
+from Rattle.Published use poll_id, local, verified_local, linked_block, agrees
 from RattleDenotation.Platform use SystemCall
 from RattleGuarantees.Crates use CrateCode, all_code, link, with_id
 from RattleGuarantees.Guarantee use Claim
@@ -19,7 +19,7 @@ from native.Bool use eqb
 from std.Bool use Bool, true, false, cond
 from std.List use List, [], ◌∷◌, ◌++◌
 from std.Option use Option, some, none
-from std.Path use ap, refl, ◌≡◌, ◌∙◌
+from std.Path use ap, subst, refl, ◌≡◌, ◌∙◌
 
 abbrev Functions : Type 0
 Functions = List (ℕ × M.Function)
@@ -101,3 +101,29 @@ mod _ (crates : List CrateCode) (creator : ℕ) (lang : LangItems) (c : Coroutin
       {main : ℕ} {claim : Input → Claim {κ, μ}}
       → IsVerified target limits system loader crates main claim → Type 0
   claim_for {target = t} {limits = l} {system = s} _ = corresponds t l s
+
+  mod _ (target : Target) (limits : CompilationConfig) (system : String → Option SystemCall) where
+    -- The same lowering result supplies the poll locals, the nominal frame,
+    -- and the lookup of poll, finish, optional drop, and create.
+    abbrev pub complete : Type 0
+    complete = (binding : corresponds target limits system) ×
+        agrees (link target limits system crates).functions (functions_of creator binding.0)
+
+    pub fully_linked {κ μ} : {Input : Type 0} {loader : Loader Input}
+        {main : ℕ} {claim : Input → Claim {κ, μ}}
+        → IsVerified target limits system loader crates main claim
+        → check → complete
+    fully_linked {loader = loader} verdict h =
+        let binding = sound target limits system verdict h in
+        let emitted = functions_of creator binding.0 in
+        let placed = subst located binding.1.0 h in
+        let all = (all_code crates).functions in
+        let eq = split (poll_id creator) all ∙ ap (λ fs. rows.0 ++ fs) placed.0 in
+        (binding, linked_block target limits system crates loader.exports verdict.typed
+             rows.0 emitted (after emitted rows.1) eq)
+
+  abbrev pub complete_for {κ μ} : {target : Target} {limits : CompilationConfig}
+      {system : String → Option SystemCall} {Input : Type 0} {loader : Loader Input}
+      {main : ℕ} {claim : Input → Claim {κ, μ}}
+      → IsVerified target limits system loader crates main claim → Type 0
+  complete_for {target = t} {limits = l} {system = s} _ = complete t l s

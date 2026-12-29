@@ -87,10 +87,11 @@ def main():
                 '--show', 'Rattle.FrameTypes.machine_local',
                 '--show', 'Rattle.FrameTypes.witness_targets',
                 '--show', 'Rattle.Published.verified_local',
-                '--show', 'Rattle.Locate.sound', cache], text=True)
+                '--show', 'Rattle.Locate.sound',
+                '--show', 'Rattle.Locate.fully_linked', cache], text=True)
             lines = output.splitlines()
             if (not {'kernel: new', 'kernel: proved', 'passed'} <= set(lines)
-                    or sum(s.endswith('; axioms: none') for s in lines) != 4):
+                    or sum(s.endswith('; axioms: none') for s in lines) != 5):
                 raise ValueError('incomplete kernel evidence')
             for line in lines:
                 if line.startswith(('kernel:', 'checked:', '-- content hash of the statement of ',
@@ -102,7 +103,8 @@ def main():
                  'in_local ↦ M.non_null', 'local_type'),
                 ('FrameTypes.antt', 'targets linked ≡ some (method w 0, method w 1)\n  witness_targets',
                  'targets linked ≡ some (method w 1, method w 0)\n  witness_targets', 'witness_targets'),
-                ('Published.antt', '(codes "poll")', '(codes "finish")', 'published')]:
+                ('Published.antt', '(codes "poll")', '(codes "finish")', 'published'),
+                ('Published.antt', 'lookup first.0 ≡ some first.1', 'lookup 0 ≡ some first.1', 'block')]:
             path = src/name
             source = path.read_text()
             if source.count(before) != 1:

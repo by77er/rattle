@@ -32,7 +32,7 @@ def identifiers(quote):
 def coverage(quote):
     source = """from RequestInput use crates
 from package.Program use theorem as compiled_program
-from TreeBudget.Locate use check, claim_for, sound
+from TreeBudget.Locate use check, complete_for, fully_linked
 use TreeBudget.Source as S
 from std.Path use refl
 """
@@ -43,8 +43,8 @@ pub placed_{creator} : check {args}
 unfolding TreeBudget.base.specs.Item.child_id
 placed_{creator} = (refl, refl)
 
-pub bound_{creator} : claim_for {args} (compiled_program {{0}})
-bound_{creator} = sound {args} _ _ _ (compiled_program {{0}}) placed_{creator}
+pub bound_{creator} : complete_for {args} (compiled_program {{0}})
+bound_{creator} = fully_linked {args} _ _ _ (compiled_program {{0}}) placed_{creator}
 """
     return source
 
