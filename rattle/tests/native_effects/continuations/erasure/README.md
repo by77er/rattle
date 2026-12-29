@@ -122,3 +122,20 @@ theorem derives equal local addresses across two restores of the same
 allocation. It allows the code, local tables and memory contents to change.
 The save theorem needs valid writes and preserved bytes for each spilled
 value. Frame-resident values stay in place.
+
+## Cancellation order
+
+`order.py --kernels` reads the typed bodies of `ownership/partial.rt` and
+compares each parked cleanup with a separately written list of live places
+and drop witnesses. The child goes first. A live extra goes next. Only
+the retained half of the pair remains. Both suspension points are checked
+with each value of the flag. Unpolled cancellation instead transfers the
+original argument to a temporary for destruction.
+
+[Order](Order.antt) checks that the live places are disjoint, each guard
+consumes the correct prefix and the end of the arm leaves nothing due.
+Its MIR statement theorem selects the call or skips it given the actual
+flag value. The inventory check accepts notes and drops in parked arms.
+It rejects unsupported statements and missing or surplus flag snapshots.
+It assumes each invoked destructor fulfills its contract. The order check
+does not infer the set of owned places or prove that a destructor returns.

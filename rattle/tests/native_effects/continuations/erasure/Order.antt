@@ -1,0 +1,156 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Destruction sites in the typed cleanup body. Each decision uses the
+-- flag at this particular drop, after earlier statements have run.
+from Prim.Native.Nat use ℕ
+from Rattle.body.specs.Erasure use LangItems
+from Rattle.body.specs.Moves use same_place, is_within
+from Rattle.body.specs.Syntax use statements, Coroutine, Body, Place, note, drop, skip, seq, variable, scope, write, move
+from Rattle.body.specs.Types use Witness
+use Rattle.body.specs.Coroutines as C
+use Rattle.body.specs.Lowering as L
+from Rattle.body.specs.Lowering use ◌+++◌
+from RattleDenotation.Context use Context
+from RattleDenotation.Denotation use run_statement, run_body, and_then, normally
+from RattleDenotation.Expressions use Locals
+from RattleLanguage.Value use bool
+from RattleLanguage.Options use bind
+use RattleLanguage.Syntax as M
+from RattleTrees.Proofs.Tree use pure-bind
+from RattleTrees.Tree use ◌>>=◌
+from Rattle.Restore use sequence
+from Rattle.Cleanup use invert
+from native.List use get_elem?
+from native.Bool use eqb
+from std.List use List, [], ◌∷◌
+from std.Option use Option, some, none, some-injective, none-ne-some
+from std.Bool use Bool, true, false, cond, not, ◌&&◌, false≢true
+from std.Path use refl, sym, ap, ◌≡◌, ◌∙◌
+
+abbrev pub Item : Type 0
+Item = Place × Witness
+
+-- A place and its parent may not both be destroyed. Equality checks
+-- ignore type annotations, just as in the compiler's move analysis.
+abbrev pub apart : Place → List Item → Bool
+apart p [] = true
+apart p ((q, _) ∷ xs) =
+    not (is_within (same_place p) q) && (not (is_within (same_place q) p) && apart p xs)
+
+abbrev pub distinct : List Item → Bool
+distinct [] = true
+distinct ((p, _) ∷ xs) = apart p xs && distinct xs
+
+abbrev pub separated : List Item → Type 0
+separated [] = Unit
+separated ((p, _) ∷ xs) = apart p xs ≡ true × separated xs
+
+unpair : (a b : Bool) → a && b ≡ true → a ≡ true × b ≡ true
+unpair true b h = (refl, h)
+unpair false b h = absurd (false≢true h)
+
+pub unique : (xs : List Item) → distinct xs ≡ true → separated xs
+unique [] ok = tt
+unique ((p, w) ∷ xs) ok =
+    let pair = unpair (apart p xs) (distinct xs) ok in (pair.0, unique xs pair.1)
+
+-- Unpolled cancellation can first move a parameter to a temporary.
+-- Accept the origin only for the exact move, destroy and scope exit.
+abbrev pub initial : Body → Option Item
+initial (seq _ (scope (x ∷ []) (seq _ (write (variable y) (move a))
+    (seq _ (drop (variable z) w) skip))) skip) =
+      cond (eqb x y && eqb y z) (some (variable a, w)) none
+initial _ = none
+
+mod _ (lang : LangItems) (c : Coroutine) where
+  abbrev flags : Place → List ℕ
+  flags p = L.flags lang c.function (C.convention lang c) (same_place p)
+
+  abbrev pub decision : (ℕ → Bool) → Place → Bool
+  decision bits p = elim (flags p) [
+      [] ↦ true
+    | x ∷ _ ↦ bits x ]
+
+  -- Entries are functions from a flag local to the bit read at this
+  -- instruction. Missing or surplus snapshots fail. A new note does
+  -- not consume a decision.
+  abbrev pub ordered : Body → List (ℕ → Bool) → Option (List Item)
+  ordered skip [] = some []
+  ordered (seq _ (note _) rest) bits = ordered rest bits
+  ordered (seq _ (drop p w) rest) (b ∷ bs) = bind (ordered rest bs) λ tail.
+      some (cond (decision b p) ((p, w) ∷ tail) tail)
+  ordered _ _ = none
+
+  abbrev pub agrees : Locals → (ℕ → Bool) → Place → Type 0
+  agrees env bits p = elim (flags p) [
+      [] ↦ Unit
+    | x ∷ _ ↦ env (C.local_of lang c x) ≡ some (bool (bits x)) ]
+
+  pub executes : (p : Place) (w : Witness) (bits : ℕ → Bool)
+      (ctx : Context) (types : List M.Ty) (env : Locals) (call code rest : M.Body)
+      → L.call_drop lang c.function (C.convention lang c) p w ≡ some call
+      → L.lower_statement lang c.function (C.convention lang c) (drop p w) ≡ some code
+      → agrees env bits p
+      → run_body ctx types (code +++ rest) env ≡
+        cond (decision bits p) (run_body ctx types call env >>= and_then (run_body ctx types rest))
+          (run_body ctx types rest env)
+  executes p w bits ctx types env call code rest target lowered =
+      let emitted = sym (ap (λ v. bind v (L.if_full lang c.function (C.convention lang c) p)) target) ∙ lowered in
+      choose (flags p) (some-injective _ _ emitted)
+    where
+      choose : (xs : List ℕ)
+          → elim xs [ [] ↦ call | x ∷ _ ↦ L.single (M.Statement.cond (M.copy (C.local_of lang c x)) call M.skip) ] ≡ code
+          → elim xs [ [] ↦ Unit | x ∷ _ ↦ env (C.local_of lang c x) ≡ some (bool (bits x)) ]
+          → run_body ctx types (code +++ rest) env ≡
+            cond (elim xs [ [] ↦ true | x ∷ _ ↦ bits x ])
+              (run_body ctx types call env >>= and_then (run_body ctx types rest))
+              (run_body ctx types rest env)
+      choose [] eq h = rw (← eq) (sym (sequence ctx types rest call env))
+      choose (x ∷ xs) eq h =
+          let slot = C.local_of lang c x in
+          let branch = M.Statement.cond (M.copy slot) call M.skip in
+          let take = λ (b : Bool). cond b (run_body ctx types call env) (run_body ctx types M.skip env) in
+          let selected : run_statement ctx types branch env ≡ take (bits x) =
+              rw (h) (pure-bind (bits x) take) in
+          rw (← eq, selected) (inspect (bits x))
+        where
+          inspect : (b : Bool) → (cond b (run_body ctx types call env) (run_body ctx types M.skip env)
+                 >>= and_then (run_body ctx types rest)) ≡
+              cond b (run_body ctx types call env >>= and_then (run_body ctx types rest))
+                     (run_body ctx types rest env)
+          inspect true = refl
+          inspect false = pure-bind (normally env) (and_then (run_body ctx types rest))
+
+  -- At each instruction the expected inventory is a list of live
+  -- place/witness pairs. A false guard must leave it unchanged.
+  abbrev pub consumes : Body → List (ℕ → Bool) → List Item → Type 0
+  consumes skip [] due = due ≡ []
+  consumes (seq _ (note _) rest) bits due = consumes rest bits due
+  consumes (seq _ (drop p w) rest) (b ∷ bs) due =
+      (later : List Item) ×
+        (due ≡ cond (decision b p) ((p, w) ∷ later) later × consumes rest bs later)
+  consumes _ _ _ = ⊥
+
+  walk : (body : Body) (bits : List (ℕ → Bool)) (due : List Item)
+      → ordered body bits ≡ some due → consumes body bits due
+  walk skip [] due h = sym (some-injective _ _ h)
+  walk (seq _ (note _) rest) bits due h = walk rest bits due h
+  walk (seq _ (drop p w) rest) (b ∷ bs) due h =
+      let more = invert (ordered rest bs)
+          (λ tail. some (cond (decision b p) ((p, w) ∷ tail) tail)) due h in
+      (more.0, (sym (some-injective _ _ more.1.1), walk rest bs more.0 more.1.0))
+  walk _ _ due h = absurd (none-ne-some due h)
+
+  abbrev pub arm : ℕ → Option Body
+  arm i = bind (get_elem? (C.awaits (statements c.function.body)) i)
+      λ entry. some entry.1
+
+  abbrev pub right : ℕ → List (ℕ → Bool) → List Item → Type 0
+  right i bits due = (body : Body) × (arm i ≡ some body × consumes body bits due × separated due)
+
+  pub exact : (i : ℕ) (bits : List (ℕ → Bool)) (due : List Item)
+      → bind (arm i) (λ body. ordered body bits) ≡ some due
+      → distinct due ≡ true
+      → (body : Body) × (arm i ≡ some body × consumes body bits due × separated due)
+  exact i bits due good linear =
+      let proof = invert (arm i) (λ body. ordered body bits) due good in
+      (proof.0, (proof.1.0, walk proof.0 bits due proof.1.1, unique due linear))
