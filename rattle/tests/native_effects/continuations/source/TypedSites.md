@@ -117,19 +117,45 @@ installation order. The certificate concatenates the parser subtraces in
 that order. Two independent decoders check their result, publication and
 reply history, and the handler depth of each event against the source.
 
-The parser proof accepts any valid pair of capture addresses at each
-depth and supplies the bytes that storing the arm pointer would produce.
-The general check does not prove that execution reaches the load,
-allocates those addresses or writes those bytes. [The nested machine proof](README.md#from-nested-handlers-to-machine-execution)
-checks those steps for the two three-scope clients. For charged readers
-this driver only checks the static claims. The separate charged proof
-handles their counter operations.
+## From client entry to retirement
+
+The [frame check](ReadFrames.antt) starts at the linked `main` entry.
+For each installed scope the client or an enclosing wrapper allocates
+an arm, an action and a wrapper. It stores the arm pointer in the action
+and the action pointer in the wrapper. The child runs before its parent
+asks the parser to read. The enclosing call frees the three blocks in
+reverse order after the wrapper returns. A discarded result still needs
+a complete trace through its own parser and method calls.
+
+For every legal placement of those blocks, the `guaranteed_read` claim
+requires all of the following for the same executable and typed bodies.
+
+* The complete linked thread starts at `main` and returns the predicted
+  exit code. Both decoders now inspect this full trace.
+* Each allocation succeeds at the chosen address, each load sees the
+  expected bytes and provenance, and every free succeeds under
+  `World.perform_plain`. The proof checks the complete memory history.
+* For `n` scopes the final world has `3n` dead blocks, `11n` recorded
+  accesses, no sleeping threads and no platform events. Each scope
+  accounts for three allocations, three stores, two loads and three frees.
+
+The proposed placements must satisfy the target address, alignment,
+size and non-overlap checks at each allocation. The driver also checks
+a concrete placement, so impossible preconditions cannot establish the
+claim. This proof establishes a successful execution for each legal set
+of addresses. It does not yet classify arbitrary execution prefixes or
+invalid allocator choices for this general grammar.
+
+The generated proof uses the 64-bit little-endian stack representation
+and the uncharged reader grammar above. The checked depth comes from
+the source. The generator creates a finite proof for each input, subject
+to the available address space and compiler resources. Charged readers
+still use the static check in this driver. Their separate machine proof
+handles the counter accesses.
 
 Without file arguments the driver uses the six-scope example. The
-[native verdict](site-link-native.txt) checked 28 typed items and
-123 claims, then rejected a same-reply adapter substitution, the wrong
-pointer and the wrong method witness. Replaying the linked verdict with
-the six wrapper proofs raised the count to 129 claims. Both binaries
-were byte-identical to the ordinary verdict. Use `--kernels` for
-independent replay. The earlier independent results above cover the
-standalone typed history proof only.
+[native verdict](site-link-native.txt) checks 28 typed items, 18 retired
+blocks and 66 accesses. It checks that adding these proofs leaves the
+executable byte-identical. Use `--kernels` for independent replay. The
+earlier independent results above cover only the standalone typed
+history proof.

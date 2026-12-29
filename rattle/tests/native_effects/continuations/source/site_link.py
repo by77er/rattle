@@ -122,8 +122,9 @@ publications = refl
     need({'typed_sites', 'typed_tree', 'typed_history', 'typed_action', 'status', 'publications'} <= set(goals),
          'missing source or typed history claim')
     if not charged:
-        required = {'native_read', 'complete_read'} | {f'{step}_Site{i + 1}' for i in range(len(values))
-                                                       for step in ('execution', 'wrapper')}
+        required = {'native_read', 'complete_read', 'regular', 'machine', 'guaranteed_read'}
+        required.update(f'{step}_Site{i + 1}' for i in range(len(values))
+                        for step in ('execution', 'wrapper'))
         need(required <= set(goals), 'missing uncharged reader dispatch proof')
     return src, goals, expected, len(values), len(ids)
 
@@ -137,13 +138,16 @@ def reject(root, originals, proofs):
         file.write_text(original + native_read.wrong_claims())
         result = link.placement.verdict(good, src, 'wrong', proofs)
         log = result.stdout
-        need(result.returncode and not (good / 'wrong').exists() and log.count('error:') == 3
+        need(result.returncode and not (good / 'wrong').exists() and log.count('error:') == 6
              and all(marker in log for marker in ('parse_log_Site4', 'edge_Site3 slot.target',
-                                                 'witness = edge_Site4.witness')),
+                                                 'witness = edge_Site4.witness',
+                                                 'standard_trace) ≡ 65', 'Frames.operations (λ ', '4096) 6',
+                                                 'Frames.finish Slots.regular 6')),
              'unexpected dispatch diagnostics\n' + log[:1200])
     finally:
         file.write_text(original)
     print('PASS rejected a same-reply adapter, wrong pointer operand and wrong FnMut witness')
+    print('PASS rejected a missing access, substituted placement and live inner wrapper')
     # A valid extra item is still outside this closed grammar.
     try:
         prepare(root / 'unsupported', [originals[0], originals[1] + '\nfn spare() -> u8 { 0 }\n'])

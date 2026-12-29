@@ -1,0 +1,97 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Lexical installations allocate three objects apiece. Inner calls
+-- retire all three before their parent reads its own capture.
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌*◌
+from Prim.Native.String use String
+from RattleDenotation.Program use Program
+from RattleLanguage.MemoryOp use allocate_stack
+from RattleLanguage.Target use Target
+from RattleMachine.Thread use new_thread, at_node
+from RattleMachine.Machine use MayEnd, returned
+from RattleMachine.World use World
+from RattleMemory.Memory use Block
+from RattleTrees.Tree use ret
+from native.List use get_or, length
+from std.Bool use false
+from std.List use List, [], ◌∷◌, ◌++◌
+from std.Option use some
+from std.Path use ◌≡◌
+from TreeBudget.Slots use Cells, regular
+from TreeBudget.Spans use Units
+from TreeBudget.body.specs.Erasure use LangItems
+use TreeBudget.Wrapper as Bridge
+use TreeBudget.Slots as Z
+use TreeBudget.NestedWorld as Y
+use TreeBudget.World as W
+use TreeBudget.Trace as T
+use TreeBudget.Steps as Steps
+use TreeBudget.Install as I
+use TreeBudget.NativeRead as N
+use TreeBudget.ReadPath as Path
+use TreeBudget.ReadProtocol as RP
+use TreeBudget.SourceRun as X
+use TreeBudget.StackSource as S
+use TreeBudget.Parse as Q
+
+mod _ (p : Cells) where
+  abbrev script : ℕ → ℕ → List I.Event
+  script zero i = []
+  script (suc depth) i = Y.install p i ++ script depth (i + 3) ++ Y.inspect p i ++ Y.release p i
+
+  mod _ (n : ℕ) where
+    abbrev pub operations : List I.Event
+    operations = script n 0
+
+    -- These worlds propose witnesses only. Every transition is checked
+    -- against RattleMachine.World.perform_plain by W.replay below.
+    abbrev pub at : ℕ → World
+    at zero = W.initial
+    at (suc i) = Y.update (at i) (get_or operations i (allocate_stack 0 1, Z.address p 0))
+
+    abbrev pub finish : World
+    finish = at (11 * n)
+
+    pub record Frame (t : Target) (slot step : ℕ) : Type 0 where
+      pub arm : Y.Valid t 0 1 (p slot) (at step)
+      pub action : Y.Valid t 8 8 (p (slot + 1)) (at (step + 1))
+      pub wrapper : Y.Valid t 8 8 (p (slot + 2)) (at (step + 4))
+
+    abbrev frames : Target → ℕ → ℕ → ℕ → Type 0
+    frames t zero slot step = Unit
+    frames t (suc k) slot step = Frame t slot step × frames t k (slot + 3) (step + 6)
+
+    abbrev pub legal : Target → Type 0
+    legal t = frames t n 0 0
+
+abbrev retired : List Block → Type 0
+retired [] = Unit
+retired (b ∷ rest) = b.live ≡ false × retired rest
+
+mod _ {a b x y : String} {u v : S.Unit} (pair : S.Pair a b x y u v)
+      (p : Program) (ls : List (N.Receipt p)) where
+  abbrev pub run : Cells → List Steps.Event → Type 0
+  run cells events =
+      let status = Q.byte (X.source pair).exit in
+      let n = (X.source pair).quantity in
+      let end = finish cells n in
+      let select = N.select p ls in
+      Steps.Trace p (new_thread (T.main p)) (at_node (ret status) []) events ×
+      W.accesses events ≡ operations cells n ×
+      W.replay p.declarations.target (W.accesses events) W.initial end ×
+      Path.observe select events ≡ some (Path.source pair) ×
+      RP.observe select events ≡ RP.contract n (X.source pair).trace ×
+      length end.memory ≡ 3 * n × retired end.memory × length end.history.accesses ≡ 11 * n ×
+      end.trace ≡ [] × end.sleepers ≡ [] × MayEnd p (T.main p) (returned status) []
+
+  abbrev pub family : Type 0
+  family =
+      let n = (X.source pair).quantity in
+      legal regular n p.declarations.target ×
+      ((cells : Cells) → legal cells n p.declarations.target →
+          (events : List Steps.Event) × run cells events)
+
+abbrev pub certified : {a b x y : String} {u v : S.Unit} →
+    S.Pair a b x y u v → (p : Program) → Units → Units →
+    List LangItems → List LangItems → List (N.Receipt p) → Type 0
+certified source p input app libs client ls =
+    Bridge.certified source p input app libs client ls × family source p ls

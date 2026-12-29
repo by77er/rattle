@@ -3,6 +3,7 @@
 from pathlib import Path
 
 from shadow import callback
+import reader_frames
 from receiver import render
 
 HERE = Path(__file__).resolve().parent
@@ -59,13 +60,13 @@ def proposal(depth, total):
 def stage(src, units, client, values):
     receipt = (HERE / 'Receipt.antt.in').read_text()
     receipt = receipt[:receipt.index('pub identity_TAG')] + receipt[receipt.index('pub selected_TAG'):]
-    thread = (HERE / 'ThreadReceipt.antt.in').read_text().split('pub bytes_TAG')[0]
+    thread = (HERE / 'ThreadReceipt.antt.in').read_text()
     wrapper_proof = (HERE / 'WrapperCall.antt.in').read_text()
     proof = ''
-    imports = IMPORTS
+    imports = IMPORTS + reader_frames.IMPORTS
     layers = []
     with (src / 'Lib.antt').open('a') as lib:
-        for module in ('Shadow', 'Order', 'Requests', 'Protocol', 'ReadProtocol', 'NativeRead', 'Wrapper'):
+        for module in ('Shadow', 'Order', 'Requests', 'Protocol', 'ReadProtocol', 'NativeRead', 'Wrapper', *reader_frames.MODULES):
             file = module + '.antt'
             (src / file).write_text((HERE / file).read_text().replace('Rattle.', 'TreeBudget.'))
             lib.write('pub mod ' + module + '\n')
@@ -136,6 +137,12 @@ pub complete_read : Bridge.certified checked linked {bodies(units)} {bodies(clie
     {languages(units)} {languages(client)} {render.seq('receipt_for_' + name for name in layers)}
 complete_read = (({lowering(units)}, {lowering(client)}, native_read), {wrappers})
 '''
+    proof += reader_frames.generate(values, render.seq('receipt_for_' + name for name in layers))
+    proof += f'''
+pub guaranteed_read : Frames.certified checked linked {bodies(units)} {bodies(client)}
+    {languages(units)} {languages(client)} receipts
+guaranteed_read = (complete_read, machine)
+'''
     return imports, proof
 
 
@@ -156,4 +163,4 @@ pub other_witness : N.selected linked
               arm = edge_Site3.arm; witness = edge_Site4.witness; adapter = edge_Site3.adapter;
               shared = edge_Site3.shared; clause = edge_Site3.clause }
 other_witness = selected_Site3
-'''
+''' + reader_frames.wrong_claims()

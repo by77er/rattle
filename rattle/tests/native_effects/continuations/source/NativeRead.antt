@@ -132,7 +132,7 @@ mod _ (p : Program) where
   abbrev adapter : Receipt p → Callee
   adapter r = C.callee r.layer.edge.adapter
 
-  abbrev select : List (Receipt p) → Callee → Option ℕ
+  abbrev pub select : List (Receipt p) → Callee → Option ℕ
   select [] _ = none
   select (r ∷ rest) k = cond (same_callee k (adapter r)) (some r.depth) (select rest k)
 
