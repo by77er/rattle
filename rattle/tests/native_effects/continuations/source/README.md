@@ -570,8 +570,18 @@ and zero axiom dependencies. The replay includes `trace_prefix`,
 Of the 29,178 items supporting `trace_prefix`, 14,714 used native
 answers, with the same three extensions enabled.
 
-The swapped client and the later linked proofs for individual handler
-budgets and `preservation` have native verdict evidence only.
+The [preservation replay](shadow-preservation-kernels.txt) checks the
+original client at `9093a54fe`, including `layers`, `each`, `family` and
+`preservation`. Both kernels checked 802,134 items and zero files as
+statements alone. The program theorem and 94 public coverage statements
+reported zero axiom dependencies. Of the 29,387 items supporting
+`preservation`, 14,856 used native answers.
+
+Reproduce this proof at that revision with `--original-kernels`.
+The run used the archived frontend, sources and proof modules with an
+existing typed extractor, compiler, core and checked logic caches. This
+is a focused replay. Later linked claims about the typed projection
+and `action_returns` are outside this replay.
 
 ### Replaying arbitrary nested allocations
 
