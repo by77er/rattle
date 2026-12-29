@@ -447,8 +447,10 @@ original program and 8, 30 and 42 after the swap.
 [Replay.antt](Replay.antt) constructs a proof through the denotation of
 each wrapper and the client. It takes proposed allocation addresses,
 bytes read and return values. All inputs must be consumed, and the actual
-operations and result must match. [Nesting.antt](Nesting.antt) describes
-the expected calls. [CallTree.antt](CallTree.antt) requires a thread
+operations and result must match. For symbolic addresses it computes
+a candidate trace separately from its proof. The `conclude` lemma takes
+a successful comparison back to the same execution witness.
+[Nesting.antt](Nesting.antt) describes the expected calls. [CallTree.antt](CallTree.antt) requires a thread
 execution of each call with precisely those arguments and return value.
 [Requests.antt](Requests.antt) supplies the parser and reader steps at
 each specialized method dictionary.
@@ -461,20 +463,33 @@ Two projections of that same thread log cross-check these answers.
   on every publication, reply and handler depth. Three adapter calls
   account for all three requests.
 * [NestedWorld.antt](NestedWorld.antt) replays all 33 plain memory
-  operations through `perform_plain`. Nine stack blocks start at 4096-byte
-  intervals, beginning at 4096. They include three zero-sized arms.
-  Each capture load reads the stored pointer and its provenance. All
-  nine blocks are dead at the end.
+  operations through `perform_plain`. The nine stack blocks include three
+  zero-sized arms. Each capture load reads the stored pointer and its
+  provenance. All nine blocks are dead at the end.
 
 The scheduler uses that log and memory replay to prove `MayEnd` with
-exit status zero and no external events. This is an existence proof for
-one 64-bit placement of each successful program. It leaves other
-placements, refused replies, cancellation and general handler bodies open.
+exit status zero and no external events for every legal placement.
+For both clients, [the linked proof](NestedThread.antt.in) also checks
+every machine path starting at Rattle `main`.
+
+* `budget` charges a request on entry to its adapter. Every prefix costs
+  at most three, including one that ends before the adapter replies.
+* `every_return` requires precisely the source publications, handler
+  depths and replies in order. `released` checks the actual world before
+  a normal halt for live stack blocks and pending thread-local cleanup.
+* `safety` allows only exit status zero, stack overflow or table overflow.
+  No permitted halt produces an external event. `uniform` proves a finite
+  bound on active machine steps across placements. It excludes scheduler
+  pauses and gives no elapsed-time bound.
+
+The cases cover synchronous handlers that answer successfully. They
+leave refused replies, cancellation and general handler bodies open.
 
 ### Independent replay of the original nested client
 
-The [kernel transcript](shadow-kernels.txt) covers the original client
-with replies 29, 7 and 41. The proof inputs correspond to `817b5b1ab`,
+The [kernel transcript](shadow-kernels.txt) covers the earlier
+fixed-placement proof of the original client with replies 29, 7 and 41.
+It used addresses at 4096-byte intervals beginning at 4096. The proof inputs correspond to `817b5b1ab`,
 before the extraction of `CallTree`. At that revision, run the
 [commands above](#swapping-two-hidden-replies) with `--original-kernels`.
 The checker ran both `new` and `proved` over 801,499 items and reported
@@ -485,7 +500,9 @@ no statement-only files. It printed hashes for `Program.theorem` and all
 All 72 statements reported zero axiom dependencies. The replay enables
 the native natural number, character and string extensions. Of the 28,947
 items supporting `correspondence`, 14,581 used native answers. The
-swapped client has native verdict and mutation evidence only.
+linked proofs over arbitrary placements have native verdict evidence
+for both clients. The independent replay of those linked proofs remains
+open.
 
 ### Replaying arbitrary nested allocations
 
@@ -507,8 +524,8 @@ eight bytes and can overlap at most one half.
 [NestedTape](NestedTape.antt) checks exactly which steps consume choices
 and proves the final stack is empty. [NestedBound](NestedBound.antt)
 turns a family of valid executions indexed by the nine choices into
-a single bound on active machine steps. To use that theorem for a
-particular program, the thread proof must still supply the family.
+a single bound on active machine steps. The `build_schedule` proof
+supplies this family from each client's linked functions.
 
 Run `python3 -B nested_memory.py --kernels --mutations` in this directory.
 The [standalone transcript](nested-memory.txt) checks the memory and

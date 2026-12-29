@@ -75,7 +75,29 @@ def callback(shared, clause, answer):
     return re.sub(r'\b41\b', str(answer), text).replace('ok41', 'ok_byte').replace('some41', 'some_byte')
 
 
-IMPORTS = '''from Prim.Native.String use String
+IMPORTS = '''use TreeBudget.Meter as Meter
+use TreeBudget.Forced as Paths
+use TreeBudget.NestedTape as Tape
+use TreeBudget.NestedPick as Pick
+use TreeBudget.NestedBound as Bound
+from RattleMachine.Statics use initial_memory
+from RattleMachine.Thread use new_thread, at_node
+from RattleDenotation.Platform use Event as Platform
+from RattleMachine.Machine use running, halted, Outcome, State, Starts, start as boot, Steps as Run
+from RattleMachine.World use World as FinalState
+from std.Option use some-injective
+from std.Path use sym, ap
+from RattleTrees.Tree use ret
+from RattleLanguage.Value use Value
+from Prim.Native.Nat use ◌≤◌, ◌+◌
+from std.Path use subst
+from native.Bool use leb, ltb
+from std.Bool use true
+from RattleLanguage.Target use address_space, little_endian
+from RattleLanguage.Bytes use range, number_bytes
+from RattleLanguage.Proofs.Bytes use overwrite_inside
+use TreeBudget.Slots as Slots
+from Prim.Native.String use String
 from TreeBudget.Codes use roundtrip
 from std.Path use subst⁻¹, ◌∙◌
 from TreeBudget.Receivers use paths
@@ -131,7 +153,8 @@ def stage(work, stem, groups, original, replies):
                               [stem.with_suffix('.rt'), work / 'app.rt'], libraries, groups).split('pub dispatch :')[0]
     need('pub routes :' in proof, 'missing source proof')
     template = (HERE / 'Receipt.antt.in').read_text()
-    modules = ('Shadow', 'Order', 'Requests', 'Replay', 'CallTree', 'Slots', 'Nesting', 'NestedWorld', 'NestedObservation')
+    modules = ('Shadow', 'Order', 'Requests', 'Replay', 'CallTree', 'Slots', 'Nesting', 'NestedWorld',
+               'Space', 'NestedPick', 'NestedTape', 'NestedBound', 'NestedObservation')
     with (src / 'Lib.antt').open('a') as lib:
         for module in modules:
             file = module + '.antt'
@@ -185,7 +208,8 @@ def accept(work, stem, src, kernels=False):
     if kernels:
         goals = re.findall(r'^ *pub (\w+) :', (src / 'Coverage.antt').read_text(), re.M)
         need(all('receipt_' + name in goals and 'parse_' + name in goals for name in EDGES)
-             and {'trace', 'nested_thread', 'physical', 'accounting', 'machine', 'correspondence'} <= set(goals),
+             and {'trace', 'nested_thread', 'physical', 'accounting', 'machine', 'correspondence',
+                  'uniform', 'safety', 'every_return', 'unique_start', 'released', 'budget'} <= set(goals),
              'missing execution claims')
         link.placement.kernels(work, goals=(), coverage_goals=goals, caches=[
             stem.with_suffix('.contracts.cache'), stem.with_suffix('.theorem.cache'), work / 'app.theorem.cache'])
@@ -208,15 +232,19 @@ reordered x y z = ((returned_Middle y, (returned_Inner x, (returned_Outer z, tt)
 pub two_only : (X.source checked).quantity ≡ 2
 two_only = refl
 
-pub no_cleanup : length (World.accesses observed) ≡ 30
+abbrev concrete : List Event
+concrete = observed Slots.regular (Y.standard linked.declarations.target refl)
+
+pub no_cleanup : length (World.accesses concrete) ≡ 30
 no_cleanup = refl
 
 pub wrong_parser_answer : Z.checked linked (C.callee edge_Inner.caller)
-    (Z.args 6) I.result (J.answer 7) leaf
+    (Z.args Slots.regular 6) I.result (J.answer 7)
+    (leaf Slots.regular (Y.standard linked.declarations.target refl))
 unfolding TreeBudget.base.specs.Item.child_id
 wrong_parser_answer = ((refl, refl, refl), (refl, refl, refl))
 
-pub hidden : V.agrees checked [ edge_Outer, edge_Inner ] observed
+pub hidden : V.agrees checked [ edge_Outer, edge_Inner ] concrete
 hidden = (refl, refl, refl)
 ''')
     try:
@@ -226,7 +254,7 @@ hidden = (refl, refl, refl)
              and all(marker in log for marker in ('A.schedule linked (callbacks x y z) ≡',
                                                  'actual_Middle y ≡ pure', 'actual_Inner x ≡ pure',
                                                  '(X.source checked).quantity ≡ 2',
-                                                 'length (World.accesses observed) ≡ 30',
+                                                 'length (World.accesses concrete) ≡ 30',
                                                  'J.answer 7', 'reply X.read 7',
                                                  '(3, Q.byte 29) ∷ (1, Q.byte 41)', '{A = ℕ} 2 3')),
              'unexpected source diagnostics\n' + log)
@@ -263,7 +291,8 @@ def run(root, stem, kernels, original_kernels=False):
         build(work, stem)
         src = stage(work, stem, groups, text, replies)
         accept(work, stem, src, kernels or (original_kernels and name == 'first'))
-        print(f'PASS {name} {replies} theorem, typing, linked thread, source trace, memory, MayEnd, exit 0', flush=True)
+        print(f'PASS {name} {replies} theorem, typing, linked thread, source trace, memory, MayEnd, '
+              'all paths, budget, release, exit 0', flush=True)
     binary = (root / 'first/app').read_bytes()
     need(binary == (root / 'swapped/app').read_bytes(), 'different optimized binaries')
     print(f'PASS identical executable {len(binary)} bytes SHA-256 {sha256(binary).hexdigest()}', flush=True)

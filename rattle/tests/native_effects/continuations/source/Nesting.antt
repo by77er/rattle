@@ -1,53 +1,79 @@
 -- SPDX-License-Identifier: Apache-2.0
-from Prim.Native.Nat use ℕ, ◌+◌, ◌*◌
-from RattleDenotation.Operations use call
-from RattleLanguage.Bytes use Bytes, overwrite, range, number_bytes
-from RattleLanguage.MemoryOp use allocate_stack, store, load, free_stack
-from RattleLanguage.Target use little_endian
-from RattleLanguage.Value use Value, ptr, Pointer
+from RattleLanguage.Syntax use Function
+from RattleDenotation.Context use Context
+from RattleLanguage.Types use Concrete
+from RattleDenotation.Program use Program
+from std.Option use Option, none, some
+use TreeBudget.Replay as Replay
+use TreeBudget.CallTree as Tree
+use TreeBudget.Boundary as D
+from RattleMachine.World use World
+from RattleLanguage.Target use Target
 from RattleMemory.Memory use pointer_into
+use TreeBudget.NestedWorld as Y
+from Prim.Native.Nat use ℕ
+from RattleDenotation.Operations use call
+from RattleLanguage.MemoryOp use allocate_stack, store, load, free_stack
+from RattleLanguage.Value use Value, ptr, Callee
 from TreeBudget.Steps use Log
-pub from TreeBudget.CallTree use Cue, external, nested, checked, log, expand, ready, thread, close
+pub from TreeBudget.CallTree use Cue, external, nested, log, expand, ready, thread, close
 use TreeBudget.Install as I
 use TreeBudget.Shadow as N
 use TreeBudget.Requests as J
 use TreeBudget.Callback as C
 from std.List use List, [], ◌∷◌, ◌++◌
 
--- Stack blocks are fresh in allocation order. Each wrapper receives
--- a pointer to its action, which contains a pointer to the arm.
-abbrev pub address : ℕ → Pointer
-address i = pointer_into i ((i + 1) * 4096)
+pub from TreeBudget.Slots use address, action, wrapper, bytes, Cells
 
-abbrev pub action : ℕ → Pointer
-action i = address (i + 1)
+mod _ (p : Cells) where
+  abbrev pub args : ℕ → List Value
+  args i = [ ptr (wrapper p i), Value.unit ]
 
-abbrev pub wrapper : ℕ → Pointer
-wrapper i = address (i + 2)
+  abbrev pub install : ℕ → N.Edge → ℕ → Log → List Cue → List Cue
+  install i e n child rest =
+      let a = address p i in
+      let b = action p i in
+      let w = wrapper p i in
+      [ external (allocate_stack 0 1) a,
+        external (allocate_stack 8 8) b,
+        external (store a 0 1 I.padding) tt,
+        external (store b 8 8 (bytes a)) tt,
+        external (allocate_stack 8 8) w,
+        external (store w 8 8 (bytes b)) tt,
+        nested (call (C.callee e.caller) (args i) I.result) (J.answer n) child,
+        external (free_stack w 8) tt,
+        external (free_stack b 8) tt,
+        external (free_stack a 0) tt ] ++ rest
 
-abbrev pub bytes : Pointer → Bytes
-bytes p = overwrite (range 0 8) (number_bytes little_endian 8 p.address p.provenance) I.padding
+  abbrev pub parse : ℕ → N.Edge → ℕ → Log → List Cue
+  parse i e n child =
+      [ external (load (wrapper p i) 8 8) (bytes (action p i)),
+        nested (J.parser e (action p i)) (J.answer n) child ]
 
-abbrev pub args : ℕ → List Value
-args i = [ ptr (wrapper i), Value.unit ]
+-- Check the projected log first. Transfer that equality back to
+-- the path-bearing evaluator before composing any child calls.
+mod _ (p : Program) (k : Callee) (args : List Value) (ty : Concrete)
+      (out : Value) (steps : List Cue) where
+  abbrev c : Context
+  c = Tree.ctx p k.id k.generic_args
 
-abbrev pub install : ℕ → N.Edge → ℕ → Log → List Cue → List Cue
-install i e n child rest =
-    let a = address i in
-    let b = action i in
-    let w = wrapper i in
-    [ external (allocate_stack 0 1) a,
-      external (allocate_stack 8 8) b,
-      external (store a 0 1 I.padding) tt,
-      external (store b 8 8 (bytes a)) tt,
-      external (allocate_stack 8 8) w,
-      external (store w 8 8 (bytes b)) tt,
-      nested (call (C.callee e.caller) (args i) I.result) (J.answer n) child,
-      external (free_stack w 8) tt,
-      external (free_stack b 8) tt,
-      external (free_stack a 0) tt ] ++ rest
+  abbrev matches : Option Function → Type 0
+  matches none = ⊥
+  matches (some f) = D.prepared p.declarations (some f) c k ty ×
+      Replay.symbolic c f args (Tree.inputs steps) (Tree.events steps) out
 
-abbrev pub parse : ℕ → N.Edge → ℕ → Log → List Cue
-parse i e n child =
-    [ external (load (wrapper i) 8 8) (bytes (action i)),
-      nested (J.parser e (action i)) (J.answer n) child ]
+  abbrev pub checked : Type 0
+  checked = matches (p.functions k.id)
+
+  pub conclude : checked → Tree.checked p k args ty out steps
+  conclude = obtain (p.functions k.id)
+    where
+      obtain : (f : Option Function) → matches f → Tree.accepts p k args ty out steps f
+      obtain none bad = absurd bad
+      obtain (some f) ok =
+          (ok.0, Replay.conclude c f args (Tree.inputs steps) (Tree.events steps) out ok.1)
+
+pub addr : (t : Target) (n k a j : ℕ) (w : World) → Y.Valid t n k a w → I.Address t (pointer_into j a)
+addr t n k a j w h = record {
+    positive = grind_qf only h.positive; small = grind_qf only h.small
+  }

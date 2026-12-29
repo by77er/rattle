@@ -1,86 +1,234 @@
 -- SPDX-License-Identifier: Apache-2.0
-abbrev outer : N.Capture linked
-outer = record { base = Z.action 0; target = Z.address 0;
-    action_ok = record { positive = omega; small = omega };
-    arm_ok = record { positive = omega; small = omega }
-  }
-abbrev middle : N.Capture linked
-middle = record { base = Z.action 3; target = Z.address 3;
-    action_ok = record { positive = omega; small = omega };
-    arm_ok = record { positive = omega; small = omega }
-  }
-abbrev inner : N.Capture linked
-inner = record { base = Z.action 6; target = Z.address 6;
-    action_ok = record { positive = omega; small = omega };
-    arm_ok = record { positive = omega; small = omega }
-  }
-
-abbrev leaf : List Z.Cue
-leaf = Z.parse 6 edge_Inner INNER (parse_log_Inner inner)
-abbrev second : List Z.Cue
-second = Z.install 6 edge_Inner INNER (Z.log leaf)
-          (Z.parse 3 edge_Middle MIDDLE (parse_log_Middle middle))
-abbrev first : List Z.Cue
-first = Z.install 3 edge_Middle MIDDLE (Z.log second)
-         (Z.parse 0 edge_Outer OUTER (parse_log_Outer outer))
-abbrev client : List Z.Cue
-client = Z.install 0 edge_Outer OUTER (Z.log first) []
-
-pub inner_path : Z.checked linked (C.callee edge_Inner.caller) (Z.args 6) I.result (J.answer INNER) leaf
-unfolding TreeBudget.base.specs.Item.child_id
-inner_path = ((refl, refl, refl), (refl, refl, refl))
-
-pub middle_path : Z.checked linked (C.callee edge_Middle.caller) (Z.args 3) I.result (J.answer MIDDLE) second
-unfolding TreeBudget.base.specs.Item.child_id
-middle_path = ((refl, refl, refl), (refl, refl, refl))
-
-pub outer_path : Z.checked linked (C.callee edge_Outer.caller) (Z.args 0) I.result (J.answer OUTER) first
-unfolding TreeBudget.base.specs.Item.child_id
-outer_path = ((refl, refl, refl), (refl, refl, refl))
-
-pub client_path : Z.checked linked (C.callee 12930405624297993497) [] B.byte R.status client
-unfolding TreeBudget.base.specs.Item.child_id
-client_path = ((refl, refl, refl), (refl, refl, refl))
-
-pub nested_thread : Z.thread linked client
-nested_thread =
-    let a = Z.expand linked (C.callee edge_Inner.caller) (Z.args 6) I.result (J.answer INNER) leaf
-           inner_path (parse_Inner inner, tt) in
-    let b = Z.expand linked (C.callee edge_Middle.caller) (Z.args 3) I.result (J.answer MIDDLE) second
-           middle_path (a, (parse_Middle middle, tt)) in
-    let c = Z.expand linked (C.callee edge_Outer.caller) (Z.args 0) I.result (J.answer OUTER) first
-           outer_path (b, (parse_Outer outer, tt)) in
-    Z.close linked client client_path (c, tt)
-
-abbrev observed : List Event
-observed = T.one (T.main linked) R.status (Z.log client) []
-
-pub script : World.accesses observed ≡ Y.script
-script = rw ((bytes_Inner inner).0, (bytes_Inner inner).1,
-             (bytes_Middle middle).0, (bytes_Middle middle).1,
-             (bytes_Outer outer).0, (bytes_Outer outer).1) refl
-
-pub physical : World.replay linked.declarations.target (World.accesses observed) World.initial Y.final
-physical = subst⁻¹ (λ ops. World.replay linked.declarations.target ops World.initial Y.final)
-              script (Y.physical linked.declarations.target refl)
-
-pub machine : MayEnd linked (T.main linked) (returned R.status) []
-machine = E.execution linked (T.main linked) R.status observed Y.final refl nested_thread physical
+zero_offset : (n : ℕ) → n + 0 ≡ n
+zero_offset n = omega
 
 abbrev adapters : List N.Edge
 adapters = [ edge_Outer, edge_Middle, edge_Inner ]
 
-pub accounting : V.agrees checked adapters observed
-accounting = (refl, refl, refl)
+mod _ (p : Slots.Cells) (ok : Y.Legal p linked.declarations.target) where
+  -- These bounds discharge the actual non-null checks. dec1, dec4
+  -- and dec7 decode the stored action pointers, including provenance.
+  abbrev lo0 : leb 1 (p 0) ≡ true
+  lo0 = grind_qf only ok.slot0.positive
+  abbrev hi0 : ltb (p 0) (address_space linked.declarations.target) ≡ true
+  hi0 = grind_qf only ok.slot0.small
+  abbrev lo1 : leb 1 (p 1) ≡ true
+  lo1 = grind_qf only ok.slot1.positive
+  abbrev hi1 : ltb (p 1) (address_space linked.declarations.target) ≡ true
+  hi1 = grind_qf only ok.slot1.small
+  abbrev dec1 : (pointer_layout linked.declarations.target 1).decode (Slots.bytes (Slots.address p 1)) ≡ some (ptr (Slots.address p 1))
+  dec1 =
+      let q = Slots.address p 1 in
+      let b = number_bytes little_endian 8 q.address q.provenance in
+      let a = Z.addr _ _ _ _ 1 _ ok.slot1 in
+      subst (λ bs. (pointer_layout linked.declarations.target 1).decode bs ≡ some (ptr q)) (Y.zero_offset (Slots.bytes q)) (C.decoded linked.declarations.target q _ a.positive a.small
+         (overwrite_inside (range 0 8) b I.padding))
+  abbrev lo2 : leb 1 (p 2) ≡ true
+  lo2 = grind_qf only ok.slot2.positive
+  abbrev hi2 : ltb (p 2) (address_space linked.declarations.target) ≡ true
+  hi2 = grind_qf only ok.slot2.small
+  abbrev lo3 : leb 1 (p 3) ≡ true
+  lo3 = grind_qf only ok.slot3.positive
+  abbrev hi3 : ltb (p 3) (address_space linked.declarations.target) ≡ true
+  hi3 = grind_qf only ok.slot3.small
+  abbrev lo4 : leb 1 (p 4) ≡ true
+  lo4 = grind_qf only ok.slot4.positive
+  abbrev hi4 : ltb (p 4) (address_space linked.declarations.target) ≡ true
+  hi4 = grind_qf only ok.slot4.small
+  abbrev dec4 : (pointer_layout linked.declarations.target 1).decode (Slots.bytes (Slots.address p 4)) ≡ some (ptr (Slots.address p 4))
+  dec4 =
+      let q = Slots.address p 4 in
+      let b = number_bytes little_endian 8 q.address q.provenance in
+      let a = Z.addr _ _ _ _ 4 _ ok.slot4 in
+      subst (λ bs. (pointer_layout linked.declarations.target 1).decode bs ≡ some (ptr q)) (Y.zero_offset (Slots.bytes q)) (C.decoded linked.declarations.target q _ a.positive a.small
+         (overwrite_inside (range 0 8) b I.padding))
+  abbrev lo5 : leb 1 (p 5) ≡ true
+  lo5 = grind_qf only ok.slot5.positive
+  abbrev hi5 : ltb (p 5) (address_space linked.declarations.target) ≡ true
+  hi5 = grind_qf only ok.slot5.small
+  abbrev lo6 : leb 1 (p 6) ≡ true
+  lo6 = grind_qf only ok.slot6.positive
+  abbrev hi6 : ltb (p 6) (address_space linked.declarations.target) ≡ true
+  hi6 = grind_qf only ok.slot6.small
+  abbrev lo7 : leb 1 (p 7) ≡ true
+  lo7 = grind_qf only ok.slot7.positive
+  abbrev hi7 : ltb (p 7) (address_space linked.declarations.target) ≡ true
+  hi7 = grind_qf only ok.slot7.small
+  abbrev dec7 : (pointer_layout linked.declarations.target 1).decode (Slots.bytes (Slots.address p 7)) ≡ some (ptr (Slots.address p 7))
+  dec7 =
+      let q = Slots.address p 7 in
+      let b = number_bytes little_endian 8 q.address q.provenance in
+      let a = Z.addr _ _ _ _ 7 _ ok.slot7 in
+      subst (λ bs. (pointer_layout linked.declarations.target 1).decode bs ≡ some (ptr q)) (Y.zero_offset (Slots.bytes q)) (C.decoded linked.declarations.target q _ a.positive a.small
+         (overwrite_inside (range 0 8) b I.padding))
+  abbrev lo8 : leb 1 (p 8) ≡ true
+  lo8 = grind_qf only ok.slot8.positive
+  abbrev hi8 : ltb (p 8) (address_space linked.declarations.target) ≡ true
+  hi8 = grind_qf only ok.slot8.small
+  abbrev outer : N.Capture linked
+  outer = record { base = Slots.action p 0; target = Slots.address p 0;
+      action_ok = Z.addr _ _ _ _ 1 _ ok.slot1;
+      arm_ok = Z.addr _ _ _ _ 0 _ ok.slot0
+    }
+  abbrev middle : N.Capture linked
+  middle = record { base = Slots.action p 3; target = Slots.address p 3;
+      action_ok = Z.addr _ _ _ _ 4 _ ok.slot4;
+      arm_ok = Z.addr _ _ _ _ 3 _ ok.slot3
+    }
+  abbrev inner : N.Capture linked
+  inner = record { base = Slots.action p 6; target = Slots.address p 6;
+      action_ok = Z.addr _ _ _ _ 7 _ ok.slot7;
+      arm_ok = Z.addr _ _ _ _ 6 _ ok.slot6
+    }
 
-pub correspondence :
-    Z.thread linked client × V.agrees checked adapters observed ×
-    World.replay linked.declarations.target (World.accesses observed) World.initial Y.final ×
-    J.answer OUTER ≡ Q.answer (B.result B.word) 0 (Q.word (X.source checked).returned) ×
-    R.status ≡ Q.byte (X.source checked).exit ×
-    map (λ (b : Block). b.live) Y.final.memory ≡
-       [ false, false, false, false, false, false, false, false, false ] ×
-    length Y.final.history.accesses ≡ 33 ×
-    MayEnd linked (T.main linked) (returned R.status) []
-correspondence =
-    (nested_thread, accounting, physical, refl, refl, Y.released.0, Y.released.1, machine)
+  abbrev leaf : List Z.Cue
+  leaf = Z.parse p 6 edge_Inner INNER (parse_log_Inner inner)
+  abbrev second : List Z.Cue
+  second = Z.install p 6 edge_Inner INNER (Z.log leaf)
+            (Z.parse p 3 edge_Middle MIDDLE (parse_log_Middle middle))
+  abbrev first : List Z.Cue
+  first = Z.install p 3 edge_Middle MIDDLE (Z.log second)
+           (Z.parse p 0 edge_Outer OUTER (parse_log_Outer outer))
+  abbrev client : List Z.Cue
+  client = Z.install p 0 edge_Outer OUTER (Z.log first) []
+
+  pub inner_path : Z.checked linked (C.callee edge_Inner.caller) (Z.args p 6) I.result (J.answer INNER) leaf
+  unfolding TreeBudget.base.specs.Item.child_id
+  inner_path = ((refl, refl, refl), simp (zero_offset (p 8), lo8, hi8, dec7, lo7, hi7) (refl, refl, refl))
+
+  pub middle_path : Z.checked linked (C.callee edge_Middle.caller) (Z.args p 3) I.result (J.answer MIDDLE) second
+  unfolding TreeBudget.base.specs.Item.child_id
+  middle_path = ((refl, refl, refl), simp (zero_offset (p 5), lo5, hi5, lo6, hi6, lo7, hi7, lo8, hi8, dec4, lo4, hi4) (refl, refl, refl))
+
+  pub outer_path : Z.checked linked (C.callee edge_Outer.caller) (Z.args p 0) I.result (J.answer OUTER) first
+  unfolding TreeBudget.base.specs.Item.child_id
+  outer_path = ((refl, refl, refl), simp (zero_offset (p 2), lo2, hi2, lo3, hi3, lo4, hi4, lo5, hi5, dec1, lo1, hi1) (refl, refl, refl))
+
+  pub client_path : Z.checked linked (C.callee 12930405624297993497) [] B.byte R.status client
+  unfolding TreeBudget.base.specs.Item.child_id
+  client_path = ((refl, refl, refl), simp (lo0, hi0, lo1, hi1, lo2, hi2) (refl, refl, refl))
+
+  pub nested_thread : Z.thread linked client
+  nested_thread =
+      let a = Z.expand linked (C.callee edge_Inner.caller) (Z.args p 6) I.result (J.answer INNER) leaf
+             (Z.conclude linked (C.callee edge_Inner.caller) (Z.args p 6) I.result (J.answer INNER) leaf inner_path)
+             (parse_Inner inner, tt) in
+      let b = Z.expand linked (C.callee edge_Middle.caller) (Z.args p 3) I.result (J.answer MIDDLE) second
+             (Z.conclude linked (C.callee edge_Middle.caller) (Z.args p 3) I.result (J.answer MIDDLE) second middle_path)
+             (a, (parse_Middle middle, tt)) in
+      let c = Z.expand linked (C.callee edge_Outer.caller) (Z.args p 0) I.result (J.answer OUTER) first
+             (Z.conclude linked (C.callee edge_Outer.caller) (Z.args p 0) I.result (J.answer OUTER) first outer_path)
+             (b, (parse_Outer outer, tt)) in
+      Z.close linked client (Z.conclude linked (C.callee 12930405624297993497) [] B.byte R.status client client_path) (c, tt)
+
+  abbrev observed : List Event
+  observed = T.one (T.main linked) R.status (Z.log client) []
+
+  pub script : World.accesses observed ≡ Y.operations p
+  script = rw ((bytes_Inner inner).0, (bytes_Inner inner).1, zero_offset (p 7),
+               (bytes_Middle middle).0, (bytes_Middle middle).1, zero_offset (p 4),
+               (bytes_Outer outer).0, (bytes_Outer outer).1, zero_offset (p 1)) refl
+
+  pub physical : World.replay linked.declarations.target (World.accesses observed) World.initial (Y.finish p)
+  physical = subst⁻¹ (λ ops. World.replay linked.declarations.target ops World.initial (Y.finish p))
+                script (Y.run p linked.declarations.target ok)
+
+  pub machine : MayEnd linked (T.main linked) (returned R.status) []
+  machine = E.execution linked (T.main linked) R.status observed (Y.finish p) refl nested_thread physical
+
+  pub accounting : V.agrees checked adapters observed
+  accounting = (refl, refl, refl)
+
+  pub correspondence :
+      Z.thread linked client × V.agrees checked adapters observed ×
+      World.replay linked.declarations.target (World.accesses observed) World.initial (Y.finish p) ×
+      J.answer OUTER ≡ Q.answer (B.result B.word) 0 (Q.word (X.source checked).returned) ×
+      R.status ≡ Q.byte (X.source checked).exit ×
+      map (λ (b : Block). b.live) (Y.finish p).memory ≡
+         [ false, false, false, false, false, false, false, false, false ] ×
+      length (Y.finish p).history.accesses ≡ 33 ×
+      MayEnd linked (T.main linked) (returned R.status) []
+  correspondence =
+      (nested_thread, accounting, physical, refl, refl, (Y.retired p).0, (Y.retired p).1, machine)
+
+  pub visible : V.agrees checked adapters (Paths.visible observed)
+  visible = (refl, refl, refl)
+
+abbrev start : State
+start = running [ new_thread (T.main linked) ] World.initial
+
+abbrev price : Invocation → ℕ
+price (call k _ _) =
+    cond (eqb k.id edge_Inner.adapter) 1
+      (cond (eqb k.id edge_Middle.adapter) 1 (cond (eqb k.id edge_Outer.adapter) 1 0))
+
+-- Complete only impossible or unavailable choices, to supply a
+-- reference thread for each finite prefix of an actual execution.
+pub build_schedule : (raw : Slots.Cells) →
+    (n : ℕ) × (xs : List Event) × V.agrees checked adapters (Paths.visible xs) ×
+    Meter.charge price (Paths.visible xs) ≡ (X.source checked).quantity ×
+    ((tape : Paths.Tape) → Tape.maps linked R.status tape raw →
+       Paths.valid linked R.status n (Paths.visible xs) tape start)
+build_schedule raw =
+    let picks = Pick.choose linked.declarations.target refl raw in
+    let p = picks.0 in
+    let ok = picks.1 in
+    let thread = nested_thread p ok in
+    (Paths.span linked R.status thread, observed p ok, visible p ok, refl, λ tape h.
+       let ran = Tape.replay linked R.status refl raw p ok picks.2 tape h in
+       Paths.prepend linked R.status thread World.initial (Y.finish p) refl refl tape
+        (subst⁻¹ (λ ops. Paths.script linked R.status ops World.initial (Y.finish p) tape)
+          (script p ok) ran) (Tape.clean p))
+
+pub certified : (tape : Paths.Tape) →
+    (n : ℕ) × (xs : List Event) × V.agrees checked adapters (Paths.visible xs) ×
+    Meter.charge price (Paths.visible xs) ≡ (X.source checked).quantity ×
+    Paths.valid linked R.status n (Paths.visible xs) tape start
+certified tape =
+    let c = build_schedule (Tape.raw tape) in
+    (c.0, c.1, c.2, c.3, c.4 tape (Tape.same linked R.status tape))
+
+pub uniform : (n : ℕ) × ((end : State) (run : Run linked start end) → Paths.active linked R.status run ≤ n)
+uniform = Bound.uniform linked R.status start refl (λ xs.
+    let cert = build_schedule xs in (cert.0, cert.1, cert.4))
+
+pub safety : (out : Outcome) (tr : List Platform) → Run linked start (halted out tr) →
+    tr ≡ [] × Paths.allowed R.status out
+safety out tr run =
+    let cert = certified (Paths.choices linked R.status run) in
+    let fin = Paths.bounded linked R.status cert.0 run (Paths.visible cert.1) cert.4 in
+    (fin.4.0, fin.4.1)
+
+pub every_return : (u : Value) (tr : List Platform) (run : Run linked start (halted (returned u) tr)) →
+    u ≡ R.status × tr ≡ [] × V.agrees checked adapters (Paths.events linked R.status run [])
+every_return u tr run =
+    let cert = certified (Paths.choices linked R.status run) in
+    let fin = Paths.bounded linked R.status cert.0 run (Paths.visible cert.1) cert.4 in
+    let same = ap (Paths.events linked R.status run) (sym fin.4.2) ∙ fin.3 in
+    (fin.4.1, fin.4.0, subst⁻¹ (V.agrees checked adapters) same cert.2)
+
+pub unique_start : (s : State) → Starts linked (T.main linked) s → start ≡ s
+unique_start s started =
+    let init : boot (T.main linked) (initial_memory linked started.0) ≡ some start =
+        refl in
+    some-injective start s (sym init ∙ started.1)
+
+-- Observe the actual world immediately before the main thread halts.
+pub released : (u : Value) (w : FinalState) →
+    Run linked start (running [ at_node (ret u) [] ] w) →
+    u ≡ R.status × w.trace ≡ [] × Paths.clean w
+released u w run =
+    let cert = certified (Paths.choices linked R.status run) in
+    let fin = Paths.bounded linked R.status cert.0 run (Paths.visible cert.1) cert.4 in
+    Paths.released linked R.status fin.0 fin.2 [] u w fin.4
+
+pub budget : (end : State) (run : Run linked start end) →
+    Meter.charge price (Paths.events linked R.status run []) ≤ (X.source checked).quantity
+budget end run =
+    let cert = certified (Paths.choices linked R.status run) in
+    let fin = Paths.bounded linked R.status cert.0 run (Paths.visible cert.1) cert.4 in
+    Meter.prefix price linked R.status run (Paths.visible cert.1) fin.2
+        (X.source checked).quantity fin.3 cert.3
+
+pub example : MayEnd linked (T.main linked) (returned R.status) []
+example = machine Slots.regular (Y.standard linked.declarations.target refl)
