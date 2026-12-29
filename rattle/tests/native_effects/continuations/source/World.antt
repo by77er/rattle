@@ -33,12 +33,12 @@ replay t ((o, a) ∷ xs) first last =
 abbrev pub initial : World
 initial = record { memory = []; history = empty_history; sleepers = []; trace = [] }
 
-abbrev padded : Bytes → Bytes
+abbrev pub padded : Bytes → Bytes
 padded b = overwrite (range 0 8) b I.padding
 
 -- Like FrameWorld.same_bytes, use extensional equality at every index.
 -- The load truncates a whole physical block, including all padding.
-back : (a : ℕ) (b : Bytes) →
+pub back : (a : ℕ) (b : Bytes) →
     padded (from_offset a (overwrite (range a 8) (padded b) I.padding)) ≡ from_offset 0 (padded b)
 back a b = λ j i. at i (ltb i 8) refl j
   where
@@ -65,19 +65,19 @@ note h id address size write =
         messages = λ other. cond (write && collide other a.location) [] (h.messages other)
       })
 
-abbrev changed : World → Memory → ℕ → ℕ → ℕ → Bool → World
+abbrev pub changed : World → Memory → ℕ → ℕ → ℕ → Bool → World
 changed w m id address size write =
     record w { memory = m; history = note w.history id address size write }
 
-abbrev block : ℕ → ℕ → Block
+abbrev pub block : ℕ → ℕ → Block
 block address size = new_block stack (range address size) I.padding
 
-abbrev filled : ℕ → Bytes → Block
+abbrev pub filled : ℕ → Bytes → Block
 filled address b = record (block address 8) {
     contents = overwrite (range address 8) (padded b) I.padding
   }
 
-abbrev dead : Block → Block
+abbrev pub dead : Block → Block
 dead b = record b { live = false }
 
 

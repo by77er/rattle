@@ -248,7 +248,11 @@ The combined verdict passed and the executable was byte-identical to the
 original. The compiler rejected five additional claims against the same
 program. These substitute 40 for 41 in the source, duplicate the entire
 event trace in both the call and budget checks, exchange the two pointer encodings, or identify two distinct
-addresses. The combined kernel replay is tracked separately.
+addresses.
+
+[Both kernels](machine-kernels.txt) checked the concrete execution at
+`bcc93b0ec` with 800,047 items and 47 selected statements free of axioms.
+That replay predates the source accounting and general placement proofs.
 
 The linked `placement` theorem checks the seven calls, responses and
 source charge for any three pointers satisfying the address bounds.

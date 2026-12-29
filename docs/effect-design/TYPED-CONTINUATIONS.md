@@ -548,7 +548,8 @@ changing a resume target without changing the final output.
   replies, reads, frees and exit status. The original and augmented
   executables have SHA-256
   `afdea6deb14e9207c0dbd8ae61e5f25bb4d1ef146f7fe2eed2629cd8d02ea002`.
-  Four mutations failed. Independent kernel replay is in progress.
+  Four mutations failed. [Both kernels](../../rattle/tests/native_effects/continuations/local/machine-kernels.txt)
+  passed 800,047 items at `bcc93b0ec` with 47 axiom-free statements.
   This proves existence for one uncharged source pair, leaving the
   universal and nested cases open.
 - [x] [SourceRun](../../rattle/tests/native_effects/continuations/local/SourceRun.antt)
