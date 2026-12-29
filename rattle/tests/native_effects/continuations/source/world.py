@@ -1,0 +1,70 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
+"""Replay stack accesses with the physical memory and history semantics."""
+import argparse
+import json
+from pathlib import Path
+import tempfile
+
+from parse import kernels
+from stack import ROOT, HERE, elaborate, need
+
+
+def prepare(root):
+    src = root / 'src'
+    src.mkdir()
+    mounts = {'Rattle' + name: str(ROOT / 'logic/semantics' / name.lower())
+              for name in ('Trees', 'Machine', 'Denotation', 'Integers', 'Language', 'Memory')}
+    mounts.update(std=str((ROOT / 'antt/lib').resolve()),
+                  native=str((ROOT / 'antt/lib/native').resolve()))
+    (root / 'antt-project.json').write_text(json.dumps({
+        'name': 'Rattle', 'mounts': mounts, 'native-extensions': ['nat', 'char', 'string']
+    }))
+    modules = [HERE.parent / 'erasure/poll/Call.antt', HERE.parent / 'local/Steps.antt',
+               HERE / 'Callback.antt', HERE / 'Install.antt', HERE / 'World.antt']
+    for path in modules:
+        (src / path.name).write_bytes(path.read_bytes())
+    (src / 'Lib.antt').write_text(''.join(f'pub mod {p.stem}\n' for p in modules))
+
+
+def mutations(root):
+    source = root / 'src/World.antt'
+    original = source.read_text()
+    for label, before, after in [
+            ('aliased allocation', '12288', '8192'),
+            ('stale action read', 'load q 8 8, from_offset 0 (padded inner)',
+             'load q 8 8, from_offset 0 (padded outer)'),
+            ('wrong provenance', 'let r = pointer_into 2 12288', 'let r = pointer_into 1 12288'),
+            ('double free', 'free_stack q 8', 'free_stack r 8'),
+            ('missing zero-size free', ',\n      (free_stack p 0, tt)', '')]:
+        # Move the entire third block, including the requested allocation
+        # address and expected pointer, so the allocation itself must fail.
+        count = original.count(before)
+        need(count > 1 if label == 'aliased allocation' else count == 1, 'stale mutation ' + label)
+        altered = original.replace(before, after)
+        if label == 'missing zero-size free':
+            # Remove the witness for the omitted step too. The remaining
+            # steps must still establish the same final world.
+            altered = altered.replace('(tt, final, refl, refl, refl)', 'refl')
+        source.write_text(altered)
+        result = elaborate(root, capture_output=True, text=True)
+        log = result.stdout + result.stderr
+        need(result.returncode and 'TypeMismatch: in `run`' in log,
+             f'expected a replay failure for {label}\n{log[-1200:]}')
+        print('rejected', label)
+    source.write_text(original)
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--kernels', action='store_true')
+    parser.add_argument('--mutations', action='store_true')
+    args = parser.parse_args()
+    with tempfile.TemporaryDirectory() as directory:
+        root = Path(directory)
+        prepare(root)
+        elaborate(root, check=True)
+        if args.kernels:
+            kernels(root, ['Rattle.World.' + name for name in ('verified', 'released')])
+        if args.mutations:
+            mutations(root)

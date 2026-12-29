@@ -320,3 +320,22 @@ checks as premises. Each call response and memory response is part of
 the trace. The standalone check leaves it to the linked proof to supply
 the callee's behavior and to a memory model to establish that the reads,
 writes and frees succeed. It covers this uncharged success case only.
+
+### Checking the physical stack accesses
+
+[World.antt](World.antt) checks a placement of the three stack objects
+starting with empty memory and history. It uses `perform_plain` on
+thread zero, including its checks for live blocks, alignment, pointer
+provenance, bounds and conflicting accesses. The arm is zero bytes at
+4096. The action and wrapper each occupy eight bytes at 8192 and 12288.
+The two loads recover the exact padded byte functions saved to those
+blocks, including the provenance of any pointers they contain.
+
+The final world records eleven accesses. All three blocks are dead,
+no thread is asleep and no system event has occurred. This proves
+that one placement works for this 64-bit memory script. Matching the
+script to the thread's call and return trace is a separate linked check.
+
+Run `python3 -B world.py --kernels --mutations`. The
+[replay results](world-evidence.txt) cover both kernels and mutations
+to placement, capture bytes, provenance and cleanup.
