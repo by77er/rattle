@@ -1,0 +1,125 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Compute the direct call sequence of a body, overapproximating the
+-- control flow by both conditional arms and every switch alternative.
+-- Unsupported instructions, failed lookups and differing returning
+-- paths do not produce a schedule.
+from Prim.Native.Nat use ℕ, zero, suc
+from Prim.Native.String use String
+from RattleDenotation.Context use Context
+from RattleDenotation.Denotation use context_of
+from RattleDenotation.Expressions use read_callee, callee_too_deep
+from RattleDenotation.Program use Program
+from RattleLanguage.Options use bind, traverse
+from RattleLanguage.Syntax use ◌⨾◌
+use RattleLanguage.Syntax as M
+from RattleLanguage.Value use Callee, same_callee
+from RattleMachine.Thread use Computation
+use TreeBudget.StackSource as S
+use TreeBudget.Shadow as N
+use TreeBudget.Callback as C
+from std.Bool use Bool, true, false, cond, ◌&&◌
+from std.List use List, [], ◌∷◌, ◌++◌, map
+from std.Option use Option, some, none
+
+pub data Flow : Type 0 where
+    next : Flow
+    stop : Flow
+    jump : ℕ → Flow
+
+abbrev Path : Type 0
+Path = List Callee × Flow
+
+abbrev Paths : Type 0
+Paths = List Path
+
+abbrev after : Path → Path
+after (xs, jump zero) = (xs, next)
+after (xs, jump (suc n)) = (xs, jump n)
+after path = path
+
+abbrev sequence : Paths → Paths → Paths
+sequence [] _ = []
+sequence ((xs, next) ∷ rest) ys =
+    map (λ (p : Path). (xs ++ p.0, p.1)) ys ++ sequence rest ys
+sequence (x ∷ rest) ys = x ∷ sequence rest ys
+
+abbrev either : Option Paths → Option Paths → Option Paths
+either a b = bind a λ xs. bind b λ ys. some (xs ++ ys)
+
+-- Only statically resolved callees are admitted. Local reads cannot
+-- resolve a function pointer or a dynamic method from this empty table.
+abbrev call : Context → M.FunctionRef → Option Paths
+call c f =
+    let env = λ (_ : ℕ). none in
+    cond (callee_too_deep c env f) none
+      (bind (read_callee c env f) λ k. some [ ([ k ], next) ])
+
+abbrev mutual
+    paths : Context → M.Body → Option Paths
+    paths _ M.skip = some [ ([], next) ]
+    paths c (stmt ⨾ rest) =
+        bind (visit c stmt) λ xs. bind (paths c rest) λ ys. some (sequence xs ys)
+
+    visit : Context → M.Statement → Option Paths
+    visit _ (M.assign _ _) = some [ ([], next) ]
+    visit _ (M.store _ _) = some [ ([], next) ]
+    visit c (M.call _ name _) = call c name
+    visit c (M.with_storage _ _ b) = paths c b
+    visit c (M.block b) = bind (paths c b) λ xs. some (map after xs)
+    visit c (M.cond _ a b) = either (paths c a) (paths c b)
+    visit c (M.switch _ cases) = alternatives c cases
+    visit _ (M.exit n) = some [ ([], jump n) ]
+    visit _ (M.return _) = some [ ([], stop) ]
+    visit _ M.unreachable = some []
+    visit _ _ = none
+
+    alternatives : Context → M.Arms → Option Paths
+    alternatives c (M.otherwise b) = paths c b
+    alternatives c (M.arm _ b rest) = either (paths c b) (alternatives c rest)
+
+abbrev same : List Callee → List Callee → Bool
+same [] [] = true
+same (x ∷ xs) (y ∷ ys) = same_callee x y && same xs ys
+same _ _ = false
+
+abbrev agree : List Callee → Paths → Bool
+agree _ [] = true
+agree xs ((ys, stop) ∷ rest) = same xs ys && agree xs rest
+agree _ _ = false
+
+abbrev unique : Paths → Option (List Callee)
+unique ((xs, stop) ∷ rest) = cond (agree xs rest) (some xs) none
+unique _ = none
+
+abbrev pub direct : Program → Callee → Option (List Callee)
+direct p k =
+    bind (p.functions k.id) λ f.
+    bind (context_of p.declarations f k.generic_args) λ c.
+    bind (paths c f.body) unique
+
+abbrev join : List (List Callee) → List Callee
+join [] = []
+join (xs ∷ xss) = xs ++ join xss
+
+-- The domain of this table is a set of cut points. Its order has no
+-- relation to the order of calls. The linked bodies determine the latter.
+abbrev pub Table : Type 0
+Table = List (Callee × Computation)
+
+abbrev find : Table → Callee → Option Computation
+find [] _ = none
+find ((id, reply) ∷ rest) k = cond (same_callee id k) (some reply) (find rest k)
+
+abbrev expand : Program → Table → ℕ → Callee → Option (List Callee)
+expand _ _ zero _ = none
+expand p table (suc fuel) k = elim (find table k) [
+    some _ ↦ some [ k ]
+  | none ↦ bind (direct p k) λ ks. bind (traverse (expand p table fuel) ks) λ calls. some (join calls) ]
+
+abbrev pub schedule : Program → Table → Option (List Callee)
+schedule p table = expand p table 8 (C.callee 12930405624297993497)
+
+abbrev pub linked : {a b x y : String} {u v : S.Unit} →
+    S.Pair a b x y u v → Program → Table → Type 0
+linked source p table = elim (bind (schedule p table) (traverse (find table))) as (λ _. Type 0) [
+    none ↦ ⊥ | some replies ↦ N.refines source replies ]

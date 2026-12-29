@@ -92,6 +92,7 @@ use TreeBudget.Frame as F
 use TreeBudget.Callback as C
 use TreeBudget.Shadow as N
 use TreeBudget.SourceRun as X
+use TreeBudget.Order as A
 use TreeBudget.Boundary as D
 use TreeBudget.Inner as Inner
 use TreeBudget.Middle as Middle
@@ -110,9 +111,10 @@ def stage(work, stem, groups, original, replies):
                               [stem.with_suffix('.rt'), work / 'app.rt'], libraries, groups).split('pub dispatch :')[0]
     need('pub routes :' in proof, 'missing source proof')
     template = (HERE / 'Receipt.antt.in').read_text()
-    (src / 'Shadow.antt').write_text((HERE / 'Shadow.antt').read_text())
+    for file in ('Shadow.antt', 'Order.antt'):
+        (src / file).write_text((HERE / file).read_text())
     with (src / 'Lib.antt').open('a') as lib:
-        lib.write('pub mod Shadow\n')
+        lib.write('pub mod Shadow\npub mod Order\n')
         for (name, edge), answer in zip(EDGES.items(), replies, strict=True):
             (src / f'{name}.antt').write_text(callback(*edge[-2:], answer))
             lib.write('pub mod ' + name + '\n')
@@ -125,8 +127,20 @@ pub responses : N.responses checked ≡
     [ (edge_Inner.depth, Inner.value), (edge_Middle.depth, Middle.value), (edge_Outer.depth, Outer.value) ]
 responses = refl
 
-pub trace : (x y z : N.Capture linked) →
-    N.refines checked [ actual_Inner x, actual_Middle y, actual_Outer z ]
+abbrev callbacks : N.Capture linked → N.Capture linked → N.Capture linked → A.Table
+callbacks x y z =
+    [ (C.callee edge_Outer.adapter, actual_Outer z),
+      (C.callee edge_Middle.adapter, actual_Middle y),
+      (C.callee edge_Inner.adapter, actual_Inner x) ]
+
+pub itinerary : (x y z : N.Capture linked) →
+    A.schedule linked (callbacks x y z) ≡ some
+        [ C.callee edge_Inner.adapter, C.callee edge_Middle.adapter, C.callee edge_Outer.adapter ]
+unfolding TreeBudget.base.specs.Item.child_id
+itinerary x y z = refl
+
+pub trace : (x y z : N.Capture linked) → A.linked checked linked (callbacks x y z)
+unfolding TreeBudget.base.specs.Item.child_id
 trace x y z = ((returned_Inner x, (returned_Middle y, (returned_Outer z, tt))), refl)
 
 pub quantity : (X.source checked).quantity ≡ 3
@@ -154,6 +168,12 @@ def reject_trace(work, stem, src):
     proof = src / 'Coverage.antt'
     original = proof.read_text()
     proof.write_text(original + '''
+pub reversed : (x y z : N.Capture linked) →
+    A.schedule linked (callbacks x y z) ≡ some
+        [ C.callee edge_Middle.adapter, C.callee edge_Inner.adapter, C.callee edge_Outer.adapter ]
+unfolding TreeBudget.base.specs.Item.child_id
+reversed x y z = refl
+
 pub reordered : (x y z : N.Capture linked) →
     N.refines checked [ actual_Middle y, actual_Inner x, actual_Outer z ]
 reordered x y z = ((returned_Middle y, (returned_Inner x, (returned_Outer z, tt))), refl)
@@ -164,13 +184,14 @@ two_only = refl
     try:
         result = link.placement.verdict(work, src, 'wrong', [stem.with_suffix('.theorem'), work / 'app.theorem'])
         log = result.stdout
-        need(result.returncode and not (work / 'wrong').exists() and log.count('error:') == 3
-             and all(marker in log for marker in ('actual_Middle y ≡ pure', 'actual_Inner x ≡ pure',
+        need(result.returncode and not (work / 'wrong').exists() and log.count('error:') == 4
+             and all(marker in log for marker in ('A.schedule linked (callbacks x y z) ≡',
+                                                 'actual_Middle y ≡ pure', 'actual_Inner x ≡ pure',
                                                  '(X.source checked).quantity ≡ 2')),
              'unexpected source diagnostics\n' + log)
     finally:
         proof.write_text(original)
-    print('PASS rejected reordered continuations and a count of two')
+    print('PASS rejected swapped adapter order, reordered continuations and a count of two')
 
 
 def reject(work, stem, src):

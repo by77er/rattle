@@ -397,4 +397,18 @@ corresponding publication in the source trace. The count of those
 computations must agree with the source charge, which is three.
 Keeping the program fixed and reversing the first two continuations
 fails both reply checks. Claiming two requests fails the count check.
-This comparison supplies the inner-to-outer order explicitly.
+
+[Order.antt](Order.antt) determines the order from the linked MIR.
+Starting at `main`, it descends through stack scopes and follows calls
+with their concrete type arguments. It considers every switch arm and
+both conditional branches, propagating returns and block exits. Each
+function must have a returning path, and all paths reaching a return
+must agree on the callee sequence. It stops at the three adapter IDs
+and looks up their computations in a table stored in outer-to-inner
+order. The resulting order is inner, middle, outer. A claim that the
+middle adapter runs first fails against the linked bodies.
+
+This is a control-flow check. It does not prove that any particular
+branch is feasible in memory. Unresolved calls, unsupported instructions
+such as loops, and calls exceeding the eight-level traversal limit are
+rejected.
