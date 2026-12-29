@@ -1,5 +1,5 @@
 -- SPDX-License-Identifier: Apache-2.0
--- Propose the same call tree with four different stack addresses.
+-- Propose the same call tree with different stack addresses.
 -- Every pointer-bearing value, load, store and call is checked anew.
 use TreeBudget.Slots as S
 use TreeBudget.ChargedWorld as Physical
@@ -31,23 +31,32 @@ mod _ (p : S.Cells) where
     values no_values = no_values
     values (next_value x xs) = next_value (value x) (values xs)
 
+  -- The client identifies pointer-carrying bytes by the block owning
+  -- the load/store. The candidate must still pass symbolic replay.
+  abbrev pub relocate : (Pointer → Bytes → Bytes) → (Pointer → Bytes → Bytes) → A.Plan → A.Plan
+  relocate _ _ A.end = A.end
+  relocate put get (A.invoke (call k args ty) v child rest) =
+      A.invoke (call k (map value args) ty) (value v) (relocate put get child) (relocate put get rest)
+  relocate put get (A.access (allocate_stack n k) q rest) =
+      A.access (allocate_stack n k) (address q) (relocate put get rest)
+  relocate put get (A.access (free_stack q n) _ rest) =
+      A.access (free_stack (address q) n) tt (relocate put get rest)
+  relocate put get (A.access (store q n k b) _ rest) =
+      A.access (store (address q) n k (put q b)) tt (relocate put get rest)
+  relocate put get (A.access (load q n k) b rest) =
+      A.access (load (address q) n k) (get q b) (relocate put get rest)
+  relocate put get (A.access m a rest) = A.access m a (relocate put get rest)
+
+  abbrev counted : (Bytes → Bytes) → Pointer → Bytes → Bytes
+  counted counter q b = elim q.provenance [
+        to_block zero ↦ counter b
+      | to_block (suc (suc zero)) ↦ S.bytes (S.address p 1)
+      | to_block (suc (suc (suc zero))) ↦ S.bytes (S.address p 2)
+      | _ ↦ b ]
+
   abbrev pub move : A.Plan → A.Plan
-  move A.end = A.end
-  move (A.invoke (call k args ty) v child rest) =
-      A.invoke (call k (map value args) ty) (value v) (move child) (move rest)
-  move (A.access (allocate_stack n k) q rest) = A.access (allocate_stack n k) (address q) (move rest)
-  move (A.access (free_stack q n) _ rest) = A.access (free_stack (address q) n) tt (move rest)
-  move (A.access (store q n k b) _ rest) =
-      let bytes : Bytes = elim q.provenance [ to_block zero ↦ (elim (b 0) [ byte n _ ↦ Physical.counter n | _ ↦ b ])
-                                   | to_block (suc (suc zero)) ↦ S.bytes (S.address p 1)
-                                   | to_block (suc (suc (suc zero))) ↦ S.bytes (S.address p 2) | _ ↦ b ] in
-      A.access (store (address q) n k bytes) tt (move rest)
-  move (A.access (load q n k) b rest) =
-      let bytes : Bytes = elim q.provenance [ to_block zero ↦ (elim (b 0) [ byte n _ ↦ Physical.read n | _ ↦ b ])
-                                   | to_block (suc (suc zero)) ↦ S.bytes (S.address p 1)
-                                   | to_block (suc (suc (suc zero))) ↦ S.bytes (S.address p 2) | _ ↦ b ] in
-      A.access (load (address q) n k) bytes (move rest)
-  move (A.access m a rest) = A.access m a (move rest)
+  move = relocate (counted (λ b. elim (b 0) [ byte n _ ↦ Physical.counter n | _ ↦ b ]))
+                  (counted (λ b. elim (b 0) [ byte n _ ↦ Physical.read n | _ ↦ b ]))
 
 mod _ (program : Program) where
   abbrev pub check : A.Plan → Type 0
