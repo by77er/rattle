@@ -1,0 +1,128 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Permit asks for a limit before deciding whether to resume. A refusal
+-- can cut across the clause and its saved caller.
+from Prim.Native.Nat use ℕ, suc, ◌+◌, ◌*◌
+from std.Bool use Bool, true, false, false≢true
+from std.List use List, [], ◌∷◌, ◌++◌
+from std.Option use Option, some, none
+from std.Path use ◌≡◌, refl, ap
+use Rattle.Continuations as C
+use Rattle.Ledger as L
+
+pub data Op : Type 0 where
+  authorize limit : ℕ → Op
+
+pub data Limit : Type 0 where
+  cap : ℕ → Limit
+
+abbrev pub Response : Op → Type 0
+Response (authorize _) = ℕ
+Response (limit _) = Limit
+
+abbrev ambient : (i : Op) → Response i
+ambient (authorize _) = 0
+ambient (limit _) = cap 0
+
+abbrev cleanup : ℕ → ℕ → ℕ
+cleanup g s = s * 10 + g
+
+abbrev handles : Op → Bool
+handles (authorize _) = true
+handles (limit _) = false
+
+abbrev value : Limit → ℕ
+value (cap n) = n
+
+abbrev pub Event : Type 0
+Event = C.Event Response ℕ ℕ
+
+abbrev Answer : Type 0
+Answer = Option (Option ℕ)
+
+abbrev Source : Type 0 → Type 1
+Source = C.Source Response ℕ ℕ
+
+abbrev execute : Source Answer → ℕ → Answer × (ℕ × List Event)
+execute p = C.run Response ℕ ℕ ambient cleanup (C.lower Response ℕ ℕ p)
+
+abbrev approve : List ℕ → (i : Op) → handles i ≡ true →
+    Source (C.Choice Response (Option ℕ) i)
+approve guards (authorize id) _ =
+    C.call (limit id) guards λ r.
+    C.update (cleanup 3) λ _. C.pure (C.resume (value r))
+approve _ (limit _) bad = absurd (false≢true bad)
+
+abbrev risk : Bool → (i : Op) → C.Choice Response Answer i
+risk _ (authorize _) = C.refuse none
+risk false (limit _) = C.refuse none
+risk true (limit _) = C.resume (cap 40)
+
+abbrev driver : Bool → Source (Option ℕ) → Source Answer
+driver allow inner = C.delimit inner (λ result. C.pure (some result)) (λ _. true)
+    (λ i _. C.pure (risk allow i))
+
+abbrev settle : ℕ → Source ℕ
+settle ticket = C.call (authorize ticket) [ 2 ] λ n.
+    C.update (cleanup 2) λ _. C.pure (suc n)
+
+abbrev body : ℕ → Source ℕ
+body ticket = C.sequence (settle ticket) [ 1 ] λ amount.
+    C.update (cleanup 1) λ _. C.pure amount
+
+abbrev pub attempt : Bool → ℕ → Answer × (ℕ × List Event)
+attempt allow ticket = execute (driver allow (C.delimit (body ticket)
+    (λ n. C.pure (some n)) handles (approve [ 3 ]))) 0
+
+pub granted : attempt true 8 ≡ (some (some 41), (321, [
+    C.publish (authorize 8), C.publish (limit 8), C.reply (limit 8) (cap 40),
+    C.mutation 0 3, C.reply (authorize 8) 40, C.mutation 3 32, C.mutation 32 321 ]))
+granted = refl
+
+abbrev prefix : List Event
+prefix = [ C.publish (authorize 7), C.publish (limit 7), C.canceled (limit 7), C.cleanup 3 0 3 ]
+
+pub interrupted : attempt false 7 ≡ (none, (321,
+    prefix ++ [ C.cleanup 2 3 32, C.cleanup 1 32 321 ]))
+interrupted = refl
+
+-- Refusal bypasses the suspended continuation and the return clause.
+-- The operation clause's guards precede all saved guards.
+pub abandoned : (ticket : ℕ) (clause saved : List ℕ) (k : ℕ → Source ℕ)
+    (ret : ℕ → Source (Option ℕ)) (s : ℕ) →
+    let p = driver false (C.delimit (C.call (authorize ticket) saved k) ret handles (approve clause)) in
+    let rest = C.unwind Response ℕ ℕ ambient cleanup (clause ++ saved) s in
+    execute p s ≡ (none, (rest.0,
+      C.publish (authorize ticket) ∷ C.publish (limit ticket) ∷ C.canceled (limit ticket) ∷ rest.1))
+abandoned ticket clause saved k ret s =
+    ap (λ (out : Answer × (ℕ × List Event)).
+        (out.0, (out.1.0, C.publish (authorize ticket) ∷ C.publish (limit ticket) ∷
+            C.canceled (limit ticket) ∷ out.1.1)))
+      (C.drained Response ℕ ℕ ambient cleanup (clause ++ saved) none s)
+
+-- The same cancellation can be caught inside the operation clause.
+-- Its fallback resumes the parent instead of canceling it.
+abbrev recover : (i : Op) → handles i ≡ true → Source (C.Choice Response (Option ℕ) i)
+recover (authorize id) _ =
+    C.delimit (C.call (limit id) [ 3 ] C.pure)
+      (λ r. C.pure (C.resume (value r))) (λ _. true)
+      (λ _ _. C.pure (C.refuse (C.resume 9)))
+recover (limit _) bad = absurd (false≢true bad)
+
+abbrev pub recovered : Answer × (ℕ × List Event)
+recovered = execute (driver false (C.delimit (body 7)
+    (λ n. C.pure (some n)) handles recover)) 0
+
+pub fallback : recovered ≡ (some (some 10), (321,
+    prefix ++ [ C.reply (authorize 7) 9, C.mutation 3 32, C.mutation 32 321 ]))
+fallback = refl
+
+abbrev parent : Op → ℕ
+parent (authorize _) = 1
+parent (limit _) = 0
+
+pub charges :
+    C.charge Response ℕ ℕ (attempt false 7).1.1 ≡ 2 ×
+    L.issued Response ℕ ℕ parent (attempt false 7).1.1 ≡ 1 ×
+    L.resolved Response ℕ ℕ parent (attempt false 7).1.1 ≡ 0 ×
+    L.resolved Response ℕ ℕ parent recovered.1.1 ≡ 1
+charges = (refl, refl, refl, refl)

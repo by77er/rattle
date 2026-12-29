@@ -1,0 +1,56 @@
+// SPDX-License-Identifier: Apache-2.0
+// Negative fixture. The callback performing Risk.limit cannot suspend.
+use core::cell::Cell;
+
+suspend effect Permit {
+    fn authorize(ticket: u8) -> u16;
+}
+
+suspend effect Risk {
+    fn limit(ticket: u8) -> u8;
+}
+
+struct Guard<'a> {
+    trace: &'a Cell<u16>,
+    digit: u16,
+}
+
+impl Drop for Guard<'_> {
+    fn drop(&mut self)
+        effects {}
+    {
+        self.trace.set(self.trace.get().saturating_mul(10).saturating_add(self.digit));
+    }
+}
+
+fn settle(ticket: u8, trace: &Cell<u16>) -> u16 {
+    let _stock = Guard { trace, digit: 2 };
+    let amount = perform Permit.authorize(ticket);
+    amount.saturating_add(1)
+}
+
+fn attempt(ticket: u8, trace: &Cell<u16>) -> Option<Option<u16>> {
+    handle {
+        handle {
+            let _order = Guard { trace, digit: 1 };
+            settle(ticket, trace)
+        } with {
+            Permit.authorize(id) => {
+                let _guard = Guard { trace, digit: 3 };
+                let cap = perform Risk.limit(id);
+                Some(cap as u16)
+            },
+        }
+    } with {
+        Risk.limit(id) => if id == 7 { None } else { Some(40) },
+    }
+}
+
+fn main() -> u8 {
+    let trace = Cell::new(0u16);
+    match attempt(7, &trace) { None => (), _ => return 1 }
+    if trace.get() != 321 { return 2; }
+    trace.set(0);
+    match attempt(8, &trace) { Some(Some(41)) => (), _ => return 3 }
+    if trace.get() == 321 { 0 } else { 4 }
+}

@@ -1,0 +1,25 @@
+python3 -Bu tests/native_effects/continuations/source/clause/check.py
+fb0d2cc2d2beae76fb334da857ce3dd5c63152c59d0d4871cf6a669af49b3a3f  Clause.antt
+08d74fc78b2f64523982278d977f49b90951cf335c43c926809b840293f9ecfb  permit.rt
+9c1cbc7b606a57b3503e4f2b9f4043824cf77347fe39c5fb90ec22ef70c45067  check.py
+51d444c04f939aad5b460a2362ca4abfedc63647e74b374974763765ca68d538  ../Ledger.antt
+5a9065cb4717c6b2daf3ab9b9ed6223ff781715a0dbcd95aae219e2571266a75  ../../../semantics/src/Continuations.antt
+7dc6c5ac38c66ef2ab1375c87dc6c7b1833734944ae881728f1d9ea022078783  build/effects
+eeaae7dcb2a071323c1d20c9e89b950165b7c3408f8baf635ec1a1262f391253  antt-core
+coroutine explicit requests rejected, helper failed MIR, return arm passed MIR
+local explicit requests rejected, helper failed MIR, return arm passed MIR
+Rejected invented cancellation, reversed cleanup, lost fallback and refunded request
+kernel: new
+kernel: proved
+checked: 3819 items
+-- content hash of the statement of "Rattle.Clause.granted": 310eec49af46bebc7603b54480afc9963eabe34bd70146904a959c290df4dd27; 0 level parameters
+-- it rests on 58 other items; items that took an answer from native code: 19; axioms: none
+-- content hash of the statement of "Rattle.Clause.interrupted": 8707ec576c43380dbdaa9e58d09672b605e2fc20ee0aa153ba0c15a68e1ad89a; 0 level parameters
+-- it rests on 59 other items; items that took an answer from native code: 20; axioms: none
+-- content hash of the statement of "Rattle.Clause.abandoned": b7112c4018a3271be1d051832bcfcc90b081830cda70fd3bbdbe0da7e609fc93; 0 level parameters
+-- it rests on 61 other items; items that took an answer from native code: 16; axioms: none
+-- content hash of the statement of "Rattle.Clause.fallback": 73da0afbf4acef44fcfa18f4c807409ce35674081631b783d2105c0c702c3af2; 0 level parameters
+-- it rests on 59 other items; items that took an answer from native code: 20; axioms: none
+-- content hash of the statement of "Rattle.Clause.charges": a61c6b1411c44fe05352ff28352cdc375fd148b6a6a140110bac779882d115bc; 0 level parameters
+-- it rests on 65 other items; items that took an answer from native code: 25; axioms: none
+passed
