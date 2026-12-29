@@ -1,0 +1,36 @@
+kernel: new
+kernel: proved
+checked: 543631 items
+-- content hash of the statement of "Rattle-typed_link-specs.Raw.link_4148883290243289578": 1d6a9d654e4e4be34c515eb49a8edc05dc81086442bb615c1595a904d323e5c4; 0 level parameters
+-- it rests on 502 other items; items that took an answer from native code: 174; axioms: none
+-- content hash of the statement of "Rattle-typed_link-specs.Raw.lowered_4148883290243289578": ed14ed7e6b76c814e6ebf4776c28302d7a2291e4b91f997b82b7d2a5da231d25; 0 level parameters
+-- it rests on 704 other items; items that took an answer from native code: 280; axioms: none
+-- content hash of the statement of "Rattle-typed_link-specs.Raw.link_635746833194287437": 847d29b70f293eef2545abe0e4310253a54866539cbe325d92fd5348c4f46aa1; 0 level parameters
+-- it rests on 502 other items; items that took an answer from native code: 174; axioms: none
+-- content hash of the statement of "Rattle-typed_link-specs.Raw.lowered_635746833194287437": 344230a4a83811e4a0b16c73f6342908ceb7568048c2b5f0f0e609dc45e17b43; 0 level parameters
+-- it rests on 704 other items; items that took an answer from native code: 280; axioms: none
+-- content hash of the statement of "Rattle-typed_link-specs.Raw.link_8108154784680491596": d4da4226b3ab671ba1cc8f0efc88379427853738cb2d6e9a185a032fa45aa764; 0 level parameters
+-- it rests on 502 other items; items that took an answer from native code: 174; axioms: none
+-- content hash of the statement of "Rattle-typed_link-specs.Raw.lowered_8108154784680491596": e9402eae55fc807afe2f6d7cb73279136a3efd191ee87f3ab3e0f25260d054ff; 0 level parameters
+-- it rests on 704 other items; items that took an answer from native code: 280; axioms: none
+-- content hash of the statement of "Rattle-typed_link-specs.Raw.link_12930405624297993497": 9479ee69b9957abfe0fb3b03296c054b9d3e1d71020053d03a75b889327437c7; 0 level parameters
+-- it rests on 502 other items; items that took an answer from native code: 174; axioms: none
+-- content hash of the statement of "Rattle-typed_link-specs.Raw.lowered_12930405624297993497": 2ce836e23cc54810f3ce6c3d68918787fa31623629eff902509064a65f7deda8; 0 level parameters
+-- it rests on 704 other items; items that took an answer from native code: 280; axioms: none
+-- content hash of the statement of "Rattle-typed_link-specs.Raw.link_10294421056709116343": 5eb13c94b1a64d368eda70b2eb8e8adf2b11a1572c1c0229feff0d02dcb8ef31; 0 level parameters
+-- it rests on 502 other items; items that took an answer from native code: 174; axioms: none
+-- content hash of the statement of "Rattle-typed_link-specs.Raw.lowered_10294421056709116343": 0df9022b9d0822ea798b7953b10b01c2b23ed91e6be9b8c691655537f1c08e62; 0 level parameters
+-- it rests on 704 other items; items that took an answer from native code: 280; axioms: none
+-- content hash of the statement of "Rattle-typed_link-specs.Raw.link_347262102031846756": db4118c2d231b9dc8b42cf4ec06693db669ce2a6da98ba3832c3e83334761595; 0 level parameters
+-- it rests on 502 other items; items that took an answer from native code: 174; axioms: none
+-- content hash of the statement of "Rattle-typed_link-specs.Raw.lowered_347262102031846756": 53ba353ef0049b886f8c7c240e52646b04d0dc237cde1a2a076dc7613d0d6ab1; 0 level parameters
+-- it rests on 704 other items; items that took an answer from native code: 280; axioms: none
+-- content hash of the statement of "Rattle-typed_link-specs.Raw.link_14704648383345694918": 71ca7d2a02453b03597adaf132342c994b79b5ea961ef7032c50a388dbc02b39; 0 level parameters
+-- it rests on 502 other items; items that took an answer from native code: 174; axioms: none
+-- content hash of the statement of "Rattle-typed_link-specs.Raw.lowered_14704648383345694918": 7aba7fa6304f9514be3cca064b82b1f151d79e7b50885a909a61f63decb7e76c; 0 level parameters
+-- it rests on 704 other items; items that took an answer from native code: 280; axioms: none
+-- content hash of the statement of "Rattle-typed_link-specs.Raw.link_210305414965559801": eda50b06d82abd4e859d8df6f0bf1c2a82d0f2f9f458235c2d40a800794bb106; 0 level parameters
+-- it rests on 502 other items; items that took an answer from native code: 174; axioms: none
+-- content hash of the statement of "Rattle-typed_link-specs.Raw.lowered_210305414965559801": 7f0861e0f07f38eda72bd2864c3531fbbf3b906b77db620765bafcd398cdf4c4; 0 level parameters
+-- it rests on 704 other items; items that took an answer from native code: 280; axioms: none
+passed

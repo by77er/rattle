@@ -162,3 +162,26 @@ The equations require a well-typed entry environment and the stated layout
 and witness bindings. They do not establish these at every caller, execute
 the whole client or validate the quotation reader. The storage and verdict
 checks still depend on receiving the corresponding compiler inputs.
+
+## What crosses the function boundary
+
+Run `python3 -B tests/native_effects/continuations/local/walk.py` to replay
+the uncharged example with a fresh quotation. [Bindings](Bindings.antt)
+checks the wrapper's first direct call and the generic environments that
+Rattle constructs for the wrapper, parser and reader. [Boundary](Boundary.antt)
+uses those environments to enter the parser and reader with the original
+frame and table reservations. It requires room, argument typing and result
+compatibility. [Walk](Walk.antt) matches the two calls with the
+[callback](../source/Callback.antt) and both replies. The adapter receives
+the reader's pointer and request. Its shared method reads the captured
+pointer and calls the arm. The arm supplies 41, the adapter and reader
+return `Ok(41)`, and the parser returns `Ok(42)`.
+
+This statement is conditional on valid layouts and capture memory. The
+[focused replay](walk-evidence.txt) checked 9,675 items in both kernels and
+rejected four changes to the dictionaries, their order or the parser
+target. The [compiler storage replay](cross-storage.txt) checked 543,631
+items and 16 equations. The [refund verdict replay](results/71db8125d/full-kernels.txt)
+checked 801,271 items and 37 statements. The selected statements in these
+three runs reported no axioms. The refund run checks definitions and
+placement. It does not apply this five-function execution proof to payments.

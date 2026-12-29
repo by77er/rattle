@@ -63,6 +63,7 @@ linked_{key} = refl
 def with_source(src, originals, emitted, libraries, groups):
     sys.path.insert(0, str(HERE.parent/'source'))
     from stack import generate, LocalProgram
+    from walk import entries
     if [n for n, _ in libraries] != ['input']:
         raise ValueError('source witness requires input and app')
     provider, app = [p.read_text() for p in originals]
@@ -74,8 +75,9 @@ def with_source(src, originals, emitted, libraries, groups):
     modules['Spans'] = (HERE/'Spans.antt').read_text()
     modules['Receivers'] = (HERE.parent/'source/Receivers.antt').read_text()
     modules['Call'] = (HERE.parent/'erasure/poll/Call.antt').read_text()
-    modules['Parse'] = (HERE.parent/'source/Parse.antt').read_text().replace('Rattle.', 'TreeBudget.')
-    for module in ('Reply', 'Publication'):
+    for module in ('Parse', 'Callback'):
+        modules[module] = (HERE.parent/'source'/(module+'.antt')).read_text().replace('Rattle.', 'TreeBudget.')
+    for module in ('Reply', 'Publication', 'Boundary', 'Bindings', 'Walk'):
         modules[module] = (HERE/(module+'.antt')).read_text().replace('Rattle.', 'TreeBudget.')
     with (src/'Lib.antt').open('a') as lib:
         for name, body in modules.items():
@@ -93,6 +95,7 @@ def with_source(src, originals, emitted, libraries, groups):
                           for key in (record['stack'][0][0] for record in records))
 
     provider = libraries[0][1]
+    calls = entries(lambda key: f'linked.functions {key}')
     return f"""
 abbrev route_test : (String → String) → Type 0
 route_test decode = paths checked {units(provider, True)} {units(groups, True)}
@@ -114,6 +117,24 @@ publication = P.verified linked.declarations dispatch (linked.functions reader) 
 pub parse_result : Q.parses (linked.functions parser)
 unfolding TreeBudget.base.specs.Item.child_id
 parse_result = Q.verified (linked.functions parser) (refl, refl, refl)
+
+pub environments : B.instantiated linked
+environments = (refl, refl, refl, refl)
+
+pub entries : B.connected linked
+entries = B.connect linked environments
+
+pub callback : C.chain (linked.functions 210305414965559801)
+    (linked.functions 347262102031846756) (linked.functions 10294421056709116343)
+callback = C.verified (linked.functions 210305414965559801)
+    (linked.functions 347262102031846756) (linked.functions 10294421056709116343)
+    (refl, refl, refl)
+
+pub bodies : W.checks linked.declarations {calls}
+bodies = ((refl, refl, refl), (refl, refl, refl), tt, tt, tt)
+
+pub walk : W.success linked.declarations {calls}
+walk = W.verified linked.declarations {calls} bodies dispatch callback
 """
 
 
@@ -142,6 +163,9 @@ def linked(work, source, theorem, binary, deps=(), *, kernels=False, providers=(
                  'from std.Path use subst⁻¹\n'
                  'from TreeBudget.Spans use reader, parser\n'
                  'use TreeBudget.Parse as Q\n'
+                 'use TreeBudget.Bindings as B\n'
+                 'use TreeBudget.Walk as W\n'
+                 'use TreeBudget.Callback as C\n'
                  'from TreeBudget.Receivers use paths\n'
                  'use TreeBudget.Publication as P\n'
                  'from TreeBudget.StackWitness use checked\n' + proof)

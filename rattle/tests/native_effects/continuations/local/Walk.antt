@@ -1,0 +1,170 @@
+-- SPDX-License-Identifier: Apache-2.0
+use Rattle.Bindings as B
+use Rattle.Parse as Q
+use Rattle.Publication as P
+use Rattle.Callback as C
+use Rattle.Reply as R
+use RattleLanguage.Syntax as M
+from Rattle.Boundary use inside
+from Rattle.Call use reply
+from RattleDenotation.Context use Context, has_type
+from RattleDenotation.Expressions use update, Locals
+from RattleDenotation.Denotation use Flow, context_of, run_function, run_body, returning, or_fault, returned_value
+from RattleDenotation.Operations use Op, Call, call
+from RattleLanguage.Types use instance_of, to_args, no_args, Declarations
+from RattleLanguage.Value use Pointer, Value, ptr, aggregate, to_values
+from RattleTrees.Proofs.Tree use root-bind, pure-bind
+from RattleTrees.Tree use Tree, op, root, pure, ◌>>=◌, ◌⊕◌
+from native.List use get_elem?
+from std.Bool use true
+from std.List use List, [], ◌∷◌
+from std.Logic use inr
+from std.Option use Option, none, some
+from std.Path use refl, ◌≡◌
+
+abbrev types : List M.Ty
+types = [ M.non_null, M.generic 5, M.int M.u8, M.generic 5, M.unit, M.non_null, M.generic 6,
+          M.generic 8, M.int M.u8, M.generic 0, M.generic 5, M.non_null, M.non_null,
+          M.usize, M.int M.u32, M.unit, M.raw_pointer, M.non_null, M.non_null ]
+
+abbrev pub shape : M.Function → Type 0
+shape f = f.body ≡ P.reader R.rest × M.local_types f ≡ types × f.result ≡ M.generic 5
+
+abbrev Execution : Type 0
+Execution = Tree (Op ⊕ Call) Value
+
+abbrev end : Context → Flow → Execution
+end ctx flow = or_fault (returned_value ctx (M.generic 5) flow)
+
+abbrev request : Value
+request = C.request B.pair B.operation
+abbrev response : Value
+response = C.ok41 (B.result B.byte)
+abbrev answer : Value
+answer = Q.answer (B.result B.word) 0 (Q.word 42)
+
+mod _ (d : Declarations) (address : Pointer) where
+  abbrev parse : Context
+  parse = B.ctx d B.parser
+  abbrev read : Context
+  read = B.ctx d B.reader
+  abbrev env : Locals
+  env = get_elem? [ ptr address ]
+  abbrev saved : Locals
+  saved = P.prepared read types env address B.operation B.pair
+  abbrev after_read : Value → Execution
+  after_read v = reply parse Q.types (update env 6 (ptr address)) 5 Q.rest v >>= end parse
+  abbrev after_handler : Value → Execution
+  after_handler v = reply read types saved 3 R.rest v >>= end read
+
+  pub record Valid : Type 0 where
+    pub parse_pointer : has_type parse (ptr address) M.non_null ≡ true
+    pub read_pointer : has_type read (ptr address) M.non_null ≡ true
+    pub tag : has_type read (aggregate B.operation 0 (to_values [])) (M.generic 6) ≡ true
+    pub tuple : has_type read request (M.generic 8) ≡ true
+    pub from_handler : has_type read response (M.generic 5) ≡ true
+    pub from_reader : has_type parse response (M.generic 7) ≡ true
+    pub final : has_type parse answer (M.generic 5) ≡ true
+
+  pub record Steps (first second : Execution) : Type 0 where
+    pub enter_reader : root first ≡
+        op (inr (call B.next [ ptr address ] (B.result B.byte))) after_read
+    pub publish : root second ≡
+        op (inr (call P.adapter [ ptr address, request ] (B.result B.byte))) after_handler
+    pub return_reader : after_handler response ≡ pure response
+    pub return_parser : after_read response ≡ pure answer
+
+  pub finish : (p r : M.Function) → Q.shaped (some p) → shape r → P.installed d → Valid →
+      Steps (inside parse p [ ptr address ]) (inside read r [ ptr address ])
+  finish p r ps rs installed valid =
+      let proceed = Q.calls_read parse env address B.cancel B.action P.dictionary B.drop
+          (B.result B.byte) refl valid.parse_pointer refl refl refl refl refl in
+      let lookup = P.resolves read saved refl installed in
+      let event = P.publication read types env address B.operation B.pair R.rest B.action P.adapter
+          (B.result B.byte) refl refl refl refl refl (M.unit, (refl, refl))
+          (M.non_null, (refl, valid.read_pointer)) (M.generic 6, (refl, valid.tag))
+          (M.generic 8, (refl, valid.tuple)) lookup.0 lookup.1 refl in
+      let received = R.success read types saved (B.result B.byte) C.value refl
+          (M.generic 5, (refl, valid.from_handler)) (M.int M.u32, (refl, refl))
+          (M.int M.u8, (refl, refl)) (M.int M.u8, (refl, refl))
+          (M.generic 5, (refl, valid.from_handler)) in
+      let parsed = Q.success parse (update env 6 (ptr address)) (B.result B.byte)
+          (B.result B.word) 41 (omega) refl valid.from_reader valid.final in
+      record {
+        enter_reader = rw (ps.0, ps.1, ps.2, root-bind (run_body parse Q.types Q.parser env)
+                           (end parse), proceed) refl;
+        publish = rw (rs.0, rs.1, rs.2, root-bind (run_body read types (P.reader R.rest) env)
+                      (end read), event) refl;
+        return_reader = rw (received, pure-bind (returning response) (end read), valid.from_handler) refl;
+        return_parser = rw (parsed, pure-bind (returning answer) (end parse), valid.final) refl
+      }
+
+-- The three callback functions have no generic arguments. Obtain their
+-- environments from the actual definitions. A missing environment fails.
+abbrev callback : Pointer → Pointer → Context → Context → Context → C.State
+callback base target a b c = record {
+    a = a; b = b; c = c; base = base; target = target; tag = B.operation; pair = B.pair;
+    tuple_ty = instance_of 17940755541278097690 (to_args [ B.cancel ]);
+    option_ty = instance_of 17723169604853152851 (to_args [ B.byte ]);
+    result_ty = B.result B.byte; action_ty = B.action; arm_ty = instance_of 15480262281146988693 no_args
+}
+
+abbrev five : Declarations → M.Function → M.Function → M.Function → M.Function → M.Function →
+    Context → Context → Context → Type 0
+five d p r a b c x y z =
+    (base target : Pointer) → Valid d base →
+    let s = callback base target x y z in
+    (h : C.Valid s) →
+    Steps d base (inside (B.ctx d B.parser) p [ ptr base ]) (inside (B.ctx d B.reader) r [ ptr base ]) ×
+    C.Outcome s h (run_function x a [ ptr base, request ]) (run_function y b [ ptr base, request ])
+        (run_function z c [ ptr target, C.tuple s.tuple_ty ])
+
+abbrev ready : Declarations → M.Function → M.Function → M.Function → M.Function → M.Function →
+    Option Context → Option Context → Option Context → Type 0
+ready d p r a b c (some x) (some y) (some z) = five d p r a b c x y z
+ready _ _ _ _ _ _ _ _ _ = ⊥
+
+abbrev pub success : Declarations → Option M.Function → Option M.Function → Option M.Function →
+    Option M.Function → Option M.Function → Type 0
+success d (some p) (some r) (some a) (some b) (some c) =
+    ready d p r a b c (context_of d a []) (context_of d b []) (context_of d c [])
+success _ _ _ _ _ _ = ⊥
+
+pub connect : (d : Declarations) (p r a b c : M.Function)
+    → Q.shaped (some p) → shape r → P.installed d → C.chain (some a) (some b) (some c)
+    → (x y z : Context)
+    → context_of d a [] ≡ some x → context_of d b [] ≡ some y → context_of d c [] ≡ some z
+    → success d (some p) (some r) (some a) (some b) (some c)
+connect d p r a b c ps rs installed chain x y z ax by cz =
+    rw (ax, by, cz) (λ base target ok h.
+      (finish d base p r ps rs installed ok, chain (callback base target x y z) h))
+
+abbrev present : Option Context → Type 0
+present (some _) = Unit
+present none = ⊥
+
+abbrev pub checks : Declarations → Option M.Function → Option M.Function → Option M.Function →
+    Option M.Function → Option M.Function → Type 0
+checks d (some p) (some r) (some a) (some b) (some c) =
+    Q.shaped (some p) × shape r × present (context_of d a []) × present (context_of d b []) × present (context_of d c [])
+checks _ _ _ _ _ _ = ⊥
+
+abbrev take : Declarations → Option Context → Context
+take _ (some x) = x
+take d none = B.ctx d []
+
+obtain : (d : Declarations) (x : Option Context) → present x → x ≡ some (take d x)
+obtain _ (some _) _ = refl
+obtain _ none impossible = absurd impossible
+
+pub verified : (d : Declarations) (p r a b c : Option M.Function) → checks d p r a b c →
+    P.installed d → C.chain a b c → success d p r a b c
+verified d (some p) (some r) (some a) (some b) (some c) check installed chain =
+    connect d p r a b c check.0 check.1 installed chain
+      (take d (context_of d a [])) (take d (context_of d b [])) (take d (context_of d c []))
+      (obtain d _ check.2) (obtain d _ check.3) (obtain d _ check.4)
+verified _ none _ _ _ _ bad _ _ = bad
+verified _ (some _) none _ _ _ bad _ _ = bad
+verified _ (some _) (some _) none _ _ bad _ _ = bad
+verified _ (some _) (some _) (some _) none _ bad _ _ = bad
+verified _ (some _) (some _) (some _) (some _) none bad _ _ = bad

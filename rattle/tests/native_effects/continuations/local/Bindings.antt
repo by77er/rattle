@@ -1,0 +1,117 @@
+-- SPDX-License-Identifier: Apache-2.0
+from Rattle.Boundary use inside, linked
+from RattleDenotation.Context use have_types
+from RattleDenotation.Program use Program, enter
+from RattleDenotation.Operations use call
+from RattleDenotation.Denotation use goes_on, check_result, prologue
+from RattleLanguage.Value use Pointer, ptr as pointer
+from std.Bool use true
+from RattleLanguage.Types use Concrete, Declarations, Environment, scalar, instance_of, witness_of, no_args, to_args
+from RattleDenotation.Denotation use context_of
+from RattleDenotation.Context use Context
+from RattleDenotation.Expressions use read_callee, Locals
+from RattleLanguage.Value use Callee
+from RattleLanguage.Syntax use ◌⨾◌
+use RattleLanguage.Syntax as M
+use Rattle.Publication as P
+use Rattle.Parse as Q
+from std.Path use refl, ◌≡◌, ap, sym, ◌∙◌
+from std.List use List, map, [], ◌∷◌
+from std.Option use some, none, Option
+
+abbrev pub ptr : Concrete
+ptr = scalar M.non_null
+abbrev pub cancel : Concrete
+cancel = scalar M.unit
+abbrev pub byte : Concrete
+byte = scalar (M.int M.u8)
+abbrev pub word : Concrete
+word = scalar (M.int M.u16)
+abbrev pub action : Concrete
+action = instance_of 15483077030914641178 (to_args [ ptr ])
+abbrev pub drop : Concrete
+drop = witness_of 3713296701635248778 (to_args [ action ])
+abbrev pub result : Concrete → Concrete
+result t = instance_of 350953799906762811 (to_args [ t, cancel ])
+abbrev pub operation : Concrete
+operation = instance_of 4213541501881491237 no_args
+abbrev pub pair : Concrete
+pair = instance_of 6131031293254680128 (to_args [ operation, cancel ])
+abbrev pub actuals : List Concrete
+actuals = [ cancel, action, P.dictionary, drop ]
+abbrev pub client : Environment
+client = map some [ word, cancel, result word, ptr, instance_of 15481951131007542339 (to_args [ ptr ]),
+                    action, P.dictionary, drop ]
+abbrev pub parser : Environment
+parser = map some [ cancel, action, P.dictionary, drop, word, result word, byte, result byte ]
+abbrev pub reader : Environment
+reader = map some [ cancel, action, P.dictionary, drop, byte, result byte, operation, cancel, pair ]
+
+abbrev jump : M.Body → M.Body
+jump (M.call n f xs ⨾ _) = M.call n f xs ⨾ M.skip
+jump (_ ⨾ xs) = jump xs
+jump M.skip = M.skip
+
+abbrev parse : M.FunctionRef
+parse = M.function 8108154784680491596 [ M.known 1, M.known 5, M.known 6, M.known 7 ]
+abbrev read : M.FunctionRef
+read = M.function 635746833194287437 [ M.known 0, M.known 1, M.known 2, M.known 3 ]
+abbrev pub target : Callee
+target = record { id = 8108154784680491596; generic_args = actuals }
+
+abbrev pub ctx : Declarations → Environment → Context
+ctx d table = record { declarations = d; environment = table }
+
+abbrev pub matches : Declarations → Option M.Function → Option M.Function → Option M.Function → Type 0
+matches d (some c) (some p) (some r) =
+    (jump c.body ≡ (M.call 4 parse [ M.copy 5 ] ⨾ M.skip)) ×
+    (context_of d c [] ≡ some (ctx d client)) ×
+    (context_of d p actuals ≡ some (ctx d parser)) ×
+    (context_of d r actuals ≡ some (ctx d reader))
+matches _ _ _ _ = ⊥
+
+abbrev instantiate : Declarations → Option M.Function → Option Context
+instantiate d none = none
+instantiate d (some f) = context_of d f actuals
+
+extract : (d : Declarations) (a b c : Option M.Function) → matches d a b c →
+    instantiate d b ≡ some (ctx d parser) × instantiate d c ≡ some (ctx d reader)
+extract _ (some _) (some _) (some _) ok = (ok.2, ok.3)
+extract _ none _ _ wrong = absurd wrong
+extract _ (some _) none _ wrong = absurd wrong
+extract _ (some _) (some _) none wrong = absurd wrong
+
+abbrev pub next : Callee
+next = Q.callee cancel action P.dictionary drop
+
+-- Preserve both reservations, the local table and the return-value check.
+abbrev enters : Program → Callee → Concrete → Environment → Type 0
+enters p callee expected table = (f : M.Function) (address : Pointer) →
+    let args = [ pointer address ] in
+    let context = ctx p.declarations table in
+    p.functions callee.id ≡ some f →
+    goes_on context f args expected ≡ true →
+    check_result context f expected ≡ some tt →
+    have_types context args f.parameters ≡ true →
+    enter p (call callee args expected) ≡ prologue f (inside context f args)
+
+abbrev pub connected : Program → Type 0
+connected p =
+    ((env : Locals) → read_callee (ctx p.declarations client) env parse ≡ some target) ×
+    ((env : Locals) → read_callee (ctx p.declarations parser) env read ≡ some next) ×
+    enters p target (result word) parser × enters p next (result byte) reader
+
+abbrev pub instantiated : Program → Type 0
+instantiated p = matches p.declarations (p.functions 14704648383345694918)
+    (p.functions target.id) (p.functions next.id)
+
+pub connect : (p : Program) → instantiated p → connected p
+connect p proof =
+    let d = p.declarations in
+    let tables = extract d (p.functions 14704648383345694918)
+        (p.functions target.id) (p.functions next.id) proof in
+    (λ _. refl, λ _. refl,
+     λ f address found. linked p f target [ pointer address ] (result word)
+        (ctx d parser) found (ap (instantiate d) (sym found) ∙ tables.0),
+     λ f address found. linked p f next [ pointer address ] (result byte)
+        (ctx d reader) found (ap (instantiate d) (sym found) ∙ tables.1))

@@ -1,0 +1,22 @@
+kernel: new
+kernel: proved
+checked: 9675 items
+-- content hash of the statement of "Rattle.Boundary.linked": 93816408c526af047e2e3036526816e35aea3cd93ed9d3abbb179a626f6be584; 0 level parameters
+-- it rests on 992 other items; items that took an answer from native code: 410; axioms: none
+-- content hash of the statement of "Rattle.Bindings.connect": 9cfa5e67878a189c12e2ee1c010a0502666be7558c090af452a990bdb09d2971; 0 level parameters
+-- it rests on 1025 other items; items that took an answer from native code: 432; axioms: none
+-- content hash of the statement of "Rattle.Walk.finish": 6f79ab3e74bc9d763cb9c802855eafa827e0ec186bb647711635089195c6c381; 0 level parameters
+-- it rests on 1084 other items; items that took an answer from native code: 487; axioms: none
+-- content hash of the statement of "Rattle.Walk.verified": 9970a9f8543a53dfb7a157e4d9d640cc4b634ed4c012da4d38a91206298965d2; 0 level parameters
+-- it rests on 1119 other items; items that took an answer from native code: 510; axioms: none
+-- content hash of the statement of "Rattle.Proof.exact": 7d85e45ddef395199d1a43ac82e188d7f83f4bffbe8dca0d7fea840d03374e96; 0 level parameters
+-- it rests on 449 other items; items that took an answer from native code: 161; axioms: none
+-- content hash of the statement of "Rattle.Proof.bodies": 3c3e001322e4fd5e51ff0acab593b22f96383cfa4ebeffce33d2981062914ac6; 0 level parameters
+-- it rests on 462 other items; items that took an answer from native code: 178; axioms: none
+-- content hash of the statement of "Rattle.Proof.walk": 3b1e1e101767d705c88398eefcce4771c38b331a29b2a73987ea7a31c11a706a; 0 level parameters
+-- it rests on 2476 other items; items that took an answer from native code: 753; axioms: none
+passed
+rejected wrong FnMut dictionary
+rejected wrong drop dictionary
+rejected reversed witnesses
+rejected wrong parser target

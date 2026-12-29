@@ -520,6 +520,17 @@ changing a resume target without changing the final output.
   inventory (10,558 items, 14 mutations). `cdf247ec6` proves the restored
   cancellation flag survives the child call for three guarded arms
   (9,921 items, 21 mutations). Both kernels accepted each replay.
+- [x] [Cross-crate execution](../../rattle/tests/native_effects/continuations/local/README.md#what-crosses-the-function-boundary)
+  checks the three instantiated environments, linked method table, callback
+  including its capture load (`3bac1615b`), and the two enclosing replies.
+  Both kernels checked 9,675 items on the focused execution, 543,631 on
+  compiler storage and 801,271 on the refund placement verdict. Discharge
+  the address, layout and storage conditions before claiming full execution.
+- [x] `57c65d177` derives the label inventory and indexed fragments from
+  successful lowering of a well-formed coroutine (10,901 items in both
+  kernels). `5daab7da7` derives flags for six fresh and eight resumed paths
+  (10,102 items). The tag load still needs agreement over the stored byte
+  range. The abstract byte functions can differ outside that range.
 - [ ] Discharge the C3 input assumptions for each reachable arm. Relate
   the compiler's move analysis to dynamic initialization, prove untouched
   flags survive intervening instructions, and derive the storage premises

@@ -1,0 +1,53 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleLanguage.Value use Callee, Value
+from RattleLanguage.Types use Concrete, Declarations
+from RattleLanguage.Syntax use Function, local_types, type_overflow
+from RattleDenotation.Operations use Op, Call, call
+from RattleDenotation.Context use Context, have_types
+from RattleDenotation.Denotation use context_of, denotation, prologue, run_function, goes_on, check_result,
+    aborting, or_fault, returned_value, run_body
+from RattleDenotation.Program use Program, enter
+from RattleTrees.Tree use Tree, ◌⊕◌, ◌>>=◌
+from RattleTrees.Proofs.Tree use pure-bind
+from std.List use List
+from std.Option use some
+from std.Bool use true, cond
+from native.List use get_elem?
+from std.Path use ◌≡◌, ◌∙◌, ap
+
+abbrev pub inside : Context → Function → List Value → Tree (Op ⊕ Call) Value
+inside ctx f args =
+    run_body ctx (local_types f) f.body (get_elem? args)
+        >>= λ flow. or_fault (returned_value ctx f.result flow)
+
+mod _ (d : Declarations) (f : Function) (callee : Callee) (args : List Value) (result : Concrete) where
+  abbrev start : Context → Tree (Op ⊕ Call) Value
+  start ctx = cond (goes_on ctx f args result)
+      (or_fault (check_result ctx f result) >>= λ _. run_function ctx f args)
+      (aborting type_overflow)
+
+  pub entry : (ctx : Context)
+      → context_of d f callee.generic_args ≡ some ctx
+      → goes_on ctx f args result ≡ true
+      → check_result ctx f result ≡ some tt
+      → have_types ctx args f.parameters ≡ true
+      → denotation d f callee.generic_args args result ≡ prologue f (inside ctx f args)
+  entry ctx table room checked supplied =
+      let valid : run_function ctx f args ≡ inside ctx f args =
+          rw (supplied) (pure-bind (get_elem? args)
+            (λ locals. run_body ctx (local_types f) f.body locals
+                        >>= λ flow. or_fault (returned_value ctx f.result flow))) in
+      let body : start ctx ≡ inside ctx f args =
+          rw (room, checked) (pure-bind tt (λ _. run_function ctx f args) ∙ valid) in
+      rw (table) (ap (prologue f) (pure-bind ctx start ∙ body))
+
+pub linked : (p : Program) (f : Function) (callee : Callee) (args : List Value)
+    (result : Concrete) (ctx : Context)
+    → p.functions callee.id ≡ some f
+    → context_of p.declarations f callee.generic_args ≡ some ctx
+    → goes_on ctx f args result ≡ true
+    → check_result ctx f result ≡ some tt
+    → have_types ctx args f.parameters ≡ true
+    → enter p (call callee args result) ≡ prologue f (inside ctx f args)
+linked p f callee args result ctx found table room checked supplied =
+    rw (found) (entry p.declarations f callee args result ctx table room checked supplied)
