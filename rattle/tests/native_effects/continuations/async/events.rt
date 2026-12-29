@@ -1,0 +1,58 @@
+// SPDX-License-Identifier: Apache-2.0
+// Diagnostic builds only. Printing happens after runtime shutdown.
+#![targets("x86_64-linux")]
+
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+
+std::thread_local! {
+    static POLLING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+pub fn polling() -> bool {
+    POLLING.try_with(|it| it.get()).unwrap_or(false)
+}
+
+const ZERO: AtomicUsize = AtomicUsize::new(0);
+static NEXT: AtomicUsize = AtomicUsize::new(0);
+static EVENTS: [AtomicUsize; 64] = [ZERO; 64];
+static BYTES: [AtomicUsize; 8] = [ZERO; 8];
+static ALIGN: [AtomicUsize; 8] = [ZERO; 8];
+
+pub fn event(id: usize) {
+    if id == 1 || id == 2 || id == 3 {
+        let _ = POLLING.try_with(|it| it.set(id == 1));
+    }
+    let position = NEXT.fetch_add(1, Relaxed);
+    if position < 64 {
+        EVENTS[position].store(id, Relaxed);
+    }
+}
+
+pub fn observe<F>(index: usize, _future: &F) {
+    BYTES[index].store(std::mem::size_of::<F>(), Relaxed);
+    ALIGN[index].store(std::mem::align_of::<F>(), Relaxed);
+}
+
+pub fn measure<F>(index: usize, future: F) -> F {
+    observe(index, &future);
+    future
+}
+
+#[partial]
+#[unconfined]
+pub fn dump() {
+    for i in 0..8 {
+        let bytes = BYTES[i].load(Relaxed);
+        if bytes != 0 {
+            std::println!("frame {} {} {}", i, bytes, ALIGN[i].load(Relaxed));
+        }
+    }
+    let end = NEXT.load(Relaxed);
+    if end > 64 {
+        std::println!("overflow");
+        return;
+    }
+    for i in 0..end {
+        std::println!("event {}", EVENTS[i].load(Relaxed));
+    }
+}

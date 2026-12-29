@@ -1,0 +1,404 @@
+{
+  "compiler": "7dc6c5ac38c66ef2ab1375c87dc6c7b1833734944ae881728f1d9ea022078783",
+  "cpu": 4,
+  "diagnostic": {
+    "example": {
+      "allocation_medians": {
+        "poll": 4,
+        "total": 21
+      },
+      "calls": [
+        {
+          "poll": {
+            "allocate": 4,
+            "allocate_zeroed": 0,
+            "deallocate": 3,
+            "reallocate": 0
+          },
+          "runs": 1,
+          "total": {
+            "allocate": 20,
+            "allocate_zeroed": 0,
+            "deallocate": 20,
+            "reallocate": 0
+          }
+        },
+        {
+          "poll": {
+            "allocate": 4,
+            "allocate_zeroed": 0,
+            "deallocate": 3,
+            "reallocate": 0
+          },
+          "runs": 18,
+          "total": {
+            "allocate": 21,
+            "allocate_zeroed": 0,
+            "deallocate": 21,
+            "reallocate": 0
+          }
+        },
+        {
+          "poll": {
+            "allocate": 4,
+            "allocate_zeroed": 0,
+            "deallocate": 4,
+            "reallocate": 0
+          },
+          "runs": 8,
+          "total": {
+            "allocate": 21,
+            "allocate_zeroed": 0,
+            "deallocate": 21,
+            "reallocate": 0
+          }
+        },
+        {
+          "poll": {
+            "allocate": 4,
+            "allocate_zeroed": 0,
+            "deallocate": 4,
+            "reallocate": 0
+          },
+          "runs": 4,
+          "total": {
+            "allocate": 22,
+            "allocate_zeroed": 0,
+            "deallocate": 22,
+            "reallocate": 0
+          }
+        }
+      ],
+      "counts": {
+        "context_read": 1,
+        "pending": 2,
+        "poll": 4,
+        "ready": 2,
+        "register_join_waker": 1,
+        "request_41": 1,
+        "wake": 1,
+        "wake_by_ref": 1
+      },
+      "elf_bytes": 855784,
+      "frames": {
+        "respond": {
+          "alignment": 8,
+          "bytes": 136
+        },
+        "scoped_reply": {
+          "alignment": 8,
+          "bytes": 120
+        },
+        "yield_now": {
+          "alignment": 4,
+          "bytes": 8
+        }
+      },
+      "sha256": "76de422f004607f82f480c30730a8e56d5f4f7fa62ee1dbd4abd7ecf6c31bb1c",
+      "trace": [
+        "poll",
+        "register_join_waker",
+        "pending",
+        "poll",
+        "wake_by_ref",
+        "pending",
+        "poll",
+        "context_read",
+        "wake",
+        "ready",
+        "poll",
+        "request_41",
+        "ready"
+      ]
+    },
+    "workload": {
+      "allocation_medians": {
+        "poll": 4,
+        "total": 22
+      },
+      "calls": [
+        {
+          "poll": {
+            "allocate": 4,
+            "allocate_zeroed": 0,
+            "deallocate": 5,
+            "reallocate": 0
+          },
+          "runs": 1,
+          "total": {
+            "allocate": 21,
+            "allocate_zeroed": 0,
+            "deallocate": 21,
+            "reallocate": 0
+          }
+        },
+        {
+          "poll": {
+            "allocate": 4,
+            "allocate_zeroed": 0,
+            "deallocate": 5,
+            "reallocate": 0
+          },
+          "runs": 21,
+          "total": {
+            "allocate": 22,
+            "allocate_zeroed": 0,
+            "deallocate": 22,
+            "reallocate": 0
+          }
+        },
+        {
+          "poll": {
+            "allocate": 4,
+            "allocate_zeroed": 0,
+            "deallocate": 6,
+            "reallocate": 0
+          },
+          "runs": 5,
+          "total": {
+            "allocate": 22,
+            "allocate_zeroed": 0,
+            "deallocate": 22,
+            "reallocate": 0
+          }
+        },
+        {
+          "poll": {
+            "allocate": 4,
+            "allocate_zeroed": 0,
+            "deallocate": 6,
+            "reallocate": 0
+          },
+          "runs": 4,
+          "total": {
+            "allocate": 23,
+            "allocate_zeroed": 0,
+            "deallocate": 23,
+            "reallocate": 0
+          }
+        }
+      ],
+      "counts": {
+        "busy": 1,
+        "deadline_260": 1,
+        "lost_race": 1,
+        "pending": 1,
+        "permit_returned": 2,
+        "poll": 2,
+        "ready": 1,
+        "slot_returned": 3,
+        "slot_reusable": 1,
+        "submit": 4,
+        "unauthorized": 1,
+        "wake_by_ref": 2,
+        "worker_resumed": 1,
+        "worker_started": 2
+      },
+      "elf_bytes": 913488,
+      "frames": {
+        "execute": {
+          "alignment": 8,
+          "bytes": 64
+        },
+        "pending_reply": {
+          "alignment": 8,
+          "bytes": 96
+        },
+        "retry": {
+          "alignment": 8,
+          "bytes": 320
+        },
+        "scoped_serve": {
+          "alignment": 8,
+          "bytes": 416
+        },
+        "serve": {
+          "alignment": 8,
+          "bytes": 376
+        },
+        "yield_now": {
+          "alignment": 4,
+          "bytes": 8
+        }
+      },
+      "sha256": "789f1885fb5e13b4d5130b20537c98620d307603ec7946a9e4d19a8104d49aac",
+      "trace": [
+        "poll",
+        "submit",
+        "submit",
+        "busy",
+        "submit",
+        "unauthorized",
+        "worker_started",
+        "wake_by_ref",
+        "permit_returned",
+        "slot_returned",
+        "lost_race",
+        "submit",
+        "worker_started",
+        "wake_by_ref",
+        "pending",
+        "poll",
+        "worker_resumed",
+        "permit_returned",
+        "slot_returned",
+        "deadline_260",
+        "slot_returned",
+        "slot_reusable",
+        "ready"
+      ]
+    }
+  },
+  "inputs": {
+    "events": "f1cdd30c5a826925e94e33d3f5513e3b5e57b87e2736c6573ce02be88cea464e",
+    "examples/context/src/main.rt": "2c2bd4b06a8fe35fedd13b867721e27f30638f4de3c07376f2e4857d580a15d0",
+    "kit/src/semaphore.rt": "5daa9060062197dbe427afc33387a2366140b6b9a6bb0f2f714bf007667d5b2f",
+    "meter": "f779ed5f0c5204154755b96ab4f8f5617ecd41c57fc7da4a7a6462afae0ad9c4",
+    "runtime/src/join.rt": "9a2efa3945cfeb04bc7df2627b57f01c09cc60a62ff04759276724b17460de3b",
+    "runtime/src/task.rt": "62f4ebde69568d227cf86ded4e58ef5516cd495225efb010fd2f367ea0c8e71a",
+    "service/src/slots.rt": "7bfdd978dc6bfd71508205231bc940f42423fc93084b9898e5a846b9a1ce1d6f",
+    "workload": "f540bf55acea53fdef196389de18f8e15ca41bb9e7630d1d692b1b86d22e9f91",
+    "workload.rt": "05cbf8816d74482904ef0f413a856a20302fdd3626febb0afad1bf98d39d7a67"
+  },
+  "pins": {
+    "rattle-async": "9760a3cc0c571c3e7591f9cf216fabe855634e33",
+    "rattle-service": "789d9fb93e6ef798697026e61920ef11f444fd8e"
+  },
+  "roots": {
+    "context": [
+      {
+        "alignment": 8,
+        "bytes": 472,
+        "future": "nested"
+      },
+      {
+        "alignment": 8,
+        "bytes": 64,
+        "future": "outliving_parent"
+      },
+      {
+        "alignment": 8,
+        "bytes": 208,
+        "future": "scoped_cancellation"
+      },
+      {
+        "alignment": 8,
+        "bytes": 152,
+        "future": "interleaved"
+      },
+      {
+        "alignment": 8,
+        "bytes": 32,
+        "future": "read_twice"
+      }
+    ],
+    "example": [
+      {
+        "alignment": 8,
+        "bytes": 136,
+        "future": "respond"
+      }
+    ],
+    "workload": [
+      {
+        "alignment": 8,
+        "bytes": 416,
+        "future": "scoped_serve"
+      }
+    ]
+  },
+  "runs": 31,
+  "schema": 1,
+  "unchanged": {
+    "context": {
+      "elf_bytes": 990840,
+      "sha256": "6d5bdd649f7c0e75acd67b1396bc92d8699b1998bf4bea0b74ee3329d2e9d2eb",
+      "stdout": [
+        "ok: job contexts with 1 worker(s)",
+        "ok: job contexts with 4 worker(s)"
+      ]
+    },
+    "example": {
+      "elf_bytes": 825616,
+      "sha256": "6902678ae4bf70fad8c9d46842ba555dfd216f2c157efc9be2f5f8c851df366c",
+      "stdout": [
+        "request 41"
+      ]
+    },
+    "layers": {
+      "elf_bytes": 567552,
+      "sha256": "91143730a47315a10e364492c265f8143d486faefd39a93ab748b8afa3558791",
+      "stdout": [
+        "ok: a wrong token is refused",
+        "ok: a refused request doesn't reach the service",
+        "ok: a right token goes on",
+        "ok: it reaches the service once",
+        "ok: nothing runs after the end",
+        "ok: a slow call is given up",
+        "ok: nothing runs after the end",
+        "ok: a call that is just too slow is given up",
+        "ok: nothing runs after the end",
+        "ok: a call that is ready with the clock is in time",
+        "ok: nothing runs after the end",
+        "ok: a fast call is in time",
+        "ok: a third call is refused",
+        "ok: two calls run",
+        "ok: a call that was dropped before its first poll gave its slot back",
+        "ok: the second call waits",
+        "ok: a call that was dropped while it waited gave its slot back",
+        "ok: no slot was made up",
+        "ok: random calls never pass the limit, and get each free slot",
+        "ok: all slots are free at the end",
+        "ok: random calls never pass the limit, and get each free slot",
+        "ok: all slots are free at the end",
+        "ok: random calls never pass the limit, and get each free slot",
+        "ok: all slots are free at the end",
+        "ok: random calls never pass the limit, and get each free slot",
+        "ok: all slots are free at the end",
+        "ok: random calls never pass the limit, and get each free slot",
+        "ok: all slots are free at the end",
+        "ok: eight threads never pass the limit",
+        "ok: the threads gave all back",
+        "ok: a body at the limit goes through",
+        "ok: an empty body goes through",
+        "ok: a body over the limit fails while it is read",
+        "ok: a body that says it is over the limit is refused",
+        "ok: a body that says too little is still counted",
+        "ok: a body that is refused doesn't reach the service",
+        "ok: random bodies give each chunk that fits, and an error from the first that doesn't",
+        "ok: each request gets the next ID, and so does its reply",
+        "ok: a request keeps the ID it has",
+        "ok: a header replaces the one before",
+        "ok: the log hears how each call began and ended",
+        "ok: the context belongs to this request",
+        "ok: the first job waits",
+        "ok: the context belongs to this request",
+        "ok: the second job gets its response",
+        "ok: the context belongs to this request",
+        "ok: the refusal gets through unchanged",
+        "ok: the context belongs to this request",
+        "ok: the waiting job still holds its context",
+        "ok: every call got its own context",
+        "ok: only completed calls reported outcomes",
+        "ok: each context was released once",
+        "ok: every reply has both headers",
+        "ok: a good request gets its reply",
+        "ok: every reply has both headers",
+        "ok: a wrong token gets 401",
+        "ok: every reply has both headers",
+        "ok: a large body gets 413",
+        "ok: every reply has both headers",
+        "ok: a body that turns out too large gets 500",
+        "ok: every reply has both headers",
+        "ok: a full service gets 503",
+        "ok: every reply has both headers",
+        "ok: a slot that is free again is used"
+      ]
+    },
+    "workload": {
+      "elf_bytes": 820080,
+      "sha256": "c183b0e91f0ace3d7e0bd19fffbe551d2a9650af43251ffaa43deca5b22706a3",
+      "stdout": []
+    }
+  }
+}
