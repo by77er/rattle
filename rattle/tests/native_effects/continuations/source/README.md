@@ -474,6 +474,13 @@ every machine path starting at Rattle `main`.
 
 * `budget` charges a request on entry to its adapter. Every prefix costs
   at most three, including one that ends before the adapter replies.
+* `trace_prefix` projects every machine prefix onto the source sequence
+  of requests and replies. For example, entering the innermost adapter
+  produces a request at depth 3 immediately. Calls to its method and
+  arm add no reply. Only the adapter's return supplies the answer 29
+  (7 after the swap). `trace_complete` rules out a missing suffix on a
+  normal return. The negative tests try depth 2, an early reply and
+  a different payload.
 * `every_return` requires precisely the source publications, handler
   depths and replies in order. `released` checks the actual world before
   a normal halt for live stack blocks and pending thread-local cleanup.
@@ -487,6 +494,14 @@ every machine path starting at Rattle `main`.
   No permitted halt produces an external event. `uniform` proves a finite
   bound on active machine steps across placements. It excludes scheduler
   pauses and gives no elapsed-time bound.
+
+[ReadProtocol](ReadProtocol.antt) derives these depths from the source
+grammar. Every scope asks for a byte once, after its child returns.
+The `lexical` lemma proves that pairing the source events with descending
+depths gives exactly the requests and replies predicted by the nested
+scopes. On the machine side, [Protocol](Protocol.antt) tracks the call
+stack even across unobserved calls. The adapter's callee determines its
+depth. No machine return receives a depth from its position in the log.
 
 The cases cover synchronous handlers that answer successfully. They
 leave refused replies, cancellation and general handler bodies open.

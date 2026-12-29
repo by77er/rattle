@@ -23,7 +23,7 @@ from std.List use List, [], ◌∷◌
 from std.Option use Option, some, none
 from std.Path use ◌≡◌
 
-abbrev find : List N.Edge → Callee → Option ℕ
+abbrev pub find : List N.Edge → Callee → Option ℕ
 find [] _ = none
 find (e ∷ rest) callee =
     cond (same_callee callee (C.callee e.adapter)) (some e.depth) (find rest callee)

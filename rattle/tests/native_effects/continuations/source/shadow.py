@@ -75,7 +75,9 @@ def callback(shared, clause, answer):
     return re.sub(r'\b41\b', str(answer), text).replace('ok41', 'ok_byte').replace('some41', 'some_byte')
 
 
-IMPORTS = '''use TreeBudget.Meter as Meter
+IMPORTS = '''use TreeBudget.ReadProtocol as RP
+from std.List use ◌++◌
+use TreeBudget.Meter as Meter
 use TreeBudget.Forced as Paths
 use TreeBudget.NestedTape as Tape
 use TreeBudget.NestedPick as Pick
@@ -154,11 +156,11 @@ def stage(work, stem, groups, original, replies):
     need('pub routes :' in proof, 'missing source proof')
     template = (HERE / 'Receipt.antt.in').read_text()
     modules = ('Shadow', 'Order', 'Requests', 'Replay', 'CallTree', 'Slots', 'Nesting', 'NestedWorld',
-               'Space', 'NestedPick', 'NestedTape', 'NestedBound', 'NestedObservation')
+               'Space', 'NestedPick', 'NestedTape', 'NestedBound', 'NestedObservation', 'Protocol', 'ReadProtocol')
     with (src / 'Lib.antt').open('a') as lib:
         for module in modules:
             file = module + '.antt'
-            (src / file).write_text((HERE / file).read_text())
+            (src / file).write_text((HERE / file).read_text().replace('Rattle.', 'TreeBudget.'))
             lib.write('pub mod ' + module + '\n')
         for (name, edge), answer in zip(EDGES.items(), replies, strict=True):
             (src / f'{name}.antt').write_text(callback(*edge[-2:], answer))
@@ -209,7 +211,8 @@ def accept(work, stem, src, kernels=False):
         goals = re.findall(r'^ *pub (\w+) :', (src / 'Coverage.antt').read_text(), re.M)
         need(all('receipt_' + name in goals and 'parse_' + name in goals for name in EDGES)
              and {'trace', 'nested_thread', 'physical', 'accounting', 'machine', 'correspondence',
-                  'detailed', 'prefix_history', 'every_history', 'uniform', 'safety', 'every_return', 'unique_start', 'released', 'budget'} <= set(goals),
+                  'detailed', 'prefix_history', 'every_history', 'ordered', 'trace_prefix', 'trace_complete',
+                  'uniform', 'safety', 'every_return', 'unique_start', 'released', 'budget'} <= set(goals),
              'missing execution claims')
         link.placement.kernels(work, goals=(), coverage_goals=goals, caches=[
             stem.with_suffix('.contracts.cache'), stem.with_suffix('.theorem.cache'), work / 'app.theorem.cache'])
@@ -218,7 +221,21 @@ def accept(work, stem, src, kernels=False):
 def reject_trace(work, stem, src):
     proof = src / 'Coverage.antt'
     original = proof.read_text()
-    proof.write_text(original + '''
+    negative = original.replace('from TreeBudget.Steps use Event,', 'from TreeBudget.Steps use invoke, reply, Event,')
+    proof.write_text(negative + '''
+abbrev pending : List Event
+pending = [ invoke (J.adapter edge_Inner (Slots.action Slots.regular 6)) ]
+
+pub wrong_depth : observe pending ≡ [ RP.request 2 ]
+wrong_depth = refl
+
+pub early_reply : observe pending ≡ [ RP.request 3, RP.answer 3 (J.response 29) ]
+early_reply = refl
+
+pub wrong_payload : observe (pending ++ [ reply (J.response 7) ]) ≡
+    [ RP.request 3, RP.answer 3 (J.response 29) ]
+wrong_payload = refl
+
 pub reversed : (x y z : N.Capture linked) →
     A.schedule linked (callbacks x y z) ≡ some
         [ C.callee edge_Middle.adapter, C.callee edge_Inner.adapter, C.callee edge_Outer.adapter ]
@@ -254,8 +271,11 @@ hidden = (refl, refl, refl)
     try:
         result = link.placement.verdict(work, src, 'wrong', [stem.with_suffix('.theorem'), work / 'app.theorem'])
         log = result.stdout
-        need(result.returncode and not (work / 'wrong').exists() and log.count('error:') == 10
-             and all(marker in log for marker in ('A.schedule linked (callbacks x y z) ≡',
+        need(result.returncode and not (work / 'wrong').exists() and log.count('error:') == 13
+             and all(marker in log for marker in ('observe pending ≡ RP.request 2 ∷ []',
+                                                 'observe pending ≡ RP.request 3 ∷ RP.answer 3',
+                                                 'observe (pending ++ reply (J.response 7) ∷ [])',
+                                                 'A.schedule linked (callbacks x y z) ≡',
                                                  'actual_Middle y ≡ pure', 'actual_Inner x ≡ pure',
                                                  '(X.source checked).quantity ≡ 2',
                                                  'length (World.accesses concrete) ≡ 30',
@@ -266,7 +286,7 @@ hidden = (refl, refl, refl)
     finally:
         proof.write_text(original)
     print('PASS rejected reordered adapters and continuations, undercharge, incorrect access count and addresses, '
-          'wrong parser result and omitted adapter')
+          'wrong parser result, omitted adapter, wrong pending depth, early reply and changed payload')
 
 
 def reject(work, stem, src):
@@ -297,7 +317,7 @@ def run(root, stem, kernels, original_kernels=False):
         src = stage(work, stem, groups, text, replies)
         accept(work, stem, src, kernels or (original_kernels and name == 'first'))
         print(f'PASS {name} {replies} theorem, typing, linked thread, source trace, memory, MayEnd, '
-              'all paths, full history, budget, release, exit 0', flush=True)
+              'all paths, full history, ordered prefixes and replies, budget, release, exit 0', flush=True)
     binary = (root / 'first/app').read_bytes()
     need(binary == (root / 'swapped/app').read_bytes(), 'different optimized binaries')
     print(f'PASS identical executable {len(binary)} bytes SHA-256 {sha256(binary).hexdigest()}', flush=True)

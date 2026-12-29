@@ -154,6 +154,16 @@ mod _ (p : Slots.Cells) (ok : Y.Legal p linked.declarations.target) where
   pub visible : V.agrees checked adapters (Paths.visible observed)
   visible = (refl, refl, refl)
 
+abbrev contract : List RP.Letter
+contract = RP.contract (X.source checked).quantity (X.source checked).trace
+
+abbrev observe : List Event → List RP.Letter
+observe = RP.observe (V.find adapters)
+
+pub ordered : (p : Slots.Cells) (ok : Y.Legal p linked.declarations.target) →
+    observe (observed p ok) ≡ contract
+ordered p ok = refl
+
 abbrev start : State
 start = running [ new_thread (T.main linked) ] World.initial
 
@@ -191,6 +201,22 @@ build_schedule raw =
 
 -- Any finite prefix, including an interrupted call, agrees up to
 -- some unexecuted suffix. The suffix is empty on a normal return.
+pub trace_prefix : (end : State) (run : Run linked start end) →
+    (rest : List RP.Letter) × observe (Paths.history linked R.status run []) ++ rest ≡ contract
+trace_prefix end run =
+    let tape = Paths.choices linked R.status run in
+    let c = detailed (Tape.raw tape) in
+    RP.prefix (V.find adapters) linked R.status run (observed c.1 c.2) c.0 contract
+        (c.3 tape (Tape.same linked R.status tape)) (ordered c.1 c.2)
+
+pub trace_complete : (u : Value) (tr : List Platform) (run : Run linked start (halted (returned u) tr)) →
+    observe (Paths.history linked R.status run []) ≡ contract
+trace_complete u tr run =
+    let tape = Paths.choices linked R.status run in
+    let c = detailed (Tape.raw tape) in
+    RP.complete (V.find adapters) linked R.status u tr run (observed c.1 c.2) c.0 contract
+        (c.3 tape (Tape.same linked R.status tape)) (ordered c.1 c.2)
+
 pub prefix_history : (end : State) (run : Run linked start end) →
     (p : Slots.Cells) × (ok : Y.Legal p linked.declarations.target) ×
     (rest : List Event) × Paths.history linked R.status run rest ≡ observed p ok
