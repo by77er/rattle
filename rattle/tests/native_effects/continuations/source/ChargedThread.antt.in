@@ -147,12 +147,12 @@ mod _ (p : Slots.Cells) (ok : Physical.Legal p linked.declarations.target) where
 abbrev start : State
 start = running [ new_thread (T.main linked) ] W.initial
 
-abbrev fee : Invocation → ℕ
-fee (call k _ _) = cond (eqb k.id adapter) 1 0
-
 -- There is exactly one lexical handler in the checked client.
 abbrev select : Callee → Option ℕ
 select k = cond (eqb k.id adapter) (some 1) none
+
+abbrev fee : Invocation → ℕ
+fee = RP.price RP.unit select
 
 abbrev contract : List RP.Letter
 contract = RP.contract (X.source checked).quantity (X.source checked).trace
@@ -201,6 +201,22 @@ trace_complete v tr run =
     let c = detailed (Tape.raw tape) in
     RP.complete select linked R.status v tr run c.1 c.0 contract
       (c.5 tape (Tape.same linked R.status tape)) c.6
+
+-- The prefix and the outstanding suffix share the very same observation.
+-- A pending reply costs zero because entry has already spent the unit.
+pub outstanding : (b : State) (run : Steps linked start b) →
+    (rest : List RP.Letter) × observe (F.history linked R.status run []) ++ rest ≡ contract ×
+      Meter.charge fee (F.events linked R.status run []) + Protocol.bill RP.Letter (RP.fee RP.unit) rest ≡
+          (X.source checked).quantity
+outstanding b run =
+    let h = RP.conserved select linked R.status run contract (trace_prefix b run) in
+    (h.0, h.1, h.2 RP.unit)
+
+pub spent : (v : Value) (tr : List Platform) (run : Steps linked start (halted (returned v) tr)) →
+    Meter.charge fee (F.events linked R.status run []) ≡ (X.source checked).quantity
+spent v tr run =
+    sym (RP.receipt RP.unit select linked R.status run) ∙
+    ap (Protocol.bill RP.Letter (RP.fee RP.unit)) (trace_complete v tr run)
 
 pub updates_prefix : (b : State) (run : Steps linked start b) →
     (q : Pointer) × (rest : List Counter.Action) ×

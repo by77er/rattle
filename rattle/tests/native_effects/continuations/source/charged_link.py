@@ -33,6 +33,7 @@ use TreeBudget.Closure as Close
 use TreeBudget.AutoWorld as Memory
 use TreeBudget.Counter as Counter
 use TreeBudget.ReadProtocol as RP
+use TreeBudget.Protocol as Protocol
 use TreeBudget.ChargedWorld as Physical
 use TreeBudget.Rebase as Rebase
 use TreeBudget.ChargedTape as Tape
@@ -139,7 +140,7 @@ def kernels(work, folder):
     proof = (work / 'src/Coverage.antt').read_text()
     goals = re.findall(r'^ *pub (\w+) :', proof, re.M)
     need({'routes', 'found', 'calls', 'thread', 'memory', 'machine', 'accounting', 'responses',
-          'physical', 'replay', 'scheduled', 'detailed', 'every_update', 'updates_prefix', 'trace_prefix', 'trace_complete', 'matched', 'certify', 'limit', 'budget', 'safety',
+          'physical', 'replay', 'scheduled', 'detailed', 'every_update', 'updates_prefix', 'trace_prefix', 'trace_complete', 'outstanding', 'spent', 'matched', 'certify', 'limit', 'budget', 'safety',
           'every_return', 'released', 'unique_start'} <= set(goals),
          'missing charged proof goals')
     caches = [folder / name for name in ('input.contracts.cache', 'input.theorem.cache', 'handled.theorem.cache')]

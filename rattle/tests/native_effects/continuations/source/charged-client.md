@@ -96,3 +96,12 @@ SHA-256 `afdea6deb14e9207c0dbd8ae61e5f25bb4d1ef146f7fe2eed2629cd8d02ea002`.
 Independent kernel replay of the linked proof is pending. The source
 grammar here admits a single charged read with an immediate reply.
 This example has no cancellation, retry or forwarding.
+
+## What a pending request costs
+
+`outstanding` splits the source trace at the current machine step.
+The number of adapter entries already observed plus the requests in
+the remaining trace equals the source count. Immediately after entry
+the suffix still contains the reply, which costs zero. On normal return
+`spent` checks the exact count. Both checks use the same adapter
+selection as the ordered trace.
