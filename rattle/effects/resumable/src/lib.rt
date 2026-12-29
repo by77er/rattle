@@ -83,7 +83,7 @@ impl<Q: Drop, R: Drop> Port<'_, Q, R> {
     pub async fn request_counted(&mut self, count: &mut u8, argument: Q) -> R
         requires { count.old ≤ 254 }
         ensures { count.new ≡ count.old + 1 }
-        canceled { count.new ≤ count.old + 1 }
+        canceled { count.old ≤ count.new × count.new ≤ count.old + 1 }
     {
         *count += 1;
         self.channel.stage.set(Phase::Asked(argument));

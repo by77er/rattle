@@ -44,10 +44,11 @@ charged constructor and its poll and finish targets.
 The runtime requires room for one more request before constructing
 the future. On the first poll it increments the counter and publishes
 `Asked` before waiting for a response. Subsequent polls only wait.
-Successful completion establishes an increment of one. A future dropped
-before polling can leave the counter unchanged, so the cancellation
-contract gives an upper bound on the increment. A second request, even
-one whose answer is ignored, breaks the producer's one-request proof.
+Successful completion establishes an increment of one. Cancellation
+keeps the counter between its initial value and that value plus one.
+This covers both an unpolled future and a request dropped after
+publication. A second request breaks the producer's one-request proof
+even when the producer ignores its answer.
 
 Counters measure publications. They do not count handler invocations
 or scheduler polls. Counted operations cannot use `forward`, and
