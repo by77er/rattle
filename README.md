@@ -1,8 +1,8 @@
-# Algebraic effects in Rattle
+# Algebraic effects in this Rattle fork
 
 This fork adds algebraic effects to Rattle. Functions request typed operations with `perform`. An enclosing `handle` decides what those operations mean, even across function calls.
 
-## What Rattle supports
+## What this fork adds
 
 - **Deep handlers.** Handlers stay installed on resume, nest, distinguish effect instances and forward requests.
 - **Effect polymorphism.** Generic functions can inherit their callbacks’ effects, minus any they handle locally.
@@ -10,7 +10,7 @@ This fork adds algebraic effects to Rattle. Functions request typed operations w
 - **Async and generators.** Suspended operations, `await` and generators share Rattle’s pinned future machinery.
 - **Verification.** Check which operations are allowed, what they guarantee and how often they can be requested.
 
-## Current limits
+## Current limits of this fork
 
 - **Multi-shot continuations** are limited to explicit branches because copying a suspended stack could duplicate exclusive borrows.
 - **Effect inference** stops at opaque callbacks because their signatures can hide which operations they request.
