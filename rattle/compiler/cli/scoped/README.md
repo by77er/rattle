@@ -169,8 +169,12 @@ the driver checks the typed constructor call’s parent and exact UTF-8
 span against the generated `async` block. Rebuild the request extractor
 to supply these `creation` rows. The compiler’s macro trace supplies the
 original span when a macro expands the surrounding item. At an ordinary
-closure, the driver records `closure_boundary` and checks the enclosing
-function. It cannot identify every caller of that closure.
+closure, the driver checks which closure expression encloses the block
+before macro tracing. The constructor caller must be that closure’s
+`Fn`, `FnMut` or `FnOnce` method. The `closure_owner` row records the
+definition’s native byte range and method identities. Rebuild the extractor
+to supply this row too. The chain stops at `closure_boundary` because a
+closure can escape, run repeatedly or be called under a different handler.
 
 In `routes.json`, `suspension: true` marks a port use. Its source offset
 refers to the input of the suspension pass. Before checking routes, the

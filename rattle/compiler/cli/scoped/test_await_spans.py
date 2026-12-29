@@ -42,6 +42,24 @@ await	5405532986471690057	1	6	753	792	1	4	5	15	7	9	4
 creation	10617725407666775927	6676854455493743070	16	281	330
 creation	5405532986471690057	6676854455493743070	41	745	794
 """
+CLOSURES = """suspend effect E { fn get() -> u8; }
+fn test() -> Option<u8> {
+    let f = || { handle { perform E.get() } with { E.get() => Some(1) } };
+    let g = || { handle { perform E.get() } with { E.get() => Some(2) } };
+    let _ = g();
+    f()
+}
+"""
+OWNERS = """coroutines	1
+frame	6217449732159924507	11753102404703045402	13082959627174454980	4218639875692168894	11728407424622583310	source	0	14	1	10	10	11728407424622583310
+await	6217449732159924507	1	6	276	315	1	4	5	15	7	9	4
+frame	1515292002269471582	11753102404703045402	7335889111054311417	13467664600460033859	14455503718659931307	source	0	14	1	10	10	14455503718659931307
+await	1515292002269471582	1	6	742	781	1	4	5	15	7	9	4
+creation	6217449732159924507	16040345695072551586	15	268	317
+closure_owner	6217449732159924507	10324147660827144612	39	491	268	317	app::test::closure-3	16040345695072551586	2830010321328949519	11272914339583313667
+creation	1515292002269471582	4015795815489338779	15	734	783
+closure_owner	1515292002269471582	10326962410594797097	505	957	734	783	app::test::closure-6	4015795815489338779	12106934327002009992	17505346302186999888
+"""
 COMBINE = 14389736101139928459
 NAMES = {COMBINE: 'app::combine', 11753102404703045402: 'app::test'}
 
@@ -117,16 +135,34 @@ class AwaitSpans(unittest.TestCase):
             check_delimiters(sites, self.rows, calls, NAMES)
 
     def test_ordinary_closure_boundary(self):
-        sites = await_spans.bind(self.p, self.rows, NAMES)
-        calls = [('42', 'call', '17842349951063952973'),
-                 ('5880347901502308398', 'call', '6217449732159924507')]
-        self.rows[17842349951063952973]['creation'][0][0] = '42'
-        names = {**NAMES, 42: 'app::test::closure-5::Fn::call'}
-        blocks = check_delimiters(sites, self.rows, calls, names)
-        self.assertEqual([d['closure_boundary'] for d in blocks], [True, False])
-        names[42] = 'app::other::closure-5::Fn::call'
-        with self.assertRaisesRegex(ValueError, 'ancestry'):
-            check_delimiters(sites, self.rows, calls, names)
+        # g runs before f. Source ownership is independent of the call order.
+        rows = frames(OWNERS)
+        first, second = rows
+        names = {**NAMES, 16040345695072551586: 'app::test::closure-3::Fn::call',
+                 4015795815489338779: 'app::test::closure-6::Fn::call'}
+        sites = await_spans.bind(Program(CLOSURES), rows, names)
+        f, g = (rows[key]['creation'][0] for key in rows)
+        calls = [(f[0], 'call', str(first)), (g[0], 'call', str(second))]
+        blocks = check_delimiters(sites, rows, calls, names)
+        self.assertTrue(all(d['closure_boundary'] for d in blocks))
+        self.assertEqual([d['closure_owner']['native_start'] for d in blocks], [39, 505])
+
+        # Change both the typed caller and MIR edge. The function, method
+        # kind and all generated spans still match, but the owners don't.
+        f[0], g[0] = g[0], f[0]
+        with self.assertRaisesRegex(ValueError, 'wrong lexical closure owner'):
+            check_delimiters(sites, rows, [(f[0], 'call', str(first)),
+                                          (g[0], 'call', str(second))], names)
+        f[0], g[0] = g[0], f[0]
+        with self.assertRaisesRegex(ValueError, 'wrong lexical closure owner'):
+            check_delimiters(sites, rows, calls, {**names, int(f[0]): 'app::other::closure-3::Fn::call'})
+        owner = rows[first]['closure_owner']
+        owner[0][1] = '269'  # no longer encloses the block
+        with self.assertRaisesRegex(ValueError, 'wrong lexical closure owner'):
+            check_delimiters(sites, rows, calls, names)
+        owner.clear()
+        with self.assertRaisesRegex(ValueError, 'missing or duplicate closure owner'):
+            check_delimiters(sites, rows, calls, names)
 
     def test_active_handlers_and_exits(self):
         program = Program((CASES/'answers.rt').read_text())

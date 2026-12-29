@@ -114,6 +114,30 @@ pub fn inventory(session: &mut driver::Session, roots: &[ItemId]) -> Result<Stri
                         "creation\t{}\t{}\t{n}\t{start}\t{}\n",
                         id.to_bits(), parent.to_bits(), start + len,
                     ));
+                    // Elaborated closures are inner-first. Skip the async
+                    // expression itself and find its lexical parent *before*
+                    // tracing macro origins, which can merge distinct spans.
+                    for &(closure, enclosing) in typed.closures() {
+                        if enclosing.start() <= span.start() && span.len() < enclosing.len()
+                            && span.start() + span.len() <= enclosing.start() + enclosing.len()
+                        {
+                            if !nested.contains(&closure.child(body::ASYNC_BLOCK_FUNCTION)) {
+                                let Some(item) = typed.items().iter().find(|it| it.id() == closure) else {
+                                    return Err(format!("missing closure {}", closure.to_bits()));
+                                };
+                                out.push_str(&format!(
+                                    "closure_owner\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\n",
+                                    id.to_bits(), closure.to_bits(), enclosing.start(),
+                                    enclosing.start() + enclosing.len(),
+                                    span.start(), span.start() + span.len(), item.path().as_str(),
+                                    closure.child("Fn").child("call").to_bits(),
+                                    closure.child("FnMut").child("call_mut").to_bits(),
+                                    closure.child("FnOnce").child("call_once").to_bits(),
+                                ));
+                            }
+                            break;
+                        }
+                    }
                 }
             }
         }

@@ -167,6 +167,27 @@ def check_frames(program, file, targets, known):
                 edges=[dict(caller=f, target=t, sites=n) for (f,t),n in sorted(expected.items())])
 
 
+def closure_owner(rows, caller, names, root, offset):
+    """Check a synchronous closure's *definition*, independent of its invocation."""
+    owners = rows.get('closure_owner', [])
+    if len(owners) != 1:
+        raise ValueError(f'missing or duplicate closure owner at {offset}')
+    owner, lo, hi, start, end, path, shared, mutable, once = owners[0]
+    lo, hi, start, end = map(int, (lo, hi, start, end))
+    methods = [(shared, 'Fn::call'), (mutable, 'FnMut::call_mut'), (once, 'FnOnce::call_once')]
+    # The compiler reports both native spans before macro origin tracing.
+    # On an unexpanded item, the constructor interval is the emitted one.
+    if (not 0 <= lo <= start < end <= hi or (lo, hi) == (start, end)
+            or (rows['frame'][0][4] == 'source'
+                and (start, end) != tuple(map(int, rows['creation'][0][2:])))
+            or not re.fullmatch(re.escape(names[int(root)]) + r'::closure-\d+', path)
+            or (caller, names.get(int(caller))) not in
+                [(method, f'{path}::{suffix}') for method, suffix in methods]):
+        raise ValueError(f'wrong lexical closure owner at {offset}')
+    return dict(struct=int(owner), path=path, native_start=lo, native_end=hi,
+                block_start=start, block_end=end)
+
+
 def check_delimiters(sites, records, calls, names):
     """Each handle body is one async block constructed in its parent.
 
@@ -204,13 +225,11 @@ def check_delimiters(sites, records, calls, names):
                     raise ValueError(f'wrong handler frame creation at {offset}')
                 points.add((parent, point))
                 creations[offset] = dict(parent=parent, point=point, emitted_start=lo, emitted_end=hi)
-            # A closed handle can run inside a synchronous closure. Its
-            # lexical root is known, but the caller of that closure need not
-            # be. Record this boundary instead of assuming a parent poll.
-            path = names.get(int(caller), '')
-            match = re.fullmatch(r'(.+)::closure-\d+::Fn(?:Mut|Once)?::call(?:_mut|_once)?', path)
-            if match and match[1] == names[int(root)]:
-                closures[offset] = int(caller)
+            # A closure can escape or run repeatedly. Its method owns
+            # this block but has no statically determined calling stack.
+            rows = records[int(ctor)]
+            if rows.get('closure_owner') or (caller not in polls and caller != root):
+                closures[offset] = closure_owner(rows, caller, names, root, offset)
                 break
             ctor = polls.get(caller, caller)
         else:
@@ -224,7 +243,8 @@ def check_delimiters(sites, records, calls, names):
                 raise ValueError(f'wrong partial handler parent at {site["offset"]}')
 
     return [dict(offset=offset, constructor=int(ctor), caller=int(parents[ctor][0]),
-                 closure_boundary=offset in closures, creation=creations[offset])
+                 closure_boundary=offset in closures, creation=creations[offset],
+                 closure_owner=closures.get(offset))
             for offset, ctor in sorted(blocks.items())]
 
 
