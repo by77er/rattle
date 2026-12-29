@@ -12,7 +12,7 @@ from stack import HERE, LocalProgram, elaborate
 KEYS = ('210305414965559801', '347262102031846756', '10294421056709116343')
 
 
-def prepare(root):
+def selected_units(root, keys):
     examples = HERE.parent.parent / 'resumable'
     provider = LocalProgram((examples / 'input.rt').read_bytes().decode(), 'input')
     application = LocalProgram((examples / 'handled.rt').read_bytes().decode(), 'app', [provider.summary()])
@@ -21,13 +21,18 @@ def prepare(root):
     raw = render.collect(root / 'app.rt', stack=True, dependencies=[interface(root)])
     groups = render.bodies(raw, header='stack')
     selected = []
-    for key in KEYS:
+    for key in keys:
         group, = [g for g in groups if g['stack'][0][0] == key]
         selected.append(group)
     src = quoted(root, selected)
     with (src / 'Lib.antt').open('a') as lib:
         lib.write('pub mod Callback\n')
     (src / 'Callback.antt').write_text((HERE / 'Callback.antt').read_text())
+    return src
+
+
+def prepare(root):
+    src = selected_units(root, KEYS)
     functions = ' '.join(f'(lower_function S.lang_{k} S.typed_{k})' for k in KEYS)
     (src / 'Proof.antt').write_text(f'''from Rattle.body.specs.Lowering use lower_function
 use Rattle.Source as S

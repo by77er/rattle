@@ -1,0 +1,54 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Discharge the layout premises of Install.Frame on a concrete program.
+-- The allocator still picks the three addresses.
+use Rattle.Install as I
+from Prim.Native.Nat use ◌+◌
+from RattleLanguage.Layout use Layout, shape_of, layout_of
+from RattleLanguage.Layout.Scalars use pointer_layout, unit_layout
+from RattleLanguage.Layout.Shapes use Shape, array_shape, tag_of_variant, aggregate_layout
+from RattleLanguage.Target use word_bytes
+from RattleLanguage.Types use Concrete, Declarations, variants_of
+from RattleLanguage.Value use Pointer
+from native.List use get_elem?
+from std.List use [], ◌∷◌
+from std.Option use some, none
+from std.Path use ◌≡◌
+
+-- The defaults are eliminated by the first equality of each check.
+abbrev empty : Declarations → Layout
+empty d = elim (layout_of d I.arm) [ some l ↦ l | none ↦ unit_layout ]
+
+abbrev shape : Declarations → Concrete → Shape
+shape d t = elim (shape_of d t) [ some s ↦ s | none ↦ array_shape unit_layout 0 ]
+
+abbrev pub slot : Declarations → Concrete → Type 0
+slot d t =
+    let s = shape d t in
+    shape_of d t ≡ some s ×
+    layout_of d t ≡ some (aggregate_layout d.target t s) ×
+    get_elem? s.variants 0 ≡ some [ record { offset = 0; layout = pointer_layout d.target 1 } ] ×
+    s.size ≡ word_bytes d.target ×
+    tag_of_variant s 0 ≡ none ×
+    s.untagged ≡ some 0 ×
+    variants_of d t ≡ some [ [ I.reference ] ]
+
+abbrev pub checked : Declarations → Type 0
+checked d =
+    layout_of d I.arm ≡ some (empty d) ×
+    (empty d).encode 0 I.empty ≡ some I.padding ×
+    slot d I.action × slot d I.wrapper
+
+abbrev capture : (d : Declarations) (t : Concrete) → slot d t → I.Capture d t
+capture d t ok = record {
+    shape = shape d t; shaped = ok.0; sized = ok.1; offset = 0;
+    fields = ok.2; inside = rw (ok.3) omega; tag = ok.4; single = ok.5; defined = ok.6
+}
+
+abbrev pub frame : (d : Declarations) → checked d →
+    (block base caller : Pointer) → I.Address d.target block →
+    I.Address d.target base → I.Address d.target caller → I.Frame d
+frame d ok block base caller a b c = record {
+    block = block; base = base; caller = caller; block_ok = a; base_ok = b; caller_ok = c;
+    empty_layout = empty d; empty_size = ok.0; empty_bytes = I.padding; encoded = ok.1;
+    inner = capture d I.action ok.2; outer = capture d I.wrapper ok.3
+}

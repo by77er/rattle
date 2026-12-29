@@ -1,0 +1,575 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- The typed callback proof starts with a reference in field zero. Here
+-- the store that wrote this reference and the call that uses it are
+-- both derived from the client's MIR, with no intervening hidden calls.
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌≤◌, ◌<◌, ◌^◌
+from RattleDenotation.Context use Context, concrete, has_type, performs
+from RattleDenotation.Expressions use
+    Locals, update, read, evaluate, begin_storage, end_storage, store_action
+from RattleDenotation.Denotation use
+    Flow, normally, run_body, run_function, run_statement, run_action, write, or_fault,
+    finish_with, run_rvalue, and_then, choose_nans, returned_value
+from RattleDenotation.Tables use late_method
+from RattleDenotation.Operations use Op, Call, on_memory, Invocation, call
+from RattleLanguage.Bytes use Bytes, number_bytes, overwrite, from_offset
+from RattleLanguage.Layout use Layout, layout_of, shape_of
+from RattleLanguage.Layout.Shapes use Shape, Field, field_range, tag_of_variant, aggregate_layout
+from RattleLanguage.Layout.Scalars use pointer_layout
+from RattleLanguage.MemoryOp use MemoryOp, MemoryAnswer, store, allocate_stack
+from RattleDenotation.Expressions use offset_by
+from RattleLanguage.MemoryOp use load
+from RattleLanguage.Proofs.Bytes use same_type_iff, overwrite_inside
+use RattleLanguage.Syntax as M
+from RattleLanguage.Syntax use ◌⨾◌
+from RattleLanguage.Target use Target, word_bytes
+from RattleLanguage.Types use
+    Concrete, Declarations, Environment, scalar, variants_of, witness_of, no_args, instance_of, to_args
+from RattleLanguage.Value use Value, Pointer, ptr, aggregate, to_values, uninit
+from RattleTrees.Proofs.Tree use root-node, root-bind, node-bind, pure-bind
+from RattleTrees.Tree use Tree, Node, root, node, op, pure, ◌>>=◌, ◌⊕◌
+from native.List use get_elem?
+from native.Bool use leb, ltb
+from std.Bool use true
+from std.Logic use inl, inr
+from std.List use List, [], ◌∷◌, map
+from std.Option use Option, some, none
+from std.Path use refl, ◌≡◌, ap, ◌∙◌
+from Rattle.Call use fits, invoke, accept, reply
+use Rattle.Callback as C
+
+abbrev pub Event : Type 0
+Event = (request : MemoryOp) × MemoryAnswer request
+
+abbrev Trace : Type 0
+Trace = Tree (Op ⊕ Call) Flow
+
+-- Each event records the requested operation and a concrete answer.
+-- No stuttering: the next visible operation must be exactly the one
+-- indicated. The final call retains its actual continuation.
+abbrev pub reaches : {A : Type 0} → List Event → Invocation → Tree (Op ⊕ Call) A → Type 0
+reaches {A} [] target t =
+    (k : Value → Tree (Op ⊕ Call) A) × (root t ≡ op (inr target) k)
+reaches {A} ((o, answer) ∷ xs) target t =
+    (k : MemoryAnswer o → Tree (Op ⊕ Call) A) ×
+        ((root t ≡ op (inl (on_memory o)) k) × reaches xs target (k answer))
+
+-- Reattaching a scope's cleanup and the rest of the enclosing function
+-- does not change the prefix before the call. No cleanup is discarded.
+extend : {A B : Type 0} (xs : List Event) (target : Invocation) (t : Tree (Op ⊕ Call) A)
+    (next : A → Tree (Op ⊕ Call) B) → reaches xs target t → reaches xs target (t >>= next)
+extend [] target t next proof =
+    (λ v. proof.0 v >>= next, rw (root-bind t next, proof.1) refl)
+extend ((o, a) ∷ xs) target t next proof =
+    (λ v. proof.0 v >>= next, (rw (root-bind t next, proof.1.0) refl,
+      extend xs target (proof.0 a) next proof.1.1))
+
+mod _ (ctx : Context) (types : List M.Ty) (xs : List Event) (target : Invocation) where
+  pub assign : (env : Locals) (v : ℕ) (rhs : M.Rvalue) (value : Value) (rest : M.Body)
+      → late_method (M.assign v rhs) ≡ none
+      → run_rvalue ctx.declarations.target rhs (evaluate ctx env rhs) ≡ pure value → fits ctx types v value
+      → reaches xs target (run_body ctx types rest (update env v value))
+      → reaches xs target (run_body ctx types (M.assign v rhs ⨾ rest) env)
+  assign env v rhs value rest early evaluated valid later =
+      let step : run_statement ctx types (M.assign v rhs) env ≡ finish_with ctx types env v value =
+          rw (evaluated) (pure-bind value (finish_with ctx types env v)) in
+      rw (early, step, accept ctx types env v rest value valid) later
+
+  pub push : (env : Locals) (v : ℕ) (ty : M.Ty) (p : Pointer) (layout : Layout)
+      (body rest : M.Body) →
+      begin_storage ctx ty ≡ performs (on_memory (allocate_stack layout.size layout.align)) (λ q. some (ptr q)) →
+      fits ctx types v (ptr p) →
+      reaches xs target (run_body ctx types body (update env v (ptr p))) →
+      reaches ((allocate_stack layout.size layout.align, p) ∷ xs) target
+        (run_body ctx types (M.with_storage v ty body ⨾ rest) env)
+  push env v ty p layout body rest start valid later =
+      let alloc = on_memory (allocate_stack layout.size layout.align) in
+      let build = λ (q : Pointer). pure {E = Op ⊕ Call} (ptr q) in
+      let first : Node (Op ⊕ Call) Value (Tree (Op ⊕ Call) Value) = op (inl alloc) build in
+      let after = λ (q : Value) (flow : Flow).
+          run_action (end_storage ctx ty q) >>= λ _. pure flow in
+      let run = λ (q : Value) (inside : Locals). run_body ctx types body inside >>= after q in
+      let enter = λ (q : Value). or_fault (write ctx types env v q) >>= run q in
+      let more = and_then (run_body ctx types rest) in
+      let second : Node (Op ⊕ Call) Flow Trace = op (inl alloc) (λ q. build q >>= enter) in
+      let step : run_statement ctx types (M.with_storage v ty body) env ≡ node second =
+          rw (start) (node-bind first enter) in
+      let written : write ctx types env v (ptr p) ≡ some (update env v (ptr p)) =
+          rw (valid.1.0, valid.1.1) refl in
+      let saved = update env v (ptr p) in
+      let resumed : (build p >>= enter) ≡ run (ptr p) saved =
+          pure-bind (ptr p) enter ∙ rw (written) (pure-bind saved (run (ptr p))) in
+      (λ q. (build q >>= enter) >>= more,
+       (rw (step, root-bind (node second) more, root-node second) refl,
+        rw (resumed) (extend xs target (run (ptr p) saved) more
+          (extend xs target (run_body ctx types body saved) (after (ptr p)) later))))
+
+  pub send : (env : Locals) (place : M.Place) (source : M.Operand)
+      (p : Pointer) (layout : Layout) (bytes : Bytes) (rest : M.Body)
+      → choose_nans (read ctx env source) ≡ pure 0
+      → store_action ctx env place source 0
+          ≡ performs (on_memory (store p layout.size layout.align bytes)) (λ _. some Value.unit)
+      → reaches xs target (run_body ctx types rest env)
+      → reaches ((store p layout.size layout.align bytes, tt) ∷ xs) target
+          (run_body ctx types (M.store place source ⨾ rest) env)
+  send env place source p layout bytes rest no_nan act later =
+      let action : ℕ → Tree (Op ⊕ Call) Value = λ k. run_action (store_action ctx env place source k) in
+      let req = on_memory (store p layout.size layout.align bytes) in
+      let first : Node (Op ⊕ Call) Value (Tree (Op ⊕ Call) Value) = op (inl req) (λ _. pure Value.unit) in
+      let finish : Value → Trace = λ _. pure (normally env) in
+      let more = and_then (run_body ctx types rest) in
+      let second : Node (Op ⊕ Call) Flow Trace = op (inl req) (λ _. pure Value.unit >>= finish) in
+      let ready : action 0 ≡ node first = rw (act) refl in
+      let step : run_statement ctx types (M.store place source) env ≡ node second =
+          let chose = pure-bind 0 (λ k. action k >>= finish) in
+          rw (no_nan) (chose ∙ ap (λ t. t >>= finish) ready ∙ node-bind first finish) in
+      (λ _. (pure Value.unit >>= finish) >>= more,
+       (rw (step, root-bind (node second) more, root-node second) refl,
+        rw (pure-bind Value.unit finish, pure-bind (normally env) more) later))
+
+abbrev pub reference : Concrete
+reference = scalar M.non_null
+
+abbrev pub unit : Concrete
+unit = scalar M.unit
+
+abbrev pub word : Concrete
+word = scalar (M.int M.u16)
+
+abbrev pub result : Concrete
+result = instance_of 350953799906762811 (to_args [ word, unit ])
+
+abbrev pub arm : Concrete
+arm = instance_of 15480262281146988693 no_args
+
+abbrev pub action : Concrete
+action = instance_of 15483077030914641178 (to_args [ reference ])
+
+abbrev pub wrapper : Concrete
+wrapper = instance_of 15481951131007542339 (to_args [ reference ])
+
+abbrev pub environment : Environment
+environment = map some [ word, instance_of 17723169604853152851 (to_args [ word ]), unit, result,
+                         arm, reference, action, wrapper, witness_of 4629383133032869580 no_args ]
+
+abbrev pub main : Declarations → Context
+main d = record { declarations = d; environment = environment }
+
+abbrev pub closure : Concrete → Pointer → Value
+closure ty p = aggregate ty 0 (to_values [ ptr p ])
+
+abbrev pub empty : Value
+empty = aggregate arm 0 (to_values [])
+
+abbrev pub padding : Bytes
+padding _ = uninit
+
+pub record Address (t : Target) (p : Pointer) : Type 0 where
+  pub positive : 0 < p.address
+  pub small : p.address < 256 ^ word_bytes t
+
+pub record Capture (d : Declarations) (owner : Concrete) : Type 0 where
+  pub shape : Shape
+  pub shaped : shape_of d owner ≡ some shape
+  pub sized : layout_of d owner ≡ some (aggregate_layout d.target owner shape)
+  pub offset : ℕ
+  pub fields : get_elem? shape.variants 0 ≡
+      some [ record { offset = offset; layout = pointer_layout d.target 1 } ]
+  pub inside : offset + word_bytes d.target ≤ shape.size
+  pub tag : tag_of_variant shape 0 ≡ none
+  pub single : shape.untagged ≡ some 0
+  pub defined : variants_of d owner ≡ some [ [ reference ] ]
+
+pub record Frame (d : Declarations) : Type 0 where
+  pub block : Pointer
+  pub base : Pointer
+  pub caller : Pointer
+  pub block_ok : Address d.target block
+  pub base_ok : Address d.target base
+  pub caller_ok : Address d.target caller
+  pub empty_layout : Layout
+  pub empty_size : layout_of d arm ≡ some empty_layout
+  pub empty_bytes : Bytes
+  pub encoded : empty_layout.encode 0 empty ≡ some empty_bytes
+  pub inner : Capture d action
+  pub outer : Capture d wrapper
+
+pub address_valid : (ctx : Context) (p : Pointer) → Address ctx.declarations.target p →
+    has_type ctx (ptr p) M.non_null ≡ true
+address_valid ctx p valid =
+    let lo : leb 1 p.address ≡ true = grind_qf only valid.positive in
+    let hi : ltb p.address (256 ^ word_bytes ctx.declarations.target) ≡ true = grind_qf only valid.small in
+    rw (lo, hi) refl
+
+mod _ (d : Declarations) (ty : Concrete) (slot : Capture d ty) (p : Pointer) where
+  abbrev pub field : Field
+  field = record { offset = slot.offset; layout = pointer_layout d.target 1 }
+
+  abbrev pub layout : Layout
+  layout = aggregate_layout d.target ty slot.shape
+
+  abbrev pub pointer_bytes : Bytes
+  pointer_bytes = number_bytes d.target.endianness (word_bytes d.target) p.address p.provenance
+
+  abbrev pub stored : Bytes
+  stored = overwrite (field_range field) pointer_bytes padding
+
+  pub encode : Address d.target p → layout.encode 0 (closure ty p) ≡ some stored
+  encode valid =
+      let lo : leb 1 p.address ≡ true = grind_qf only valid.positive in
+      let hi : ltb p.address (256 ^ word_bytes d.target) ≡ true = grind_qf only valid.small in
+      rw ((same_type_iff ty ty).1 refl, slot.fields, lo, hi, slot.tag, slot.single) refl
+
+  -- Taking exactly the field range from the emitted store supplies the
+  -- bytes a shared method reads, even if its offset is nonzero.
+  pub memory : (ctx : Context) (base : Pointer) →
+      ctx.declarations ≡ d → concrete ctx (M.generic 8) ≡ some ty →
+      Address d.target p → C.Memory ctx base p
+  memory ctx base same known valid = record {
+      own = ty; known = known;
+      layout = layout; sized = rw (same) slot.sized;
+      shape = slot.shape; shaped = rw (same) slot.shaped;
+      field = field; found = rw (slot.fields) refl;
+      variants = [ [ reference ] ]; defined = rw (same) slot.defined;
+      typed = refl; bytes = from_offset slot.offset stored;
+      positive = valid.positive; small = rw (same) valid.small;
+      correct = rw (same) (overwrite_inside (field_range field) pointer_bytes padding)
+    }
+
+abbrev pub types : List M.Ty
+types = [ M.int M.u8, M.generic 1, M.generic 3, M.generic 1, M.non_null, M.non_null,
+          M.non_null, M.generic 4, M.non_null, M.generic 6, M.non_null, M.non_null,
+          M.non_null, M.generic 7, M.int M.u16, M.bool, M.int M.u16,
+          M.non_null, M.non_null, M.usize, M.int M.u32, M.unit, M.raw_pointer,
+          M.non_null, M.non_null ]
+
+abbrev loc : ℕ → ℕ → M.Place
+loc v ty = M.deref (M.copy v) (M.generic ty)
+
+abbrev address : ℕ → ℕ → M.Rvalue
+address v ty = M.address_of (loc v ty)
+
+abbrev make : ℕ → ℕ → M.Rvalue
+make ty source = M.construct (M.generic ty) 0 [ M.copy source ]
+
+abbrev call_wrapper : M.Body
+call_wrapper = M.call 2 (M.function 14704648383345694918 [])
+    [ M.copy 12, M.constant M.unit 0 ] ⨾ M.skip
+
+abbrev dispatch : M.Body
+dispatch = M.assign 12 (address 10 7) ⨾ call_wrapper
+
+abbrev store_wrapper : M.Body
+store_wrapper = M.store (loc 10 7) (M.copy 13) ⨾ dispatch
+
+abbrev build_wrapper : M.Body
+build_wrapper = M.assign 13 (make 7 11) ⨾ store_wrapper
+
+abbrev capture_action : M.Body
+capture_action = M.assign 11 (address 6 6) ⨾ build_wrapper
+
+abbrev allocate_wrapper : M.Body
+allocate_wrapper = M.with_storage 10 (M.generic 7) capture_action ⨾ M.skip
+
+abbrev install_ref : M.Body
+install_ref = M.assign 6 (address 5 6) ⨾ allocate_wrapper
+
+abbrev store_action_value : M.Body
+store_action_value = M.store (loc 5 6) (M.copy 9) ⨾ install_ref
+
+abbrev build_action : M.Body
+build_action = M.assign 9 (make 6 8) ⨾ store_action_value
+
+abbrev capture_arm : M.Body
+capture_arm = M.assign 8 (address 4 4) ⨾ build_action
+
+abbrev store_arm : M.Body
+store_arm = M.store (loc 4 4) (M.copy 7) ⨾ capture_arm
+
+abbrev build_arm : M.Body
+build_arm = M.assign 7 (M.construct (M.generic 4) 0 []) ⨾ store_arm
+
+abbrev allocate_action : M.Body
+allocate_action = M.with_storage 5 (M.generic 6) build_arm ⨾ M.skip
+
+abbrev pub prefix : M.Body → M.Body
+prefix rest = M.with_storage 4 (M.generic 4) allocate_action ⨾ rest
+
+abbrev pub tail : M.Body → M.Body
+tail M.skip = M.skip
+tail (_ ⨾ rest) = rest
+
+abbrev pub shaped : Option M.Function → Type 0
+shaped none = zero ≡ suc zero
+shaped (some f) = f.parameters ≡ [] × M.local_types f ≡ types × f.body ≡ prefix (tail f.body)
+
+abbrev alloc : Pointer → Layout → Event
+alloc p l = (allocate_stack l.size l.align, p)
+
+abbrev put : Pointer → Layout → Bytes → Event
+put p l bytes = (store p l.size l.align bytes, tt)
+
+mod _ (d : Declarations) (s : Frame d) where
+  abbrev pub wrapper_call : Invocation
+  wrapper_call = call (C.callee 14704648383345694918) [ ptr s.caller, Value.unit ] result
+
+  abbrev outer_layout : Layout
+  outer_layout = layout d wrapper s.outer s.base
+
+  abbrev inner_layout : Layout
+  inner_layout = layout d action s.inner s.block
+
+  abbrev pub caller_bytes : Bytes
+  caller_bytes = stored d wrapper s.outer s.base
+
+  abbrev pub action_bytes : Bytes
+  action_bytes = stored d action s.inner s.block
+
+  abbrev last : List Event
+  last = [ put s.caller outer_layout caller_bytes ]
+
+  abbrev outer : List Event
+  outer = alloc s.caller outer_layout ∷ last
+
+  abbrev inner : List Event
+  inner = put s.base inner_layout action_bytes ∷ outer
+
+  abbrev created : List Event
+  created = put s.block s.empty_layout s.empty_bytes ∷ inner
+
+  abbrev pub events : List Event
+  events = alloc s.block s.empty_layout ∷ alloc s.base inner_layout ∷ created
+
+  abbrev start : Locals
+  start = get_elem? []
+
+  abbrev slot : Locals
+  slot = update start 4 (ptr s.block)
+
+  abbrev pair : Locals
+  pair = update slot 5 (ptr s.base)
+
+  abbrev literal : Locals
+  literal = update pair 7 empty
+
+  abbrev field_ref : Locals
+  field_ref = update literal 8 (ptr s.block)
+
+  abbrev installed : Locals
+  installed = update field_ref 9 (closure action s.block)
+
+  abbrev named_ref : Locals
+  named_ref = update installed 6 (ptr s.base)
+
+  abbrev owned : Locals
+  owned = update named_ref 10 (ptr s.caller)
+
+  abbrev captured : Locals
+  captured = update owned 11 (ptr s.base)
+
+  abbrev ready : Locals
+  ready = update captured 13 (closure wrapper s.base)
+
+  abbrev invoking : Locals
+  invoking = update ready 12 (ptr s.caller)
+
+  pub arrives : reaches [] wrapper_call (run_body (main d) types call_wrapper invoking)
+  arrives =
+      (reply (main d) types invoking 2 M.skip,
+       invoke (main d) types invoking 2 (M.function 14704648383345694918 [])
+         [ M.copy 12, M.constant M.unit 0 ] M.skip (C.callee 14704648383345694918)
+         [ ptr s.caller, Value.unit ] result refl refl refl refl refl)
+
+  pub wrapper_ready : reaches last wrapper_call (run_body (main d) types capture_action owned)
+  wrapper_ready =
+      let ok : has_type (main d) (closure wrapper s.base) (M.generic 7) ≡ true =
+          rw (s.outer.sized, encode d wrapper s.outer s.base s.base_ok) refl in
+      let body = assign (main d) types [] wrapper_call ready 12 (address 10 7)
+          (ptr s.caller) call_wrapper refl refl
+          (M.non_null, (refl, address_valid (main d) s.caller s.caller_ok)) arrives in
+      let write = send (main d) types [] wrapper_call ready (loc 10 7) (M.copy 13) s.caller
+          outer_layout caller_bytes dispatch refl
+          (rw (s.outer.sized, encode d wrapper s.outer s.base s.base_ok) refl) body in
+      assign (main d) types last wrapper_call owned 11 (address 6 6) (ptr s.base) build_wrapper refl refl
+          (M.non_null, (refl, address_valid (main d) s.base s.base_ok))
+        (assign (main d) types last wrapper_call captured 13 (make 7 11) (closure wrapper s.base)
+          store_wrapper refl refl (M.generic 7, (refl, ok)) write)
+
+  pub action_ready : reaches inner wrapper_call (run_body (main d) types capture_arm literal)
+  action_ready =
+      let ctx = main d in
+      let ok : has_type ctx (closure action s.block) (M.generic 6) ≡ true =
+          rw (s.inner.sized, encode d action s.inner s.block s.block_ok) refl in
+      let body = push ctx types last wrapper_call named_ref 10 (M.generic 7) s.caller
+          outer_layout capture_action M.skip (rw (s.outer.sized) refl)
+          (M.non_null, (refl, address_valid ctx s.caller s.caller_ok)) wrapper_ready in
+      let ref = assign ctx types outer wrapper_call installed 6 (address 5 6)
+          (ptr s.base) allocate_wrapper refl refl
+          (M.non_null, (refl, address_valid ctx s.base s.base_ok)) body in
+      let write = send ctx types outer wrapper_call installed (loc 5 6) (M.copy 9) s.base
+          inner_layout action_bytes install_ref refl
+          (rw (s.inner.sized, encode d action s.inner s.block s.block_ok) refl) ref in
+      assign ctx types inner wrapper_call literal 8 (address 4 4) (ptr s.block) build_action refl refl
+          (M.non_null, (refl, address_valid ctx s.block s.block_ok))
+        (assign ctx types inner wrapper_call field_ref 9 (make 6 8) (closure action s.block)
+          store_action_value refl refl (M.generic 6, (refl, ok)) write)
+
+  pub builds : (rest : M.Body) → reaches events wrapper_call (run_body (main d) types (prefix rest) start)
+  builds rest =
+      let ctx = main d in
+      let ok : has_type ctx empty (M.generic 4) ≡ true = rw (s.empty_size, s.encoded) refl in
+      let write = send ctx types inner wrapper_call literal (loc 4 4) (M.copy 7) s.block
+          s.empty_layout s.empty_bytes capture_arm refl (rw (s.empty_size, s.encoded) refl) action_ready in
+      let arm_ready = assign ctx types created wrapper_call pair 7 (M.construct (M.generic 4) 0 [])
+          empty store_arm refl refl (M.generic 4, (refl, ok)) write in
+      let body = push ctx types created wrapper_call slot 5 (M.generic 6) s.base
+          inner_layout build_arm M.skip (rw (s.inner.sized) refl)
+          (M.non_null, (refl, address_valid ctx s.base s.base_ok)) arm_ready in
+      push ctx types (alloc s.base inner_layout ∷ created) wrapper_call start 4 (M.generic 4) s.block
+          s.empty_layout allocate_action rest (rw (s.empty_size) refl)
+          (M.non_null, (refl, address_valid ctx s.block s.block_ok)) body
+
+  -- A callback that reads back this field has exactly the evidence
+  -- needed to recover the pointer returned by the first allocation.
+  abbrev pub supplies : Type 0
+  supplies = (ctx : Context) → ctx.declarations ≡ d → concrete ctx (M.generic 8) ≡ some action →
+      (m : C.Memory ctx s.base s.block) ×
+          (m.bytes ≡ from_offset s.inner.offset action_bytes × m.field.offset ≡ s.inner.offset)
+
+  pub supplies_memory : supplies
+  unfolding memory
+  supplies_memory ctx same known =
+      (memory d action s.inner s.block ctx s.base same known s.block_ok, (refl, refl))
+
+abbrev pub starts : Option M.Function → Type 0
+starts none = zero ≡ suc zero
+starts (some f) = (d : Declarations) (s : Frame d) →
+    reaches (events d s) (wrapper_call d s) (run_function (main d) f []) × supplies d s
+
+pub verified : (entry : Option M.Function) → shaped entry → starts entry
+verified none impossible = impossible
+verified (some f) shape = λ d s.
+    let ctx = main d in
+    let done = λ (flow : Flow). or_fault (returned_value ctx f.result flow) in
+    let called : run_function ctx f [] ≡
+          (run_body ctx types (prefix (tail f.body)) (get_elem? []) >>= done) =
+        rw (shape.1, shape.0, shape.2)
+          (pure-bind (get_elem? []) (λ env. run_body ctx types (prefix (tail f.body)) env >>= done)) in
+    (rw (called) (extend (events d s) (wrapper_call d s)
+        (run_body ctx types (prefix (tail f.body)) (get_elem? [])) done (builds d s (tail f.body))),
+     supplies_memory d s)
+
+-- The ordinary wrapper receives an empty argument tuple and its own
+-- address. It loads its capture once and reborrows the captured action
+-- for the exported parser. Its environment agrees with Bindings.client.
+abbrev pub actuals : List Concrete
+actuals = [ unit, action, witness_of 8444837019327567133 no_args,
+            witness_of 3713296701635248778 (to_args [ action ]) ]
+
+abbrev pub client : Declarations → Context
+client d = record { declarations = d;
+    environment = map some [ word, unit, result, reference, wrapper, action,
+        witness_of 8444837019327567133 no_args, witness_of 3713296701635248778 (to_args [ action ]) ] }
+
+abbrev locals : List M.Ty
+locals = [ M.non_null, M.unit, M.generic 2, M.int M.u16, M.generic 2, M.non_null, M.int M.u16,
+           M.unit, M.generic 2, M.non_null, M.non_null, M.usize, M.int M.u32, M.unit, M.raw_pointer,
+           M.non_null, M.non_null ]
+
+abbrev parse : M.FunctionRef
+parse = M.function 8108154784680491596 [ M.known 1, M.known 5, M.known 6, M.known 7 ]
+
+abbrev captured_field : M.Place
+captured_field = M.field_of (loc 0 4) 0 0
+
+abbrev parse_call : M.Body → M.Body
+parse_call rest = M.call 4 parse [ M.copy 5 ] ⨾ rest
+
+abbrev pass : M.Body → M.Body
+pass rest = M.assign 5 (address 9 5) ⨾ parse_call rest
+
+abbrev pub wrapper_prefix : M.Body → M.Body
+wrapper_prefix rest = M.assign 9 (M.load captured_field) ⨾ pass rest
+
+abbrev pub wrapper_shape : Option M.Function → Type 0
+wrapper_shape none = zero ≡ suc zero
+wrapper_shape (some f) = f.parameters ≡ [ M.non_null, M.unit ] × M.local_types f ≡ locals ×
+    f.body ≡ wrapper_prefix (tail (tail (tail f.body)))
+
+mod _ (d : Declarations) (s : Frame d) where
+  abbrev pub arguments : List Value
+  arguments = [ ptr s.caller, Value.unit ]
+
+  abbrev incoming : Locals
+  incoming = get_elem? arguments
+
+  abbrev captured_action : Locals
+  captured_action = update incoming 9 (ptr s.base)
+
+  abbrev pub parser_call : Invocation
+  parser_call = call (record { id = 8108154784680491596; generic_args = actuals }) [ ptr s.base ] result
+
+  abbrev pointer : Layout
+  pointer = pointer_layout d.target 1
+
+  abbrev read_capture : MemoryOp
+  read_capture = load (offset_by s.caller s.outer.offset) pointer.size pointer.align
+
+  abbrev pub wrapper_events : List Event
+  wrapper_events = [ (read_capture, from_offset s.outer.offset (caller_bytes d s)) ]
+
+  pub reaches_parser : (rest : M.Body) →
+      reaches [] parser_call (run_body (client d) locals (pass rest) captured_action)
+  reaches_parser rest =
+      let ctx = client d in
+      let actual = update captured_action 5 (ptr s.base) in
+      assign ctx locals [] parser_call captured_action 5 (address 9 5) (ptr s.base) (parse_call rest)
+        refl refl (M.non_null, (refl, address_valid ctx s.base s.base_ok))
+        (reply ctx locals actual 4 rest,
+         invoke ctx locals actual 4 parse [ M.copy 5 ] rest
+            (record { id = 8108154784680491596; generic_args = actuals }) [ ptr s.base ] result
+            refl refl refl refl refl)
+
+  pub reads_capture : (rest : M.Body) →
+      reaches wrapper_events parser_call (run_body (client d) locals (wrapper_prefix rest) incoming)
+  reads_capture rest =
+      let ctx = client d in
+      let req = on_memory read_capture in
+      let bytes = from_offset s.outer.offset (caller_bytes d s) in
+      let read_ok = C.decoded d.target s.base bytes s.base_ok.positive s.base_ok.small
+            (overwrite_inside (field_range (field d wrapper s.outer s.base))
+              (pointer_bytes d wrapper s.outer s.base) padding) in
+      let fetch : evaluate ctx incoming (M.load captured_field) ≡ performs req pointer.decode =
+          rw (s.outer.sized, s.outer.shaped, s.outer.fields, s.outer.defined) refl in
+      let decode = λ (bs : Bytes). or_fault (pointer.decode bs) in
+      let first : Node (Op ⊕ Call) Value (Tree (Op ⊕ Call) Value) = op (inl req) decode in
+      let complete = finish_with ctx locals incoming 9 in
+      let more = and_then (run_body ctx locals (pass rest)) in
+      let second : Node (Op ⊕ Call) Flow Trace = op (inl req) (λ bs. decode bs >>= complete) in
+      let step : run_statement ctx locals (M.assign 9 (M.load captured_field)) incoming ≡ node second =
+          rw (fetch) (node-bind first complete) in
+      let resume : ((decode bytes >>= complete) >>= more) ≡ run_body ctx locals (pass rest) captured_action =
+          rw (read_ok, pure-bind (ptr s.base) complete)
+            (accept ctx locals incoming 9 (pass rest) (ptr s.base)
+              (M.non_null, (refl, address_valid ctx s.base s.base_ok))) in
+      (λ bs. (decode bs >>= complete) >>= more,
+       (rw (step, root-bind (node second) more, root-node second) refl,
+        rw (resume) (reaches_parser rest)))
+
+abbrev pub enters : Option M.Function → Type 0
+enters none = zero ≡ suc zero
+enters (some f) = (d : Declarations) (s : Frame d) →
+    reaches (wrapper_events d s) (parser_call d s) (run_function (client d) f (arguments d s))
+
+pub wrapper_verified : (entry : Option M.Function) → wrapper_shape entry → enters entry
+wrapper_verified none impossible = impossible
+wrapper_verified (some f) shape = λ d s.
+    let ctx = client d in
+    let rest = tail (tail (tail f.body)) in
+    let done = λ (flow : Flow). or_fault (returned_value ctx f.result flow) in
+    let args = arguments d s in
+    let called : run_function ctx f args ≡
+          (run_body ctx locals (wrapper_prefix rest) (get_elem? args) >>= done) =
+        rw (shape.1, shape.0, shape.2, address_valid ctx s.caller s.caller_ok)
+          (pure-bind (get_elem? args) (λ env. run_body ctx locals (wrapper_prefix rest) env >>= done)) in
+    rw (called) (extend (wrapper_events d s) (parser_call d s)
+        (run_body ctx locals (wrapper_prefix rest) (get_elem? args)) done (reads_capture d s rest))

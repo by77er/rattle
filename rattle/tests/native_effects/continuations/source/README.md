@@ -252,3 +252,46 @@ MIR through the compiler's lowering definition.
 [Recorded results](callback-evidence.txt) cover both kernels and reject
 changes to an adapter operand, the capture slot, the literal, and the
 two returned variants.
+
+## Installing the callback
+
+[Install.antt](Install.antt) starts at the uncharged client's
+`run_function`. It checks every operation up to the parser call. The two
+parts meet at a call with the wrapper's actual receiver and unit tuple.
+
+| Client operation | What the next code can use |
+|---|---|
+| Allocate the arm and action | Two stack addresses |
+| Store the empty arm and the action | The action contains a pointer to the arm |
+| Allocate and store the wrapper | The wrapper contains a pointer to the action |
+| Invoke the wrapper | The receiver is the third allocated address |
+| Load its field and call the parser | The parser receives the second allocated address |
+
+The proof retains the enclosing scopes and their cleanup continuations.
+It checks the order of allocation, writes and calls, stopping at the
+call rather than assuming that cleanup has already happened. It derives
+the bytes of both captured pointers from the aggregate layout and each
+address's provenance. Reading the stored field unchanged supplies
+`Callback.Memory` for the shared method and recovers the same action
+pointer in the wrapper.
+
+The proof conditions on successful allocation and writes. The allocator
+must supply non-null, representable pointers. The memory model must
+preserve the stored ranges until the corresponding reads. It does not
+prove absence of aliasing or discharge later cleanup. Those require
+ownership and storage arguments outside this prefix.
+
+Run `python3 -B install.py --kernels --mutations` with the callback
+check's tools. [Recorded results](install-evidence.txt) include both
+kernels and six mutations affecting stored values, closure fields and
+receivers. The standalone check leaves the layouts and instantiated
+function contexts as parameters.
+
+[Frame.antt](Frame.antt) removes the layout parameters for the linked
+example. The verdict check evaluated the actual declaration table. Both
+captures have one non-null pointer at offset zero, take one machine word,
+and have no tag. The empty arm encodes as padding. The verdict accepted
+these equalities without additional axioms and produced the same bytes
+as the uninstrumented executable (SHA-256
+`afdea6deb14e9207c0dbd8ae61e5f25bb4d1ef146f7fe2eed2629cd8d02ea002`).
+This linked verdict check is separate from the standalone kernel run.

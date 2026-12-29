@@ -1,0 +1,28 @@
+kernel: new
+kernel: proved
+checked: 9641 items
+-- content hash of the statement of "Rattle.Install.encode": 9b74da1f046c41466cb41a4dc74182e9a83064a48f98a43cbd16783125624ae4; 0 level parameters
+-- it rests on 433 other items; items that took an answer from native code: 183; axioms: none
+-- content hash of the statement of "Rattle.Install.supplies_memory": 9a2c4a2483ee7e251af79d1dc2d85fb12c99f47df1769134bf32a791041a9d77; 0 level parameters
+-- it rests on 462 other items; items that took an answer from native code: 195; axioms: none
+-- content hash of the statement of "Rattle.Install.builds": 6a9911b58e5e326b2f48b9715ab4ce4745b2bd410380699bf89f20ec2104c441; 0 level parameters
+-- it rests on 1085 other items; items that took an answer from native code: 481; axioms: none
+-- content hash of the statement of "Rattle.Install.reads_capture": 98722b7696e2973afa1cbbc55dea1c5bfe6cb84e5c42d9797c692a6d95967ce1; 0 level parameters
+-- it rests on 2163 other items; items that took an answer from native code: 540; axioms: none
+-- content hash of the statement of "Rattle.Install.verified": 39e26359941d43f66c54de93065be405fdb883c9f0672083cfdf98068fe17746; 0 level parameters
+-- it rests on 1128 other items; items that took an answer from native code: 497; axioms: none
+-- content hash of the statement of "Rattle.Install.wrapper_verified": efa5f468992ee44da7f1d0c399173842be48e1389004ea8f6389df7bed270e20; 0 level parameters
+-- it rests on 2180 other items; items that took an answer from native code: 547; axioms: none
+-- content hash of the statement of "Rattle.Proof.exact": 8a11f84d1f122b059c7b4dc31663e39f94defe215d7832ce3be695fa9018b882; 0 level parameters
+-- it rests on 426 other items; items that took an answer from native code: 154; axioms: none
+-- content hash of the statement of "Rattle.Proof.installation": c6b147f0dc4785fe69b2dc354464e26d7e9bf3418f483f081fce8b59a2c6f8ce; 0 level parameters
+-- it rests on 1296 other items; items that took an answer from native code: 597; axioms: none
+-- content hash of the statement of "Rattle.Proof.entry": 5729867684f3988b8f058f78cea77454b3c418f5210048a19c2ce83f888c57ac; 0 level parameters
+-- it rests on 2358 other items; items that took an answer from native code: 657; axioms: none
+passed
+rejected wrong stored arm
+rejected wrong action reference
+rejected wrong closure field
+rejected wrong wrapper receiver
+rejected wrong capture load
+rejected wrong parser receiver
