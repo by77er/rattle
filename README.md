@@ -1,20 +1,22 @@
 # Algebraic effects in Rattle
 
-An *effect* names an operation a function can request. A *handler* decides how to answer it, even when the request comes from several calls down.
+This fork adds algebraic effects to Rattle. Functions request typed operations with `perform`. An enclosing `handle` decides what those operations mean, even across function calls.
 
-**Effects and async**
+## What Rattle supports
 
-- Answer requests directly, or suspend a call and resume it once or cancel it.
-- Nest handlers, forward requests and infer effects across calls.
-- Generate async code only where needed, with ownership checks across suspension and cancellation.
+- **Deep handlers.** Handlers stay installed on resume, nest, distinguish effect instances and forward requests.
+- **Effect polymorphism.** Generic functions can inherit their callbacks’ effects, minus any they handle locally.
+- **Control flow.** Return directly, suspend and resume once, or cancel with cleanup. Handlers can change the result type.
+- **Async and generators.** Suspended operations, `await` and generators share Rattle’s pinned future machinery.
+- **Verification.** Check which operations are allowed, what they guarantee and how often they can be requested.
 
-**Current limits**
+## Current limits
 
-- Suspended calls are one-shot because replay could duplicate an exclusive borrow.
-- The checker can't infer arbitrary callback effects because it needs visible call targets.
-- External wakeups need an executor because the built-in driver only handles local waits.
-- Crates must fit in one file because the experimental resolver can't follow external modules.
-- The proof covers generated Rattle because the verifier starts after the effects translation.
+- **Multi-shot continuations** are limited to explicit branches because copying a suspended stack could duplicate exclusive borrows.
+- **Effect inference** stops at opaque callbacks because their signatures can hide which operations they request.
+- **`resume`** can’t return the final answer to a suspended handler clause because the driver runs the continuation later.
+- **External wakeups** need an executor because the built-in driver only services local waits.
+- **Source equivalence** remains open because the proof starts after translation to Rattle.
 
 ## Pricing an invoice
 
