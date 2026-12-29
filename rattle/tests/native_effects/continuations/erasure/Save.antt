@@ -1,0 +1,261 @@
+-- SPDX-License-Identifier: Apache-2.0
+from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌<◌
+from Rattle.body.specs.Erasure use LangItems
+from Rattle.body.specs.Syntax use Coroutine, Home, home_of, in_frame
+use Rattle.body.specs.Coroutines as C
+from Rattle.body.specs.Lowering use ◌+++◌, ◌≔◌, in_order, single
+from Rattle.Cleanup use invert
+use Rattle.Entry as E
+use Rattle.Restore as R
+from Rattle.Restore use Snapshot, fits, member
+from RattleDenotation.Context use gives, Context, concrete
+from RattleDenotation.Expressions use evaluate, read, Locals, update, store_action
+from RattleDenotation.Operations use Op, Call, on_world, plain, on_memory
+from RattleDenotation.Denotation use choose_nans, Flow, normally, run_body, run_statement, run_action, and_then
+from RattleLanguage.Bytes use Bytes
+from RattleLanguage.Layout use Layout, layout_of
+from RattleLanguage.MemoryOp use store
+from RattleLanguage.Options use bind
+use RattleLanguage.Syntax as M
+from RattleLanguage.Syntax use ◌⨾◌
+from RattleLanguage.Types use Concrete
+from RattleLanguage.Value use Pointer, Value, ptr, has_nan, unit
+from RattleTrees.Proofs.Tree use root-node, node-bind, pure-bind
+from RattleTrees.Tree use Tree, Node, root, node, op, pure, ◌>>=◌, ◌⊕◌
+from native.Bool use eqb
+from native.List use get_elem?, length
+from std.Bool use true, false
+from std.List use List, [], ◌∷◌, map
+from std.Logic use inl, inr
+from std.Option use Option, none, some, some-injective
+from std.Path use refl, ◌≡◌, ap, sym, ◌∙◌
+
+-- A failed write cannot satisfy 'drain'. Every successful write feeds
+-- its resulting memory into the next request, leaving the tail untouched.
+abbrev pub Writer : Type 0
+Writer = Snapshot → Pointer → ℕ → ℕ → Bytes → Option Snapshot
+
+abbrev Trace : Type 0
+Trace = Tree (Op ⊕ Call) Flow
+
+abbrev Readout : Type 0
+Readout = Node (Op ⊕ Call) Flow Trace
+
+abbrev drain_one : Writer → Snapshot → Readout → Option (Snapshot × Trace)
+drain_one put mem (op (inl (on_world (plain (store p size align bytes)))) k) =
+    bind (put mem p size align bytes) λ after. some (after, k tt)
+drain_one put mem _ = none
+
+abbrev pub drain : Writer → ℕ → Snapshot → Trace → Option (Snapshot × Trace)
+drain put zero mem tree = some (mem, tree)
+drain put (suc n) mem tree =
+    bind (drain_one put mem (root tree)) λ step. drain put n step.0 step.1
+
+-- No float-choice operation in this fragment. Require the encoding to
+-- decode to the original value and the successful write to be observable.
+pub record Writable (ctx : Context) (ty : M.Ty) (p : Pointer) (value : Value)
+    (put : Writer) (before after final : Snapshot) : Type 0 where
+  pub stable : has_nan value ≡ false
+  pub own : Concrete
+  pub known : concrete ctx ty ≡ some own
+  pub layout : Layout
+  pub sized : layout_of ctx.declarations own ≡ some layout
+  pub bytes : Bytes
+  pub encoded : layout.encode 0 value ≡ some bytes
+  pub decoded : layout.decode bytes ≡ some value
+  pub written : put before p layout.size layout.align bytes ≡ some after
+  pub visible : after p layout.size layout.align ≡ some bytes
+  pub preserved : final p layout.size layout.align ≡ after p layout.size layout.align
+
+pub send : (ctx : Context) (types : List M.Ty) (put : Writer) (before after final : Snapshot)
+    (env : Locals) (cursor source : ℕ) (ty : M.Ty) (p : Pointer) (value : Value)
+    (rest : M.Body) (n : ℕ)
+    → env cursor ≡ some (ptr p) → env source ≡ some value → Writable ctx ty p value put before after final
+    → let head = M.store (M.deref (M.copy cursor) ty) (M.copy source) in
+      drain put (suc n) before (run_body ctx types (head ⨾ rest) env)
+        ≡ drain put n after (run_body ctx types rest env)
+send ctx types put before after final env cursor source ty p value rest n at source_ok w =
+    let place = M.deref (M.copy cursor) ty in
+    let action : ℕ → Tree (Op ⊕ Call) Value = λ k. run_action (store_action ctx env place (M.copy source) k) in
+    let req = on_memory (store p w.layout.size w.layout.align w.bytes) in
+    let first : Node (Op ⊕ Call) Value (Tree (Op ⊕ Call) Value) = op (inl req) (λ _. pure unit) in
+    let finish : Value → Trace = λ (_ : Value). pure (normally env) in
+    let more = and_then (run_body ctx types rest) in
+    let second : Readout = op (inl req) (λ _. pure unit >>= finish) in
+    let third : Readout = op (inl req) (λ _. (pure unit >>= finish) >>= more) in
+    let ready : action 0 ≡ node first =
+        rw (at, w.known, w.sized, source_ok, w.encoded) refl in
+    let head = M.store place (M.copy source) in
+    let step : run_statement ctx types head env ≡ node second =
+        let chose = pure-bind 0 (λ k. action k >>= finish) in
+        let no_nan : choose_nans (read ctx env (M.copy source)) ≡ pure 0 = rw (source_ok, w.stable) refl in
+        rw (no_nan) (chose ∙ ap (λ t. t >>= finish) ready ∙ node-bind first finish) in
+    let body : run_body ctx types (head ⨾ rest) env ≡ node third =
+        rw (step) (node-bind second more) in
+    rw (body, root-node third, w.written, pure-bind unit finish, pure-bind (normally env) more) refl
+
+abbrev count : Option Home → ℕ → ℕ
+count (some in_frame) n = n
+count _ n = suc n
+
+abbrev chunk : Option Home → ℕ → ℕ → M.Place → M.Ty → M.Body
+chunk mode source cursor slot ty = elim mode [
+    some in_frame ↦ M.skip
+  | _ ↦ cursor ≔ M.address_of slot +++ single (M.store (M.deref (M.copy cursor) ty) (M.copy source)) ]
+
+abbrev scratch : Option Home → Locals → ℕ → Pointer → Locals
+scratch (some in_frame) env cursor p = env
+scratch _ env cursor p = update env cursor (ptr p)
+
+append : (a b c : M.Body) → (a +++ b) +++ c ≡ a +++ (b +++ c)
+append M.skip b c = refl
+append (s ⨾ rest) b c = ap (λ body. s ⨾ body) (append rest b c)
+
+mod _ (lang : LangItems) (c : Coroutine) (ctx : Context) (types : List M.Ty)
+    (put : Writer) (finished final : Snapshot) (base : Pointer) (expected : ℕ → Value) where
+  abbrev local : ℕ → ℕ
+  local = C.local_of lang c
+
+  abbrev cursor : ℕ
+  cursor = C.cursor lang c
+
+  abbrev limit : ℕ
+  limit = length c.function.variables + length c.function.flagged
+
+  abbrev reads : List ℕ → ℕ
+  reads = R.reads lang c ctx types final base expected
+
+  abbrev pub transfer : Option Home → ℕ → M.Ty → Pointer → Snapshot → Snapshot → Type 0
+  transfer (some in_frame) x ty p before after = (expected x ≡ ptr p × before ≡ after)
+  transfer _ x ty p before after =
+      fits ctx types cursor (ptr p) × Writable ctx ty p (expected x) put before after final
+
+  pub record Slot (x : ℕ) (before after : Snapshot) : Type 0 where
+    pub index : ℕ
+    pub field : C.field_for lang c x ≡ some (C.frame_field lang c index)
+    pub p : Pointer
+    pub location : R.FieldAt ctx base (C.mir_ty lang c c.frame) index p
+    pub ty : M.Ty
+    pub local_type : get_elem? (C.locals lang c) x ≡ some ty
+    pub within : x < limit
+    pub accepts : fits ctx types (local x) (expected x)
+    pub write : transfer (home_of c.function x) x ty p before after
+
+  -- A witness for each field in save order. Pinned slots have no write.
+  abbrev pub plan : List ℕ → Snapshot → Type 0
+  plan [] before = before ≡ finished
+  plan (x ∷ xs) before = (after : Snapshot) × (Slot x before after × plan xs after)
+
+  access : (mode : Option Home) (x : ℕ) (ty : M.Ty) (p : Pointer) (before after : Snapshot)
+      → transfer mode x ty p before after → R.access lang c ctx types final base expected mode x ty p
+  access (some in_frame) x ty p before after h = h.0
+  access _ x ty p before after h =
+      let w = h.1 in
+      (h.0, record { own = w.own; known = w.known; layout = w.layout; sized = w.sized;
+                     bytes = w.bytes; valid = w.preserved ∙ w.visible; decoded = w.decoded })
+
+  pub readable : (xs : List ℕ) (before : Snapshot) → plan xs before
+      → R.ready lang c ctx types final base expected xs
+  readable [] before h = tt
+  readable (x ∷ xs) before h =
+      let s = h.1.0 in
+      (record { index = s.index; field = s.field; p = s.p; location = s.location;
+                ty = s.ty; local_type = s.local_type; within = s.within; accepts = s.accepts;
+                source = access (home_of c.function x) x s.ty s.p before h.0 s.write },
+       readable xs h.0 h.1.1)
+
+  untouched : (mode : Option Home) (env : Locals) (p : Pointer) (i : ℕ)
+      → eqb i cursor ≡ false → scratch mode env cursor p i ≡ env i
+  untouched (some in_frame) env p i h = refl
+  untouched _ env p i h = rw (h) refl
+
+  start : (mode : Option Home) (x : ℕ) (ty : M.Ty) (p : Pointer) (before after : Snapshot)
+      (slot : M.Place) (env : Locals) (rest : M.Body) (n : ℕ)
+      → evaluate ctx env (M.address_of slot)
+          ≡ gives (ptr p)
+      → transfer mode x ty p before after
+      → x < limit → env (local x) ≡ some (expected x)
+      → drain put (count mode n) before
+          (run_body ctx types (chunk mode (local x) cursor slot ty +++ rest) env)
+        ≡ drain put n after (run_body ctx types rest (scratch mode env cursor p))
+  start (some in_frame) x ty p before after slot env rest n address transfer_ok within value =
+      rw (transfer_ok.1) refl
+  start _ x ty p before after slot env rest n address transfer_ok within value =
+      let more = M.store (M.deref (M.copy cursor) ty) (M.copy (local x)) ⨾ rest in
+      let same : eqb cursor cursor ≡ true = grind in
+      let away : eqb (local x) cursor ≡ false = grind only within in
+      ap (drain put (suc n) before) (R.address ctx types env cursor slot p more address transfer_ok.0)
+        ∙ send ctx types put before after final (update env cursor (ptr p)) cursor (local x)
+            ty p (expected x) rest n (rw (same) refl) (rw (away) value) transfer_ok.1
+
+  abbrev pub available : List ℕ → Locals → Type 0
+  available xs env = (x : ℕ) → member x xs → env (local x) ≡ some (expected x)
+
+  abbrev pub saved : List ℕ → Snapshot → M.Body → M.Body → Locals → Type 0
+  saved xs before saves rest env =
+      (next : Locals) ×
+        (drain put (reads xs) before (run_body ctx types (saves +++ rest) env)
+            ≡ some (finished, run_body ctx types rest next) ×
+         next 0 ≡ some (ptr base) ×
+         ((x : ℕ) → x < limit → next (local x) ≡ env (local x)))
+
+  loop : (xs : List ℕ) (before : Snapshot) (saves rest : M.Body) (env : Locals)
+      → in_order (map (C.save lang c) xs) ≡ some saves → plan xs before
+      → env 0 ≡ some (ptr base) → available xs env → saved xs before saves rest env
+  loop [] before saves rest env lowered h frame avail =
+      let eq = sym (some-injective _ _ lowered) in
+      (env, (rw (eq, h) refl, frame, λ x within. refl))
+  loop (x ∷ xs) before saves rest env lowered h frame avail =
+      let front = invert (C.save lang c x) _ saves lowered in
+      let tail = invert (in_order (map (C.save lang c) xs)) _ saves front.1.1 in
+      let s = h.1.0 in
+      let slot = C.frame_field lang c s.index in
+      let mode = home_of c.function x in
+      let addr = R.locate ctx base (C.mir_ty lang c c.frame) env s.index s.p frame s.location in
+      let shape : C.save lang c x ≡ some (chunk mode (local x) cursor slot s.ty) =
+          rw (s.field, s.local_type) refl in
+      let first = start mode x s.ty s.p before h.0 slot env (tail.0 +++ rest) (reads xs)
+          addr s.write s.within (avail x (inl refl)) in
+      let changed = scratch mode env cursor s.p in
+      let same : (y : ℕ) → y < limit → changed (local y) ≡ env (local y) =
+          λ y fits. untouched mode env s.p (local y) (grind only fits) in
+      let next = loop xs h.0 tail.0 rest changed tail.1.0 h.1.1
+          (untouched mode env s.p 0 (grind) ∙ frame)
+          (λ y seen. same y (bound xs h.0 h.1.1 y seen) ∙ avail y (inr seen)) in
+      (next.0, (rw (← some-injective _ _ tail.1.1, append front.0 tail.0 rest,
+                   some-injective _ _ (sym front.1.0 ∙ shape)) (first ∙ next.1.0),
+                next.1.1, λ y fits. next.1.2 y fits ∙ same y fits))
+    where
+      bound : (ys : List ℕ) (mem : Snapshot) → plan ys mem → (y : ℕ) → member y ys → y < limit
+      bound [] mem ok y seen = absurd seen
+      bound (z ∷ zs) mem ok y seen = elim seen [
+          inl same ↦ rw (same) ok.1.0.within
+        | inr later ↦ bound zs ok.0 ok.1.1 y later ]
+
+  pub save : (kept : List ℕ) (before : Snapshot) (loads rest : M.Body) (env : Locals)
+      (binding : E.binding lang c kept loads)
+      → plan (C.with_flags lang c kept) before → env 0 ≡ some (ptr base)
+      → available (C.with_flags lang c kept) env
+      → saved (C.with_flags lang c kept) before binding.0 rest env
+  save kept before loads rest env binding =
+      loop (C.with_flags lang c kept) before binding.0 rest env binding.1.0
+
+  -- The suspended prefix leaves the state-tag store and return to the
+  -- caller. The snapshot at resumption can differ from the one at
+  -- the end of the saves. Only the individual saved fields need to
+  -- retain their values (Writable.preserved).
+  pub roundtrip : (kept : List ℕ) (before : Snapshot) (loads pending resumed : M.Body) (env : Locals)
+      (binding : E.binding lang c kept loads)
+      → plan (C.with_flags lang c kept) before → env 0 ≡ some (ptr base)
+      → available (C.with_flags lang c kept) env
+      → saved (C.with_flags lang c kept) before binding.0 pending env ×
+        ((fresh : Locals) → fresh 0 ≡ some (ptr base)
+          → (run : R.enters lang c ctx types final base expected kept
+               (run_body ctx types (loads +++ resumed) fresh) resumed) ×
+            ((x : ℕ) → member x (C.with_flags lang c kept) → run.0 (local x) ≡ env (local x)))
+  roundtrip kept before loads pending resumed env binding h frame avail =
+      (save kept before loads pending env binding h frame avail,
+       λ fresh at.
+         let run = R.resume lang c ctx types final base expected kept loads resumed binding
+             (readable (C.with_flags lang c kept) before h) fresh at in
+         (run, λ x seen. (run.1.2 x seen).1 ∙ sym (avail x seen)))
