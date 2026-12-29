@@ -1,6 +1,6 @@
 kernel: new
 kernel: proved
-checked: 8261 items
+checked: 8267 items
 -- content hash of the statement of "Rattle.World.run": ddfcdfddceb0bae043bc5d17ba53c4b433cfdf375623eb2f23de79eac4c2e370; 0 level parameters
 -- it rests on 369 other items; items that took an answer from native code: 102; axioms: none
 -- content hash of the statement of "Rattle.World.retired": 8914c0a7a4b634f1b11d2043f93787616d6db09223b7e8d66e9a1e6645881f9b; 0 level parameters
@@ -21,6 +21,8 @@ checked: 8261 items
 -- it rests on 1074 other items; items that took an answer from native code: 485; axioms: none
 -- content hash of the statement of "Rattle.Protocol.complete": 0e1f4a9c7a8a878177eb660203d3e456b3aaba266c528d7b17b74c15d17607f7; 0 level parameters
 -- it rests on 1056 other items; items that took an answer from native code: 482; axioms: none
+-- content hash of the statement of "Rattle.Forced.extends_visible": 2e347051e9e130ba73610220d14235d87ec4a2e3eda184691409b59f0d0d0c58; 0 level parameters
+-- it rests on 982 other items; items that took an answer from native code: 456; axioms: none
 -- content hash of the statement of "Rattle.Forced.extends": 2b1344e4b9bdc5dab33a0dc65efb3b64d11aa8cce1f6569aabb2e4d923f17000; 0 level parameters
 -- it rests on 987 other items; items that took an answer from native code: 459; axioms: none
 -- content hash of the statement of "Rattle.Counter.split": 70553b010a9de0112529917b947d3054ead8a1c318595307d47769b14dec6eb6; 0 level parameters

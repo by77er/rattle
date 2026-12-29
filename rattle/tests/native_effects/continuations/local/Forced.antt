@@ -439,3 +439,14 @@ mod _ (p : Program) (v : Value) where
   extends (no_steps _) _ = refl
   extends (first_step s rest) ys =
       extends_step s (history p v rest []) ys ∙ ap (detailed p v s) (extends rest ys)
+
+  extends_call : {a b : State} (s : Step p a b) (xs ys : List T.Event) →
+      watch p v s xs ++ ys ≡ watch p v s (xs ++ ys)
+  extends_call (schedules _ _ _ t _ _ _) xs ys = extends_mark t xs ys
+  extends_call _ _ _ = refl
+
+  pub extends_visible : {a b : State} (run : Steps p a b) (ys : List T.Event) →
+      events p v run [] ++ ys ≡ events p v run ys
+  extends_visible (no_steps _) _ = refl
+  extends_visible (first_step s rest) ys =
+      extends_call s (events p v rest []) ys ∙ ap (watch p v s) (extends_visible rest ys)

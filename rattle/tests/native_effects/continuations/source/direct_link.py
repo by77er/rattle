@@ -27,7 +27,7 @@ def companion(work, bundle):
         'Coverage': (HERE / 'DirectThread.antt.in').read_text(),
     }
     for folder, names in [
-            (HERE, 'Grammar Projection DirectRun Service Example Return Install Callback Parse Replay CallTree World StaticRun'),
+            (HERE, 'Grammar Projection DirectRun Service Example Return Install Callback Parse Replay CallTree World StaticRun Protocol'),
             (HERE.parent / 'local', 'Steps Trace Execution Forced Meter Publication Reply Boundary Bindings Walk'),
             (HERE.parents[1] / 'semantics/src', 'Trees Source Lower Budget Direct Suspension Mixed')]:
         for name in names.split():
@@ -60,20 +60,30 @@ pub undercharge : (Direct.charge (Direct.label Service.Bit Service.Bit) (λ _. 1
     (λ op n. (op.1, n + 1)) (λ _ _. 0)
     (L.lower Service.Bit Service.Bit (Service.body (Service.target witness)) (λ _. none)) 0) ≡ 7
 undercharge = refl
+
+-- Keep every returned value. Only the publication labels change.
+abbrev mislabeled : Invocation → List ReadEvent
+mislabeled (call k _ _) = record_read k (λ _. issued "price")
+
+pub wrong_key : Protocol.scan ReadEvent mislabeled leaving [] (F.visible events) ≡ expected_reads
+wrong_key = refl
+
+pub silent_entries : Protocol.scan ReadEvent (λ _. []) leaving [] (F.visible events) ≡ expected_reads
+silent_entries = refl
 ''')
     try:
         result = placement.verdict(work, src, 'wrong', [theorem])
         log = result.stdout
-        need(result.returncode and not (work / 'wrong').exists() and log.count('error:') == 5,
-             'expected five rejected claims\n' + log)
+        need(result.returncode and not (work / 'wrong').exists() and log.count('error:') == 7,
+             'expected seven rejected claims\n' + log)
     finally:
         proof.write_text(original)
-    print('PASS rejected wrong clock, wrong price, swapped pointers, missing access and undercharge')
+    print('PASS rejected wrong clock, wrong price, swapped pointers, missing access, undercharge and two publication errors')
 
 
 def kernels(work, src, theorem):
     goals = re.findall(r'^pub (\w+) :', (src / 'Coverage.antt').read_text(), re.M)
-    need({'thread', 'memory', 'execution', 'accounting', 'correspondence', 'all_paths', 'every_return', 'budget', 'reserved', 'deliver'} <= set(goals),
+    need({'thread', 'memory', 'execution', 'accounting', 'correspondence', 'all_paths', 'every_return', 'budget', 'reserved', 'deliver', 'protocol', 'trace_prefix', 'trace_complete'} <= set(goals),
          'incomplete direct execution goals')
     placement.kernels(work, goals=(), coverage_goals=goals, caches=[theorem.with_suffix('.theorem.cache')])
 

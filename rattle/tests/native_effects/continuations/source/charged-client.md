@@ -58,8 +58,9 @@ python3 -B "$dir/source/charged_link.py" "$out/charged" \
 
 The negative checks keep the linked program fixed. They propose a
 delayed write, two writes, an omitted write, a total of two and a
-missing dispatch. Four more claims move the request after its reply,
-duplicate it, omit the reply or replace 41 with 42. All nine failed
+missing dispatch. Five more claims move the request after its reply,
+duplicate it, change the handler depth, omit the reply or replace 41
+with 42. All ten failed
 with the original executable unchanged.
 
 ## All schedules
@@ -82,7 +83,8 @@ chosen by the machine. This rules out a late or duplicate write even
 when the final byte and the reply would still agree.
 `updates_prefix` checks the observed part of that timeline even when
 the computation pauses or runs out of stack or table space.
-n[Protocol](Protocol.antt) keeps the invocation stack as it reads the
+n[ReadProtocol](ReadProtocol.antt) uses the shared [protocol](Protocol.antt)
+to keep the invocation stack as it reads the
 machine history. Entering the adapter publishes the request. Returning
 from a helper inside it leaves the request pending. Only the adapter's
 own return supplies the reply. `trace_prefix` checks this order on

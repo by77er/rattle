@@ -32,7 +32,7 @@ use TreeBudget.Auto as A
 use TreeBudget.Closure as Close
 use TreeBudget.AutoWorld as Memory
 use TreeBudget.Counter as Counter
-use TreeBudget.Protocol as Protocol
+use TreeBudget.ReadProtocol as RP
 use TreeBudget.ChargedWorld as Physical
 use TreeBudget.Rebase as Rebase
 use TreeBudget.ChargedTape as Tape
@@ -64,7 +64,7 @@ use TreeBudget.Slots as Slots
 from RattleDenotation.Operations use call, Invocation
 use TreeBudget.Continuations as L
 use TreeBudget.Parse as Q
-from RattleLanguage.Value use Pointer, byte, no_provenance
+from RattleLanguage.Value use Callee, Pointer, byte, no_provenance
 from RattleMemory.Memory use pointer_into
 use TreeBudget.Steps as Step
 use TreeBudget.Trace as T
@@ -80,7 +80,7 @@ from RattleMachine.Machine use MayEnd, returned
                               [folder / 'input.rt', folder / 'handled.rt'], libraries, groups).split('pub dispatch :')[0]
     need('pub routes :' in proof, 'missing source proof')
     with (src / 'Lib.antt').open('a') as lib:
-        for name in ('Replay', 'CallTree', 'Auto', 'Closure', 'AutoWorld', 'Counter', 'Protocol', 'Slots', 'NestedWorld', 'ChargedWorld', 'Rebase', 'Space', 'ChargedTape'):
+        for name in ('Replay', 'CallTree', 'Auto', 'Closure', 'AutoWorld', 'Counter', 'Protocol', 'ReadProtocol', 'Slots', 'NestedWorld', 'ChargedWorld', 'Rebase', 'Space', 'ChargedTape'):
             file = name + '.antt'
             (src / file).write_text((HERE / file).read_text().replace('Rattle.', 'TreeBudget.'))
             lib.write('pub mod ' + name + '\n')
@@ -114,12 +114,13 @@ pub no_dispatch : Counter.timeline 0 script ≡ expected (X.source checked).quan
 unfolding TreeBudget.base.specs.Item.child_id
 no_dispatch = refl
 ''')
-    reply = "answer (Q.answer (B.result B.byte) 0 (Q.byte 41))"
+    reply = "RP.answer 1 (Q.answer (B.result B.byte) 0 (Q.byte 41))"
     for name, letters in [
-            ("late_request", f"{reply}, request"),
-            ("repeated_entry", f"request, request, {reply}"),
-            ("unanswered", "request"),
-            ("wrong_response", "request, answer (Q.answer (B.result B.byte) 0 (Q.byte 42))")]:
+            ("late_request", f"{reply}, RP.request 1"),
+            ("repeated_entry", f"RP.request 1, RP.request 1, {reply}"),
+            ("unanswered", "RP.request 1"),
+            ("wrong_scope", f"RP.request 2, {reply}"),
+            ("wrong_response", "RP.request 1, RP.answer 1 (Q.answer (B.result B.byte) 0 (Q.byte 42))")]:
         controls.append(f'''pub {name} : observe script ≡ [ {letters} ]
 unfolding TreeBudget.base.specs.Item.child_id
 {name} = refl
@@ -127,11 +128,11 @@ unfolding TreeBudget.base.specs.Item.child_id
     try:
         proof.write_text(original + '\n' + '\n'.join(controls))
         result = link.placement.verdict(work, src, 'wrong', [folder / 'input.theorem', folder / 'handled.theorem'])
-        need(result.returncode and not (work / 'wrong').exists() and result.stdout.count('error:') == 9,
-             'expected five counter and four protocol failures\n' + result.stdout)
+        need(result.returncode and not (work / 'wrong').exists() and result.stdout.count('error:') == 10,
+             'expected five counter and five protocol failures\n' + result.stdout)
     finally:
         proof.write_text(original)
-    print('PASS rejected five counter and four request/reply mutations')
+    print('PASS rejected five counter and five request/reply mutations')
 
 
 def kernels(work, folder):

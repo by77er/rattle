@@ -1,4 +1,5 @@
 -- SPDX-License-Identifier: Apache-2.0
+use TreeBudget.Protocol as Protocol
 use TreeBudget.Meter as Meter
 use TreeBudget.Forced as F
 from Prim.Native.String use String
@@ -53,7 +54,7 @@ from TreeBudget.Install use padding
 from TreeBudget.Parse use byte
 use TreeBudget.Bindings as B
 from native.List use get_elem?
-from std.List use List, [], ◌∷◌
+from std.List use List, ◌++◌, [], ◌∷◌
 from std.Option use Option, some, none
 from std.Path use refl, ◌≡◌, subst, sym, ap, ◌∙◌
 
@@ -301,3 +302,46 @@ deliver u tr run =
         ap (Meter.charge cost) (all_paths.3 u tr run) in
     subst (λ answer. Caller.delivered answer (Meter.charge cost (F.events linked (byte 0) run [])))
         (sym reply) (subst (Caller.delivered (some false)) (sym count) Caller.dispatch)
+
+-- Compare publication and reply separately. A partial run can stop
+-- after reading the clock but before beginning the price lookup.
+pub data ReadEvent : Type 0 where
+  issued : String → ReadEvent
+  answered : String → Option Bool → ReadEvent
+  unmatched : ReadEvent
+
+abbrev record_read : Callee → (String → ReadEvent) → List ReadEvent
+record_read k make =
+    cond (eqb k.id clock.id) [ make "clock" ] (cond (eqb k.id read.id) [ make "price" ] [])
+
+abbrev entering : Invocation → List ReadEvent
+entering (call k _ _) = record_read k issued
+
+abbrev leaving : Option Invocation → Value → List ReadEvent
+leaving none _ = [ unmatched ]
+leaving (some (call k _ _)) v = record_read k (λ key. answered key (decode v))
+
+abbrev observe : List Event → List ReadEvent
+observe = Protocol.scan ReadEvent entering leaving []
+
+abbrev expand_reads : List (String × Option Bool) → List ReadEvent
+expand_reads [] = []
+expand_reads ((key, reply) ∷ xs) = issued key ∷ answered key reply ∷ expand_reads xs
+
+abbrev expected_reads : List ReadEvent
+expected_reads = expand_reads (D.trace witness false).1
+
+pub protocol : observe (F.visible events) ≡ expected_reads
+protocol = refl
+
+pub trace_prefix : (end : State) (run : Steps linked (running [ new_thread (T.main linked) ] begin) end) →
+    (rest : List ReadEvent) × observe (F.events linked (byte 0) run []) ++ rest ≡ expected_reads
+trace_prefix end run =
+    let prefix = (all_paths.1 end run).1 in
+    let h = Protocol.split ReadEvent entering leaving [] (F.events linked (byte 0) run []) prefix.0 in
+    (h.0, h.1 ∙ ap observe (F.extends_visible linked (byte 0) run prefix.0 ∙ prefix.1) ∙ protocol)
+
+pub trace_complete : (u : Value) (tr : List Platform)
+    (run : Steps linked (running [ new_thread (T.main linked) ] begin) (halted (returned u) tr)) →
+    observe (F.events linked (byte 0) run []) ≡ expected_reads
+trace_complete u tr run = ap observe (all_paths.3 u tr run) ∙ protocol

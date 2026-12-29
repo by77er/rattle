@@ -106,7 +106,7 @@ if __name__ == '__main__':
                            'Rattle.World.verified', 'Rattle.World.released',
                            'Rattle.Execution.visible', 'Rattle.Execution.execution',
                            'Rattle.Protocol.split', 'Rattle.Protocol.prefix', 'Rattle.Protocol.complete',
-                           'Rattle.Forced.extends', 'Rattle.Counter.split',
+                           'Rattle.Forced.extends_visible', 'Rattle.Forced.extends', 'Rattle.Counter.split',
                            'Rattle.Forced.exact', 'Rattle.Forced.certify', 'Rattle.Forced.projected',
                            'Rattle.Forced.released', 'Rattle.Forced.advance', 'Rattle.Forced.bounded',
                            'Rattle.Forced.all_paths', 'Rattle.Forced.projection',

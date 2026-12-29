@@ -619,7 +619,7 @@ changing a resume target without changing the final output.
   items with 22 axiom-free statements.
 - [x] The cross-crate read now follows the actual allocation choices
   on every machine path. [Both kernels](../../rattle/tests/native_effects/continuations/source/world-evidence.txt)
-  checked the allocation and path arguments on 8,261 items with 29
+  checked the allocation and path arguments on 8,267 items with 30
   axiom-free statements. All 21 controls failed as expected. The
   compiler accepted `safety` and `every_return` on eight linked bodies
   with an unchanged executable. Independent linked replay is pending.
@@ -637,6 +637,8 @@ changing a resume target without changing the final output.
   on every returning schedule. All physical histories are prefixes of the
   prescribed timeline. The [protocol proof](../../rattle/tests/native_effects/continuations/source/Protocol.antt)
   checks ordered entry and reply, including a prefix with no reply yet.
+  Both the direct and charged clients pass the linked native check.
+  Seven direct and ten charged mutations were rejected.
   The source request bound holds on
   every finite path. The
   independent memory checks at `2649407f9` passed 8,363 items and
