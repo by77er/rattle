@@ -7,6 +7,7 @@ from RattleLanguage.Target use Target, address_space, bits64
 from RattleLanguage.Value use Value
 from RattleMachine.Machine use State, Steps
 from native.List use get_or
+from std.Bool use Bool, true, false
 from std.List use List, [], ◌∷◌
 from std.Logic use inl, inr
 from std.Path use ◌≡◌, refl
@@ -59,14 +60,24 @@ mod _ (p : Program) (v : Value) where
   pub same : (tape : F.Tape) → maps tape (raw tape)
   same tape = (inl refl, inl refl, inl refl, inl refl)
 
-  pub replay : (wide : p.declarations.target.pointer_size ≡ bits64) →
+  -- The remaining load (if any) and final free use no new choices.
+  retire : (a : S.Cells) (b : Bool) (tape : F.Tape) →
+      W.replay p.declarations.target (Y.ending a b) (Y.at a 15) (Y.finish_for a b) →
+      F.script p v (Y.ending a b) (Y.at a 15) (Y.finish_for a b) tape
+  retire a true tape e =
+      (tt, e.1, tape, e.2, refl, (λ _ _ eq. inr (refl, eq)),
+      (tt, e.3.1, tape, e.3.2, refl, (λ _ _ eq. inr (refl, eq)), e.3.3))
+  retire a false tape e =
+      (tt, e.1, tape, e.2, refl, (λ _ _ eq. inr (refl, eq)), e.3)
+
+  pub replay_for : (b : Bool) (wide : p.declarations.target.pointer_size ≡ bits64) →
       (xs a : S.Cells) → Y.Legal a p.declarations.target →
       Match p.declarations.target wide xs a →
       (tape : F.Tape) → maps tape xs →
-      F.script p v (Y.operations a) W.initial (Y.finish a) tape
-  unfolding Y.run
-  replay wide xs a ok picks tape h =
-      let e0 = Y.run a p.declarations.target ok in
+      F.script p v (Y.operations_for a b) W.initial (Y.finish_for a b) tape
+  unfolding Y.run_for
+  replay_for b wide xs a ok picks tape h =
+      let e0 = Y.run_for a b p.declarations.target ok in
       let e1 = e0.3 in
       let e2 = e1.3 in
       let e3 = e2.3 in
@@ -81,8 +92,6 @@ mod _ (p : Program) (v : Value) where
       let e12 = e11.3 in
       let e13 = e12.3 in
       let e14 = e13.3 in
-      let e15 = e14.3 in
-      let e16 = e15.3 in
       (a 0, e0.1, after tape 1, e0.2, refl,
        C.select p v (Y.at a 0) 1 1 (after tape 0) (a 0)
           (L.adapt p v (Y.at a 0) 1 1 (raw tape 0) (xs 0) (a 0) h.0 picks.count),
@@ -106,9 +115,14 @@ mod _ (p : Program) (v : Value) where
       (tt, e12.1, after tape 4, e12.2, refl, (λ _ _ eq. inr (refl, eq)),
       (tt, e13.1, after tape 4, e13.2, refl, (λ _ _ eq. inr (refl, eq)),
       (tt, e14.1, after tape 4, e14.2, refl, (λ _ _ eq. inr (refl, eq)),
-      (tt, e15.1, after tape 4, e15.2, refl, (λ _ _ eq. inr (refl, eq)),
-      (tt, e16.1, after tape 4, e16.2, refl, (λ _ _ eq. inr (refl, eq)),
-      e16.3)))))))))))))))))
+      retire a b (after tape 4) e14.3)))))))))))))))
+
+  pub replay : (wide : p.declarations.target.pointer_size ≡ bits64) →
+      (xs a : S.Cells) → Y.Legal a p.declarations.target →
+      Match p.declarations.target wide xs a →
+      (tape : F.Tape) → maps tape xs →
+      F.script p v (Y.operations a) W.initial (Y.finish a) tape
+  replay = replay_for true
 
   abbrev pub family : State → S.Cells → Type 0
   family start xs = (n : ℕ) × (log : List T.Event) ×
@@ -143,3 +157,7 @@ idle _ (suc (suc (suc (suc _)))) = refl
 
 pub clean : (p : S.Cells) → F.clean (Y.finish p)
 clean p = (idle p, refl)
+
+pub clean_for : (p : S.Cells) (b : Bool) → F.clean (Y.finish_for p b)
+clean_for p true = clean p
+clean_for p false = (idle p, refl)

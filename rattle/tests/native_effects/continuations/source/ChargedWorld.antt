@@ -9,9 +9,9 @@ from RattleLanguage.Value use no_provenance
 from RattleMachine.World use World
 from RattleMemory.Result use done
 from native.Bool use ltb
-from native.List use get_or
+from native.List use get_or, length
 from std.Bool use Bool, true, false
-from std.List use List, [], ◌∷◌
+from std.List use List, [], ◌∷◌, ◌++◌
 from std.Path use ◌≡◌, refl, ap, ◌∙◌, sym
 use TreeBudget.Slots as S
 use TreeBudget.Install as I
@@ -25,8 +25,16 @@ abbrev pub read : ℕ → Bytes
 read n = overwrite (range 0 1) (counter n) I.padding
 
 mod _ (p : S.Cells) where
-  abbrev pub operations : List I.Event
-  operations =
+  -- The parser answer is compared first. A mismatch skips the load
+  -- of the already incremented counter, but still retires its storage.
+  abbrev pub ending : Bool → List I.Event
+  ending true =
+      let q = S.address p 0 in
+      [ (load q 1 1, read 1), (free_stack q 1, tt) ]
+  ending false = [ (free_stack (S.address p 0) 1, tt) ]
+
+  abbrev pub operations_for : Bool → List I.Event
+  operations_for readback =
       let q = S.address p 0 in
       let a = S.address p 1 in
       let b = S.address p 2 in
@@ -45,16 +53,27 @@ mod _ (p : S.Cells) where
         (load b 8 8, S.bytes a),
         (free_stack w 8, tt),
         (free_stack b 8, tt),
-        (free_stack a 0, tt),
-        (load q 1 1, read 1),
-        (free_stack q 1, tt) ]
+        (free_stack a 0, tt) ] ++ ending readback
+
+  abbrev pub operations : List I.Event
+  operations = operations_for true
 
   abbrev pub at : ℕ → World
   at zero = W.initial
   at (suc n) = Y.update (at n) (get_or operations n (allocate_stack 0 1, S.address p 0))
 
+  abbrev pub finish_for : Bool → World
+  finish_for true = at 17
+  finish_for false = Y.update (at 15) (free_stack (S.address p 0) 1, tt)
+
   abbrev pub finish : World
-  finish = at 17
+  finish = finish_for true
+
+  pub retirement :
+      (finish_for false).memory ≡ (finish_for true).memory ×
+      length (finish_for false).history.accesses ≡ 16 ×
+      length (finish_for true).history.accesses ≡ 17
+  retirement = (refl, refl, refl)
 
   pub record Legal (t : Target) : Type 0 where
     pub count : Y.Valid t 1 1 (p 0) (at 0)
@@ -87,9 +106,20 @@ back a n old = λ j i. at_byte i (ltb i 1) refl j
           ∙ sym (overwrite_outside (range 0 1) (counter n) I.padding i outside)
 
 mod _ (p : S.Cells) where
-  unfoldable pub run : (t : Target) → Legal p t → W.replay t (operations p) W.initial (finish p)
+  pub retire : (t : Target) → Legal p t → (b : Bool) →
+      W.replay t (ending p b) (at p 15) (finish_for p b)
   unfolding full back
-  run t ok =
+  retire t ok true =
+      (tt, at p 16, rw (ok.count.aligned, Y.inside (p 0) 1, full (p 0))
+          (ap (λ b. done (b, at p 16)) (back (p 0) 1 (overwrite (range (p 0) 1) (counter 0) I.padding))),
+      (tt, at p 17, rw (Y.inside (p 0) 1, full (p 0)) refl, refl))
+  retire t ok false =
+      (tt, finish_for p false, rw (Y.inside (p 0) 1, full (p 0)) refl, refl)
+
+  unfoldable pub run_for : (b : Bool) (t : Target) → Legal p t →
+      W.replay t (operations_for p b) W.initial (finish_for p b)
+  unfolding full back
+  run_for b t ok =
       (p 0, at p 1, rw (ok.count.positive, ok.count.aligned, ok.count.small) refl,
       (tt, at p 2, rw (ok.count.aligned, Y.inside (p 0) 1, full (p 0)) refl,
       (p 1, at p 3, rw (ok.arm.positive, ok.arm.aligned, ok.arm.small, ok.arm.free) refl,
@@ -108,9 +138,10 @@ mod _ (p : S.Cells) where
       (tt, at p 13, rw (Y.inside (p 3) 8, Y.full (p 3)) refl,
       (tt, at p 14, rw (Y.inside (p 2) 8, Y.full (p 2)) refl,
       (tt, at p 15, rw (Y.inside (p 1) 0, Y.empty (p 1)) refl,
-      (tt, at p 16, rw (ok.count.aligned, Y.inside (p 0) 1, full (p 0))
-          (ap (λ b. done (b, at p 16)) (back (p 0) 1 (overwrite (range (p 0) 1) (counter 0) I.padding))),
-      (tt, at p 17, rw (Y.inside (p 0) 1, full (p 0)) refl, refl)))))))))))))))))
+      retire t ok b)))))))))))))))
+
+  unfoldable pub run : (t : Target) → Legal p t → W.replay t (operations p) W.initial (finish p)
+  run = run_for true
 
 pub standard : (t : Target) → t.pointer_size ≡ bits64 → Legal S.regular t
 standard t size = record {

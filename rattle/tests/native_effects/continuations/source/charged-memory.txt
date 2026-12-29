@@ -1,10 +1,20 @@
 kernel: new
 kernel: proved
-checked: 8363 items
+checked: 9135 items
 -- content hash of the statement of "Rattle.ChargedWorld.run": 522b6fd8d0be6e5f3a2959eb72de98e6eab46557f2dbf64424bbcfc158e99bee; 0 level parameters
--- it rests on 391 other items; items that took an answer from native code: 116; axioms: none
+-- it rests on 403 other items; items that took an answer from native code: 126; axioms: none
 -- content hash of the statement of "Rattle.ChargedWorld.standard": 039f7560b479cecd3ab4ba68af9e717d58eedb65310a9025f22145986a7e82fc; 0 level parameters
--- it rests on 141 other items; items that took an answer from native code: 63; axioms: none
+-- it rests on 143 other items; items that took an answer from native code: 65; axioms: none
+-- content hash of the statement of "Rattle.ChargedWorld.run_for": d74f3039ca7417e7315934d3c3cb5e3beea34f4d0ecf6a24abdb99075852740e; 0 level parameters
+-- it rests on 399 other items; items that took an answer from native code: 123; axioms: none
+-- content hash of the statement of "Rattle.ChargedWorld.retire": 69c579f389178838c869383bff6ef8c3324db5946bcaa965ed3ebb14d9e1c71d; 0 level parameters
+-- it rests on 374 other items; items that took an answer from native code: 104; axioms: none
+-- content hash of the statement of "Rattle.ChargedWorld.retirement": 48ea82dedf30dffd0b45578b91f7aca16b640be3eee2f615dba581b584a0fe5e; 0 level parameters
+-- it rests on 122 other items; items that took an answer from native code: 57; axioms: none
+-- content hash of the statement of "Rattle.ChargedTape.replay_for": d8d2f39ab340c827925ee24fc0507656a9e1a6219509946114d78d651c45f3e8; 0 level parameters
+-- it rests on 504 other items; items that took an answer from native code: 182; axioms: none
+-- content hash of the statement of "Rattle.ChargedTape.clean_for": e7a5ac82b9c466054a5d74a7ede73824f772a464d6617f7a3a06c3684532b6c8; 0 level parameters
+-- it rests on 139 other items; items that took an answer from native code: 64; axioms: none
 -- content hash of the statement of "Rattle.Space.room": 67b3a3d4d64e0af6450973259e652104f422f936c42ece41b963ec415a19f29a; 0 level parameters
 -- it rests on 229 other items; items that took an answer from native code: 34; axioms: none
 -- content hash of the statement of "Rattle.Space.choose": 7b505ac388e2c2b4fdec398c4304584599240cd7845e4a294745965b4e833cbb; 0 level parameters
@@ -12,14 +22,18 @@ checked: 8363 items
 -- content hash of the statement of "Rattle.Space.pointer": bc06b2bddc9a51fde53a5958d961ef5e1a1a57c055970212b7bb74f0c6f09444; 0 level parameters
 -- it rests on 354 other items; items that took an answer from native code: 88; axioms: none
 -- content hash of the statement of "Rattle.ChargedTape.choose": 9d2a92f146c6ed3fdc681ec840eb20857351890201050e3a47cfc66fed39315c; 0 level parameters
--- it rests on 391 other items; items that took an answer from native code: 117; axioms: none
+-- it rests on 393 other items; items that took an answer from native code: 119; axioms: none
 -- content hash of the statement of "Rattle.ChargedTape.replay": 0159f351f38cc99614cef7e83f9607a6dcf0f2a33c478877784c33f189ccde41; 0 level parameters
--- it rests on 493 other items; items that took an answer from native code: 173; axioms: none
+-- it rests on 508 other items; items that took an answer from native code: 185; axioms: none
 -- content hash of the statement of "Rattle.ChargedTape.clean": c7ec8726294f0437a189f3f1d59da9c2f5731708dfcea7d49d04279d24a76d3a; 0 level parameters
--- it rests on 133 other items; items that took an answer from native code: 60; axioms: none
+-- it rests on 136 other items; items that took an answer from native code: 62; axioms: none
 -- content hash of the statement of "Rattle.ChargedTape.uniform": 2c755fa4877485f93edb3e320797640fa5758d8be25b0d51ac1f136817439c21; 0 level parameters
--- it rests on 1083 other items; items that took an answer from native code: 506; axioms: none
+-- it rests on 1107 other items; items that took an answer from native code: 517; axioms: none
 passed
 rejected stale counter read
 rejected double free
+rejected missing short release
+rejected unexpected short read
+rejected invented access in short history
+rejected short release consumes an allocation
 rejected ignored counter allocation

@@ -24,8 +24,16 @@ def check(root, charged=False):
 
 def mutations(root, charged=False):
     cases = [
-            ('ChargedWorld', 'stale counter read', '(load q 1 1, read 1)', '(load q 1 1, read 0)', 'run'),
-            ('ChargedWorld', 'double free', '(free_stack q 1, tt)', '(free_stack w 8, tt)', 'run'),
+            ('ChargedWorld', 'stale counter read', '(load q 1 1, read 1)', '(load q 1 1, read 0)', 'retire'),
+            ('ChargedWorld', 'double free', '(free_stack q 1, tt)', '(free_stack (S.address p 3) 8, tt)', 'retire'),
+            ('ChargedWorld', 'missing short release', 'ending false = [ (free_stack (S.address p 0) 1, tt) ]',
+             'ending false = []', 'retire'),
+            ('ChargedWorld', 'unexpected short read', 'ending false = [ (free_stack',
+             'ending false = [ (load (S.address p 0) 1 1, read 1), (free_stack', 'retire'),
+            ('ChargedWorld', 'invented access in short history', '.history.accesses ≡ 16',
+             '.history.accesses ≡ 17', 'retirement'),
+            ('ChargedTape', 'short release consumes an allocation', 'retire a false tape e =\n      (tt, e.1, tape',
+             'retire a false tape e =\n      (tt, e.1, after tape 1', 'retire'),
             ('ChargedTape', 'ignored counter allocation', 'W.initial 1 1 (xs 0) 1', 'W.initial 1 1 (xs 1) 1',
              'choose')] if charged else [
             ('Space', 'null fallback', 'choose w 0 1 x 1', 'choose w 0 1 x 0', 'arm'),
@@ -55,6 +63,9 @@ if __name__ == '__main__':
         check(path, args.charged)
         if args.kernels:
             selected = ['Rattle.ChargedWorld.run', 'Rattle.ChargedWorld.standard',
+                        'Rattle.ChargedWorld.run_for', 'Rattle.ChargedWorld.retire',
+                        'Rattle.ChargedWorld.retirement', 'Rattle.ChargedTape.replay_for',
+                        'Rattle.ChargedTape.clean_for',
                         'Rattle.Space.room', 'Rattle.Space.choose', 'Rattle.Space.pointer',
                         'Rattle.ChargedTape.choose', 'Rattle.ChargedTape.replay',
                         'Rattle.ChargedTape.clean', 'Rattle.ChargedTape.uniform'] if args.charged else [
