@@ -143,6 +143,22 @@ certification. These are the source and binding obligations of P1 and P2.
   [Both kernels](evidence/composable/erasure-40c71d000.txt) checked 6,782 items.
   These theorems assume successful declarative lowering. The focused
   project omits four unrelated storage submodules of the Types spec.
+- [x] `6da7d1091` checks [cross-crate recovery](../../rattle/tests/native_effects/correspondence/cross_crate.py).
+  The input parser and its caller both use state 1. The two poll IDs
+  distinguish them. Reusing an edited summary failed before publication.
+- [x] `871dc6ed7` records local lifetime joins in the [typed plan](../../rattle/compiler/cli/requests/frame_plan.py).
+  A [reborrow](../../rattle/tests/native_effects/correspondence/loans.rt)
+  survives one await and ends before the next. Moving the write before
+  the branch fails. The automatic derivation omits by-hand choices and
+  does not establish safety of all escaping loans.
+- [x] `1269a5c0c` checks the lexical handler stack against the port routes.
+  The return and cancel clauses run outside their own handler. `0c1dbac8b`
+  follows macro origins to the generated source. Two `branches!` fixtures
+  had failed with expansion-local offsets. Both now match the typed input.
+- [x] `79c6b01e3` proves [poll lookup and local typing](../../rattle/tests/native_effects/continuations/erasure/Published.antt)
+  from the verified program, lowering and placement. Uniqueness follows
+  from the program's existing typing guarantee. [Both kernels](evidence/composable/published-79c6b01e3.txt)
+  checked 8,902 items. The three selected statements reported no axioms.
 - [ ] Derive the type and provenance tables used by the certificate and
   check coverage across crates. Establish the link to the source program
   or diagnose unsupported forms before certification.
