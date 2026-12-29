@@ -41,6 +41,14 @@ def summarize(folder):
             raise ValueError('invalid suite name')
         log = (folder/(suite+'.log')).read_bytes()
         checks[suite] = dict(command=command.strip(), log_sha256=sha256(log).hexdigest())
+        if suite in {'admissions', 'rewrites', 'economy', 'permissions', 'steady'}:
+            data = (folder/(suite+'.json')).read_bytes()
+            report = json.loads(data)
+            if report.get('compiler_sha256') != hashes['effects']:
+                raise ValueError(f'{suite}: mismatched compiler')
+            if suite in {'admissions', 'rewrites', 'economy'} and report.get('complete') is not True:
+                raise ValueError(f'{suite}: incomplete report')
+            checks[suite]['report_sha256'] = sha256(data).hexdigest()
     return dict(revision=revision, clean_sources=True, prebuilt_inputs=True,
                 tool_sha256=hashes, passed=suites, checks=checks)
 
