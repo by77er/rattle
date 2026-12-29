@@ -5,42 +5,47 @@ mod proofs ⦃this_target : ThisTarget⦄ where
 mod Trees
 mod Suspension
 mod Bridge
+mod Endpoint
+from Rattle.refinement.crate.proofs.Endpoint use refine
 from Rattle.refinement.crate.proofs.Bridge use Matches, approval, refusal, project
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
-from Rattle.refinement.crate.needs use transaction-returns-goal
-from Rattle.refinement.crate.closures use transaction-closure-1-async-block-future-Hidden, transaction-closure-1-async-block-future-Value
-from RattleGenerated.Prelude use Poll, Ready, Pending, Option, None, Some, ℕ, ◌≡◌
-from Prim.Native.Nat use ◌≤◌
+from Rattle.refinement.crate.needs use transaction-returns-goal, admission-returns-goal
+from Rattle.refinement.crate.closures use transaction-closure-1-async-block-future-Hidden, admission-closure-1-async-block-future-Hidden
+from RattleGenerated.Prelude use None, Some, Option, ℕ, ⊤, ◌≤◌
 from std.Path use subst, sym
-
-abbrev response : Option ℕ → Poll ℕ
-response None = Pending
-response (Some x) = Ready x
-
--- The actual Scope contract turns cancellation into an inner Pending.
--- The pending future's Drop postcondition is required to finish the step.
-pub refine {𝓁} : ⦃hidden : transaction-closure-1-async-block-future-Hidden {𝓁}⦄ →
-    (seed last : transaction-closure-1-async-block-future-Value {𝓁}) (out : Option ℕ) (new count : ℕ)
-    (ready : (x : ℕ) → (hidden.Future (record {})).reaches seed last (Ready x) → new ≡ x × count ≡ 1)
-    (canceled : (hidden.Future (record {})).reaches seed last Pending → (hidden.Drop (record {})).dropped last → new ≡ 0 × count ≤ 1)
-    → (hidden.Future (record {})).reaches seed last (response out) → (hidden.Drop (record {})).dropped last → Matches out new count
-refine seed last None new count ready canceled reached dropped =
-    let h = canceled reached dropped in
-    subst (λ s. Matches None s count) (sym h.0) (refusal count h.1)
-refine seed last (Some x) new count ready canceled reached dropped =
-    let h = ready x reached in
-    subst (λ s. Matches (Some x) s count) (sym h.0)
-      (subst (Matches (Some x) x) (sym h.1) (approval x))
 
 pub transaction-returns {𝓁} : ⦃hidden : transaction-closure-1-async-block-future-Hidden {𝓁}⦄ → transaction-returns-goal {𝓁}
 transaction-returns ⦃hidden⦄ known =
     let (last, reached, dropped) = known.run.ensures.value in
     let seed = known.async-block-rattle_scope_body.result in
     let contract = known.async-block-rattle_scope_body.ensures in
-    let valid = subst (λ t. (hidden.Future (record {})).reaches seed t Pending)
-        (sym known.handle-rattle_scope_1_future.ensures.value.0) contract.promises.can_poll in
-    let path = refine {𝓁} seed last.inner known.run.result known.args.slot.new known.args.count.new
-          (λ x h. (contract.promises.ensures last.inner x h).lower)
-          (λ h d. (contract.cancels.canceled last.inner h d).lower)
-          (reached seed valid) dropped.0 in
-    project known.run.result known.args.slot.new known.args.count.new path
+    let new = known.args.slot.new in
+    let count = known.args.count.new in
+    let path = refine (hidden.Future (record {})).reaches (hidden.Drop (record {})).dropped
+          seed known.handle-rattle_scope_1_future.result last
+          (λ out. Matches out new count)
+          (λ x ready.
+             let h = (contract.promises.ensures last.inner x ready).lower in
+             subst (λ s. Matches (Some x) s count) (sym h.0)
+               (subst (Matches (Some x) x) (sym h.1) (approval x)))
+          (λ waiting cleanup.
+             let h = (contract.cancels.canceled last.inner waiting cleanup).lower in
+             subst (λ s. Matches None s count) (sym h.0) (refusal count h.1))
+          known.run.result known.handle-rattle_scope_1_future.ensures.value.0
+          contract.promises.can_poll reached dropped.0 in
+    project known.run.result new count path
+
+abbrev limited : Option ℕ → Type 0
+limited None = ⊤
+limited (Some x) = x ≤ 70001
+
+pub admission-returns {𝓁} : ⦃hidden : admission-closure-1-async-block-future-Hidden {𝓁}⦄ → admission-returns-goal {𝓁}
+admission-returns ⦃hidden⦄ known =
+    let (last, reached, dropped) = known.run.ensures.value in
+    let contract = known.async-block-rattle_scope_body.ensures in
+    refine (hidden.Future (record {})).reaches (hidden.Drop (record {})).dropped
+      known.async-block-rattle_scope_body.result known.handle-rattle_scope_2_future.result last
+      limited (λ x ready. (contract.promises.ensures last.inner x ready).lower)
+      (λ _ _. record {})
+      known.run.result known.handle-rattle_scope_2_future.ensures.value.0
+      contract.promises.can_poll reached dropped.0

@@ -1,0 +1,42 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- A proof module for clients of Handler::handle and run.
+from RattleGenerated.Prelude use ThisTarget
+mod Endpoint ⦃this_target : ThisTarget⦄ where
+from Rattle.resumable.contracts use Scope-Value
+from RattleGenerated.Prelude use Poll, Pending, Ready, Option, None, Some
+from std.Path use subst, sym, ◌≡◌
+
+abbrev pub response : {A : Type 0} → Option A → Poll A
+response None = Pending
+response (Some x) = Ready x
+
+-- No constraint relates the request payload Q, the handler reply R and
+-- the inner future's output A. The callback state H can also change.
+mod _ {𝓁} {Q R F H A : Type 0}
+    (reaches : F → F → Poll A → Type 𝓁) (dropped : F → Type 𝓁)
+    (seed : F) (start last : Scope-Value Q R F H) where
+
+  pub endpoint : (out : Option A)
+      → start.inner ≡ seed
+      → reaches seed seed Pending
+      → ((f : F) → reaches f start.inner Pending → reaches f last.inner (response out))
+      → dropped last.inner
+      → reaches seed last.inner (response out) × dropped last.inner
+  endpoint out same valid advanced released =
+      (advanced seed (subst (λ f. reaches seed f Pending) (sym same) valid), released)
+
+  -- Only the refusal branch needs the destructor postcondition to
+  -- recover resources from the inner computation.
+  pub refine {m} : (P : Option A → Type m)
+      → ((x : A) → reaches seed last.inner (Ready x) → P (Some x))
+      → (reaches seed last.inner Pending → dropped last.inner → P None)
+      → (out : Option A)
+      → start.inner ≡ seed
+      → reaches seed seed Pending
+      → ((f : F) → reaches f start.inner Pending → reaches f last.inner (response out))
+      → dropped last.inner
+      → P out
+  refine P completed aborted None same valid progress cleanup =
+      let proof = endpoint None same valid progress cleanup in aborted proof.0 proof.1
+  refine P completed aborted (Some x) same valid progress cleanup =
+      completed x (endpoint (Some x) same valid progress cleanup).0

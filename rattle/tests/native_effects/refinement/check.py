@@ -44,7 +44,7 @@ def clauses():
     text = (HERE / "main.rt").read_text()
     start = text.index("    handle\n")
     prefix, scope = text[:start], text[start:]
-    named = replace(scope, "ensures {", "ensures paid {")
+    named = replace(scope, "ensures { slot.new", "ensures paid { slot.new")
     lowered = Program(prefix + named, "refinement").emit()
     if "ensures paid {" not in lowered:
         raise ValueError("lost a named wrapper clause")
@@ -69,8 +69,9 @@ def check(tmp, native):
                     f"refinement={src}", "-o", bundle, *(["--native"] if native else [])], check=True)
     app = bundle / "refinement"
     report = json.loads((app / "frames.json").read_text())
-    if sum(edge["sites"] for edge in report["edges"] if edge["target"] == "request") != 1:
-        raise ValueError("expected a single request site in the MIR audit")
+    sites = sorted((e["caller"], e["sites"]) for e in report["edges"] if e["target"] == "request")
+    if sites != [("refinement::classify", 1), ("refinement::reserve", 1)]:
+        raise ValueError(f"unexpected request sites in the MIR audit: {sites}")
     if native:
         subprocess.run([bundle / "checked/app"], check=True, timeout=15)
     print("PASS typed suspension proof and frame audit", flush=True)
@@ -113,6 +114,8 @@ def negatives(tmp, bundle):
          "goal await-reserve-canceled"),
         ("main.rt", "count += 1", "count += 2", "`reserve` has goals"),
         ("Lib.antt", "dropped.0 in", "dropped.1 in", "hidden.Drop"),
+        ("Endpoint.antt", "response (Some x) = Ready x", "response (Some x) = Pending", "Ready x"),
+        ("main.rt", "70001 } else { 70000", "70002 } else { 70000", "`classify` has goals"),
         ("Bridge.antt", "fee _ = 1", "fee _ = 2", "well_typed"),
     ):
         reject(tmp, bundle, file, before, after, diagnostic)

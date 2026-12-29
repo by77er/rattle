@@ -23,7 +23,32 @@ handle
 }
 ```
 
-## How the return proof works
+## One rule for different futures
+
+[Endpoint.antt](proofs/Endpoint.antt) works with Rattle's generated
+`Scope-Value Q R F H`. The request payload `Q`, responder's reply `R`,
+inner future `F`, callback state `H` and inner result `A` can all differ.
+The rule takes the future's reachability and destructor predicates,
+evidence that the handler installed this future, and the final evidence
+returned by `run`. The callback may change state while the future runs.
+
+`endpoint` recovers the inner future's final evidence from those premises.
+`refine` proves any predicate on the outer answer given two cases.
+For `Some x`, prove the predicate using inner readiness at `x`. For
+`None`, use the inner pending state and destructor guarantee together.
+
+The two uses in [Lib.antt](proofs/Lib.antt) have different goals.
+
+| Client | Request | Reply | Inner result | Guarantee |
+| --- | --- | --- | --- | --- |
+| Reservation | `u8` | `u8` | `u8` | A matching machine path with the final byte and a bound on the counter |
+| Admission | `u16` | `bool` | `u32` | Every successful answer is at most 70001 |
+
+The admission handler checks a payload of 300. The executable tries
+both Boolean replies and a refusal. The proof of the numeric bound
+works for every response permitted by the checked contract.
+
+## How the reservation return proof works
 
 The application theorem imports the same operation tree and suspension
 machine as the standalone model. The test adjusts the module path for
@@ -41,7 +66,7 @@ application and the checked `resumable` library.
    outer answer establishes inner readiness. A refusal establishes
    inner `Pending`. Only the latter path needs the inner destructor's
    evidence to deduce restoration from the async block's canceled clause.
-4. `refine` constructs a path in the typed machine to the observed return
+4. The reservation instance of `refine` constructs a path in the typed machine to the observed return
    value and final byte. `Matches` also relates the concrete counter to
    the path's cost. `project` uses the machine's `verified` theorem to
    derive the transaction's return guarantee and the one-request bound.
@@ -54,8 +79,9 @@ Cancellation must also cover a future dropped before its first poll.
 The executable checks the particular refusal and approval runs, both
 of which reach the request.
 
-This is an endpoint refinement conditional on the checked contracts.
-It constructs a matching path for this producer. It does not prove
+The endpoint rule is conditional on the checked contracts. The
+reservation supplies the separate producer-specific path construction.
+It does not prove
 lockstep correspondence with every scheduler poll, derive the counter
 automatically from arbitrary source, or establish termination. The
 proof allows any response byte. The runtime tests separately check the
@@ -72,7 +98,7 @@ python3 -B tests/native_effects/refinement/check.py --native
 
 Omit `--native` to skip the Linux verdict and execution. Both modes
 check the application theorem, typing, frame audit and negative cases.
-The mutations disable rollback, claim the wrong cancellation result for the
-wrapper, overcharge a request, substitute the
-callback's drop evidence for the suspended computation's, and increase
-the model's request price.
+The mutations disable rollback, claim a wrong cancellation result,
+overcharge a request, substitute the callback's drop evidence for the
+suspended computation's, map success to pending, violate the admission
+bound and increase the model's request price.

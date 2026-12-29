@@ -47,7 +47,33 @@ fn transaction(slot: &mut u8, count: &mut u8, answer: Option<u8>) -> Option<u8>
     }
 }
 
+suspend effect Limit {
+    fn admit(amount: u16) -> bool;
+}
+
+fn classify() -> u32
+    ensures { result ≤ 70001 }
+{
+    if perform Limit.admit(300) { 70001 } else { 70000 }
+}
+
+fn admission(decision: Option<bool>) -> Option<u32>
+    ensures { elim result [ None ↦ ⊤ | Some x ↦ x ≤ 70001 ] }
+{
+    handle
+        ensures { result ≤ 70001 }
+    {
+        classify()
+    } with {
+        Limit.admit(amount) => if amount == 300 { decision } else { None },
+    }
+}
+
 fn main() -> u8 {
+    match (admission(Some(true)), admission(Some(false)), admission(None)) {
+        (Some(70001), Some(70000), None) => (),
+        _ => return 3,
+    }
     let mut slot = 0;
     let mut first = 0;
     match transaction(&mut slot, &mut first, None) {
