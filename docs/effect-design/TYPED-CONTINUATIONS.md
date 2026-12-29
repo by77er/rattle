@@ -740,6 +740,8 @@ changing a resume target without changing the final output.
   recovers the read reply and parser result for the same path as the
   physical counter. Native verdicts passed on 41 and 255. All 15
   negative controls and the stale reply-0 substitution failed.
+  [Linked replay](../../rattle/tests/native_effects/continuations/source/charged-action-kernels.txt)
+  for 41 passed both kernels on 801,639 items with 48 axiom-free claims.
 - [x] [Mixed freight](../../rattle/tests/native_effects/continuations/source/mixed/README.md)
   at `f12aa5713` preserves direct state across an arbitrary finite
   carrier delay in the model. Both kernels passed 6,175 items with
@@ -776,6 +778,12 @@ changing a resume target without changing the final output.
   emitter. A nested call previously failed borrow checking. Both backends
   now receive the two payloads in order. All 124 scoped tests passed.
   The MIR projection matched both request spans and the enclosing call.
+- [x] `e817177a5` inventories [32 syntax families](../../rattle/tests/native_effects/continuations/source/coverage/README.md).
+  Of 73 client and backend pairs, 69 reached MIR and four reported
+  expected restrictions. This measures acceptance only.
+- [x] `867ee6658` frames saved values across disjoint scheduler work
+  and checks polling and cancellation under full checker certificates.
+  All 12 negative controls failed. Entry and scheduler premises remain.
 - [x] [Direct literals](../../rattle/tests/native_effects/continuations/source/values-kernels.txt)
   cover 0 through 255 in helper results and installations. Both kernels
   checked all eight replies. An attempted 256 and two altered, discarded

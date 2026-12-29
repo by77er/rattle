@@ -118,6 +118,9 @@ request to label 1 and the outer request to label 2.
 The [direct reader](rattle/tests/native_effects/continuations/source/values.rt)
 now checks the entire decimal `u8` range. Both kernels validated the
 ordered replies, including the temporary values 255 and 128.
+The executable returned 41. The [coverage inventory](rattle/tests/native_effects/continuations/source/coverage/README.md)
+records accepted constructs outside the proofs. [Charged replay](rattle/tests/native_effects/continuations/source/charged-action-kernels.txt)
+checked all legal starts of the reply-41 client on both kernels.
 
 ## Next acceptance work
 

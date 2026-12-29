@@ -159,5 +159,7 @@ The new native checks passed for replies 41 and 255, with unchanged
 executables. For 255 the checker rejected the stale reply-0 client
 despite identical executable bytes. On the 41 client it rejected the
 previous twelve mutations and three additional ones that dropped the
-adapter, changed the parsed word or changed the reply byte. The earlier
-kernel transcripts do not cover these new linked claims.
+adapter, changed the parsed word or changed the reply byte.
+[Both kernels](charged-action-kernels.txt) checked the reply-41 proof
+at `aa5e6f692` on 801,639 items with 48 axiom-free statements. For
+`all_actions`, 14,265 of 28,622 supporting items used native answers.
