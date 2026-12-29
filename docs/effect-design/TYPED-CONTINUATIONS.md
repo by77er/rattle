@@ -127,9 +127,22 @@ certification. These are the source and binding obligations of P1 and P2.
   Five nested polls and seven reservation polls passed focused checks.
   Both executables matched the existing binaries. Changing recovery tags
   to zero failed the linked equality. The poll list still comes from MIR.
-- [ ] Reconstruct ordinary awaits and their storage from typed bodies.
-  Associate each source site with the actual linked recovery and cleanup
-  blocks. Account for linear futures that omit a drop method.
+- [x] `a30fa1b6b` reconstructs ordinary awaits, kept variables and drop
+  flags from the compiler's [typed bodies](../../rattle/compiler/cli/requests/src/coroutines.rt).
+  The [linked verdict](../../rattle/compiler/cli/requests/Binding.antt.in)
+  checks recovery labels, child and reply locals, and exact storage.
+  The linear fixture checks absence at the derived drop ID. Other frames
+  restore the same suspended storage for cancellation. This checks the
+  prefix of the cleanup arm. It leaves the destructor behavior to C3.
+- [x] `722888300` matches [generated awaits](../../rattle/compiler/cli/scoped/await_spans.py)
+  to typed UTF-8 spans. Across nine fixtures 48 of 48 sites matched.
+  The nested executable was byte-identical before and after the checks.
+  AnTT rejected changing just the expected reply local or field.
+- [x] `40c71d000` derives poll local types and method selection from
+  [compiler lowering equations](../../rattle/tests/native_effects/continuations/erasure/FrameTypes.antt).
+  [Both kernels](evidence/composable/erasure-40c71d000.txt) checked 6,782 items.
+  These theorems assume successful declarative lowering. The focused
+  project omits four unrelated storage submodules of the Types spec.
 - [ ] Derive the type and provenance tables used by the certificate and
   check coverage across crates. Establish the link to the source program
   or diagnose unsupported forms before certification.

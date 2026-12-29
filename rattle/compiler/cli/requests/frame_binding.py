@@ -136,3 +136,28 @@ def load(projections):
         check(not result.keys() & current.keys(), 'duplicate poll across crates')
         result.update(current)
     return result
+
+
+def route_owners(typed, routes, names):
+    """Resolve handler operands by absolute span within the defining function."""
+    owners = {}
+    if typed is None:
+        return owners
+    sites = {}
+    for poll, records in typed.items():
+        header, = records['frame']
+        root = names[nat(header[0])]
+        for label, point, lo, hi, *_ in records['await']:
+            key = root, nat(lo), nat(hi)
+            check(key not in sites, 'ambiguous await inside function')
+            sites[key] = str(poll)
+    for index, route in enumerate(routes):
+        if not route.get('suspension') or route['elided'] or route['target'] is None:
+            continue
+        root = route['crate'] + '::' + route['function']
+        span = route.get('await_bytes', [])
+        check(len(span) == 2 and all(type(n) is int for n in span), 'missing await location')
+        key = root, *span
+        check(key in sites, 'operand has no typed await')
+        owners[index] = sites[key]
+    return owners

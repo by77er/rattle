@@ -187,3 +187,24 @@ the state tag and every storage transfer. The label sequence must agree
 with the independent transition check. This finds a missing type or a
 changed tag without relying on the source inventory to pick the sites.
 It still assumes that every generated poll was selected for checking.
+
+## Following a source await
+
+For a scoped build with `--suspend --native`, look up the source expression
+under `awaits` in the crate's `frames.json`. Its two spans identify the
+expression in the suspension input and the exact generated await in the
+file passed to Rattle. Use its poll ID and recovery label together. In the
+[cross-crate example](cross_crate.py), the producer and caller both have
+label 1. The poll IDs distinguish them.
+
+The driver matches the emitted token stream against a reconstruction from
+the source, then consumes the corresponding typed spans exactly once.
+It rejects missing or ambiguous spans, mismatched enclosing items and
+expansion coordinates it cannot trace. A transparent forwarder has no
+suspension of its own. The consumer of its future owns the await.
+
+The [ordinary async test](layout.py) checks both a linear future and a
+conditional destructor. It changes the reserved drop method ID to ensure
+the absence check cannot succeed by picking an unrelated, unused ID.
+The [frame inventory](../../../compiler/cli/requests/README.md#matching-a-coroutine-to-the-linked-program)
+describes what the checker reconstructs and what it still assumes.

@@ -52,3 +52,13 @@ class Binding(unittest.TestCase):
         self.assertIn(20, checked_frames(frames(SAMPLE.replace('\t40\tsource','\t-\tsource')), names))
         with self.assertRaisesRegex(ValueError, 'wrong cleanup'):
             checked_frames(frames(SAMPLE), names)
+
+    def test_operand_bound_to_correct_function(self):
+        from frame_binding import route_owners
+        typed = checked_frames(frames(SAMPLE), NAMES)
+        route = dict(suspension=True, elided=False, crate='app', function='run',
+                     target='Log.read', await_bytes=[42, 52])
+        self.assertEqual(route_owners(typed, [route], NAMES), {0:'20'})
+        for change in [dict(function='other'), dict(await_bytes=[42, 53])]:
+            with self.assertRaisesRegex(ValueError, 'no typed await'):
+                route_owners(typed, [dict(route, **change)], NAMES)

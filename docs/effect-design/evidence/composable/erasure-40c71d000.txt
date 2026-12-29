@@ -1,0 +1,13 @@
+40c71d000f5e98943c04adc389db74420e41bc0d
+d0c5009a2caf3a12c0257a93821281ee17e197efe77560d6b2658cbfbcccb6fe  antt
+eeaae7dcb2a071323c1d20c9e89b950165b7c3408f8baf635ec1a1262f391253  antt-core
+kernel: new
+kernel: proved
+checked: 6782 items
+-- content hash of the statement of "Rattle.FrameTypes.machine_local": 23f6bf28dabfa9bc50425f7a3f762a0515c50c709bc157d516c74c2dacf8baa9; 0 level parameters
+-- it rests on 520 other items; items that took an answer from native code: 176; axioms: none
+-- content hash of the statement of "Rattle.FrameTypes.witness_targets": f21a41638ab15d9f857eb221303bdbcd79f8bc58c6ccd7b08ec82ab8cb8a659f; 0 level parameters
+-- it rests on 347 other items; items that took an answer from native code: 104; axioms: none
+passed
+PASS rejected mutation in local_type
+PASS rejected mutation in witness_targets

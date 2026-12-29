@@ -57,7 +57,11 @@ def checks(rows, routes=(), *, typed=None):
             installed[number(row[1])].add('v' + row[2])
 
     import portproof
+    owners = frame_binding.route_owners(typed, routes, {k:v for v,k in names.items()})
     suspended = portproof.Parameters(rows, routes)
+    for index, route in suspended.uses:
+        if index in owners and suspended.ids(route)[1] != owners[index]:
+            raise ValueError('incoming port is used outside its typed poll')
     for key, indices in suspended.stops.items():
         installed[number(key)].update(f'v{i}' for i in indices)
 
@@ -173,7 +177,7 @@ sites_{owner} = refl
         import captures
         output.append(captures.checks(routes, rows, events))
         import channelproof
-        channels = channelproof.checks(rows, routes, events)
+        channels = channelproof.checks(rows, routes, events, owners)
         if channels or suspended.uses:
             output.append(Path(__file__).with_name("Ports.antt.in").read_text())
             output.append(suspended.checks(events, plans))

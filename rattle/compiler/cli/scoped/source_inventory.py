@@ -14,6 +14,7 @@ import json
 import combined
 from lower import Diagnostic, lex
 import ports
+import await_spans
 import replay
 import suspend
 
@@ -130,6 +131,20 @@ def inventory(programs):
         if base.boxed != stage.boxed or any(fn.elided != stage.functions[name].elided
                                           for name, fn in base.functions.items()):
             raise Diagnostic(f'{crate}: inconsistent suspension storage')
+        # Join by the source expression. Multiple operation arguments at
+        # one call share an await and can have distinct receivers.
+        spans = {(s['function'], s['offset'], s['target']): s for s in await_spans.generated(program)}
+        used = set()
+        for route in routes:
+            if route['elided'] or route['target'] is None:
+                continue
+            key = route['function'], route['offset'], route['target']
+            if key not in spans or spans[key]['end'] != route['call_end']:
+                raise Diagnostic(f'{crate}: no generated await for suspension operand')
+            route['await_bytes'] = [spans[key]['emitted_start'], spans[key]['emitted_end']]
+            used.add(key)
+        if any(s['kind'] != 'scope' and key not in used for key,s in spans.items()):
+            raise Diagnostic(f'{crate}: await without a suspension operand')
         records[crate] = dict(source_sha256=digest(program.direct.source),
                               suspension_input_sha256=digest(stage.source),
                               emitted_sha256=digest(program.code),

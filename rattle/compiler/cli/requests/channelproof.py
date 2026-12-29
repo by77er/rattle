@@ -9,7 +9,7 @@ from routeproof import lookup, qualified
 POLL = '::future::impl-Future::poll'
 
 
-def checks(rows, routes, events):
+def checks(rows, routes, events, typed_owners=None):
     # Each generated async block corresponds to one nonempty handler
     # frame. A use nested inside it also supplies all its ancestors.
     scopes = defaultdict(dict)
@@ -81,6 +81,8 @@ def checks(rows, routes, events):
             sites = {}
             cursor = 0
             for index, route in sorted(uses[root, parent], key=lambda p: p[1]['call_end'] or p[1]['offset']):
+                if typed_owners and index in typed_owners and typed_owners[index] != owner:
+                    raise ValueError('handler operand is used outside its typed poll')
                 slot = route['slot']
                 if slot == 0:
                     target = runtime('Port', route['method'])
