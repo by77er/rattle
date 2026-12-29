@@ -1,0 +1,78 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- The read grammar dispatches once per scope, after the child has
+-- returned. Consequently the handler depth decreases on each reply.
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌
+from RattleDenotation.Operations use Invocation, call
+from RattleDenotation.Program use Program
+from RattleDenotation.Platform use Event
+from RattleLanguage.Value use Callee, Value
+from RattleMachine.Machine use State, Steps, halted, returned
+from std.List use List, [], ◌∷◌, ◌++◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌, refl
+use TreeBudget.Bindings as B
+use TreeBudget.Continuations as E
+use TreeBudget.Forced as F
+use TreeBudget.Parse as Q
+use TreeBudget.Protocol as P
+use TreeBudget.SourceRun as X
+use TreeBudget.StackSource as S
+use TreeBudget.Steps as T
+
+pub data Letter : Type 0 where
+  request : ℕ → Letter
+  answer : ℕ → Value → Letter
+  unmatched malformed : Letter
+
+abbrev pair : ℕ → ℕ → List Letter → List Letter
+pair depth n rest = request depth ∷ answer depth (Q.answer (B.result B.byte) 0 (Q.byte n)) ∷ rest
+
+abbrev pub contract : ℕ → X.Events → List Letter
+contract zero [] = []
+contract (suc depth) (E.publish X.read ∷ E.reply X.read n ∷ rest) =
+    pair (suc depth) n (contract depth rest)
+contract _ _ = [ malformed ]
+
+abbrev pub scopes : ℕ → S.Scopes → List Letter → List Letter
+scopes depth (S.one n) rest = pair depth n rest
+scopes depth (S.around n child) rest = scopes (suc depth) child (pair depth n rest)
+
+-- Check depth against lexical nesting rather than trusting the order
+-- of the adapter table, which need not be the order of execution.
+ordered : (h : S.Scopes) (outer : ℕ) (rest : X.Events) →
+    contract (X.requests h + outer) (X.history h rest) ≡
+    scopes (suc outer) h (contract outer rest)
+ordered (S.one n) outer rest =
+    let count : 1 + outer ≡ suc outer = omega in rw (count) refl
+ordered (S.around n child) outer rest =
+    let count : suc (X.requests child) + outer ≡ X.requests child + suc outer = omega in
+    rw (count) (ordered child (suc outer) (E.publish X.read ∷ E.reply X.read n ∷ rest))
+
+pub lexical : (h : S.Scopes) →
+    contract (E.charge X.Reply Unit Unit (X.run h).1.1) (X.run h).1.1 ≡ scopes 1 h []
+lexical h =
+    let count : X.requests h ≡ X.requests h + 0 = omega in
+    rw (X.count h, X.execute h, count) (ordered h 0 [])
+
+mod _ (select : Callee → Option ℕ) where
+  abbrev pub entering : Invocation → List Letter
+  entering (call k _ _) = elim (select k) [ none ↦ [] | some depth ↦ [ request depth ] ]
+
+  abbrev pub leaving : Option Invocation → Value → List Letter
+  leaving none _ = [ unmatched ]
+  leaving (some (call k _ _)) v = elim (select k) [ none ↦ [] | some depth ↦ [ answer depth v ] ]
+
+  abbrev pub observe : List T.Event → List Letter
+  observe = P.scan Letter entering leaving []
+
+  pub prefix : (p : Program) (v : Value) {a b : State} (run : Steps p a b)
+      (xs : List T.Event) (n : ℕ) (source : List Letter) →
+      F.full p v n xs (F.choices p v run) a → observe xs ≡ source →
+      (rest : List Letter) × observe (F.history p v run []) ++ rest ≡ source
+  prefix = P.prefix Letter entering leaving
+
+  pub complete : (p : Program) (v : Value) {a : State} (u : Value) (tr : List Event)
+      (run : Steps p a (halted (returned u) tr)) (xs : List T.Event) (n : ℕ) (source : List Letter) →
+      F.full p v n xs (F.choices p v run) a → observe xs ≡ source →
+      observe (F.history p v run []) ≡ source
+  complete = P.complete Letter entering leaving
