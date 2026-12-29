@@ -1,0 +1,70 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
+"""Check execution of the emitted frame restore code under explicit memory premises."""
+import argparse
+import json
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+
+from check import HERE, ROOT, project
+
+
+def check_restore(work, kernels):
+    src = project(work)
+    config = work/'antt-project.json'
+    mounts = json.loads(config.read_text())
+    mounts['mounts']['RattleTrees'] = str(ROOT/'logic/semantics/trees')
+    config.write_text(json.dumps(mounts))
+    with (src/'Lib.antt').open('a') as lib:
+        lib.write('pub mod Restore\n')
+    proof = src/'Restore.antt'
+    text = (HERE/'Restore.antt').read_text()
+    proof.write_text(text)
+    cache = work/'cache'
+    env = dict(os.environ, ANTT_CACHE_DIR=str(cache))
+    cmd = [os.environ.get('ANTT', ROOT/'build/antt'), 'check', '-j', '1', src]
+    subprocess.run(cmd, env=env, check=True)
+    if kernels:
+        checker = os.environ.get('ANTT_CORE', ROOT/'build/cargo/release/antt-core')
+        goals = ['Rattle.Restore.locate', 'Rattle.Restore.load_from', 'Rattle.Restore.restore']
+        output = subprocess.check_output(
+            [checker, '--kernel', 'both', '--hashes', '--allow-native-ext', 'nat,char,string',
+             *(arg for goal in goals for arg in ('--show', goal)), cache], text=True)
+        rows = output.splitlines()
+        names = [line.split('"')[1] for line in rows if line.startswith('-- content hash of the statement of ')]
+        if (not {'kernel: new', 'kernel: proved', 'passed'} <= set(rows) or names != goals
+                or sum(s.endswith('; axioms: none') for s in rows) != len(goals)):
+            raise ValueError('incomplete restore kernel evidence')
+        for line in rows:
+            if line.startswith(('kernel:', 'checked:', '-- content hash of the statement of ',
+                                '-- it rests on ', 'passed')):
+                print(line)
+    for original, mutation, goal in [
+        ('offset_by base field.offset ≡ p', 'offset_by base 0 ≡ p', 'locate'),
+        ('mem p layout.size layout.align ≡ some bytes\n    pub decoded',
+         'mem p layout.size 1 ≡ some bytes\n    pub decoded', 'load_from'),
+        ('target ≔ M.load (M.deref (M.copy cursor) ty)',
+         'target ≔ M.load (M.deref (M.copy 0) ty)', 'unit'),
+        ('→ restored (C.with_flags lang c kept) loads env', '→ restored kept loads env', 'restore'),
+    ]:
+        if text.count(original) != 1:
+            raise ValueError('stale restore mutation')
+        proof.write_text(text.replace(original, mutation))
+        result = subprocess.run(cmd, env=env, capture_output=True, text=True)
+        proof.write_text(text)
+        lines = (result.stdout + result.stderr).splitlines()
+        if result.returncode != 1 or not any(
+                'Restore.antt:' in line and f'in `{goal}`' in line and
+                ('TypeMismatch:' in line or 'RewriteNoOccurrence:' in line) for line in lines):
+            raise ValueError('unexpected mutation result\n' + '\n'.join(lines[-24:]))
+        print(f'PASS rejected mutation in {goal}')
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--kernels', action='store_true')
+    options = parser.parse_args()
+    with tempfile.TemporaryDirectory() as directory:
+        check_restore(Path(directory), options.kernels)

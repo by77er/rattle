@@ -1,0 +1,295 @@
+-- SPDX-License-Identifier: Apache-2.0
+from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌<◌
+from Rattle.body.specs.Erasure use LangItems
+from Rattle.body.specs.Syntax use Coroutine, Home, home_of, in_frame
+use Rattle.body.specs.Coroutines as C
+from Rattle.body.specs.Lowering use ◌+++◌, ◌≔◌, in_order
+from Rattle.Cleanup use invert
+use Rattle.Entry as E
+from RattleDenotation.Context use Context, concrete, gives, performs, has_type
+from RattleDenotation.Expressions use Locals, evaluate, update, offset_by
+from RattleDenotation.Operations use Op, Call, on_world, plain, on_memory
+from RattleDenotation.Denotation use
+    Flow, normally, run_body, run_statement, finish_with, and_then, or_fault
+from RattleLanguage.Bytes use Bytes
+from RattleLanguage.Layout use Layout, layout_of, shape_of
+from RattleLanguage.Layout.Shapes use Shape, Field
+from RattleLanguage.MemoryOp use load
+from RattleLanguage.Options use bind
+use RattleLanguage.Syntax as M
+from RattleLanguage.Syntax use ◌⨾◌
+from RattleLanguage.Types use Concrete, variants_of
+from RattleLanguage.Value use Pointer, Value, ptr
+from RattleTrees.Proofs.Tree use root-node, node-bind, pure-bind
+from RattleTrees.Tree use Tree, Node, root, node, op, ret, pure, ◌>>=◌, ◌⊕◌
+from native.Bool use eqb
+from native.List use get_elem?, length
+from std.Bool use Bool, true, false
+from std.List use List, [], ◌∷◌, map
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, some, some-injective
+from std.Path use refl, ◌≡◌, ap, sym, ◌∙◌
+
+-- A snapshot can refuse a read. The observation accepts only the exact
+-- number of physical loads followed by normal completion. Faults, other
+-- operations and extra instructions with visible effects are rejected.
+abbrev pub Snapshot : Type 0
+Snapshot = Pointer → ℕ → ℕ → Option Bytes
+
+abbrev Trace : Type 0
+Trace = Tree (Op ⊕ Call) Flow
+
+abbrev Readout : Type 0
+Readout = Node (Op ⊕ Call) Flow Trace
+
+abbrev respond : Snapshot → Readout → Option Trace
+respond mem (op (inl (on_world (plain (load p size align)))) next) =
+    bind (mem p size align) λ bytes. some (next bytes)
+respond mem _ = none
+
+abbrev result : Readout → Option Locals
+result (ret (normally locals)) = some locals
+result _ = none
+
+abbrev pub replay : Snapshot → ℕ → Trace → Option Locals
+replay mem zero tree = result (root tree)
+replay mem (suc n) tree = bind (respond mem (root tree)) (replay mem n)
+
+mod _ (ctx : Context) (types : List M.Ty) where
+  abbrev pub fits : ℕ → Value → Type 0
+  fits target value = (ty : M.Ty) × (get_elem? types target ≡ some ty × has_type ctx value ty ≡ true)
+
+  finish : (env : Locals) (target : ℕ) (value : Value) → fits target value
+      → finish_with ctx types env target value ≡ pure (normally (update env target value))
+  finish env target value h = rw (h.1.0, h.1.1) refl
+
+  address : (env : Locals) (target : ℕ) (place : M.Place) (p : Pointer) (rest : M.Body)
+      → evaluate ctx env (M.address_of place) ≡ gives (ptr p)
+      → fits target (ptr p)
+      → run_body ctx types (M.assign target (M.address_of place) ⨾ rest) env ≡
+          run_body ctx types rest (update env target (ptr p))
+  address env target place p rest eval ok =
+      let step : run_statement ctx types (M.assign target (M.address_of place)) env ≡
+           pure (normally (update env target (ptr p))) =
+          rw (eval) (pure-bind (ptr p) (finish_with ctx types env target) ∙ finish env target (ptr p) ok) in
+      rw (step) (pure-bind (normally (update env target (ptr p))) (and_then (run_body ctx types rest)))
+
+  fetch : (mem : Snapshot) (env : Locals) (target : ℕ) (place : M.Place)
+      (p : Pointer) (layout : Layout) (bytes : Bytes) (value : Value) (rest : M.Body) (n : ℕ)
+      → evaluate ctx env (M.load place) ≡
+          performs (on_memory (load p layout.size layout.align)) layout.decode
+      → mem p layout.size layout.align ≡ some bytes
+      → layout.decode bytes ≡ some value → fits target value
+      → replay mem (suc n) (run_body ctx types (M.assign target (M.load place) ⨾ rest) env)
+        ≡ replay mem n (run_body ctx types rest (update env target value))
+  fetch mem env target place p layout bytes value rest n eval valid decoded ok =
+      let request = on_memory (load p layout.size layout.align) in
+      let loaded = λ (bs : Bytes). or_fault (layout.decode bs) in
+      let first : Node (Op ⊕ Call) Value (Tree (Op ⊕ Call) Value) = op (inl request) loaded in
+      let complete = finish_with ctx types env target in
+      let more = and_then (run_body ctx types rest) in
+      let second : Readout = op (inl request) (λ bs. loaded bs >>= complete) in
+      let final : Readout = op (inl request) (λ bs. (loaded bs >>= complete) >>= more) in
+      let step : run_statement ctx types (M.assign target (M.load place)) env ≡ node second =
+          rw (eval) (node-bind first complete) in
+      let whole : run_body ctx types (M.assign target (M.load place) ⨾ rest) env ≡ node final =
+          rw (step) (node-bind second more) in
+      let resumed : ((loaded bytes >>= complete) >>= more) ≡
+              run_body ctx types rest (update env target value) =
+          rw (decoded, pure-bind value complete, finish env target value ok)
+            (pure-bind (normally (update env target value)) more) in
+      rw (whole, root-node final, valid) (ap (replay mem n) resumed)
+
+-- The physical address is the frame base plus the selected field's
+-- layout offset. The offset comes from the MIR shape, so this also
+-- covers layouts whose fields are not in source order.
+mod _ (ctx : Context) (base : Pointer) (ty : M.Ty) where
+  pub record FieldAt (index : ℕ) (p : Pointer) : Type 0 where
+    pub own : Concrete
+    pub concrete_frame : concrete ctx ty ≡ some own
+    pub frame_layout : Layout
+    pub sized : layout_of ctx.declarations own ≡ some frame_layout
+    pub shape : Shape
+    pub shaped : shape_of ctx.declarations own ≡ some shape
+    pub field : Field
+    pub found : bind (get_elem? shape.variants 0) (λ fs. get_elem? fs index) ≡ some field
+    pub variants : List (List Concrete)
+    pub defined : variants_of ctx.declarations own ≡ some variants
+    pub field_type : Concrete
+    pub typed : bind (get_elem? variants 0) (λ ts. get_elem? ts index) ≡ some field_type
+    pub at : offset_by base field.offset ≡ p
+
+  pub locate : (env : Locals) (index : ℕ) (p : Pointer) → env 0 ≡ some (ptr base)
+      → FieldAt index p
+      → evaluate ctx env (M.address_of (M.field_of (M.deref (M.copy 0) ty) 0 index)) ≡ gives (ptr p)
+  locate env index p initial h =
+      rw (initial, h.concrete_frame, h.sized, h.shaped, h.found, h.defined, h.typed, h.at) refl
+
+mod _ (ctx : Context) (types : List M.Ty) (mem : Snapshot) where
+  pub record Readable (ty : M.Ty) (p : Pointer) (value : Value) : Type 0 where
+    pub own : Concrete
+    pub known : concrete ctx ty ≡ some own
+    pub layout : Layout
+    pub sized : layout_of ctx.declarations own ≡ some layout
+    pub bytes : Bytes
+    pub valid : mem p layout.size layout.align ≡ some bytes
+    pub decoded : layout.decode bytes ≡ some value
+
+  pub load_from : (env : Locals) (cursor target : ℕ) (ty : M.Ty) (p : Pointer)
+      (value : Value) (rest : M.Body) (n : ℕ)
+      → Readable ty p value → fits ctx types target value
+      → let place = M.deref (M.copy cursor) ty in
+        let next = update env cursor (ptr p) in
+        replay mem (suc n) (run_body ctx types (M.assign target (M.load place) ⨾ rest) next)
+          ≡ replay mem n (run_body ctx types rest (update next target value))
+  load_from env cursor target ty p value rest n read ok =
+      let same : eqb cursor cursor ≡ true = grind in
+      fetch ctx types mem (update env cursor (ptr p)) target (M.deref (M.copy cursor) ty)
+        p read.layout read.bytes value rest n
+        (rw (same, read.known, read.sized) refl) read.valid read.decoded ok
+
+abbrev pub member : ℕ → List ℕ → Type 0
+member y [] = ⊥
+member y (x ∷ xs) = (y ≡ x) ⊎ member y xs
+
+abbrev cost : Option Home → ℕ → ℕ
+cost (some in_frame) n = n
+cost _ n = suc n
+
+abbrev prefix : Option Home → ℕ → ℕ → M.Place → M.Ty → M.Body
+prefix mode target cursor slot ty = elim mode [
+    some in_frame ↦ target ≔ M.address_of slot
+  | _ ↦ cursor ≔ M.address_of slot +++ target ≔ M.load (M.deref (M.copy cursor) ty) ]
+
+abbrev scratch : Option Home → Locals → ℕ → Pointer → Locals
+scratch (some in_frame) env cursor p = env
+scratch _ env cursor p = update env cursor (ptr p)
+
+mod _ (lang : LangItems) (c : Coroutine) (ctx : Context) (types : List M.Ty)
+    (mem : Snapshot) (base : Pointer) (expected : ℕ → Value) where
+  abbrev limit : ℕ
+  limit = length c.function.variables + length c.function.flagged
+
+  abbrev local : ℕ → ℕ
+  local = C.local_of lang c
+
+  abbrev cursor : ℕ
+  cursor = C.cursor lang c
+
+  abbrev pub access : Option Home → ℕ → M.Ty → Pointer → Type 0
+  access (some in_frame) x ty p = expected x ≡ ptr p
+  access _ x ty p = fits ctx types cursor (ptr p) × Readable ctx types mem ty p (expected x)
+
+  pub record Ready (x : ℕ) : Type 0 where
+    pub index : ℕ
+    pub field : C.field_for lang c x ≡ some (C.frame_field lang c index)
+    pub p : Pointer
+    pub location : FieldAt ctx base (C.mir_ty lang c c.frame) index p
+    pub ty : M.Ty
+    pub local_type : get_elem? (C.locals lang c) x ≡ some ty
+    pub within : x < limit
+    pub accepts : fits ctx types (local x) (expected x)
+    pub source : access (home_of c.function x) x ty p
+
+  abbrev pub ready : List ℕ → Type 0
+  ready [] = Unit
+  ready (x ∷ xs) = Ready x × ready xs
+
+  abbrev pub reads : List ℕ → ℕ
+  reads [] = 0
+  reads (x ∷ xs) = cost (home_of c.function x) (reads xs)
+
+  unit : (mode : Option Home) (x : ℕ) (p : Pointer) (ty : M.Ty) (slot : M.Place)
+      (env : Locals) (rest : M.Body) (n : ℕ)
+      → evaluate ctx env (M.address_of slot) ≡ gives (ptr p)
+      → fits ctx types (local x) (expected x) → access mode x ty p
+      → replay mem (cost mode n) (run_body ctx types (prefix mode (local x) cursor slot ty +++ rest) env)
+        ≡ replay mem n (run_body ctx types rest (update (scratch mode env cursor p) (local x) (expected x)))
+  unit (some in_frame) x p ty slot env rest n eval accepts source =
+      rw (source) (ap (replay mem n) (address ctx types env (local x) slot p rest eval (rw source at accepts)))
+  unit _ x p ty slot env rest n eval accepts source =
+      let place = M.deref (M.copy cursor) ty in
+      let more = M.assign (local x) (M.load place) ⨾ rest in
+      ap (replay mem (suc n)) (address ctx types env cursor slot p more eval source.0)
+        ∙ load_from ctx types mem env cursor (local x) ty p (expected x) rest n source.1 accepts
+
+  abbrev next : (x : ℕ) → Ready x → Locals → Locals
+  next x h env = update (scratch (home_of c.function x) env cursor h.p) (local x) (expected x)
+
+  one : (x : ℕ) (h : Ready x) (env : Locals) (rest chunk : M.Body) (n : ℕ)
+      → env 0 ≡ some (ptr base)
+      → C.restore lang c x ≡ some chunk
+      → replay mem (cost (home_of c.function x) n) (run_body ctx types (chunk +++ rest) env)
+        ≡ replay mem n (run_body ctx types rest (next x h env))
+  one x h env rest chunk n frame lowered =
+      let slot = C.frame_field lang c h.index in
+      let shape : C.restore lang c x ≡ some (prefix (home_of c.function x) (local x) cursor slot h.ty) =
+          rw (h.field, h.local_type) refl in
+      rw (some-injective _ _ (sym lowered ∙ shape))
+        (unit (home_of c.function x) x h.p h.ty slot env rest n
+          (locate ctx base (C.mir_ty lang c c.frame) env h.index h.p frame h.location)
+          h.accepts h.source)
+
+  untouched : (mode : Option Home) (env : Locals) (p : Pointer) (i : ℕ)
+      → eqb i cursor ≡ false → scratch mode env cursor p i ≡ env i
+  untouched (some in_frame) env p i h = refl
+  untouched _ env p i h = rw (h) refl
+
+  frame_kept : (x : ℕ) (h : Ready x) (env : Locals) → next x h env 0 ≡ env 0
+  frame_kept x h env =
+      let other : eqb 0 (local x) ≡ false = grind in
+      rw (other) (untouched (home_of c.function x) env h.p 0 (grind))
+
+  abbrev pub has : Locals → ℕ → Type 0
+  has env y = y < limit × env (local y) ≡ some (expected y)
+
+  installed : (x : ℕ) (h : Ready x) (env : Locals) → has (next x h env) x
+  installed x h env =
+      let same : eqb (local x) (local x) ≡ true = grind in
+      (h.within, rw (same) refl)
+
+  preserved : (x : ℕ) (h : Ready x) (env : Locals) (y : ℕ) → has env y → has (next x h env) y
+  preserved x h env y prior = inspect (eqb (local y) (local x)) refl
+    where
+      inspect : (b : Bool) → eqb (local y) (local x) ≡ b → has (next x h env) y
+      inspect true same =
+          let eq : y ≡ x = grind only same in
+          rw (eq) (installed x h env)
+      inspect false other =
+          let away : eqb (local y) cursor ≡ false = grind only prior.0 in
+          (prior.0, rw (other) (untouched (home_of c.function x) env h.p (local y) away ∙ prior.1))
+
+  abbrev pub restored : List ℕ → M.Body → Locals → Type 0
+  restored xs loads env =
+      (final : Locals) ×
+        (replay mem (reads xs) (run_body ctx types loads env) ≡ some final ×
+         final 0 ≡ some (ptr base) ×
+         ((y : ℕ) → member y xs → has final y) ×
+         ((y : ℕ) → has env y → has final y))
+
+  loop : (xs : List ℕ) (loads : M.Body)
+      → in_order (map (C.restore lang c) xs) ≡ some loads
+      → ready xs → (env : Locals) → env 0 ≡ some (ptr base) → restored xs loads env
+  loop [] loads lowered conditions env frame =
+      let eq = sym (some-injective _ _ lowered) in
+      (env, (rw (eq, root-node (ret (normally env))) refl, frame,
+             λ y impossible. absurd impossible, λ y p. p))
+  loop (x ∷ xs) loads lowered conditions env frame =
+      let first = invert (C.restore lang c x) _ loads lowered in
+      let rest = invert (in_order (map (C.restore lang c) xs)) _ loads first.1.1 in
+      let changed = next x conditions.0 env in
+      let frame_at = frame_kept x conditions.0 env ∙ frame in
+      let tail = loop xs rest.0 rest.1.0 conditions.1 changed frame_at in
+      let run = one x conditions.0 env rest.0 first.0 (reads xs) frame first.1.0 in
+      (tail.0, (rw (← some-injective _ _ rest.1.1) (run ∙ tail.1.0), tail.1.1,
+        λ y seen. elim seen [
+            inl eq ↦ rw (eq) (tail.1.3 x (installed x conditions.0 env))
+          | inr later ↦ tail.1.2 y later ],
+        λ y p. tail.1.3 y (preserved x conditions.0 env y p)))
+
+  pub restore : (kept : List ℕ) (loads : M.Body)
+      → E.binding lang c kept loads
+      → ready (C.with_flags lang c kept)
+      → (env : Locals) → env 0 ≡ some (ptr base)
+      → restored (C.with_flags lang c kept) loads env
+  restore kept loads binding = loop (C.with_flags lang c kept) loads binding.1.1
