@@ -81,16 +81,19 @@ mkdir "$tmp/mixed"
 cp "$tmp/antt-project.json" "$tmp/mixed/"
 cp -r src "$tmp/mixed/"
 reject_mixed() {
-    local pattern=$1 error=$2
+    local pattern=$1 error=$2 theorem=${3:-resume_checked}
     sed "$pattern" src/Mixed.antt >"$tmp/mixed/src/Mixed.antt"
     if "$antt" check -j 2 --no-cache "$tmp/mixed/src" >"$tmp/mixed.log" 2>&1 ||
-        ! grep -Fq "$error: in \`resume_checked\`" "$tmp/mixed.log"; then
+        ! grep -Fq "$error: in \`$theorem\`" "$tmp/mixed.log"; then
         tail -c 1600 "$tmp/mixed.log" >&2
         exit 1
     fi
 }
 reject_mixed 's/≤ reserve q$/≤ reserve q + 1/;s/x (reserve q)$/x (reserve q + 1)/' TacticRefused
 reject_mixed 's/(running (k out.0)) out.1/(running (k out.0)) s/g' TypeMismatch
+reject_mixed 's/s n b (parked q gs k) s n b$/s n b (parked q gs k) s n (b + 1)/' TypeMismatch simulate
+reject_mixed 's/(n + (drop g s).1) (b + (drop g s).1)/n (b + (drop g s).1)/' TacticRefused simulate
+echo "PASS rejected charging on a wait and omitting the cleanup charge"
 echo "PASS rejected an underfunded handler and a stale state on resume"
 
 python3 -B account.py branch.json >"$tmp/branch.json"

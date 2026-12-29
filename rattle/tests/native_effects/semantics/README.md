@@ -485,3 +485,19 @@ overspend by one and a continuation restarted with the old state.
 This theorem starts at a safe parked request. It cannot establish that
 the frontend selected the right handler, that the concrete frame contains
 the modeled loans, or that an arbitrary handler can itself suspend.
+
+### Repeated dispatch and cancellation
+
+`Mixed.verified` starts from a checked suspension expression, an empty
+stack and zero spend. Each finite execution prefix projects to the
+corresponding suspension steps with the same state, saved stack and
+continuation. The proof tracks two amounts. Publication reserves credit
+for a handler. Polling leaves both amounts unchanged. A reply adds the
+direct handler's actual cost to spend. Cancellation retains the reservation
+and cleanup adds the destructor cost to both amounts. At every prefix,
+spend is at most the reserved total, which is at most the cap.
+
+The suite tries charging one unit on each wait and omitting the reservation
+for cleanup. Both fail in `simulate`. A path can contain any finite number
+of waits. This safety result does not show that waiting terminates or that
+linked coroutine executions can always be decoded into such paths.

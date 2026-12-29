@@ -1,12 +1,13 @@
 -- SPDX-License-Identifier: Apache-2.0
 from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌
-from std.List use List
+from std.List use List, [], ◌∷◌
 from std.Path use ◌≡◌
 from effects.Direct use Outline, requires, checked, charge, label
 from effects.Source use Code as Plan, lower as plan
 from effects.Budget use summary
-from effects.Trees use stateful
+from effects.Trees use stateful, ask, done
 from effects.Lower use Expr, Env, Op, Answer, lower, run
+from effects.Suspension use Phase, dropping, Steps, stop, more, issue, wait, cancel, release, preserve, within, checked as accepted, lower as compile, Expr as Program, Env as Table, exact
 from effects.Suspension use Op as Request, Reply, Code, safe, parked, running, Step, resume
 
 -- A synchronous handler services one parked request. The inner dictionary
@@ -46,3 +47,90 @@ mod _ {I J G S A : Type 0} (R D : I → Type 0) (U V : J → Type 0)
         rw (proof.0)
           (resume q saved k s (n + reserve q) _ _ proof.1.0,
            live.1.1.1 _ _ proof.1.0)))
+
+  abbrev pub Point : Type 0
+  Point = Phase U V G reserve drop before after owns released cap result canceled
+
+  -- The machine reserves credit at publication. Actual handler work is
+  -- charged on dispatch, so the open request's credit must still be free.
+  abbrev pub funded : Point → ℕ → ℕ → Type 0
+  funded (running _) paid n = paid ≤ n
+  funded (parked q _ _) paid n = paid + reserve q ≤ n
+  funded (dropping _) paid n = paid ≤ n
+
+  pub data Action : Point → S → ℕ → ℕ → Point → S → ℕ → ℕ → Type 1 where
+    publish : (q : Request U V G) (gs : List G) (k : Reply U V G q → Code U V G A)
+        (s : S) (n b : ℕ) →
+        Action (running (ask (q, gs) k)) s n b (parked q gs k) s (n + reserve q) b
+    poll : (q : Request U V G) (gs : List G) (k : Reply U V G q → Code U V G A)
+        (s : S) (n b : ℕ) →
+        Action (parked q gs k) s n b (parked q gs k) s n b
+    abort : (q : Request U V G) (gs : List G) (k : Reply U V G q → Code U V G A)
+        (s : S) (n b : ℕ) →
+        Action (parked q gs k) s n b (dropping gs) s n b
+    dispose : (g : G) (gs : List G) (s : S) (n b : ℕ) →
+        Action (dropping (g ∷ gs)) s n b (dropping gs) (drop g s).0
+            (n + (drop g s).1) (b + (drop g s).1)
+    dispatch : (q : Request U V G) (gs : List G) (k : Reply U V G q → Code U V G A)
+        (s : S) (n b : ℕ) (body : Expr R D (Reply U V G q)) (env : Env R D) (x : Plan I)
+        → Outline R D body x
+        → (summary (plan fee (λ _. 1) x)).0 ≤ reserve q
+        → (before q s → requires R D pre post body env (after q s) s)
+        → Action (parked q gs k) s (n + reserve q) b
+              (running (k (stateful step (lower R D body env) s).0)) (stateful step (lower R D body env) s).1
+              (n + reserve q) (b + charge (label R D) fee step (λ _ _. 0) (lower R D body env) s)
+
+  pub data Path : Point → S → ℕ → ℕ → Point → S → ℕ → ℕ → Type 1 where
+    here : (p : Point) (s : S) (n b : ℕ) → Path p s n b p s n b
+    next : {p q u : Point} {s t w : S} {n m l b c d : ℕ} →
+        Action p s n b q t m c → Path q t m c u w l d → Path p s n b u w l d
+
+  mod _ (law : (op : Op R D) (t : S) → pre op t → post op t (step op t).0 (step op t).1) where
+    pub simulate : {p : Point} {s : S} {n b : ℕ} {q : Point} {t : S} {m c : ℕ}
+        → Action p s n b q t m c
+        → safe U V G reserve drop before after owns released cap result canceled p s n
+        → funded p b n
+        → Step U V G reserve drop before after owns released cap result canceled p s n q t m ×
+          funded q c m
+    simulate (publish q gs k s n b) h paid = (issue q gs k s n, omega (paid))
+    simulate (poll q gs k s n b) h paid = (wait q gs k s n, paid)
+    simulate (abort q gs k s n b) h paid = (cancel q gs k s n, omega (paid))
+    simulate (dispose g gs s n b) h paid = (release g gs s n, omega (paid))
+    simulate (dispatch q gs k s n b body env x shape fits handler) h paid =
+        let valid = resume_checked q gs k s n body env x shape fits law handler h in
+        let price = checked R D step fee pre post body env s (after q s) x (reserve q)
+                      shape fits law (handler h.0) in
+        (valid.1.1.0, omega (paid, price.1.1))
+
+    pub trace : {p : Point} {s : S} {n b : ℕ} {q : Point} {t : S} {m c : ℕ}
+        → Path p s n b q t m c
+        → safe U V G reserve drop before after owns released cap result canceled p s n
+        → funded p b n
+        → Steps U V G reserve drop before after owns released cap result canceled p s n q t m ×
+          (funded q c m × safe U V G reserve drop before after owns released cap result canceled q t m)
+    trace (here p s n b) h paid = (stop p s n, (paid, h))
+    trace (next first rest) h paid =
+        let one = simulate first h paid in
+        let tail = trace rest (preserve U V G reserve drop before after owns released cap result canceled one.0 h) one.1 in
+        (more one.0 tail.0, tail.1)
+
+    pub spent : (q : Point) (c m : ℕ) → funded q c m → c ≤ m
+    spent (running _) c m h = h
+    spent (parked _ _ _) c m h = omega (h)
+    spent (dropping _) c m h = h
+
+    -- Every finite prefix, including the middle of a cancellation, projects
+    -- to ordinary suspension steps. Both actual work and reservations fit.
+    pub verified : (body : Program U V G A) (env : Table U V G) (s : S)
+        → accepted U V G reserve drop before after owns released cap result canceled body env s
+        → (p : Point) (t : S) (m c : ℕ)
+        → Path (running (compile U V G body env [] done)) s 0 0 p t m c
+        → Steps U V G reserve drop before after owns released cap result canceled
+            (running (compile U V G body env [] done)) s 0 p t m ×
+          (c ≤ m × (m ≤ cap × safe U V G reserve drop before after owns released cap result canceled p t m))
+    verified body env s ok p t m c path =
+        let run = trace path
+                    (rw (exact U V G reserve drop before after owns released cap result canceled body env [] done) ok)
+                    omega in
+        (run.0, (spent p c m run.1.0,
+          (within U V G reserve drop before after owns released cap result canceled p t m run.1.1, run.1.1)))
