@@ -80,6 +80,13 @@ clean bootstrap and compiler-wide kernel checks in E24 outstanding. See the
 | Project and pinned libraries | [27 local suites](docs/effect-design/evidence/composable/run-f730c3ca8.json) on that revision and [27 hosted suites](docs/effect-design/evidence/composable/ci-f67f4d26f.json) on an earlier revision | A [new hosted run](https://github.com/by77er/rattle/actions/runs/52449333125) covers the linked parameters, poll transitions and both endpoint clients. |
 | Compiler release | [Clean build and validation procedure](rattle/bootstrap/check-composable.sh) | The compiler-wide recheck needs about 41 GB of RAM. Allow 100 GB of disk for the regression and proof builds. |
 
+## Proposed shared continuation foundation
+
+The [dependency-ordered implementation plan](docs/effect-design/TYPED-CONTINUATIONS.md)
+defines C0–C8, including separate async and effect adapters, proof obligations
+and rollout measurements. It is a proposal. It does not change the current
+backend or the E24 acceptance criteria.
+
 ## Next acceptance work
 
 1. Complete [E24-P, continuation preservation](#e24-p--continuation-preservation). Generalize the E24 proofs from typed direct expressions, checked coroutine arms, the nested capture proof and the reservation client to the executable frontend. Direct parameters and installed locals now have linked operand equations. The remaining work includes proving completeness of the source projection, establishing that the static capture and spill equations describe live values on every resume path, and deriving a path and cost bound for each producer.

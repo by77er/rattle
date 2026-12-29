@@ -1,0 +1,174 @@
+# A shared continuation foundation for Rattle
+
+This is a proposed implementation plan. The [existing release obligations](../../EFFECTS.md#e24-p--continuation-preservation)
+remain open. A new backend must earn its own evidence.
+
+Start with a private, typed description of a suspended computation. Give it
+two clients. Async drives it with a context and exposes `Future`. A handler
+can instead supply a typed reply or cancel. Keep ordinary direct operations
+as trait calls. Do not transform unaffected synchronous functions.
+
+Rattle already [tracks frame variables](../../rattle/compiler/body/src/ranged/coroutine.rt),
+[constructs proof terms](../../rattle/compiler/proving/proof-terms/src/handles/coroutine.rt)
+and [emits create, poll, finish and drop](../../rattle/compiler/lower/src/coroutine.rt).
+The [frame emitter](../../rattle/compiler/lower/src/emitter/frame.rt) and
+[resume dispatch](../../rattle/compiler/backend/codegen/optimizing/lowering/src/coroutine.rt)
+are the first places to look for reusable implementation and proofs. There
+is no general handler-facing continuation primitive there today.
+
+## Deliverables in dependency order
+
+### C0. Freeze the reference and the measurements
+
+Record the source, compiler, core, proof tools, flags, library pins and
+hardware. Retain the current channel backend as a selectable reference.
+Run the same source on each backend. Include ordinary direct calls, an
+ordinary future and an explicit stop signal as additional controls.
+
+**Acceptance.** Reproduce native verdicts, output and traces. For cancellation
+add a future that yields on *every* attempt, including successful ones.
+The [current control](../../rattle/tests/native_effects/settlement/async_control/checkout.rt)
+waits only at the selected attempt. Comparing it to a handler that observes
+every attempt cannot isolate dispatch overhead.
+
+### C1. Specify the observable semantics
+
+Depends on C0. Define typed operation instances with payload and reply
+families, a handler delimiter, a result type and a cancellation contract.
+Specify evaluation order, which handlers are reinstalled on resume, which
+environment handles a clause, forwarding, return clauses and refusal. Define
+a trace of publications, replies, mutations, cancellation and cleanup.
+Distinguish a new request from relaying an existing one. Keep external
+wakeups visible to the scheduler and hide only internal bookkeeping steps.
+
+**Acceptance.** Both kernels check the semantics on immediate reply,
+cancellation, nested shadowing, forwarding and answer transformation.
+Examples with identical final values but different charges or destructor
+order must be distinguishable. State the totality and scheduling assumptions.
+Use the [mixed model](../../rattle/tests/native_effects/semantics/src/Mixed.antt)
+as a starting point and label every remaining source correspondence premise.
+
+### C2. Extract the shared frame representation
+
+Depends on C1. Introduce an internal typed frame plan with entry, suspension
+sites, saved locals, live loans, active handlers, recovery labels, drop flags
+and terminal states. Each site carries its reply type and its cleanup plan.
+Bind site identifiers to resolved source and the linked body. A frame may
+stay in place when control transfers. An exclusive capability to resume it
+can move without moving a pinned value.
+
+**Acceptance.** Reconstruct the complete set of sites from the typed input.
+Prove the initial binding relation and reject missing sites, wrong labels,
+aliased live slots, changed instance identities and invalid cross-crate
+summaries. Map every accepted construct or issue a diagnostic before
+certification. These are the source and binding obligations of P1 and P2.
+
+### C3. Verify one-shot ownership and disposal
+
+Depends on C2. Model the right to reply or cancel as a consumed capability.
+Allow implicit cancellation only with a valid drop contract. Mandatory
+resumption requires a proof that every normal path resumes. Prove which
+loans survive each transition and how cancellation restores the enclosing
+state. Cover unpolled, parked, partially initialized, completed and
+already-consumed frames.
+
+**Acceptance.** Prove at most one consumption, no use after disposal,
+pin stability and exactly one destruction of each live owned value in the
+specified order. Prove the mandatory case separately. Mutate the frame to
+duplicate a reply, release a loan early, skip a destructor and drop a moved
+field. Require rejection in every case. The model's cleanup trace alone
+cannot establish that the concrete saved stack is right.
+
+### C4. Route existing async through the shared representation
+
+Depends on C3. Reuse the frame plan to emit the existing future interface.
+Preserve `poll`, wake registration, pending and ready states, finish and
+drop. Preserve the caller's `Future.reaches` and cancellation proofs.
+
+**Acceptance.** Run existing async clients unchanged, including the pinned
+`rattle-async` runtime and context suite. Compare normalized MIR, saved
+fields, frame sizes, allocations, wakeups and observable traces. Explain
+every change. Prove refinement of the existing future semantics and verify
+the compiler changes before enabling this path by default.
+
+### C5. Implement native one-shot effect dispatch
+
+Depends on C3. Can proceed alongside C4. First preserve the existing handler
+syntax and reply-or-refuse semantics. Compile a local operation to a typed
+transfer to its delimiter. Return the reply to the saved site or select
+cleanup. Represent forwarding and cross-function propagation explicitly.
+Use a bounded-stack dispatch loop for arbitrarily long chains of tail
+resumptions. Keep genuine external waits on the async path.
+
+**Acceptance.** Cross-check both backends with identical handler decisions.
+An immediate local reply needs zero effect-channel writes, waker calls,
+scheduler round trips or new heap allocations on the inline path. Prove
+that every publication is charged once even on refusal, forwarding or a
+silent request. Reject wrong payloads, cross-instance dispatch, extra
+charges, lost mutations and unbounded internal stuttering. Exercise one
+million sequential resumptions without stack growth proportional to the
+request count.
+
+### C6. Prove composition and the linked implementation
+
+Depends on C4 and C5. Compose source coverage, frame ownership, transition
+simulation, progress, cleanup and request accounting. Relate an actual linked
+execution to an allowed source execution with the same inputs and external
+events. Derive handler selection and live fields from checked input and
+quoted code. Show internal steps preserve termination under the stated
+scheduler assumptions. Prove direct operations remain valid across suspension.
+
+**Acceptance.** Both kernels check the composed preservation theorem and
+its use on nested and cross-crate programs. No new axioms or assumed
+frontend correctness. Keep P1–P6 open until their actual statements are
+met. Test losing a reservation, swapping two same-typed responses and
+changing a resume target without changing the final output.
+
+### C7. Add answer-returning resume as a language feature
+
+Depends on C6. Give a clause a scoped, single-use continuation whose argument
+is the operation reply and whose result is the handled computation's answer.
+Define what happens to its caller when the resumed computation suspends or
+cancels. Preserve the clause's own live state across that interval.
+
+**Acceptance.** A handler can run code before and after resumption, inspect
+the result, change the answer type and handle nested operations. Verify
+post-resume cleanup on success and cancellation. Reject a second resume,
+escaping a borrowed frame and using a live exclusive borrow on both sides.
+Use source semantics as the oracle for features the old backend cannot
+express. Retained continuations and general replay require separate designs.
+
+### C8. Optimize, measure and release
+
+Depends on C6 for existing programs and C7 for the new surface. Specialize
+known handlers, fuse tail transfers and remove dead state only with a
+preservation argument. Re-run the negative tests after optimization.
+
+**Acceptance.** On one pinned revision run the [release procedure](../../rattle/bootstrap/check-composable.sh),
+including clean compiler verification, bootstrap, optimized stage comparison,
+both kernels, regressions and both pinned libraries. Compare hosted and local
+evidence and audit assumptions. Keep the reference backend until the proof
+and performance gates pass. A fallback must explicitly identify its backend.
+
+## Measurement and decision rules
+
+| Question | Method | Proposed gate for switching defaults |
+|---|---|---|
+| Is behavior preserved? | Generate small programs with fixed schedules, compare full traces, cancel before first poll and at each suspension, test nested and forwarded calls across crates. | Zero unexplained mismatches. Every negative control fails for the expected reason. Differential tests supplement the theorem. |
+| Is local dispatch cheaper? | Sweep 1, 10 and 1,000 requests at handler depths 1, 4 and 16. Measure immediate reply, refusal, forwarding and real external waits separately. Count polls, wakes, channel accesses and allocations in separate instrumented builds. | Remove the local protocol events specified in C5. Require a repeatable speedup against the channel backend on matched immediate-reply workloads. |
+| What does existing software pay? | Run direct-only programs, ordinary futures, the settlement stages, `rattle-service` middleware and `rattle-async` workloads. Record wall time, peak RSS, stack high-water mark, frame bytes and executable text size. | No added allocations or proof edits in unchanged direct and async clients. Investigate any reproducible regression before rollout. |
+| Are proofs easier to maintain? | Replay provider, retry, cancellation and refund changes. Count changed contracts, handwritten proof edits, generated statement changes and invalidated dependents. Time cold, prebuilt and incremental verification separately. | Claim an advantage only for measured improvements at identical guarantees. Keep compiler proof cost separate from client cost. |
+
+Use identical optimization flags and pinned CPUs. Warm up and interleave
+variants, then take at least 30 paired, sufficiently long samples across
+multiple runs. Publish raw samples, paired median ratios and 95% confidence
+intervals. Predeclare the workload set and a practical regression margin
+before testing. As an initial proposal, require at least 10% faster local
+dispatch and at most 5% regression on unchanged clients, using the upper
+confidence bound on candidate/reference time. Treat inconclusive measurements
+as a reason to collect more data. These margins are proposals, not results.
+
+The first decision is at C5. If direct transfer eliminates protocol work
+but produces little speedup, profile frame layout and dispatch before
+changing syntax. C7 has a separate semantic justification even if its
+performance benefit is small.
