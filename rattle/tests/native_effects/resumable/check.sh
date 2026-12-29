@@ -108,6 +108,44 @@ deps
 library resumable effects/resumable/src/lib.rt --antt Lib.antt=effects/resumable/proofs/Lib.antt \
     --antt Invariants.antt=effects/resumable/proofs/Invariants.antt
 deps "$out/resumable"
+if [[ ${1:-} == --local-only ]]; then
+    python3 -B "$cli/test_local_transfer.py"
+    for case in nested instances forward ../continuations/mandatory/review ../continuations/local/million; do
+        name=${case##*/}
+        python3 -B "$cli/suspend.py" --backend local "$root/$case.rt" -o "$out/$name.rt"
+        app "$name" "$out/$name.rt"
+    done
+    reject swap "$out/instances.rt" \
+        's/rattle_scope_arg1(RattleScopeOp5_debit_amount/rattle_scope_arg0(RattleScopeOp5_debit_amount/' \
+        'expected `RattleScopeOp6_credit_amount`, found `RattleScopeOp5_debit_amount`'
+    reject payload "$out/review.rt" 's/rattle_scope_payload = (false)/rattle_scope_payload = (42u8)/' \
+        'expected `bool`, found `u8`'
+    for name in extra missing; do
+        if [[ $name == extra ]]; then
+            sed '0,/\*calls += 1;/s//\*calls += 2;/' "$out/review.rt" >"$out/$name.rt"
+        else
+            sed 's/\*recorded += 1;/\*recorded += 0;/' "$out/review.rt" >"$out/$name.rt"
+        fi
+        if "$compiler" theorem --crate-name mutation "${common[@]}" "${logic[@]}" "${headers[@]}" \
+            "${contracts[@]}" --untracked --output "$out/$name.theorem" "${base_proof[@]}" \
+            "$out/$name.rt" >"$out/$name.log" 2>&1; then
+            echo "Accepted invalid state or charge in $name" >&2
+            exit 1
+        fi
+        grep -Fq 'error: `decide` has goals' "$out/$name.log"
+        echo "PASS rejected $name"
+    done
+    (ulimit -s 256 && timeout 15 "$out/million")
+    echo "PASS million transfers on a 256 KiB stack"
+    python3 -B "$cli/suspend.py" --backend local --crate input "$root/input.rt" \
+        --summary "$out/input.json" -o "$out/input.rt"
+    library input "$out/input.rt" "${base_proof[@]}"
+    deps "$out/resumable" "$out/input"
+    python3 -B "$cli/suspend.py" --backend local --dep input "$root/input.rt" "$out/input.json" \
+        "$root/handled.rt" -o "$out/handled.rt"
+    app handled "$out/handled.rt"
+    exit 0
+fi
 poll_checks
 if [[ ${1:-} == --poll-only ]]; then exit 0; fi
 library producer "$root/producer.rt" "${base_proof[@]}"

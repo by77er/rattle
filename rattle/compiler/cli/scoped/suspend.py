@@ -616,13 +616,18 @@ def main():
     parser.add_argument("input", type=Path)
     parser.add_argument("-o", "--output", type=Path, required=True)
     parser.add_argument("--crate", default="app")
+    parser.add_argument("--backend", choices=("async", "local"), default="async",
+                        help="select stack transfers for synchronous one-shot handlers with local")
     parser.add_argument("--summary", type=Path)
     parser.add_argument("--dep", action="append", nargs=3, default=[],
                         metavar=("CRATE", "SOURCE", "SUMMARY"))
     args = parser.parse_args()
     try:
-        program = Program(args.input.read_text(), args.crate,
-                          checked_imports(args.dep, Program))
+        frontend = Program
+        if args.backend == "local":
+            from combined import LocalProgram as frontend
+        program = frontend(args.input.read_text(), args.crate,
+                           checked_imports(args.dep, frontend))
         code = program.emit()
         if args.summary:
             args.summary.write_text(json.dumps(program.summary(), indent=2, sort_keys=True) + "\n")
