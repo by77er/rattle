@@ -80,3 +80,38 @@ For that comparison capture matched traces separately and use
 [paired measurements](samples.py) on identical workloads. Full compiler
 bootstrap and release-wide kernel checks remain a
 [separate release gate](../../../../docs/effect-design/TYPED-CONTINUATIONS.md).
+
+## C2. Check frame extraction on library clients
+
+After preparing the compiler and standard library above, build the request
+extractor from the same revision and run this check from `rattle/`.
+
+```bash
+bazel build //compiler/cli/requests
+python3 -B tests/native_effects/continuations/library_frames.py "$repos"
+```
+
+The [driver](library_frames.py) exports pinned sources and builds temporary
+interfaces. It runs the extractor twice per crate, first with ordinary MIR
+output and again with `--coroutines`. All rows of the two MIR projections
+must match byte for byte. It also checks the typed frame inventory against
+the function IDs and expected frame, await and loan counts for each crate.
+
+| Input | Frames | Awaits | Loan origins |
+|---|---:|---:|---:|
+| Service, toy handler and async core | 0 | 0 | 0 |
+| Service stack | 1 | 1 | 1 |
+| Async runtime | 28 | 34 | 54 |
+| Async kit | 11 | 14 | 32 |
+| Context example | 3 | 3 | 4 |
+| Echo example | 2 | 3 | 11 |
+| Middleware workload | 4 | 7 | 15 |
+
+The stack example tests a failure that the service crate alone misses.
+Its generic `answer` function awaits a service call. The loan solver needs
+the underlying types behind opaque futures in dependent declarations,
+including declarations that contribute no function body. Restricting that
+step to functions listed in MIR caused the solver to reject this example.
+
+These are static counts. The check does not run the servers, prove that
+each await is reachable or establish equivalence of compiled executables.
