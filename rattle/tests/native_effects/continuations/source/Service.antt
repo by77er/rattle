@@ -1,0 +1,116 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Resolve receivers at every helper call. Preserve requests that have
+-- identical replies or whose replies the caller ignores.
+from Prim.Native.String use String
+from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌
+from std.Bool use Bool, true, false
+from std.List use List
+from std.Option use Option, some, none
+from std.Path use subst, ◌≡◌
+from direct.Grammar use Table
+from direct.Projection use Complete, Site, Route
+use direct.DirectRun as D
+use effects.Direct as C
+use effects.Source as P
+use effects.Lower as L
+use effects.Suspension as S
+use effects.Mixed as M
+from effects.Trees use stateful
+from effects.Budget use summary
+
+pub data Script : Type 0 where
+  answer : Option Bool → Script
+  read : String → Option Bool → Script
+  sequence : Script → Script → Script
+
+abbrev model : D.Algebra Script
+model = record {
+    literal_value = λ b. answer (some b); request = read;
+    combine = sequence; missing = answer none
+  }
+
+abbrev pub Bit : String → Type 0
+Bit _ = Option Bool
+
+abbrev pub body : Script → L.Expr Bit Bit (Option Bool)
+body (answer v) = L.value v
+body (read k v) = L.scope (λ _ _. v) (L.perform k)
+body (sequence a b) = L.call (body a) (λ _. body b)
+
+abbrev pub plan : Script → P.Code String
+plan (answer _) = P.pure
+plan (read k _) = P.perform k
+plan (sequence a b) = P.chain (plan a) (plan b)
+
+pub outline : (p : Script) → C.Outline Bit Bit (body p) (plan p)
+outline (answer v) = C.constant v
+outline (read k v) = C.install (λ _ _. v) (L.perform k) (P.perform k) (C.operation k)
+outline (sequence a b) =
+    C.compose (body a) (λ _. body b) (plan a) (plan b) (outline a) (λ _. outline b)
+
+mod _ {s t : String} {rows : Table} {sites : List Site} {routes : List Route}
+    (w : Complete s t rows sites routes) where
+  abbrev pub source : Script
+  source = D.interpret Script model w false
+
+  abbrev pub target : Script
+  target = D.interpret Script model w true
+
+  pub resolved : source ≡ target
+  resolved = D.preserved Script model w
+
+  pub aligned : C.Outline Bit Bit (body target) (plan source)
+  aligned = rw (resolved) (outline target)
+
+  -- The reservation and direct protocol refer only to the source.
+  -- The tree whose state and reply reach the parked caller is the
+  -- one built with inferred receiver arguments.
+  mod _ {G H A : Type 0} (V : String → Type 0)
+      (step : (op : L.Op Bit Bit) → H → L.Answer Bit Bit op × H) (fee : String → ℕ)
+      (pre : L.Op Bit Bit → H → Type 0)
+      (post : (op : L.Op Bit Bit) → H → L.Answer Bit Bit op → H → Type 0)
+      (reserve : S.Op Bit V G → ℕ) (drop : G → H → H × ℕ)
+      (before : S.Op Bit V G → H → Type 0)
+      (after : (q : S.Op Bit V G) → H → S.Reply Bit V G q → H → Type 0)
+      (owns : G → H → Type 0) (released : G → H → H → Type 0)
+      (cap : ℕ) (result : A → H → ℕ → Type 0) (canceled : H → ℕ → Type 0) where
+
+    pub resume : (q : S.Op Bit V G) (saved : List G)
+        (k : S.Reply Bit V G q → S.Code Bit V G A) (h : H) (n : ℕ)
+        → (summary (P.lower fee (λ _. 1) (plan source))).0 ≤ reserve q
+        → ((op : L.Op Bit Bit) (u : H) → pre op u → post op u (step op u).0 (step op u).1)
+        → (before q h → C.requires Bit Bit pre post (body source) (λ _. none) (after q h) h)
+        → S.safe Bit V G reserve drop before after owns released cap result canceled
+            (S.parked q saved k) h (n + reserve q)
+        → let tree = L.lower Bit Bit (body target) (λ _. none) in
+          let out = stateful step tree h in
+          out ≡ L.run Bit Bit step (body source) (λ _. none) h ×
+          (n + C.charge (C.label Bit Bit) fee step (λ _ _. 0) tree h ≤ cap ×
+           (S.Step Bit V G reserve drop before after owns released cap result canceled
+             (S.parked q saved k) h (n + reserve q) (S.running (k out.0)) out.1 (n + reserve q) ×
+            S.safe Bit V G reserve drop before after owns released cap result canceled
+             (S.running (k out.0)) out.1 (n + reserve q)))
+    resume q saved k h n budget law contract safe =
+        rw (← resolved)
+          (M.resume_checked Bit Bit Bit V step fee pre post reserve drop before after
+              owns released cap result canceled q saved k h n (body source) (λ _. none)
+              (plan source) (outline source) budget law contract safe)
+
+-- With a deterministic implementation, it suffices to prove the
+-- postcondition on the actual state and reply. Each request still
+-- supplies the corresponding continuation contract.
+mod _ {H : Type 0} (step : (op : L.Op Bit Bit) → H → L.Answer Bit Bit op × H) where
+  abbrev pub post : (op : L.Op Bit Bit) → H → L.Answer Bit Bit op → H → Type 0
+  post op h v t = step op h ≡ (v, t)
+
+  pub satisfies : (p : Script) (env : D.Env) (h : H) (result : Option Bool → H → Type 0) →
+      let out = L.run Bit Bit step (body p) env h in
+      result out.0 out.1 →
+      C.requires Bit Bit (λ _ _. Unit) post (body p) env result h
+  satisfies (answer v) env h result valid = valid
+  satisfies (read k v) env h result valid =
+      (tt, λ r t eq. subst (λ pair. result pair.0 pair.1) eq valid)
+  satisfies (sequence a b) env h result valid =
+      let out = L.run Bit Bit step (body a) env h in
+      satisfies a env h (λ _. C.requires Bit Bit (λ _ _. Unit) post (body b) env result)
+         (satisfies b env out.1 result valid)

@@ -2,9 +2,11 @@
 0c913eb13cd6eb7ec3efa9cbbf47573888963b6d9f43cd49a14d19733d460da0  Grammar.antt
 2be87175507d49e5df8da2d1d15ac3ec40dc011389d674591f8d5f58ccd899fd  Projection.antt
 cd145fecf0e5e39d19772a06ab4ee0c0c8abb94f55e59f299ef366e80cfd8896  Rows.antt
-c7b7fe58a3c3ac113e30c3d77343aa7f472ab8e7cea9eec3b7c726c603ad58db  DirectRun.antt
-de019c1f5e78d1f90030f0690f8d66c25daa9823bc0ffa961f238e42607108f2  check.py
-2f6894ae059c89d5be8385954ea13c9972f68b20db9cd094c40e88c6a314f061  mutations.py
+65bfaeaa8d9c0580878ba62996e99795d134b8ef72e4f468856d3da3f3cc5919  DirectRun.antt
+3053ac9c9ab420492748c67486f19c2b3055373f3e92d53bd1c043ca72f3678a  Service.antt
+4e32c1ec8b83c1a51622679414a335682b989836cdbb3c42953a2a2f3415ac94  Example.antt
+3cbdb7e6ccc6678b12934806bf563dcdacac8f709bb62c74fceb9bf5862cfefc  check.py
+b92e69453208f6b3f02c3a35078dd451b06f8cc4fd85d7d0e780b5814f233326  mutations.py
 7dc6c5ac38c66ef2ab1375c87dc6c7b1833734944ae881728f1d9ea022078783  build/effects
 d0c5009a2caf3a12c0257a93821281ee17e197efe77560d6b2658cbfbcccb6fe  build/antt
 949e4988cc4bd4f3e23f6b36214917b045b290a70ce335b1dadf32fe5d376e40  compiler/cli/scoped/lower.py
@@ -19,7 +21,7 @@ app: theorem and typing passed
 native verdict passed
 kernel: new
 kernel: proved
-checked: 6038 items
+checked: 6659 items
 -- content hash of the statement of "direct.Rows.precise": c3c9d01eac804a7c9c93f6f786a94ec52a737144217b11601833d46572ac1945; 0 level parameters
 -- it rests on 69 other items; items that took an answer from native code: 28; axioms: none
 -- content hash of the statement of "direct.Projection.nearest": 92c632d3943b3710c75937952552e1bd27570beaef76c28411f9b071a087b323; 0 level parameters
@@ -32,22 +34,42 @@ checked: 6038 items
 -- it rests on 103 other items; items that took an answer from native code: 32; axioms: none
 -- content hash of the statement of "direct.DirectRun.kept": 0ab3e4751d242ac32db07d15e2290d7de655f2602164aea16d68905b39b44810; 0 level parameters
 -- it rests on 113 other items; items that took an answer from native code: 37; axioms: none
--- content hash of the statement of "direct.DirectRun.body": 517eccf1357a1016fe1f14a5eb3bc592cc4ac272ea0313dd887150106d92a6b5; 0 level parameters
--- it rests on 91 other items; items that took an answer from native code: 34; axioms: none
--- content hash of the statement of "direct.DirectRun.bind_helper": 8e5f892ad3e8b5effe48356dcaab677feb1e85ed7ecadc79e33a7881585fa8cf; 0 level parameters
--- it rests on 162 other items; items that took an answer from native code: 64; axioms: none
--- content hash of the statement of "direct.DirectRun.independent": cf6d8ac6d3949ee23b88f1d0fcf6e617bad19d3e6a49c25ba624f9951993362f; 0 level parameters
--- it rests on 179 other items; items that took an answer from native code: 75; axioms: none
--- content hash of the statement of "direct.DirectRun.preserved": cb4366f4b87d73784d9130013505813670590fb99d8a90a89088adbdfc7a9ee3; 0 level parameters
--- it rests on 237 other items; items that took an answer from native code: 124; axioms: none
--- content hash of the statement of "direct.DirectRun.answered": 124a4baec0008a5fb0a640e54049955e91b6d5aea987d53a72c3e07e57aaac76; 0 level parameters
--- it rests on 256 other items; items that took an answer from native code: 134; axioms: none
+-- content hash of the statement of "direct.DirectRun.body": 424184a34b77c2be81eb1641f967b90049438b3e66a1b353c878a7e4f745517e; 0 level parameters
+-- it rests on 89 other items; items that took an answer from native code: 33; axioms: none
+-- content hash of the statement of "direct.DirectRun.bind_helper": 2ecbee879a71f3be524cb9ae45263c65f330f9fd93ecf80dcfcd4d199415368b; 0 level parameters
+-- it rests on 160 other items; items that took an answer from native code: 63; axioms: none
+-- content hash of the statement of "direct.DirectRun.independent": 854c8eb6f4aed20a6bad469a24a171d8f008393664762c1dfbebc95cffe9c0c2; 0 level parameters
+-- it rests on 177 other items; items that took an answer from native code: 74; axioms: none
+-- content hash of the statement of "direct.DirectRun.same_trace": 22fd8403321418d126da77626b622311720df9e3929ddf89e7c4062e71181d07; 0 level parameters
+-- it rests on 243 other items; items that took an answer from native code: 128; axioms: none
+-- content hash of the statement of "direct.DirectRun.answered": 8adddefb47ca4aea7f8a58ccda4fff8d98636a3d329135e05f71c311ed45d493; 0 level parameters
+-- it rests on 261 other items; items that took an answer from native code: 137; axioms: none
 -- content hash of the statement of "direct.Witness.checked": d2a72b86e91dc95692834dc3fbcec2fcd62bf3b7a41bd036868bb02184ff49d0; 0 level parameters
 -- it rests on 105 other items; items that took an answer from native code: 71; axioms: none
--- content hash of the statement of "direct.Witness.calls": ed336db76f5bcc8ed5db64f1610fad2bcdcfacc98229a4451e42f0d01102d58f; 0 level parameters
--- it rests on 241 other items; items that took an answer from native code: 127; axioms: none
--- content hash of the statement of "direct.Witness.answered": bda40ab05f7313490bfe5b0fc184d4f02a3579c592f80a32cc94f1c7ca223f7f; 0 level parameters
--- it rests on 260 other items; items that took an answer from native code: 137; axioms: none
+-- content hash of the statement of "direct.Witness.calls": 7dd9996f8af27eec56f7b36ad095ee485bb980cac63c65d9fdf343b8a1eadde4; 0 level parameters
+-- it rests on 247 other items; items that took an answer from native code: 131; axioms: none
+-- content hash of the statement of "direct.Witness.answered": 39ed9cadce3b753eaafd4277ea7792e5f04cc3b297d33c5d7d86bc1edea02850; 0 level parameters
+-- it rests on 265 other items; items that took an answer from native code: 140; axioms: none
+-- content hash of the statement of "direct.Service.outline": 6ee306b49ba63f1938483bd4203e67158fb23c92786c4c07facb2740ef5dd14e; 0 level parameters
+-- it rests on 26 other items; items that took an answer from native code: 9; axioms: none
+-- content hash of the statement of "direct.Service.resolved": 1a3ef69110f8e450f16238059aa0259e1353fced3da0b4ab189618eed7b43b5a; 0 level parameters
+-- it rests on 243 other items; items that took an answer from native code: 128; axioms: none
+-- content hash of the statement of "direct.Service.aligned": 284ab77157578ebc54409a86b8c4026aa2070b6edc34f2f7c6948f2956c0f5b2; 0 level parameters
+-- it rests on 257 other items; items that took an answer from native code: 135; axioms: none
+-- content hash of the statement of "direct.Service.satisfies": 39b30a978254133f4dae4acd02b3c31046167618ddc768d90f64940f885548db; 0 level parameters
+-- it rests on 34 other items; items that took an answer from native code: 10; axioms: none
+-- content hash of the statement of "direct.Service.resume": 0dc1e70fa8de4c611bdafa87965bb583e232714abea44100ccf95dfcbad3c33f; 0 level parameters
+-- it rests on 1542 other items; items that took an answer from native code: 237; axioms: none
+-- content hash of the statement of "direct.Example.ready": 1c7383c4616f9d0f58acd4e2a09c9b2c08529936526a76328035a9c7b00afea8; 0 level parameters
+-- it rests on 75 other items; items that took an answer from native code: 22; axioms: none
+-- content hash of the statement of "direct.Example.budget": 624a309cfb92d2c56a1c05c1d3f127e9abd3cc6f1e4c97ac0996a5f49963eee6; 0 level parameters
+-- it rests on 173 other items; items that took an answer from native code: 93; axioms: none
+-- content hash of the statement of "direct.Example.service": 448430984dd1bd8c318d7a94f2cefd4f267acf7996961a1a7627291bde93f92d; 0 level parameters
+-- it rests on 1579 other items; items that took an answer from native code: 263; axioms: none
+-- content hash of the statement of "direct.Example.actual": b73172a9e9b5f2ea4a82d2ef2fec9606e7e931626a8d0f3240e07ac2cee2a2d7; 0 level parameters
+-- it rests on 139 other items; items that took an answer from native code: 90; axioms: none
+-- content hash of the statement of "direct.Example.cancel": 795eb6a7a2ecdc82864c6d39a06f25cbb0cd811032f63d531999519f2bc62efd; 0 level parameters
+-- it rests on 84 other items; items that took an answer from native code: 28; axioms: none
 passed
 rejected extra source call
 rejected wrong handler initializer
@@ -65,3 +87,7 @@ rejected missing clock
 rejected escaped shadow
 rejected reordered operations
 rejected duplicate price
+rejected undercharge
+rejected skipped
+rejected unpaid
+rejected lost_state

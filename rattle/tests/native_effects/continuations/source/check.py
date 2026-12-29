@@ -150,24 +150,25 @@ abbrev pub checked : Complete
   {routes}
 checked = derived {ks} {fs} {e} refl refl
 
-pub calls : Run.interpret checked false ≡ Run.interpret checked true
-calls = Run.preserved checked
+pub calls : Run.trace checked false ≡ Run.trace checked true
+calls = Run.same_trace checked
 
-pub answered : Run.safe (Run.interpret checked true) ≡ true
+pub answered : Run.safe (Run.trace checked true) ≡ true
 answered = Run.answered checked
 '''
 
 
 def project(root):
     mounts = dict(std=str(ROOT / 'antt/lib'), native=str(ROOT / 'antt/lib/native'),
-                  text=str(ROOT / 'antt/lib/native-text'))
+                  text=str(ROOT / 'antt/lib/native-text'),
+                  effects=str(HERE.parents[1] / 'semantics'))
     (root / 'antt-project.json').write_text(json.dumps({
         'name': 'direct', 'mounts': mounts, 'native-extensions': ['nat', 'char', 'string']}))
     src = root / 'src'
     src.mkdir(exist_ok=True)
-    for name in ('Grammar.antt', 'Projection.antt', 'Rows.antt', 'DirectRun.antt'):
+    for name in ('Grammar.antt', 'Projection.antt', 'Rows.antt', 'DirectRun.antt', 'Service.antt'):
         shutil.copyfile(HERE / name, src / name)
-    (src / 'Lib.antt').write_text('pub mod Grammar\npub mod Rows\npub mod Projection\npub mod DirectRun\npub mod Witness\n')
+    (src / 'Lib.antt').write_text('pub mod Grammar\npub mod Rows\npub mod Projection\npub mod DirectRun\npub mod Service\npub mod Witness\n')
     return src / 'Witness.antt'
 
 
@@ -191,6 +192,11 @@ def run(root, source, kernels=False, bundle=None):
         check_bundle(bundle, program, observed)
     target = project(root)
     target.write_text(witness(ast, observed))
+    example = source == (HERE / 'nested.rt').read_bytes().decode('ascii')
+    if example:
+        shutil.copyfile(HERE / 'Example.antt', target.parent / 'Example.antt')
+        with (target.parent / 'Lib.antt').open('a') as lib:
+            lib.write('pub mod Example\n')
     cache = root / 'cache'
     cmd = [os.environ.get('ANTT', ROOT / 'build/antt'), 'check', '-j', '1', target.parent]
     env = dict(os.environ, ANTT_CACHE_DIR=str(cache))
@@ -200,8 +206,13 @@ def run(root, source, kernels=False, bundle=None):
         names = ['direct.Rows.precise', 'direct.Projection.nearest', 'direct.Projection.every', 'direct.Projection.complete',
                  'direct.DirectRun.forwarded', 'direct.DirectRun.kept', 'direct.DirectRun.body',
                  'direct.DirectRun.bind_helper', 'direct.DirectRun.independent',
-                 'direct.DirectRun.preserved', 'direct.DirectRun.answered',
-                 'direct.Witness.checked', 'direct.Witness.calls', 'direct.Witness.answered']
+                 'direct.DirectRun.same_trace', 'direct.DirectRun.answered',
+                 'direct.Witness.checked', 'direct.Witness.calls', 'direct.Witness.answered',
+                 'direct.Service.outline', 'direct.Service.resolved', 'direct.Service.aligned',
+                 'direct.Service.satisfies', 'direct.Service.resume']
+        if example:
+            names.extend('direct.Example.' + key
+                         for key in ('ready', 'budget', 'service', 'actual', 'cancel'))
         selected = [word for name in names for word in ('--show', name)]
         result = subprocess.run([checker, '--kernel', 'both', '--hashes', '--allow-native-ext',
                                  'nat,char,string', *selected, cache], check=True,

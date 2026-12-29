@@ -587,6 +587,16 @@ changing a resume target without changing the final output.
   frame allocation and store. The latter passed 13,245 items and
   40 mutations with 142 axiom-free statements. Linked entry and
   intervening driver steps remain open.
+- [x] [Direct service](../../rattle/tests/native_effects/continuations/source/Service.md)
+  connects the direct grammar to the mixed semantics. It derives the
+  cost outline and proves resumption with inferred receivers under the
+  source contract, implementation laws and parked invariant. The sample
+  also proves cancellation and release. Both kernels passed 6,659 items
+  with 24 axiom-free statements and 19 rejected claims.
+- [x] `dea5c4291` extends the nested client through all 19 calls and
+  33 memory operations, with all nine stack blocks dead on exit.
+  The compiler accepted the machine proof for both reply orders.
+  Independent kernel replay is in progress.
 - [ ] Discharge the C3 input assumptions for each reachable arm. Relate
   the compiler's move analysis to dynamic initialization, prove untouched
   flags survive intervening instructions, and derive the storage premises

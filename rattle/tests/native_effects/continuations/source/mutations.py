@@ -66,13 +66,18 @@ def exercise(root):
     observed = check.inventory(check.lower.Program(source))
     ast = check.Parse(source).program()
     src = root / 'src'
-    for name, data in variants(observed):
-        check.need(data != observed, f'stale edit {name}')
-        (src / 'Witness.antt').write_text(check.witness(ast, data))
+
+    def elaborate():
         result = subprocess.run([os.environ.get('ANTT', check.ROOT / 'build/antt'), 'check',
                                  '-j', '1', src], capture_output=True, text=True,
                                 env=dict(os.environ, ANTT_CACHE_DIR=str(root / 'cache')))
         log = result.stdout + result.stderr
+        return result, log
+
+    for name, data in variants(observed):
+        check.need(data != observed, f'stale edit {name}')
+        (src / 'Witness.antt').write_text(check.witness(ast, data))
+        result, log = elaborate()
         check.need(result.returncode and 'TypeMismatch: in `checked`' in log,
                    f'expected a certificate mismatch for {name}\n{log[:1200]}')
         print('rejected', name)
@@ -88,15 +93,12 @@ def exercise(root):
             ('duplicate price', expected + [expected[-1]])]:
         values = check.seq(f'("{k}", some {str(v).lower()})' for k, v in events)
         claim = f"""
-pub trace : Run.interpret checked true ≡ (some false, {values})
+pub trace : Run.trace checked true ≡ (some false, {values})
 trace = refl
 """
         (src / 'Witness.antt').write_text('from std.Option use some\n' +
                                            check.witness(ast, observed) + claim)
-        result = subprocess.run([os.environ.get('ANTT', check.ROOT / 'build/antt'), 'check',
-                                 '-j', '1', src], capture_output=True, text=True,
-                                env=dict(os.environ, ANTT_CACHE_DIR=str(root / 'cache')))
-        log = result.stdout + result.stderr
+        result, log = elaborate()
         if label == 'baseline':
             check.need(result.returncode == 0, f'expected eight replies\n{log[:1200]}')
             print('accepted eight replies and result zero')
@@ -104,6 +106,28 @@ trace = refl
             check.need(result.returncode and 'TypeMismatch: in `trace`' in log,
                        f'expected a trace mismatch for {label}\n{log[:1200]}')
             print('rejected', label)
+
+
+    (src / 'Witness.antt').write_text(check.witness(ast, observed))
+    with (src / 'Example.antt').open('a') as proof:
+        proof.write("""
+pub undercharge : (summary (P.lower price (λ _. 1) (plan (source checked)))).0 ≡ 7
+undercharge = refl
+
+pub skipped : move held 0 8 (S.dropping []) 0 8
+skipped = S.cancel request [ true ] done 0 8
+
+pub unpaid : move (S.dropping [ true ]) 0 8 (S.dropping []) 1 8
+unpaid = S.release true [] 0 8
+
+pub lost_state : stateful step tree 0 ≡ (some false, 0)
+lost_state = refl
+""")
+    result, log = elaborate()
+    for name in ('undercharge', 'skipped', 'unpaid', 'lost_state'):
+        check.need(result.returncode and f'TypeMismatch: in `{name}`' in log,
+                   f'expected a mixed proof failure for {name}\n{log[:1200]}')
+        print('rejected', name)
 
 
 if __name__ == '__main__':

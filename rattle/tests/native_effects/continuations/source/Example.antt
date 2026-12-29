@@ -1,0 +1,99 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- One parked caller holds a reservation. Successful service runs all
+-- eight direct reads before resuming. Cancellation releases it instead.
+from Prim.Native.String use String
+from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌
+from std.Bool use Bool, false, true
+from std.Option use Option, some, none
+from std.List use [], ◌∷◌
+from std.Path use refl, ◌≡◌
+from direct.Witness use checked
+from direct.Service use Bit, source, target, body, plan, satisfies, post, resume
+use effects.Lower as L
+use effects.Direct as C
+use effects.Suspension as S
+use effects.Source as P
+from effects.Budget use summary
+from effects.Trees use stateful, done, Tree
+
+abbrev request : S.Op Bit Bit Bool
+request = ("quote", none)
+
+abbrev step : L.Op Bit Bit → ℕ → Option Bool × ℕ
+step op h = (op.1, h + 1)
+
+abbrev price : String → ℕ
+price _ = 1
+
+abbrev reserve : S.Op Bit Bit Bool → ℕ
+reserve _ = 8
+
+abbrev drop : Bool → ℕ → ℕ × ℕ
+drop _ h = (h + 1, 1)
+
+abbrev before : S.Op Bit Bit Bool → ℕ → Type 0
+before _ h = h ≡ 0
+
+abbrev after : S.Op Bit Bit Bool → ℕ → Option Bool → ℕ → Type 0
+after _ _ v h = v ≡ some false × h ≡ 8
+
+abbrev result : Option Bool → ℕ → ℕ → Type 0
+result v h n = after request 0 v h × n ≡ 8
+
+abbrev canceled : ℕ → ℕ → Type 0
+canceled h n = h ≡ 1 × n ≡ 9
+
+abbrev owns : Bool → ℕ → Type 0
+owns token h = token ≡ true × h ≡ 0
+
+abbrev released : Bool → ℕ → ℕ → Type 0
+released token h t = token ≡ true × t ≡ h + 1
+
+abbrev Point : Type 0
+Point = S.Phase Bit Bit Bool reserve drop before after owns released 9 result canceled
+
+abbrev safe : Point → ℕ → ℕ → Type 0
+safe = S.safe Bit Bit Bool reserve drop before after owns released 9 result canceled
+
+abbrev move : Point → ℕ → ℕ → Point → ℕ → ℕ → Type 0
+move = S.Step Bit Bit Bool reserve drop before after owns released 9 result canceled
+
+abbrev held : Point
+held = S.parked request [ true ] done
+
+pub ready : safe held 0 8
+ready = (refl, (omega, (((refl, refl), ((refl, refl), (omega, (refl, refl)))),
+                        λ v h ok. (omega, (ok, refl)))))
+
+abbrev tree : Tree (L.Op Bit Bit) (L.Answer Bit Bit) (Option Bool)
+tree = L.lower Bit Bit (body (target checked)) (λ _. none)
+
+pub budget : (summary (P.lower price (λ _. 1) (plan (source checked)))).0 ≤ reserve request
+budget = omega
+
+pub service :
+    let out = stateful step tree 0 in
+    out ≡ L.run Bit Bit step (body (source checked)) (λ _. none) 0 ×
+    (0 + C.charge (C.label Bit Bit) price step (λ _ _. 0) tree 0 ≤ 9 ×
+     (move held 0 8 (S.running (done out.0)) out.1 8 ×
+      safe (S.running (done out.0)) out.1 8))
+service =
+    resume checked Bit step price (λ _ _. Unit) (post step) reserve drop before after
+        owns released 9 result canceled request [ true ] done 0 0 budget
+        (λ _ _ _. refl)
+        (λ _. satisfies step (source checked) (λ _. none) 0 (after request 0) (refl, refl)) ready
+
+pub actual :
+    stateful step tree 0 ≡ (some false, 8) ×
+    C.charge (C.label Bit Bit) price step (λ _ _. 0) tree 0 ≡ 8
+actual = (refl, refl)
+
+pub cancel :
+    move held 0 8 (S.dropping [ true ]) 0 8 ×
+    move (S.dropping [ true ]) 0 8 (S.dropping []) 1 9 ×
+    safe (S.dropping []) 1 9
+cancel =
+    let first : move held 0 8 (S.dropping [ true ]) 0 8 = S.cancel request [ true ] done 0 8 in
+    let last : move (S.dropping [ true ]) 0 8 (S.dropping []) 1 9 = S.release true [] 0 8 in
+    (first, last, S.preserve Bit Bit Bool reserve drop before after owns released 9 result canceled last
+       (S.preserve Bit Bit Bool reserve drop before after owns released 9 result canceled first ready))

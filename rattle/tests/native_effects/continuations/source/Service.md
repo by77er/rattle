@@ -1,0 +1,52 @@
+# Servicing a suspended request with direct calls
+
+Suppose a caller has reserved a quote and is waiting for a price.
+The [direct program](nested.rt) consults a clock and a price source
+four times each. The final price is zero. Counting the last reply
+alone would miss seven reads, including two temporary overrides.
+
+[DirectRun](DirectRun.antt) evaluates each helper twice. One evaluation
+can see every enclosing handler. The other passes only the receivers in
+the helper's inferred row. The proof works for any interpretation of
+literals, requests, sequencing and missing calls. In particular, it
+preserves the complete sequence of resolved requests before choosing
+any replies.
+
+[Service](Service.antt) converts that sequence into a typed direct
+expression and a cost plan. It proves that the source plan covers
+the expression using inferred arguments. The request price can vary
+by effect, and each implementation can update shared state. A caller
+may resume when the following premises hold.
+
+- The parked caller satisfies the suspension invariant, including
+  ownership and the cancellation path for each saved resource.
+- The source plan fits the caller's reservation.
+- Each direct implementation satisfies its contract. Under the parked
+  request's precondition, the source expression guarantees its required
+  reply and state.
+
+The conclusion supplies an actual resume step in the C1 model. It
+preserves the source reply and state, bounds the charge and restores
+the invariant for the caller's continuation.
+
+## What the example checks
+
+[Example](Example.antt) gives the caller nine units. It reserves eight
+for the direct reads and retains one for releasing a saved token.
+Each direct read costs one and increments a counter.
+
+| Path from the parked caller | Counter at exit | Budget accounted for |
+| --- | ---: | ---: |
+| Resume after all eight reads | 8 | 8 |
+| Cancel and release the token before dispatch | 1 | 9 |
+
+The counter starts at zero on both paths. Cancellation retains the
+eight reserved units and adds one for cleanup. No direct read runs on
+that path. The [negative checks](mutations.py) reject charging seven
+reads, losing the token, releasing it for free and resuming with the
+old counter.
+
+Run the [source checks](README.md#reproduction) to regenerate this
+example and its [kernel evidence](evidence.txt). The direct program's
+native verdict is separate. The parked caller is an AnTT model. A
+machine execution linking this caller to a compiled service remains open.

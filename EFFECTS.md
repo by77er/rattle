@@ -532,6 +532,12 @@ It discharges the replay premise for every legal placement of the three
 stack objects. This covers one client path. General preservation and
 the final release are open.
 
+The [direct service proof](rattle/tests/native_effects/continuations/source/Service.md)
+connects inferred helper arguments to a parked caller in the C1 semantics.
+It preserves the result, state and charge for this direct grammar. The
+nested compiled read client also reaches a machine return with nine stack
+blocks released at one placement. Neither result covers arbitrary mixed MIR.
+
 Current evidence includes the [translation audit](rattle/compiler/cli/scoped/suspendcheck.py),
 [linked channels](rattle/compiler/cli/requests/Channels.antt.in),
 [poll transitions](rattle/compiler/cli/requests/Calls.antt.in) and
