@@ -247,3 +247,45 @@ It does not infer a general rule for loops or arbitrary handler bodies.
 selected statements reported no axioms. The 28 rejected mutations
 include wrong input locals, reversed predictions, a stale flag at
 the second poll, a missing state and an incorrect resume path.
+
+## Entering the emitted machine
+
+`Physical.antt` extends the same `--histories` check to the constructor,
+poll and drop methods returned by `lower_coroutine`. The previous proof
+started at the lowered body. This check starts the poll and destructor
+at the actual instruction that loads the frame tag.
+
+For the initial poll, `Physical.launch` checks the capture against the
+parameter's type and its assigned frame field. It evaluates the emitted
+constructor with `run_function`. For typed arguments, successful operand
+reads and a well-typed aggregate, the constructor returns the frame with
+tag zero and the supplied Boolean in the expected field. The storage
+premise connects that field to the value readable from the frame.
+The proof derives the value of the restored parameter local from that
+read. It does not take the parameter local as input.
+
+For each resume label the checker evaluates the actual dispatcher on
+its stored tag and requires that the selected row begin with the same
+restore code used by cancellation. It checks the entire continuation,
+including the next poll and its suffix. `Physical.resume` follows the
+reads into the prior result about the restored flag. The method's own
+local type table supplies the type of the tag destination.
+
+`Physical.cancel` follows the corresponding nonzero tag through the
+emitted destructor and its loads. If the frame retains the values at
+the child switch, the caller's optional destructor runs exactly when
+predicted. The child call, flag clear, remaining cleanup and final return
+remain in the resulting operation tree.
+
+The fixture check uses direct evaluation of these finite dispatch tables.
+It covers both input values, including a resume at the first label followed
+by the second suspension. It assumes the runtime frame location, readable
+tag and matching stored field values. The proof concerns the MIR methods
+returned by lowering. Machine-code linking and establishing the physical
+storage assumptions in a concrete world require separate evidence.
+
+[Both kernels](physical-evidence.txt) checked 11,101 items. The 101
+selected statements reported no axioms. All 32 mutations failed. The
+four new checks reject a non-Boolean capture, a local absent from the
+restore list, a resume tag used for initial entry and a missing program
+after the loads.

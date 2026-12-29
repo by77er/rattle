@@ -254,7 +254,7 @@ mod _ (lang : LangItems) (c : Coroutine) (ctx : Context) (types : List M.Ty)
       (progress.0, execute lang c.function (C.convention lang c) pre p post ctx types
         (finish events env) on_drop code rest w (initialized p b events) wf row call lowered progress.1)
 
-seen : (x : ℕ) (xs : List ℕ) → any (eqb x) xs ≡ true → R.member x xs
+pub seen : (x : ℕ) (xs : List ℕ) → any (eqb x) xs ≡ true → R.member x xs
 seen x [] h = absurd (false≢true h)
 seen x (y ∷ ys) h = inspect (eqb x y) refl h (seen x ys)
   where

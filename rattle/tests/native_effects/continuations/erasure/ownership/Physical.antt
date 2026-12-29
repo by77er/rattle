@@ -1,0 +1,397 @@
+-- SPDX-License-Identifier: Apache-2.0
+use Rattle.body.specs.Lowering as L
+-- Initial argument and saved flag restoration through the emitted poll.
+from Prim.Native.Nat use ℕ, suc, zero
+from Rattle.body.specs.Erasure use LangItems
+from Rattle.body.specs.Syntax use Coroutine, Place, Body, skip
+from Rattle.body.specs.Types use Witness
+use Rattle.body.specs.Coroutines as C
+from Rattle.body.specs.Lowering use ◌+++◌
+use Rattle.Entry as E
+use Rattle.Dispatch as D
+use Rattle.Restore as R
+use Rattle.Cancel as A
+use Rattle.Tag as T
+use Rattle.Route as P
+use Rattle.Guard as G
+use Rattle.Save as S
+use Rattle.Upstream as U
+from Rattle.History use seen
+from RattleDenotation.Context use Context, has_type, concrete, have_types
+from RattleDenotation.Expressions use Locals, read, update
+from RattleDenotation.Denotation use run_function, or_fault, returned_value, Flow, run_arms, run_body, run_statement, finish_with, returning, and_then
+from RattleDenotation.Operations use Op, Call
+from RattleLanguage.Options use any, bind, traverse
+from Rattle.Cleanup use invert
+use RattleLanguage.Syntax as M
+from RattleLanguage.Syntax use ◌⨾◌
+from RattleLanguage.Types use Concrete
+from RattleLanguage.Value use Pointer, Value, ptr, bool, aggregate, to_values
+from RattleTrees.Tree use Tree, pure, ◌⊕◌, ◌>>=◌
+from RattleTrees.Proofs.Tree use pure-bind
+from Rattle.Call use accept
+from native.Bool use eqb, ltb
+from native.List use get_elem?, length
+from std.Bool use Bool, true, false
+from std.List use List, [], ◌∷◌
+from std.Option use Option, some, none, some-injective
+from std.Path use refl, ap, sym, ◌≡◌, ◌∙◌
+
+abbrev Trace : Type 0
+Trace = Tree (Op ⊕ Call) Flow
+
+small : (n : ℕ) → ltb n 4294967296 ≡ true → T.valid n
+small n h = grind only h
+
+accept_tag : (ctx : Context) (types : List M.Ty) (target n : ℕ)
+    → get_elem? types target ≡ some C.u32 → T.valid n → R.fits ctx types target (T.value n)
+accept_tag ctx types target n ty h = (C.u32, (ty, rw (T.encode ctx n h) refl))
+
+mod _ (lang : LangItems) (c : Coroutine) where
+  abbrev tag : ℕ
+  tag = C.tag lang c
+
+  abbrev chosen : ℕ → List ℕ × Body
+  chosen state = elim (get_elem? (A.sites lang c) state) [ none ↦ ([], skip) | some row ↦ row ]
+
+  abbrev kept : ℕ → List ℕ
+  kept state = (chosen state).0
+
+  abbrev fields : ℕ → List ℕ
+  fields state = C.with_flags lang c (kept state)
+
+  abbrev loads : ℕ → M.Body
+  loads state = elim (C.restore_all lang c (kept state)) [ none ↦ M.skip | some body ↦ body ]
+
+  mod _ (m : C.StateMachine) where
+    abbrev types : List M.Ty
+    types = M.local_types m.poll
+
+    -- All these equations are checked from the actual emitted function.
+    -- In particular, the selected row must contain the complete restore
+    -- sequence and the whole desired continuation.
+    abbrev pub row : ℕ → ℕ → M.Body → Type 0
+    row state arg body =
+        get_elem? (A.sites lang c) state ≡ some (chosen state) ×
+        ltb state 4294967296 ≡ true ×
+        get_elem? types tag ≡ some C.u32 × any (eqb arg) (fields state) ≡ true ×
+        C.restore_all lang c (kept state) ≡ some (loads state) ×
+        ((ctx : Context) (env : Locals) →
+          run_arms ctx types (D.switch_of m.poll.body) state env ≡
+            run_body ctx types (loads state +++ body) env)
+
+    abbrev pub selection : ℕ → ℕ → M.Body → Type 0
+    selection state arg body =
+        (ctx : Context) (mem : R.Snapshot) (base p : Pointer) (expected : ℕ → Value) (env : Locals)
+        → T.TagAt lang c ctx base p → env 0 ≡ some (ptr base)
+        → mem p 4 (T.layout ctx).align ≡ some (T.bytes ctx state)
+        → R.ready lang c ctx types mem base expected (fields state)
+        → (next : Locals) ×
+          (R.advance mem (suc (R.reads lang c ctx types mem base expected (fields state)))
+             (run_body ctx types m.poll.body env) ≡ some (run_body ctx types body next) ×
+           next 0 ≡ some (ptr base) × next (C.local_of lang c arg) ≡ some (expected arg))
+
+    pub enter : (state arg : ℕ) (body : M.Body)
+        → C.lower_coroutine lang c ≡ some m → row state arg body → selection state arg body
+    enter state arg body success ok ctx mem base p expected env slot frame visible ready =
+        let plan = E.storage lang c m success in
+        let choice = A.select lang c m plan state (chosen state) ok.0 in
+        let pair = choice.2.0 in
+        let valid = small state ok.1 in
+        let fit = accept_tag ctx types tag state ok.2 valid in
+        let read_tag = T.route lang c ctx base p types env state m plan mem slot valid frame fit visible in
+        let changed = update env tag (T.value state) in
+        let same = some-injective _ _ (sym ok.4 ∙ pair.1.1) in
+        let program = run_body ctx types m.poll.body env in
+        let actual = run_body ctx types (choice.0 +++ body) changed in
+        let at : R.advance mem 1 program ≡ some actual =
+            read_tag.0 ∙ ap some (ok.5 ctx changed ∙ ap (λ b. run_body ctx types (b +++ body) changed) same) in
+        let away : eqb 0 tag ≡ false = grind in
+        let next = R.resume lang c ctx types mem base expected (kept state) choice.0 body pair
+              ready changed (rw (away) frame) in
+        let n = R.reads lang c ctx types mem base expected (fields state) in
+        (next.0, (R.after_read mem program actual n at ∙ next.1.0, next.1.1,
+                  (next.1.2 arg (seen arg (fields state) ok.3)).1))
+
+    -- Interpret the chosen continuation after restoration. On entry
+    -- this is the captured argument. On resume it is the saved flag.
+    mod _ (state arg : ℕ) (bit : Bool) (body : M.Body) where
+      abbrev pub continues : (Context → Locals → Trace) → Type 0
+      continues next =
+          (ctx : Context) (mem : R.Snapshot) (base p : Pointer) (expected : ℕ → Value) (env : Locals)
+          → T.TagAt lang c ctx base p → env 0 ≡ some (ptr base)
+          → mem p 4 (T.layout ctx).align ≡ some (T.bytes ctx state)
+          → R.ready lang c ctx types mem base expected (fields state)
+          → expected arg ≡ bool bit
+          → (restored : Locals) ×
+            (R.advance mem (suc (R.reads lang c ctx types mem base expected (fields state)))
+                (run_body ctx types m.poll.body env) ≡ some (next ctx restored) ×
+              restored 0 ≡ some (ptr base) × restored (C.local_of lang c arg) ≡ some (bool bit))
+
+      pub run : C.lower_coroutine lang c ≡ some m → row state arg body
+          → (next : Context → Locals → Trace)
+          → ((ctx : Context) (e : Locals) → e (C.local_of lang c arg) ≡ some (bool bit)
+             → run_body ctx types body e ≡ next ctx e)
+          → continues next
+      run success ok next eq ctx mem base p expected env slot frame visible ready value =
+          let proof = enter state arg body success ok ctx mem base p expected env slot frame visible ready in
+          let bit_ok = proof.1.2 ∙ ap some value in
+          (proof.0, (proof.1.0 ∙ ap some (eq ctx proof.0 bit_ok), proof.1.1, bit_ok))
+
+  mod _ (index arg : ℕ) (choice b : Bool) (p : Place) (w : Witness) where
+    abbrev raw : M.Body
+    raw = U.raw lang c index arg choice b
+
+    abbrev prefix : M.Body
+    prefix = U.before lang c index arg choice b
+
+    abbrev dispatch : M.Body
+    dispatch = U.dispatch lang c index arg choice b
+
+    abbrev flag : ℕ
+    flag = length c.function.variables
+
+    abbrev pub requirement : Option C.StateMachine → ℕ → ℕ → M.Body → Type 0
+    requirement none _ _ _ = ⊥
+    requirement (some m) state local code = row m state local code
+
+    abbrev pub reaches : Option C.StateMachine → Option P.Park → ℕ → ℕ → Bool → M.Body → M.Body → Type 0
+    reaches (some m) (some r) state local bit code head =
+        let types = M.local_types m.poll in
+        C.lower_coroutine lang c ≡ some m × row m state local code ×
+        ((k : Context → Locals → Trace)
+         → ((ctx : Context) (e : Locals) → U.carries lang c index arg choice b p w r ctx types e
+            → run_body ctx types dispatch e ≡ k ctx e)
+         → continues m state local bit code
+            (λ ctx e. run_body ctx types head e >>= and_then (k ctx)))
+    reaches _ _ _ _ _ _ _ = ⊥
+
+    abbrev pub started : Option C.StateMachine → Option P.Park → Type 0
+    started model selected = reaches model selected 0 arg choice raw prefix
+
+    pub start : (model : Option C.StateMachine) (selected : Option P.Park)
+        → C.lower_coroutine lang c ≡ model
+        → U.fresh lang c index arg choice b p w selected
+        → requirement model 0 arg raw → started model selected
+    start none selected success fresh ok = absurd ok
+    start (some m) none success fresh ok = absurd fresh
+    start (some m) (some r) success fresh ok =
+        (success, ok, λ k h. run m 0 arg choice raw success ok _
+          (λ ctx e bit. fresh.4 ctx (M.local_types m.poll) e (k ctx) bit (h ctx)))
+
+    mod _ (j gap : ℕ) where
+      abbrev head : M.Body
+      head = U.resumed_prefix lang c index arg choice b p w j gap
+
+      abbrev pub resumed : Option C.StateMachine → Option P.Park → Type 0
+      resumed model selected = reaches model selected (suc j) flag b (head +++ dispatch) head
+
+      pub resume : (model : Option C.StateMachine) (selected : Option P.Park)
+          → C.lower_coroutine lang c ≡ model
+          → U.resumed lang c index arg choice b p w j gap selected
+          → requirement model (suc j) flag (head +++ dispatch) → resumed model selected
+      resume none selected success previous ok = absurd ok
+      resume (some m) none success previous ok = absurd previous
+      resume (some m) (some r) success previous ok =
+          (success, ok, λ k h. run m (suc j) flag b (head +++ dispatch) success ok _
+            (λ ctx e bit. previous.2 ctx (M.local_types m.poll) e (k ctx) bit (h ctx)))
+
+-- Relate the emitted constructor's operand list to its aggregate.
+at_field : (ctx : Context) (env : Locals) (items : List M.Operand) (values : List Value)
+    → traverse (read ctx env) items ≡ some values → (i : ℕ)
+    → get_elem? values i ≡ bind (get_elem? items i) (read ctx env)
+at_field ctx env [] values h i = rw (← some-injective _ _ h) refl
+at_field ctx env (a ∷ rest) values h i =
+    let one = invert (read ctx env a) _ values h in
+    let more = invert (traverse (read ctx env) rest) _ values one.1.1 in
+    rw (← some-injective _ _ more.1.1) (choose i one.0 more.0 one.1.0 (at_field ctx env rest more.0 more.1.0))
+  where
+    choose : (n : ℕ) (v : Value) (vs : List Value)
+        → read ctx env a ≡ some v → ((j : ℕ) → get_elem? vs j ≡ bind (get_elem? rest j) (read ctx env))
+        → get_elem? (v ∷ vs) n ≡ bind (get_elem? (a ∷ rest) n) (read ctx env)
+    choose zero v vs hv hvs = sym hv
+    choose (suc n) v vs hv hvs = hvs n
+
+abbrev operands : M.Body → List M.Operand
+operands (M.assign _ (M.construct _ _ items) ⨾ _) = items
+operands _ = []
+
+mod _ (lang : LangItems) (c : Coroutine) (arg : ℕ) (m : C.StateMachine) where
+  abbrev made : ℕ
+  made = c.function.parameter_count
+
+  abbrev frame : M.Ty
+  frame = C.mir_ty lang c c.frame
+
+  abbrev parts : List M.Operand
+  parts = operands m.create.body
+
+  abbrev build : M.Statement
+  build = M.assign made (M.construct frame 0 parts)
+
+  abbrev give : M.Body
+  give = M.return (M.copy made) ⨾ M.skip
+
+  abbrev pub captures : Type 0
+  captures =
+      m.create.body ≡ build ⨾ give × m.create.result ≡ frame ×
+      get_elem? (M.local_types m.create) made ≡ some frame ×
+      get_elem? m.create.parameters arg ≡ some M.bool ×
+      get_elem? parts 0 ≡ some (M.constant C.u32 0) ×
+      get_elem? parts (suc arg) ≡ some (M.copy arg) ×
+      C.field_for lang c arg ≡ some (C.frame_field lang c (suc arg))
+
+  abbrev pub captured : Type 0
+  captured = (ctx : Context) (args : List Value) (own : Concrete) (contents : List Value)
+      → let value = aggregate own 0 (to_values contents) in
+        have_types ctx args m.create.parameters ≡ true
+        → concrete ctx frame ≡ some own
+        → traverse (read ctx (get_elem? args)) parts ≡ some contents
+        → has_type ctx value frame ≡ true
+        → run_function ctx m.create args ≡ pure value ×
+          get_elem? contents 0 ≡ some (T.value 0) ×
+          get_elem? contents (suc arg) ≡ get_elem? args arg
+
+  pub constructor : captures → captured
+  constructor shape ctx args own contents typed known evaluated fits =
+      let locals = get_elem? args in
+      let value = aggregate own 0 (to_values contents) in
+      let types = M.local_types m.create in
+      let same : eqb made made ≡ true = grind in
+      let assignment : run_statement ctx types build locals ≡ finish_with ctx types locals made value =
+          rw (known, evaluated) (pure-bind value (finish_with ctx types locals made)) in
+      let execute : run_body ctx types m.create.body locals ≡ pure (returning value) =
+          rw (shape.0, assignment)
+             (accept ctx types locals made give value (frame, (shape.2, fits)) ∙
+               rw (same) (pure-bind (returning value) (and_then (run_body ctx types M.skip)))) in
+      let end = λ (flow : Flow). or_fault (returned_value ctx m.create.result flow) in
+      let finish : or_fault (returned_value ctx m.create.result (returning value)) ≡ pure value =
+          rw (shape.1, fits) refl in
+      let full : run_function ctx m.create args ≡ pure value =
+          rw (typed)
+            (pure-bind locals (λ e. run_body ctx types m.create.body e >>= end)
+             ∙ rw (execute) (pure-bind (returning value) end ∙ finish)) in
+      let at = at_field ctx locals parts contents evaluated in
+      (full, at 0 ∙ rw (shape.4) (T.constant ctx 0 (small 0 refl)),
+       at (suc arg) ∙ rw (shape.5) refl)
+
+mod _ (lang : LangItems) (c : Coroutine) (index arg : ℕ) (choice b : Bool) (p : Place) (w : Witness) where
+  abbrev pub constructible : Option C.StateMachine → Type 0
+  constructible none = ⊥
+  constructible (some m) = captures lang c arg m
+
+  abbrev pub launched : Option C.StateMachine → Option P.Park → Type 0
+  launched (some m) (some r) =
+      let types = M.local_types m.poll in
+      let init = fields lang c 0 in
+      let head = U.before lang c index arg choice b in
+      let switch = U.dispatch lang c index arg choice b in
+      captures lang c arg m × captured lang c arg m ×
+      started lang c index arg choice b p w (some m) (some r) ×
+      ((make : Context) (args : List Value) (own : Concrete) (contents : List Value)
+        (ctx : Context) (mem : R.Snapshot) (base loc : Pointer) (expected : ℕ → Value) (env : Locals)
+        (k : Context → Locals → Trace)
+        → let value = aggregate own 0 (to_values contents) in
+          have_types make args m.create.parameters ≡ true
+          → concrete make (C.mir_ty lang c c.frame) ≡ some own
+          → traverse (read make (get_elem? args)) (operands m.create.body) ≡ some contents
+          → has_type make value (C.mir_ty lang c c.frame) ≡ true
+          → get_elem? args arg ≡ some (bool choice)
+          → get_elem? contents (suc arg) ≡ some (expected arg)
+          → T.TagAt lang c ctx base loc → env 0 ≡ some (ptr base)
+          → mem loc 4 (T.layout ctx).align ≡ some (T.bytes ctx 0)
+          → R.ready lang c ctx types mem base expected init
+          → ((context : Context) (e : Locals) →
+               U.carries lang c index arg choice b p w r context types e
+               → run_body context types switch e ≡ k context e)
+          → run_function make m.create args ≡ pure value ×
+            get_elem? contents 0 ≡ some (T.value 0) ×
+            ((next : Locals) ×
+              (R.advance mem (suc (R.reads lang c ctx types mem base expected init))
+                 (run_body ctx types m.poll.body env)
+               ≡ some (run_body ctx types head next >>= and_then (k ctx)) ×
+               next 0 ≡ some (ptr base) × next (C.local_of lang c arg) ≡ some (bool choice))))
+  launched _ _ = ⊥
+
+  pub launch : (model : Option C.StateMachine) (selected : Option P.Park)
+      → started lang c index arg choice b p w model selected → constructible model → launched model selected
+  launch none selected _ impossible = absurd impossible
+  launch (some m) none impossible _ = absurd impossible
+  launch (some m) (some r) route checks =
+      let assemble = constructor lang c arg m checks in
+      (checks, assemble, route, λ make args own contents ctx mem base loc expected env k
+          typed known evaluated fits input backed slot frame visible ready agrees.
+        let made = assemble make args own contents typed known evaluated fits in
+        let value = some-injective _ _ (sym backed ∙ made.2 ∙ input) in
+        (made.0, made.1, route.2 k agrees ctx mem base loc expected env slot frame visible ready value))
+
+  abbrev destructor : C.StateMachine → M.Function
+  destructor m = elim m.drop [ none ↦ m.poll | some d ↦ d ]
+
+  abbrev state : ℕ
+  state = suc index
+
+  abbrev flag_id : ℕ
+  flag_id = length c.function.variables
+
+  abbrev pub drop_row : Option C.StateMachine → Type 0
+  drop_row none = ⊥
+  drop_row (some m) =
+      c.is_linear ≡ false × m.drop ≡ some (destructor m) ×
+      get_elem? (M.local_types (destructor m)) (C.tag lang c) ≡ some C.u32 ×
+      ltb state 4294967296 ≡ true × any (eqb flag_id) (fields lang c state) ≡ true
+
+  -- The expected values read by the destructor must be backed by the
+  -- locals at the poll switch. The optional bit follows from carries.
+  abbrev pub cancellation : Option C.StateMachine → Option P.Park → Type 0
+  cancellation (some m) (some r) =
+      let types = M.local_types (destructor m) in
+      let xs = fields lang c state in
+      drop_row (some m) × C.lower_coroutine lang c ≡ some m ×
+      ((ctx poll_ctx : Context) (mem : R.Snapshot) (base loc : Pointer)
+       (expected : ℕ → Value) (env e : Locals)
+       → T.TagAt lang c ctx base loc → env 0 ≡ some (ptr base)
+       → mem loc 4 (T.layout ctx).align ≡ some (T.bytes ctx state)
+       → R.ready lang c ctx types mem base expected xs
+       → U.carries lang c index arg choice b p w r poll_ctx (M.local_types m.poll) e
+       → ((i : ℕ) → R.member i xs → e (C.local_of lang c i) ≡ some (expected i))
+       → (next : Locals) ×
+         (R.advance mem (suc (R.reads lang c ctx types mem base expected xs))
+             (run_body ctx types (destructor m).body env)
+          ≡ some (run_body ctx types (G.direct lang c index p w b (M.skip +++ C.return_unit)) next) ×
+          next 0 ≡ some (ptr base) × next (C.local_of lang c flag_id) ≡ some (bool b)))
+  cancellation _ _ = ⊥
+
+  pub cancel : (model : Option C.StateMachine) (selected : Option P.Park)
+      → C.lower_coroutine lang c ≡ model
+      → U.fresh lang c index arg choice b p w selected
+      → drop_row model → cancellation model selected
+  cancel none selected success fresh impossible = absurd impossible
+  cancel (some m) none success impossible ok = absurd impossible
+  cancel (some m) (some r) success fresh ok =
+      let plan = E.storage lang c m success in
+      let xs = fields lang c state in
+      let site = chosen lang c state in
+      let types = M.local_types (destructor m) in
+      let present : get_elem? (A.sites lang c) state ≡ some site = rw (fresh.2.0) refl in
+      let member = seen flag_id xs ok.4 in
+      let valid = small state ok.3 in
+      (ok, success, λ ctx poll_ctx mem base loc expected env e slot frame visible ready carried backed.
+        let fit = accept_tag ctx types (C.tag lang c) state ok.2 valid in
+        let drop = A.drop lang c ctx types mem base loc expected m plan state site env
+              ok.0 present slot valid frame fit visible ready in
+        let same = some-injective _ _ (sym ok.1 ∙ drop.2.0) in
+        let lower = G.code lang c index p w in
+        let compiled : L.lower_body lang c.function (C.convention lang c) site.1 ≡ some lower =
+            let lower_from = λ (item : Option (List ℕ × Body)).
+                  bind (bind item (λ pair. some pair.1)) (L.lower_body lang c.function (C.convention lang c)) in
+            sym (ap lower_from present) ∙ fresh.3.0.1 in
+        let actual = some-injective _ _ (sym drop.2.1 ∙ compiled) in
+        let bit = (drop.2.4 flag_id member).1 ∙ sym (backed flag_id member) ∙ carried.0 in
+        let run = fresh.3.1 ctx types drop.1 b (M.skip +++ C.return_unit) bit in
+        let observe = λ (d : M.Function). R.advance mem
+              (suc (R.reads lang c ctx types mem base expected xs)) (run_body ctx types d.body env) in
+        let invoke = λ (body : M.Body). run_body ctx types ((body +++ M.skip) +++ C.return_unit) drop.1 in
+        let cleanup = ap invoke actual
+            ∙ ap (λ body. run_body ctx types body drop.1) (S.append lower M.skip C.return_unit) ∙ run in
+        (drop.1, (ap observe same ∙ drop.2.2 ∙ ap some cleanup, drop.2.3, bit)))

@@ -282,6 +282,32 @@ pub {resume} : U.resumed {args}
 {resume} = U.resume {args} fresh_{name} (refl, refl, refl, λ ctx types. refl)
 """
             goals.append(resume)
+        proof, names = physical(combined, creator, index, name)
+        text += proof
+        goals.extend(names)
+    return text, goals
+
+
+def physical(args, creator, index, name):
+    checked = '(refl, refl, refl, refl, refl, λ ctx env. refl)'
+    model = f'(C.lower_coroutine lang_{creator} typed_{creator}) park_{name}'
+    text = f"""
+pub entry_{name} : F.started {args} {model}
+entry_{name} = F.start {args} {model} refl fresh_{name} {checked}
+pub launched_{name} : F.launched {args} {model}
+launched_{name} = F.launch {args} {model} entry_{name} (refl, refl, refl, refl, refl, refl, refl)
+pub cancel_at_{name} : F.cancellation {args} {model}
+cancel_at_{name} = F.cancel {args} {model} refl fresh_{name} (refl, refl, refl, refl, refl)
+"""
+    goals = ['entry_' + name, 'launched_' + name, 'cancel_at_' + name]
+    for i in range(index + 1):
+        n = f'{name}_{i}'
+        selected = f'{args} {i} {index - i} {model}'
+        text += f"""
+pub select_{n} : F.resumed {selected}
+select_{n} = F.resume {selected} refl resumed_{n} {checked}
+"""
+        goals.append('select_' + n)
     return text, goals
 
 
@@ -292,7 +318,7 @@ from std.Bool use Bool
 use Rattle.Order as O
 """, PRELUDE]
     if histories:
-        definitions.append("use Rattle.Route as R\nuse Rattle.Guard as G\nuse Rattle.Upstream as U\nfrom std.Option use Option\n")
+        definitions.append("use Rattle.Route as R\nuse Rattle.Guard as G\nuse Rattle.Upstream as U\nuse Rattle.Physical as F\nfrom std.Option use Option\n")
     goals = []
     controls = []
     for source in [HERE / 'partial.rt', HERE.parents[2] / 'correspondence/layout.rt']:
@@ -368,12 +394,32 @@ pub {name} : U.result {args}
 pub stale_label : U.resumed {resume}
 stale_label = U.resume {resume} fresh_{second} (refl, refl, refl, λ ctx types. refl)
 """
+    # A different argument, dispatch state or continuation must also
+    # fail on the physical poll, independently of the typed path checks.
+    fixture = f'lang_{parent} typed_{parent}'
+    root = f'{fixture} 0 2 true true (S.variable 6) 9'
+    model = f'(C.lower_coroutine {fixture})'
+    raw = f'(U.raw {fixture} 0 2 true true)'
+    bad_rows = {
+        'unrestored_parameter': f'0 22 {raw}',
+        'resume_as_initial': f'1 22 {raw}',
+        'skipped_program': '0 2 M.skip',
+    }
+    for name, row in bad_rows.items():
+        bad += f"""
+pub {name} : F.requirement {root} {model} {row}
+{name} = (refl, refl, refl, refl, refl, λ ctx env. refl)
+"""
+    bad += f"""
+pub non_boolean_capture : F.constructible {fixture} 0 0 true true (S.variable 6) 9 {model}
+non_boolean_capture = (refl, refl, refl, refl, refl, refl, refl)
+"""
     proof.write_text(code + bad)
     try:
         result = subprocess.run(cmd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     finally:
         proof.write_text(code)
-    for name in [*wrong, 'stale_label']:
+    for name in [*wrong, 'stale_label', *bad_rows, 'non_boolean_capture']:
         if result.returncode != 1 or not any(
                 f'{proof.name}:' in line and f'in `{name}`' in line and 'TypeMismatch:' in line
                 for line in result.stdout.splitlines()):
@@ -391,10 +437,12 @@ def check(work, reader, kernels, histories=False):
     with (src / 'Lib.antt').open('a') as lib:
         modules = ['Restore', 'Order']
         if histories:
-            modules.extend(['Save', 'Flags', 'History', 'Route', 'Guard', 'Upstream'])
+            modules.extend(['Tag', 'Cancel', 'Call', 'Save', 'Flags', 'History', 'Route', 'Guard', 'Upstream', 'Physical'])
         for module in modules:
             lib.write(f'pub mod {module}\n')
-            folder = HERE if module in ('Flags', 'History', 'Route', 'Guard', 'Upstream') else HERE.parent
+            folder = HERE if module in ('Flags', 'History', 'Route', 'Guard', 'Upstream', 'Physical') else HERE.parent
+            if module == 'Call':
+                folder = HERE.parent / 'poll'
             file = module + '.antt'
             (src / file).write_text((folder / file).read_text())
         lib.write('pub mod Planned\n')
@@ -414,6 +462,8 @@ def check(work, reader, kernels, histories=False):
             wanted.extend('Rattle.Upstream.' + name for name in (
                 'stopped', 'previous', 'through', 'sets', 'established', 'prove',
                 'binding', 'carry', 'start', 'resume'))
+            wanted.extend('Rattle.Physical.' + name for name in (
+                'enter', 'run', 'start', 'resume', 'constructor', 'launch', 'cancel'))
         output = subprocess.check_output([core, '--kernel', 'both', '--hashes',
                     '--allow-native-ext', 'nat,char,string',
                     *(arg for key in wanted for arg in ('--show', key)), cache], text=True)
