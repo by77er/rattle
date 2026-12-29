@@ -74,3 +74,9 @@ The service trace contains four submissions and two worker starts. The
 first worker returns its permit and slot before the retry. The second
 returns both before the successful reply. The third slot release comes
 from checking that the caller can take the slot again.
+
+The [C4 candidate](candidate.json) passed the same checks on CPU 4.
+The compiler binaries differ. The four ordinary executables and the two
+diagnostic executables were byte-identical in each pair. The layout-only
+builds agreed on all measured sizes and alignments. All 31 diagnostic runs
+agreed on each trace, and the allocation medians were unchanged.
