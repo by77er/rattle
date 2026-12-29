@@ -1,0 +1,137 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Read the flag afresh after each clear, compute the enabled calls,
+-- and replay their own continuations through the final unit return.
+from Prim.Native.Nat use ℕ
+from Rattle.body.specs.Erasure use LangItems
+from Rattle.body.specs.Types use Witness
+from Rattle.body.specs.Syntax use Coroutine, Body, Place, drop, seq, note, skip
+use Rattle.body.specs.Coroutines as C
+use Rattle.body.specs.Lowering as L
+from Rattle.body.specs.Lowering use ◌+++◌
+use Rattle.Guard as G
+use Rattle.Order as O
+use Rattle.Restore as R
+use Rattle.DropStore as S
+use Rattle.DropInvoke as I
+from Rattle.Save use append
+from RattleDenotation.Context use Context
+from RattleDenotation.Denotation use run_body, and_then, returning
+from RattleDenotation.Expressions use Locals
+use RattleLanguage.Syntax as M
+from RattleLanguage.Value use unit, bool
+from RattleTrees.Proofs.Tree use pure-bind
+from RattleTrees.Tree use ◌>>=◌
+from std.Bool use Bool, true, false, cond
+from std.List use List, [], ◌∷◌, map
+from std.Option use some, some-injective
+from std.Path use refl, ◌≡◌, ap, ◌∙◌
+
+abbrev pub Resolve : Type 0
+Resolve = Locals → Place → Witness → I.Event
+
+mod _ (lang : LangItems) (c : Coroutine) (resolve : Resolve) where
+  abbrev pub bits : Locals → ℕ → Bool
+  bits env x = elim (env (C.local_of lang c x)) [ some (bool b) ↦ b | _ ↦ false ]
+
+  abbrev pub enabled : Locals → Place → Bool
+  enabled env p = O.decision lang c (bits env) p
+
+  abbrev pub after : Locals → Place → Witness → Locals
+  after env p w = S.clear lang c (S.flags lang c p)
+      (cond (enabled env p) (I.returned lang c env (resolve env p w).address) env)
+
+  abbrev pub events : Body → Locals → List I.Event
+  events skip _ = []
+  events (seq _ (note _) rest) env = events rest env
+  events (seq _ (drop p w) rest) env =
+      let later = events rest (after env p w) in
+      cond (enabled env p) (resolve env p w ∷ later) later
+  events _ _ = []
+
+  abbrev pub snapshots : Body → Locals → List (ℕ → Bool)
+  snapshots skip _ = []
+  snapshots (seq _ (note _) rest) env = snapshots rest env
+  snapshots (seq _ (drop p w) rest) env = bits env ∷ snapshots rest (after env p w)
+  snapshots _ _ = []
+
+  mod _ (ctx : Context) where
+    -- An uninitialized or non-boolean guard fails this predicate.
+    -- A skipped destructor needs no address or method lookup.
+    abbrev pub ready : Body → Locals → Type 0
+    ready skip _ = Unit
+    ready (seq _ (note it) rest) env = S.unchanged lang c ctx env it × ready rest env
+    ready (seq _ (drop p w) rest) env =
+        O.agrees lang c env (bits env) p ×
+        (enabled env p ≡ true → I.Access lang c ctx env p w (resolve env p w)) ×
+        ready rest (after env p w)
+    ready _ _ = ⊥
+
+    pub ordered : (body : Body) (env : Locals) → ready body env
+        → O.ordered lang c body (snapshots body env) ≡
+            some (map (λ e. (e.place, e.witness)) (events body env))
+    ordered skip _ _ = refl
+    ordered (seq _ (note _) rest) env h = ordered rest env h.1
+    ordered (seq _ (drop p w) rest) env h =
+        let rec = ordered rest (after env p w) h.2 in
+        rw (rec) (choose (enabled env p) refl)
+      where
+        choose : (b : Bool) → enabled env p ≡ b
+            → let es = events rest (after env p w) in
+              let item : I.Event → O.Item = λ (e : I.Event). (e.place, e.witness) in
+              some (cond b ((p, w) ∷ map item es) (map item es))
+                ≡ some (map item (cond b (resolve env p w ∷ es) es))
+        choose true taken = rw ((h.1 taken).item, (h.1 taken).method) refl
+        choose false _ = refl
+    ordered _ _ h = absurd h
+
+    mod _ (m : C.StateMachine) (lowered : C.lower_coroutine lang c ≡ some m) where
+      abbrev types : List M.Ty
+      types = M.local_types m.poll
+
+      pub run : (body : Body) (env : Locals) (code : M.Body) → ready body env
+          → L.lower_body lang c.function (C.convention lang c) body ≡ some code
+          → I.observes (events body env) (run_body ctx types (S.ending code) env)
+      run skip env code h ok = rw (← some-injective _ _ ok)
+          (pure-bind (returning unit) (and_then (run_body ctx types M.skip)))
+      run (seq site (note it) rest) env code h ok =
+          let silent = S.annotation lang c site it rest code h.0.0 h.0.1.0 ok in
+          let same = h.0.1.1 m lowered (S.ending silent.0) in
+          rw (silent.1.1, same) (run rest env silent.0 h.1 silent.1.0)
+      run (seq site (drop p w) rest) env code h ok =
+          let front = G.split lang c site p w rest code ok in
+          let tail = S.clears lang c m lowered ctx p w rest front.2 front.3.2 in
+          let suffix = S.ending front.2 in
+          let shape : S.ending code ≡ front.1 +++ suffix =
+              rw (front.3.3, append front.1 front.2 M.skip)
+                 (append front.1 (front.2 +++ M.skip) C.return_unit) in
+          let guard = O.executes lang c p w (bits env) ctx types env front.0 front.1 suffix
+                        front.3.0 front.3.1 h.0 in
+          let chosen = ap (λ b. run_body ctx types b env) shape ∙ guard in
+          let more = run rest (after env p w) tail.0 h.2 tail.1.0 in
+          step front.0 suffix tail.0 front.3.0 tail.1.1 (enabled env p) refl chosen more
+        where
+          step : (call suffix next : M.Body)
+              → L.call_drop lang c.function (C.convention lang c) p w ≡ some call
+              → ((e : Locals) → run_body ctx types suffix e ≡
+                       run_body ctx types (S.ending next) (S.clear lang c (S.flags lang c p) e))
+              → (b : Bool) → enabled env p ≡ b
+              → run_body ctx types (S.ending code) env ≡
+                  cond b (run_body ctx types call env >>= and_then (run_body ctx types suffix))
+                         (run_body ctx types suffix env)
+              → I.observes (events rest (after env p w))
+                    (run_body ctx types (S.ending next) (after env p w))
+              → let es = events rest (after env p w) in
+                I.observes (cond b (resolve env p w ∷ es) es) (run_body ctx types (S.ending code) env)
+          step call suffix next lowered_call clear true taken chosen more =
+              let e = resolve env p w in
+              let actual = chosen ∙ R.sequence ctx types suffix call env in
+              let same : run_body ctx types suffix (I.returned lang c env e.address) ≡
+                     run_body ctx types (S.ending next) (after env p w) =
+                     rw (taken) (clear (I.returned lang c env e.address)) in
+              rw (actual) (I.invoke lang c ctx m lowered env p w call suffix e
+                           (events rest (after env p w)) (h.1 taken) lowered_call (rw (same) more))
+          step call suffix next lowered_call clear false skipped chosen more =
+              let same : run_body ctx types suffix env ≡
+                     run_body ctx types (S.ending next) (after env p w) = rw (skipped) (clear env) in
+              rw (chosen, same) more
+      run _ _ _ h _ = absurd h

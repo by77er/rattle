@@ -1,0 +1,120 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- A finds note may recompute a resident variable's address. The same
+-- frame and offset are still present after earlier destructor replies.
+from Prim.Native.Nat use ℕ, ◌<◌
+from Rattle.body.specs.Erasure use LangItems
+from Rattle.body.specs.Syntax use Coroutine, Place, Note, finds, in_frame, home_of
+from Rattle.body.specs.Types use Witness
+use Rattle.body.specs.Coroutines as C
+use Rattle.body.specs.Lowering as L
+from Rattle.body.specs.Lowering use ◌≔◌
+from Rattle.body.specs.Moves use same_place
+use Rattle.Restore as R
+use Rattle.Cells as F
+use Rattle.Allocated as A
+use Rattle.PollTypes as H
+use Rattle.DropStore as S
+use Rattle.DropInvoke as I
+use Rattle.DropChain as D
+from RattleDenotation.Context use Context, has_type
+from RattleDenotation.Expressions use Locals, update
+from RattleDenotation.Denotation use run_body
+use RattleLanguage.Syntax as M
+from RattleLanguage.Value use Value, bool, Pointer, ptr
+from native.List use get_elem?
+from native.Bool use eqb, eqb-eq-false_iff
+from std.Bool use Bool, true, false, false≢true, cond
+from std.List use List, [], ◌∷◌
+from std.Logic use ◌⊎◌, inl, inr
+from std.Option use some, some-injective
+from std.Path use refl, ◌≡◌, ap, sym, ◌∙◌, subst
+
+same : (env : Locals) (n : ℕ) (p : Pointer) → env n ≡ some (ptr p) → update env n (ptr p) ≡ env
+same env n p ok = λ i j. lookup j (eqb j n) refl i
+  where
+    lookup : (j : ℕ) (b : Bool) → eqb j n ≡ b → cond b (some (ptr p)) (env j) ≡ env j
+    lookup j true yes_eq = sym ok ∙ ap env (grind_qf only yes_eq)
+    lookup j false _ = refl
+
+mod _ (lang : LangItems) (c : Coroutine) (kept : List ℕ) where
+  abbrev xs : List ℕ
+  xs = C.with_flags lang c kept
+
+  abbrev pub allowed : Note → Type 0
+  allowed it = (C.lower_note lang c it ≡ some M.skip) ⊎
+      ((n : ℕ) × (it ≡ finds n × R.member n xs × home_of c.function n ≡ some in_frame))
+
+  mod _ (m : C.StateMachine) (lowered : C.lower_coroutine lang c ≡ some m) where
+    abbrev types : List M.Ty
+    types = M.local_types m.poll
+
+    untouched : (n : ℕ) (env : Locals) (flags : List ℕ) → H.booleans lang c m lowered flags
+        → (get_elem? types n ≡ some M.bool → ⊥)
+        → S.clear lang c flags env n ≡ env n
+    untouched n env [] _ _ = refl
+    untouched n env (x ∷ more) ok other =
+        let idx = C.local_of lang c x in
+        let ne = (eqb-eq-false_iff n idx).1 λ eq. other (ap (get_elem? types) eq ∙ ok.0) in
+        untouched n (update env idx (bool false)) more ok.1 other ∙ rw (ne) refl
+
+    mod _ (ctx : Context) (base : Pointer) (expected : ℕ → Value) (cells : List F.Cell)
+        (cert : F.fields lang c ctx types base expected xs cells) where
+      abbrev pub held : Locals → Type 0
+      held env = env 0 ≡ some (ptr base) ×
+          ((n : ℕ) → R.member n xs → (p : Pointer) → expected n ≡ ptr p
+                 → env (C.local_of lang c n) ≡ some (ptr p))
+
+      pub preserve : (resolve : D.Resolve) (env : Locals) (place : Place) (w : Witness)
+          → held env → held (D.after lang c resolve env place w)
+      preserve resolve env place w old =
+          let tag : get_elem? types 0 ≡ some M.non_null = rw (H.types lang c m lowered) refl in
+          (stable 0 (grind_qf) (λ h. absurd (cc only (tag, h))) ∙ old.0,
+           λ n member p value.
+             let field = (A.select lang c ctx types base expected n xs cells member cert).1 in
+             let valid = field.accepts in
+             let fits : has_type ctx (ptr p) valid.0 ≡ true = rw (← value) valid.1.1 in
+             let diff : get_elem? types (C.local_of lang c n) ≡ some M.bool → ⊥ = λ h.
+                 let ty = some-injective _ _ (sym valid.1.0 ∙ h) in
+                 false≢true (sym (ap (has_type ctx (ptr p)) ty) ∙ fits) in
+             stable (C.local_of lang c n) (grind_qf only field.within) diff ∙ old.1 n member p value)
+        where
+          stable : (n : ℕ) → n < C.cursor lang c → (get_elem? types n ≡ some M.bool → ⊥)
+              → D.after lang c resolve env place w n ≡ env n
+          stable n early other =
+              let next = I.returned lang c env (resolve env place w).address in
+              let taken = D.enabled lang c resolve env place in
+              untouched n (cond taken next env) (S.flags lang c place)
+                  (H.flags lang c m lowered (same_place place)) other ∙ choose taken
+            where
+              choose : (b : Bool) →
+                  cond b (I.returned lang c env (resolve env place w).address) env n ≡ env n
+              choose false = refl
+              choose true =
+                  let a : eqb n (C.cursor lang c) ≡ false = grind_qf only early in
+                  let b : eqb n (L.unit_local lang c.function (C.convention lang c)) ≡ false =
+                        grind_qf only early in
+                  rw (b, a) refl
+
+      pub refresh : (env : Locals) (it : Note) → held env → allowed it
+          → S.unchanged lang c ctx env it
+      refresh env it old (inl skip) = (M.skip, (skip, λ _ _ _. refl))
+      refresh env it old (inr pair) =
+          let n = pair.0 in
+          let member = pair.1.1 in
+          let home = pair.1.2 in
+          let found = A.select lang c ctx types base expected n xs cells member cert in
+          let p = found.0.p in
+          let field = found.1 in
+          let value : expected n ≡ ptr p =
+              (subst (λ h. F.mode lang c ctx types base expected h n field.ty found.0 field.location.field.layout)
+                    home field.stored).0 in
+          let valid : R.fits ctx types (C.local_of lang c n) (ptr p) =
+              rw (← value) field.accepts in
+          let slot = C.frame_field lang c field.index in
+          let eq = same env (C.local_of lang c n) p (old.1 n member p value) in
+          let eval = R.locate ctx base (C.mir_ty lang c c.frame) env field.index p old.0 field.location in
+          (C.local_of lang c n ≔ M.address_of slot, (rw (pair.1.0, home, field.field) refl,
+           λ other machine suffix.
+             let identical = some-injective _ _ (sym machine ∙ lowered) in
+             rw (identical) (R.address ctx types env (C.local_of lang c n) slot p suffix eval valid
+                  ∙ ap (run_body ctx types suffix) eq)))

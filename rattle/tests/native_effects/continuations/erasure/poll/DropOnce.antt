@@ -1,0 +1,131 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- An emitted drop consumes its guard. No later call in the chain
+-- can have the same guard slot, even across other destructor replies.
+from Prim.Native.Nat use ℕ
+from Rattle.body.specs.Erasure use LangItems
+from Rattle.body.specs.Types use Witness
+from Rattle.body.specs.Syntax use Coroutine, Body, Place, drop, seq, note, skip
+from Rattle.body.specs.Moves use same_place
+use Rattle.body.specs.Coroutines as C
+use Rattle.body.specs.Lowering as L
+use Rattle.DropStore as S
+use Rattle.DropInvoke as I
+use Rattle.DropChain as D
+use Rattle.PollTypes as H
+from RattleDenotation.Context use Context
+from RattleDenotation.Expressions use Locals, update
+use RattleLanguage.Syntax as M
+from RattleLanguage.Value use bool
+from native.List use get_elem?
+from native.Bool use eqb, eqb-eq-true_iff, eqb-eq-false_iff
+from std.Bool use Bool, false, true, false≢true, cond
+from std.List use List, [], ◌∷◌
+from std.Option use some
+from std.Path use refl, ◌≡◌, ap, sym, ◌∙◌, subst
+
+mod _ (lang : LangItems) (c : Coroutine) where
+  abbrev index : ℕ → ℕ
+  index = C.local_of lang c
+
+  abbrev pub excludes : ℕ → List I.Event → Type 0
+  excludes _ [] = Unit
+  excludes n (e ∷ es) = ((ys : List ℕ) → S.flags lang c e.place ≡ n ∷ ys → ⊥) × excludes n es
+
+  abbrev pub unique : List I.Event → Type 0
+  unique [] = Unit
+  unique (e ∷ es) =
+      ((n : ℕ) (ys : List ℕ) → S.flags lang c e.place ≡ n ∷ ys → excludes n es) × unique es
+
+  abbrev dead : ℕ → Locals → Type 0
+  dead n env = env (index n) ≡ some (bool false)
+
+  clear : (n : ℕ) (env : Locals) (xs : List ℕ) → dead n env → dead n (S.clear lang c xs env)
+  clear n env [] h = h
+  clear n env (x ∷ xs) h =
+      let stable : dead n (update env (index x) (bool false)) = rw (h) (fixed (eqb (index n) (index x))) in
+      clear n (update env (index x) (bool false)) xs stable
+    where
+      fixed : (b : Bool) →
+          cond b (some (bool false)) (some (bool false)) ≡ some (bool false)
+      fixed true = refl
+      fixed false = refl
+
+  pub spent : (n : ℕ) (xs : List ℕ) (env : Locals)
+      → dead n (S.clear lang c (n ∷ xs) env)
+  spent n xs env = clear n (update env (index n) (bool false)) xs
+                          (rw ((eqb-eq-true_iff (index n) (index n)).1 refl) refl)
+
+  mod _ (m : C.StateMachine) (lowered : C.lower_coroutine lang c ≡ some m)
+      (resolve : D.Resolve) (ctx : Context) where
+    abbrev typed : ℕ → Type 0
+    typed n = get_elem? (M.local_types m.poll) (index n) ≡ some M.bool
+
+    pub scratch : (n : ℕ) (env : Locals) (p : Place) (w : Witness) → typed n
+        → cond (D.enabled lang c resolve env p)
+             (I.returned lang c env (resolve env p w).address) env (index n) ≡ env (index n)
+    scratch n env p w ty = inspect (D.enabled lang c resolve env p)
+      where
+        inspect : (b : Bool) → cond b (I.returned lang c env (resolve env p w).address) env (index n)
+            ≡ env (index n)
+        inspect false = refl
+        inspect true =
+            let at = get_elem? (M.local_types m.poll) in
+            let cursor = C.cursor lang c in
+            let out = L.unit_local lang c.function (C.convention lang c) in
+            let first : eqb (index n) cursor ≡ false =
+                (eqb-eq-false_iff _ _).1 λ h.
+                   absurd (cc only (sym ty ∙ ap at h ∙ H.cursor lang c m lowered)) in
+            let last : eqb (index n) out ≡ false =
+                (eqb-eq-false_iff _ _).1 λ h.
+                   absurd (cc only (sym ty ∙ ap at h ∙ H.temporary lang c m lowered 4)) in
+            rw (last, first) refl
+
+    keep : (n : ℕ) (env : Locals) (p : Place) (w : Witness) → typed n → dead n env
+        → dead n (D.after lang c resolve env p w)
+    keep n env p w ty was =
+        let value = I.returned lang c env (resolve env p w).address in
+        let b = D.enabled lang c resolve env p in
+        clear n (cond b value env) (S.flags lang c p) (scratch n env p w ty ∙ was)
+
+    pub silent : (n : ℕ) (body : Body) (env : Locals) → D.ready lang c resolve ctx body env
+        → typed n → dead n env → excludes n (D.events lang c resolve body env)
+    silent n skip env _ ty off = tt
+    silent n (seq _ (note _) rest) env h ty off = silent n rest env h.1 ty off
+    silent n (seq _ (drop p w) rest) env h ty off =
+        let next = D.after lang c resolve env p w in
+        let later = silent n rest next h.2 ty (keep n env p w ty off) in
+        branch (D.enabled lang c resolve env p) refl later
+      where
+        branch : (b : Bool) → D.enabled lang c resolve env p ≡ b
+            → let es = D.events lang c resolve rest (D.after lang c resolve env p w) in
+              excludes n es → excludes n (cond b (resolve env p w ∷ es) es)
+        branch false _ tail = tail
+        branch true taken tail =
+            ((λ ys eq.
+                let first = ap (S.flags lang c) (sym (h.1 taken).item) ∙ eq in
+                let disabled : D.enabled lang c resolve env p ≡ false = rw (first, off) refl in
+                false≢true (sym disabled ∙ taken)), tail)
+    silent _ _ _ h _ _ = absurd h
+
+    pub once : (body : Body) (env : Locals) → D.ready lang c resolve ctx body env
+        → unique (D.events lang c resolve body env)
+    once skip _ _ = tt
+    once (seq _ (note _) rest) env h = once rest env h.1
+    once (seq _ (drop p w) rest) env h =
+        let next = D.after lang c resolve env p w in
+        branch (D.enabled lang c resolve env p) refl (once rest next h.2)
+      where
+        branch : (b : Bool) → D.enabled lang c resolve env p ≡ b
+            → let es = D.events lang c resolve rest (D.after lang c resolve env p w) in
+              unique es → unique (cond b (resolve env p w ∷ es) es)
+        branch false _ tail = tail
+        branch true taken tail =
+            ((λ n ys eq.
+                let first = ap (S.flags lang c) (sym (h.1 taken).item) ∙ eq in
+                let all : H.booleans lang c m lowered (n ∷ ys) =
+                    subst (H.booleans lang c m lowered) first (H.flags lang c m lowered (same_place p)) in
+                let before = I.returned lang c env (resolve env p w).address in
+                let next = D.after lang c resolve env p w in
+                let empty : dead n next = rw (taken, first) (spent n ys before) in
+                silent n rest next h.2 all.0 empty), tail)
+    once _ _ h = absurd h

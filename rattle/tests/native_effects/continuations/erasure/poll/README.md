@@ -184,6 +184,49 @@ with the saved locals and flags restored, preserving the world's
 event trace through those loads. `Cancellation.linear` proves that
 lowering omits the destructor for a linear frame.
 
+## Which destructors run
+
+`DropCycle.complete` takes the cancellation result from
+`Allocated.cycle` and follows the remaining denotation through a
+sequence of drops. It observes each requested callee, pointer argument
+and unit result type, supplies a normal unit reply, and requires the
+destructor to return unit after the last call.
+
+Consider the two suspension points in [partial.rt](../ownership/partial.rt).
+An optional mark was initialized only on one branch. The parent moved
+one field of a pair into a child, retaining the other. The first child
+occupies variable 12, the second variable 19. Each cancellation starts
+by dropping the live child. Local 24 tells it whether the optional
+mark is present.
+
+| Suspension | Local 24 | Calls in order |
+| --- | --- | --- |
+| First | false | Child 12, retained field |
+| First | true | Child 12, optional mark, retained field |
+| Second | false | Child 19, retained field |
+| Second | true | Child 19, optional mark, retained field |
+
+`DropCases.first` and `second` check these choices against the typed
+quotation. They derive the static address expressions, including the
+projection of field one. The runtime conditions are the restored bit
+value, address evaluation, non-null pointer fit and method resolution
+for each enabled call. A skipped drop needs no such call evidence.
+
+* `DropHead.first` isolates the initial guard when the rest of the
+  cleanup is arbitrary. It takes a correspondence between the saved
+  flag, if any, and the specified initialization bit.
+* For a full chain, `DropReady.start` derives boolean flag values from
+  the restored cells. `DropStore.clears` executes the flag stores
+  whether the drop runs or is skipped. `DropRefresh.refresh` proves
+  a `finds` note recomputes the same retained frame address.
+* `DropChain.run` follows the actual assignments, conditionals, calls
+  and reply continuations. `DropChain.ordered` relates the resulting
+  calls to source order using the flag snapshot at each instruction.
+* `DropOnce.once` proves that **no two emitted calls in a chain use
+  the same guard slot**. The cursor and unit scratch locals cannot
+  overwrite the bit. `DropCases.repeated` checks that retesting the
+  optional mark after a different destructor still skips it.
+
 ## Proof boundary
 
 The structural proof starts at a well-formed typed coroutine and
@@ -210,24 +253,30 @@ again have seen all earlier conflicting accesses to this frame region.
 This permits unrelated activity but excludes unsynchronized handoff,
 reuse of the allocation and unrelated writes within the same block.
 
-The poll proof stops at the next child call. The cancellation proof
-stops at entry to the selected cleanup. Executing arbitrary cleanup,
-proving exclusive consumption of the frame, and showing exactly-once
-destruction across all callers remain separate obligations. Method
-lookup, depth and the child's response are supplied at call boundaries.
-Ready requires
+The poll proof stops at the next child call. Child method lookup,
+depth and response are supplied at call boundaries. Ready requires
 distinct locals where an overwrite would destroy a needed value.
-A proof that all reachable states satisfy these hypotheses remains open.
+
+The machine replay ends at cleanup entry. The chain theorem continues
+in the MIR denotation with retained roots, directly addressable drops,
+inert notes and refreshes of retained frame variables. It assumes
+valid addresses, resolved callees within the depth limit, and normal
+unit replies. It does not run the callees or prove their effects on
+memory. The guard-slot result leaves duplicate unguarded calls,
+aliasing between distinct slots, arbitrary cleanup control flow,
+exclusive consumption of the frame and exactly-once destruction
+across callers as separate obligations. A proof that all reachable
+states satisfy the premises remains open.
 
 ## Recheck
 
 From this directory run `python3 -B check_poll.py --kernels --fixture`.
 Set `ANTT`, `ANTT_CORE` and `TYPED_QUOTE` to override the local binaries.
-The fixture uses the typed body quotation tool and the core interfaces.
+The fixtures use the typed body quotation tool and the core interfaces.
 Omit `--fixture` to check just the general proofs and MIR controls.
 
 The script uses the parent erasure project's compiler specification
-slice, an empty temporary cache and both independent kernels. Forty-four
+slice, an empty temporary cache and both independent kernels. Fifty-four
 negative controls include dropping reloads, passing the frame as
 context, losing an enclosing continuation, omitting loop reinstatement,
 forgetting the initial label, hiding a stack local, accepting a duplicate
@@ -240,5 +289,8 @@ Other controls forget scope locals, the loop's new target or a pointer
 parameter, shift scratch or result indices, or swap the child reply
 with the destination. Cancellation controls reverse the linear
 condition, select state zero, substitute the initial cleanup, skip physical
-loads or reuse the pre-publication world. Each must fail in the named
-theorem.
+loads or reuse the pre-publication world. Chain controls change the
+guard decision, clear value, reply environment, reloaded state,
+protected slot or observed calls. The fixture controls select the wrong
+child, ignore the optional mark or permit a repeated drop. Each must
+fail in the named theorem.

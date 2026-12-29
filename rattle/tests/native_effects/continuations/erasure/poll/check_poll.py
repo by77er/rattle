@@ -21,13 +21,15 @@ def check_poll(work, kernels, fixture):
         mounts['mounts']['Rattle' + name] = str(ROOT/'logic/semantics'/name.lower())
     config.write_text(json.dumps(mounts))
     with (src/'Lib.antt').open('a') as lib:
-        for module in ('Restore', 'Save', 'Tag', 'Cancel'):
+        for module in ('Restore', 'Save', 'Tag', 'Cancel', 'Order', 'Guard'):
             lib.write(f'pub mod {module}\n')
             file = f'{module}.antt'
             (src/file).write_text((HERE/file).read_text())
         for module in ('Call', 'Poll', 'Eligible', 'Nested', 'Clear', 'Scope', 'Align', 'Coverage',
                        'FrameWorld', 'Cells', 'Replay', 'Physical', 'WorldTest',
-                       'Placement', 'Geometry', 'Slots', 'CheckedSites', 'PollTypes', 'Cancellation', 'Allocated'):
+                       'Placement', 'Geometry', 'Slots', 'CheckedSites', 'PollTypes', 'Cancellation', 'Allocated',
+                       'DropHead', 'DropStore', 'DropInvoke', 'DropChain', 'DropOnce',
+                       'DropRefresh', 'DropReady', 'DropCycle'):
             lib.write(f'pub mod {module}\n')
             file = f'{module}.antt'
             (src/file).write_text((HERE/'poll'/file).read_text())
@@ -35,6 +37,9 @@ def check_poll(work, kernels, fixture):
             from quote.render import extract
             lib.write('pub mod Quoted\npub mod Sites\n')
             (src/'Quoted.antt').write_text(extract(HERE/'poll/nested.rt'))
+            lib.write('pub mod Partial\npub mod DropCases\n')
+            (src/'Partial.antt').write_text(extract(HERE/'ownership/partial.rt'))
+            (src/'DropCases.antt').write_text((HERE/'poll/DropCases.antt').read_text())
             (src/'Sites.antt').write_text((HERE/'poll/Sites.antt').read_text())
     proof = src/'Poll.antt'
     cache = work/'cache'
@@ -72,7 +77,18 @@ def check_poll(work, kernels, fixture):
                   ('types', 'lookup', 'result', 'variable', 'temporary', 'tag', 'cursor', 'tagged', 'cancellation')]
         goals += ['Rattle.Cancellation.' + name for name in ('entries', 'linear', 'row', 'replay')]
         goals += ['Rattle.Allocated.' + name for name in ('select', 'layout', 'cycle')]
+        goals += ['Rattle.DropHead.first', 'Rattle.PollTypes.flags']
+        for module, names in (
+                ('DropStore', ('lowers', 'tail', 'execute', 'clears', 'annotation')),
+                ('DropInvoke', ('early', 'resident', 'invoke')),
+                ('DropChain', ('ordered', 'run')),
+                ('DropOnce', ('spent', 'scratch', 'silent', 'once')),
+                ('DropRefresh', ('preserve', 'refresh')),
+                ('DropReady', ('start', 'agrees', 'preserve', 'chain')),
+                ('DropCycle', ('complete',))):
+            goals.extend('Rattle.' + module + '.' + name for name in names)
         if fixture:
+            goals += ['Rattle.DropCases.' + name for name in ('checked', 'first', 'second', 'repeated')]
             goals += ['Rattle.Sites.' + name for name in
                       ('checked', 'matched', 'ordinals', 'site1', 'site2', 'site3', 'eligible', 'covered')]
         output = subprocess.check_output(
@@ -127,6 +143,17 @@ def check_poll(work, kernels, fixture):
          '(C.convention lang c) c.on_cancel', 'replay'),
         (src/'Cancellation.antt', 'me count later (run_body', 'me 0 later (run_body', 'replay'),
         (src/'Allocated.antt', 'region cells poll.0', 'region cells before', 'cycle'),
+        (src/'DropHead.antt', 'O.decision lang c bits place', 'false', 'first'),
+        (src/'DropStore.antt', 'M.constant M.bool 0)) ⨾ store', 'M.constant M.bool 1)) ⨾ store', 'lowers'),
+        (src/'DropInvoke.antt', 'A.reply ctx types fresh out suffix',
+         'A.reply ctx types env out suffix', 'invoke'),
+        (src/'DropChain.antt', 'S.ending code) env)\n      run skip',
+         'S.ending code) (λ _. std.Option.none))\n      run skip', 'run'),
+        (src/'DropOnce.antt', 'dead n (S.clear lang c (n ∷ xs) env)',
+         'dead n (S.clear lang c xs env)', 'spent'),
+        (src/'DropRefresh.antt', 'D.after lang c resolve env place w n ≡ env n',
+         'D.after lang c resolve env place w n ≡ env 0', 'preserve'),
+        (src/'DropCycle.antt', 'I.observes events trace', 'I.observes std.List.[] trace', 'complete'),
         (src/'Coverage.antt', 'x.state ≡ suc i', 'x.state ≡ i', 'poll'),
         (src/'Coverage.antt', 'N.row lang c (suc i)', 'N.row lang c i', 'checked'),
         (src/'Align.antt', 'some (M.loop b ⨾ M.skip)', 'some (M.block b ⨾ M.skip)', 'loop'),
@@ -148,6 +175,11 @@ def check_poll(work, kernels, fixture):
         (src/'WorldTest.antt', 'value 4 4 new tag 8 4', '(pointer_into 0 72) 4 4 new tag 8 4', 'overlap'),
     ])
     if fixture:
+        mutations.extend([
+            (src/'DropCases.antt', 'result env 0 12 b', 'result env 0 19 b', 'first'),
+            (src/'DropCases.antt', 'result env 1 19 b', 'result env 1 19 true', 'second'),
+            (src/'DropCases.antt', 'tail 9) extra ≡ false', 'tail 9) extra ≡ true', 'repeated'),
+        ])
         mutations.append((src/'Sites.antt', 'fragment lang walk 6 8 9 3 2', 'fragment lang walk 6 4 9 3 2', 'site2'))
     for proof, original, mutation, goal in mutations:
         text = proof.read_text()

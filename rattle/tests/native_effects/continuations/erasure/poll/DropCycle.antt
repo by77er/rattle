@@ -1,0 +1,85 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Compose replay from the world published by Allocated.cycle with
+-- the actual control tests, flag stores, calls and final unit return.
+from Prim.Native.Nat use ℕ, suc
+from Rattle.body.specs.Erasure use LangItems
+from Rattle.body.specs.Checking use is_well_formed_coroutine
+from Rattle.body.specs.Syntax use Coroutine
+use Rattle.body.specs.Coroutines as C
+use Rattle.Coverage as V
+use Rattle.Restore as R
+use Rattle.FrameWorld as W
+use Rattle.Cells as F
+use Rattle.Replay as Run
+use Rattle.Order as O
+use Rattle.Cancellation as K
+use Rattle.Scope as S
+use Rattle.DropChain as D
+use Rattle.DropInvoke as I
+use Rattle.DropOnce as U
+use Rattle.DropReady as B
+use Rattle.DropStore as Store
+from Rattle.FrameTypes use read
+from RattleDenotation.Context use Context
+from RattleDenotation.Denotation use run_body
+from RattleDenotation.Expressions use Locals
+from RattleLanguage.Bytes use Range
+use RattleLanguage.Syntax as M
+from RattleLanguage.Value use Value, Pointer, ptr
+from RattleMachine.World use World
+from native.List use get_elem?
+from std.Bool use true, false
+from std.List use List, map
+from std.Option use some
+from std.Path use ◌≡◌, ap, ◌∙◌
+
+mod _ (lang : LangItems) (c : Coroutine) (m : C.StateMachine)
+    (lowered : C.lower_coroutine lang c ≡ some m)
+    (checked : is_well_formed_coroutine lang c ≡ true)
+    (i : ℕ) (x : S.Site) (at : read (V.sites lang c) i ≡ some x)
+    (ctx : Context) (base p : Pointer) (expected : ℕ → Value)
+    (me block : ℕ) (region : Range) (cells : List F.Cell) where
+  abbrev types : List M.Ty
+  types = M.local_types m.poll
+
+  abbrev xs : List ℕ
+  xs = C.with_flags lang c x.kept
+
+  abbrev final : R.Snapshot
+  final = F.write block region (F.tag ctx p x.state) (F.fold block region cells W.empty)
+
+  abbrev count : ℕ
+  count = suc (R.reads lang c ctx types final base expected xs)
+
+  pub complete : (published : World) → K.outcome lang c m lowered checked i x at ctx base p expected
+          me block region cells published
+      → c.is_linear ≡ false → F.fields lang c ctx types base expected xs cells
+      → (later : World) (fresh : Locals) → fresh 0 ≡ some (ptr base)
+      → get_elem? later.memory block ≡ get_elem? published.memory block
+      → W.safe me block region later.history
+      → (d : M.Function) × (after : World) × (trace : I.Trace) × (env : Locals) ×
+        (m.drop ≡ some d ×
+         Run.run ctx.declarations.target me count later (run_body ctx (M.local_types d) d.body fresh)
+              ≡ some (after, trace) × W.Owns me block region after final × after.trace ≡ later.trace ×
+         env 0 ≡ some (ptr base) ×
+         ((n : ℕ) → R.member n xs → env (C.local_of lang c n) ≡ some (expected n)) ×
+         ((resolve : D.Resolve) → B.supported lang c m lowered x.kept resolve ctx x.cleanup env
+            → let events = D.events lang c resolve x.cleanup env in
+              I.observes events trace × U.unique lang c events ×
+              O.ordered lang c x.cleanup (D.snapshots lang c resolve x.cleanup env)
+                ≡ some (map (λ e. (e.place, e.witness)) events)))
+  complete published cancellation nonlinear fields later fresh frame same safe =
+      let chosen = cancellation nonlinear in
+      let run = chosen.2.3 later fresh frame same safe in
+      let env = run.0 in
+      let sim = run.1.0 in
+      let trace = run_body ctx types (Store.ending chosen.1) env in
+      let initial = B.start lang c m lowered x.kept ctx base expected cells env fields run.1.2 in
+      (chosen.0, sim.0, trace, env, (chosen.2.0, sim.1.0, sim.1.1, sim.1.2, run.1.1, run.1.2,
+          λ resolve supported.
+            let ready = B.chain lang c m lowered x.kept resolve ctx base expected cells fields
+                x.cleanup env initial
+                (run.1.1, λ n member p value. run.1.2 n member ∙ ap some value) supported in
+            (D.run lang c resolve ctx m lowered x.cleanup env chosen.1 ready chosen.2.2,
+             U.once lang c m lowered resolve ctx x.cleanup env ready,
+             D.ordered lang c resolve ctx x.cleanup env ready)))

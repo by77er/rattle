@@ -129,3 +129,38 @@ mod _ (lang : LangItems) (c : Coroutine) (m : C.StateMachine)
           → body ≡ d
       active true _ bad = absurd (none-ne-some _ bad)
       active false _ ok = some-injective _ _ ok
+
+  -- Every flag selected for a clear has a bool slot, including the
+  -- second or later match of the same place.
+  abbrev pub booleans : List ℕ → Type 0
+  booleans [] = Unit
+  booleans (y ∷ ys) =
+      get_elem? (M.local_types m.poll) (C.local_of lang c y) ≡ some M.bool × booleans ys
+
+  pub flags : (test : Place → std.Bool.Bool) →
+      booleans (L.flags lang c.function (C.convention lang c) test)
+  flags test =
+      let n = length c.function.variables in
+      scan n c.function.flagged (λ i.
+          lookup (n + i) ∙ ap (λ ts. get_elem? ts (n + i)) list ∙
+          ap (get_elem? (a ++ (b ++ (scratch ++ [ poll_type ])))) (ap (λ k. k + i)
+              (sym (length-map c.function.variables local))) ∙ skip a _ i)
+    where
+      scan : (n : ℕ) (ps : List Place)
+          → ((i : ℕ) → get_elem? (M.local_types m.poll) (C.local_of lang c (n + i))
+              ≡ get_elem? (map flag ps ++ (scratch ++ [ poll_type ])) i)
+          → booleans (L.flags_from lang c.function (C.convention lang c) n ps test)
+      scan n [] _ = tt
+      scan n (p ∷ ps) get =
+          let first = ap (λ i. get_elem? (M.local_types m.poll) (C.local_of lang c i))
+                (sym (add-zero n)) ∙ get 0 in
+          let later = scan (n + 1) ps (λ i.
+              let step : n + 1 + i ≡ n + suc i = grind_qf in
+              ap (λ j. get_elem? (M.local_types m.poll) (C.local_of lang c j)) step ∙ get (suc i)) in
+          pick n (L.flags_from lang c.function (C.convention lang c) (n + 1) ps test) (test p) first later
+        where
+          pick : (x : ℕ) (xs : List ℕ) (enabled : std.Bool.Bool)
+              → get_elem? (M.local_types m.poll) (C.local_of lang c x) ≡ some M.bool → booleans xs
+              → booleans (cond enabled [ x ] [] ++ xs)
+          pick _ _ true head tail = (head, tail)
+          pick _ _ false _ tail = tail

@@ -1,0 +1,124 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Observe each actual destructor call, supply a normal unit reply,
+-- and insist on a normal return after the last event.
+from Prim.Native.Nat use ℕ
+from Rattle.body.specs.Erasure use LangItems
+from Rattle.body.specs.Types use Witness, term_at, Term, impl
+from Rattle.body.specs.Syntax use Coroutine, Place, variable, Declaration, in_frame
+use Rattle.body.specs.Coroutines as C
+use Rattle.body.specs.Lowering as L
+from Rattle.body.specs.Lowering use ◌+++◌, ◌≔◌
+use Rattle.Call as A
+use Rattle.Restore as R
+use Rattle.PollTypes as H
+from RattleDenotation.Tables use if_late
+from RattleDenotation.Context use Context, concrete, has_type, gives
+from RattleDenotation.Denotation use run_body, returning, Flow
+from RattleDenotation.Expressions use Locals, update, evaluate, read_callee, callee_too_deep
+from RattleDenotation.Operations use Op, Call, call
+use RattleLanguage.Syntax as M
+from RattleLanguage.Types use Concrete, scalar
+from RattleLanguage.Value use Value, unit, ptr, Pointer, Callee
+from RattleTrees.Tree use Tree, root, pure, op, ◌⊕◌
+from native.Bool use eqb-eq-true_iff
+from native.List use get_elem?
+from std.Bool use true, false
+from std.List use List, [], ◌∷◌
+from std.Logic use inr
+from std.Option use Option, some, none, some-injective
+from std.Path use refl, ◌≡◌, ap, ◌∙◌
+
+abbrev pub Trace : Type 0
+Trace = Tree (Op ⊕ Call) Flow
+
+pub record Event : Type 0 where
+  pub target : Callee
+  pub address : Pointer
+  pub place : Place
+  pub witness : Witness
+
+abbrev pub observes : List Event → Trace → Type 0
+observes [] trace = trace ≡ pure (returning unit)
+observes (e ∷ es) trace = (k : Value → Trace) ×
+    (root trace ≡ op (inr (call e.target [ ptr e.address ] (scalar M.unit))) k
+      × observes es (k unit))
+
+mod _ (lang : LangItems) (c : Coroutine) where
+  abbrev pub name : Witness → M.FunctionRef
+  name w = L.method_ref lang c.function (C.convention lang c) w lang.drop 0 []
+
+  pub early : (w : Witness) → if_late (name w) ≡ none
+  early w = inspect (term_at c.function.table w) refl
+    where
+      inspect : (term : Option Term) → term_at c.function.table w ≡ term → if_late (name w) ≡ none
+      inspect (some (impl id args)) h = pick (lang.own_method id 0) refl
+        where
+          pick : (found : Option ℕ) → lang.own_method id 0 ≡ found → if_late (name w) ≡ none
+          pick (some it) same = rw (h, same) refl
+          pick none same = rw (h, same) refl
+      inspect _ h = rw (h) refl
+
+  abbrev cursor : ℕ
+  cursor = C.cursor lang c
+
+  abbrev out : ℕ
+  out = L.unit_local lang c.function (C.convention lang c)
+
+  abbrev pub entered : Locals → Pointer → Locals
+  entered env p = update env cursor (ptr p)
+
+  abbrev pub returned : Locals → Pointer → Locals
+  returned env p = update (entered env p) out unit
+
+  mod _ (ctx : Context) where
+    pub record Access (env : Locals) (place : Place) (w : Witness) (e : Event) : Type 0 where
+      pub item : e.place ≡ place
+      pub method : e.witness ≡ w
+      pub slot : M.Place
+      pub direct : L.point_at lang c.function (C.convention lang c) cursor place
+          ≡ some (cursor ≔ M.address_of slot)
+      pub resolves : evaluate ctx env (M.address_of slot) ≡ gives (ptr e.address)
+      pub fits : has_type ctx (ptr e.address) M.non_null ≡ true
+      pub shallow : callee_too_deep ctx (entered env e.address) (name w) ≡ false
+      pub lookup : read_callee ctx (entered env e.address) (name w) ≡ some e.target
+
+    pub resident : (x : ℕ) (d : Declaration) (env : Locals) (p : Pointer)
+        (own : Concrete) (w : Witness) (target : Callee)
+        → get_elem? c.function.variables x ≡ some d → d.home ≡ in_frame
+        → concrete ctx (C.mir_ty lang c d.ty) ≡ some own
+        → env (C.local_of lang c x) ≡ some (ptr p) → has_type ctx (ptr p) M.non_null ≡ true
+        → callee_too_deep ctx (entered env p) (name w) ≡ false
+        → read_callee ctx (entered env p) (name w) ≡ some target
+        → Access env (variable x) w (record {place = variable x; witness = w; target = target; address = p})
+    resident x d env p own w target found home ty value fits shallow lookup = record {
+      item = refl; method = refl; slot = M.deref (M.copy (C.local_of lang c x)) (C.mir_ty lang c d.ty);
+      direct = rw (found, home) refl; resolves = rw (value, ty) refl;
+      fits = fits; shallow = shallow; lookup = lookup
+    }
+
+    mod _ (m : C.StateMachine) (lowered : C.lower_coroutine lang c ≡ some m) where
+      abbrev types : List M.Ty
+      types = M.local_types m.poll
+
+      pub invoke : (env : Locals) (place : Place) (w : Witness) (code suffix : M.Body)
+          (e : Event) (es : List Event) → Access env place w e
+          → L.call_drop lang c.function (C.convention lang c) place w ≡ some code
+          → observes es (run_body ctx types suffix (returned env e.address))
+          → observes (e ∷ es) (run_body ctx types (code +++ suffix) env)
+      invoke env place w code suffix e es access lowered_call tail =
+          let p = e.address in
+          let fresh = entered env p in
+          let args = [ M.copy cursor ] in
+          let send = M.call out (name w) args in
+          let shape : (cursor ≔ M.address_of access.slot) +++ L.single send ≡ code =
+              some-injective _ _ (rw (access.direct) at lowered_call) in
+          let moved = R.address ctx types env cursor access.slot p (M.seq send suffix)
+               access.resolves (M.non_null, (H.cursor lang c m lowered, access.fits)) in
+          let actual : run_body ctx types (code +++ suffix) env ≡ run_body ctx types (M.seq send suffix) fresh =
+              rw (← shape) moved in
+          let typed : get_elem? types out ≡ some M.unit = H.temporary lang c m lowered 4 in
+          let request = A.invoke ctx types fresh out (name w) args suffix e.target [ ptr p ] (scalar M.unit)
+               (early w) access.shallow access.lookup (rw ((eqb-eq-true_iff cursor cursor).1 refl) refl)
+               (rw (typed) refl) in
+          let restored = A.accept ctx types fresh out suffix unit (M.unit, (typed, refl)) in
+          (A.reply ctx types fresh out suffix, (ap root actual ∙ request, rw (restored) tail))

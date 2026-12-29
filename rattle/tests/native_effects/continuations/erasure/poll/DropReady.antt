@@ -1,0 +1,125 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Recover valid booleans at all guards from the saved cells. Later
+-- guards see actual updates, including those made on a skipped call.
+from Prim.Native.Nat use ℕ
+from Rattle.body.specs.Erasure use LangItems
+from Rattle.body.specs.Syntax use Coroutine, Place, seq, note, drop, skip, Body, root_of
+from Rattle.body.specs.Types use Witness
+from Rattle.body.specs.Moves use same_place
+use Rattle.body.specs.Coroutines as C
+use Rattle.Restore as R
+use Rattle.Cells as F
+use Rattle.Guard as G
+use Rattle.Order as O
+use Rattle.Allocated as A
+use Rattle.PollTypes as H
+use Rattle.DropStore as S
+use Rattle.DropInvoke as I
+use Rattle.DropChain as D
+use Rattle.DropOnce as U
+use Rattle.DropRefresh as J
+from RattleDenotation.Context use Context, has_type
+from RattleDenotation.Expressions use Locals, update
+from RattleLanguage.Options use any
+use RattleLanguage.Syntax as M
+from RattleLanguage.Value use Value, bool, Pointer
+from native.List use get_elem?
+from native.Bool use eqb
+from std.List use List, [], ◌∷◌
+from std.Bool use Bool, false, true, cond, false≢true
+from std.Option use some, some-injective
+from std.Path use refl, ◌≡◌, ap, sym, ◌∙◌, subst
+
+boolean : (ctx : Context) (v : Value) → has_type ctx v M.bool ≡ true → (b : Bool) × v ≡ bool b
+boolean _ (bool b) _ = (b, refl)
+boolean _ _ h = absurd (false≢true h)
+
+mod _ (lang : LangItems) (c : Coroutine) where
+  abbrev index : ℕ → ℕ
+  index = C.local_of lang c
+
+  abbrev initialized : ℕ → Locals → Type 0
+  initialized n env = (b : Bool) × env (index n) ≡ some (bool b)
+
+  clears : (n : ℕ) (env : Locals) (xs : List ℕ)
+      → initialized n env → initialized n (S.clear lang c xs env)
+  clears _ _ [] ok = ok
+  clears n env (i ∷ xs) ok =
+      clears n (update env (index i) (bool false)) xs (cur (eqb (index n) (index i)))
+    where
+      cur : (b : Bool) → (v : Bool) ×
+            cond b (some (bool false)) (env (index n)) ≡ some (bool v)
+      cur true = (false, refl)
+      cur false = ok
+
+  mod _ (m : C.StateMachine) (lowered : C.lower_coroutine lang c ≡ some m)
+      (kept : List ℕ) where
+    abbrev types : List M.Ty
+    types = M.local_types m.poll
+
+    abbrev xs : List ℕ
+    xs = C.with_flags lang c kept
+
+    abbrev pub valid : Locals → Type 0
+    valid env = (n : ℕ) → R.member n xs → get_elem? types (index n) ≡ some M.bool → initialized n env
+
+    pub start : (ctx : Context) (base : Pointer) (expected : ℕ → Value)
+        (cells : List F.Cell) (env : Locals) → F.fields lang c ctx types base expected xs cells
+        → ((y : ℕ) → R.member y xs → env (index y) ≡ some (expected y))
+        → valid env
+    start ctx base expected cells env cert loaded n member typed =
+        let got = (A.select lang c ctx types base expected n xs cells member cert).1.accepts in
+        let same = some-injective _ _ (sym got.1.0 ∙ typed) in
+        let fits = sym (ap (has_type ctx (expected n)) same) ∙ got.1.1 in
+        let bit = boolean ctx (expected n) fits in
+        (bit.0, loaded n member ∙ ap some bit.1)
+
+    mod _ (resolve : D.Resolve) (ctx : Context) where
+      pub agrees : (env : Locals) (p : Place) → valid env
+          → any (eqb (root_of p)) kept ≡ true
+          → O.agrees lang c env (D.bits lang c resolve env) p
+      agrees env p ok live = inspect (S.flags lang c p) refl
+        where
+          inspect : (ys : List ℕ) → S.flags lang c p ≡ ys
+              → elim ys [ [] ↦ Unit | n ∷ _ ↦ env (index n) ≡ some (bool (D.bits lang c resolve env n)) ]
+          inspect [] _ = tt
+          inspect (n ∷ ys) found =
+              let all = subst (H.booleans lang c m lowered) found (H.flags lang c m lowered (same_place p)) in
+              let present = G.retained lang c p kept live n ys found in
+              let has = ok n present all.0 in
+              rw (has.1) refl
+
+      pub preserve : (env : Locals) (p : Place) (w : Witness) → valid env
+          → valid (D.after lang c resolve env p w)
+      preserve env p w ok n member typed =
+          let old = ok n member typed in
+          let keep = U.scratch lang c m lowered resolve ctx n env p w typed in
+          clears n (cond (D.enabled lang c resolve env p)
+              (I.returned lang c env (resolve env p w).address) env)
+              (S.flags lang c p) (old.0, keep ∙ old.1)
+
+      abbrev pub supported : Body → Locals → Type 0
+      supported skip _ = Unit
+      supported (seq _ (note it) rest) env = J.allowed lang c kept it × supported rest env
+      supported (seq _ (drop p w) rest) env =
+          any (eqb (root_of p)) kept ≡ true ×
+          (D.enabled lang c resolve env p ≡ true → I.Access lang c ctx env p w (resolve env p w)) ×
+          supported rest (D.after lang c resolve env p w)
+      supported _ _ = ⊥
+
+      mod _ (base : Pointer) (expected : ℕ → Value) (cells : List F.Cell)
+          (cert : F.fields lang c ctx types base expected xs cells) where
+        abbrev held : Locals → Type 0
+        held = J.held lang c kept m lowered ctx base expected cells cert
+
+        pub chain : (body : Body) (env : Locals) → valid env → held env → supported body env
+            → D.ready lang c resolve ctx body env
+        chain skip _ _ _ _ = tt
+        chain (seq _ (note it) rest) env ok old h =
+            (J.refresh lang c kept m lowered ctx base expected cells cert env it old h.0,
+             chain rest env ok old h.1)
+        chain (seq _ (drop p w) rest) env ok old h =
+            let stable = J.preserve lang c kept m lowered ctx base expected cells cert resolve env p w old in
+            (agrees env p ok h.0, h.1,
+             chain rest (D.after lang c resolve env p w) (preserve env p w ok) stable h.2)
+        chain _ _ _ _ h = absurd h

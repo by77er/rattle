@@ -1,0 +1,135 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Every successful drop and every skipped drop runs the same flag clears.
+from Prim.Native.Nat use ℕ, ◌+◌
+from Rattle.body.specs.Erasure use LangItems
+from Rattle.body.specs.Syntax use Coroutine, Place, Body, Site, Note, seq, note
+from Rattle.body.specs.Moves use same_place
+from Rattle.body.specs.Types use Witness
+use Rattle.body.specs.Coroutines as C
+use Rattle.body.specs.Lowering as L
+from Rattle.body.specs.Lowering use ◌+++◌
+use Rattle.Guard as G
+use Rattle.PollTypes as H
+from Rattle.Cleanup use invert
+from Rattle.Save use append
+from RattleDenotation.Context use Context
+from RattleDenotation.Denotation use run_body, run_statement, normally, and_then, finish_with
+from RattleDenotation.Expressions use Locals, update
+use RattleLanguage.Syntax as M
+from RattleLanguage.Syntax use ◌⨾◌
+from RattleLanguage.Value use bool
+from RattleTrees.Tree use pure
+from RattleTrees.Proofs.Tree use pure-bind
+from native.List use length
+from std.Bool use false
+from std.List use List, [], ◌∷◌
+from std.Option use some, some-injective
+from std.Path use refl, ◌≡◌, ap, sym, ◌∙◌
+
+abbrev pub ending : M.Body → M.Body
+ending body = (body +++ M.skip) +++ C.return_unit
+
+pub finish : (body : M.Body) → ending body ≡ body +++ C.return_unit
+finish body = append body M.skip C.return_unit
+
+mod _ (lang : LangItems) (c : Coroutine) where
+  abbrev pub flags : Place → List ℕ
+  flags p = L.flags lang c.function (C.convention lang c) (same_place p)
+
+  abbrev pub clear : List ℕ → Locals → Locals
+  clear [] env = env
+  clear (i ∷ rest) env = clear rest (update env (C.local_of lang c i) (bool false))
+
+  abbrev store : List ℕ → M.Body
+  store [] = M.skip
+  store (i ∷ rest) =
+      M.assign (C.local_of lang c i) (M.operand (M.constant M.bool 0)) ⨾ store rest
+
+  pub lowers : (xs : List ℕ)
+      → L.set_flags lang c.function (C.convention lang c) 0 xs ≡ some (store xs)
+  lowers [] = refl
+  lowers (x ∷ xs) = rw (lowers xs) refl
+
+  pub no_fills : (n : ℕ) (ps : List Place)
+      → L.flags_from lang c.function (C.convention lang c) n ps (λ _. false) ≡ []
+  no_fills n [] = refl
+  no_fills n (_ ∷ ps) = no_fills (n + 1) ps
+
+  pub tail : (p : Place) (w : Witness) (rest : Body) (code : M.Body)
+      → G.after lang c p w rest ≡ some code
+      → (next : M.Body) × (L.lower_body lang c.function (C.convention lang c) rest ≡ some next
+          × ending code ≡ store (flags p) +++ ending next)
+  tail p w rest code h =
+      let body = L.lower_body lang c.function (C.convention lang c) rest in
+      let built = L.in_order [ L.set_flags lang c.function (C.convention lang c) 0 (flags p),
+                              some M.skip, body ] in
+      let got : built ≡ some code = rw (no_fills (length c.function.variables)
+               c.function.flagged) at h in
+      let a = store (flags p) in
+      let same : L.in_order [ some a, some M.skip, body ] ≡ some code =
+          rw (lowers (flags p)) at got in
+      let more = invert (L.in_order [ some M.skip, body ]) _ code same in
+      let b = invert (L.in_order [ body ]) _ more.0 more.1.0 in
+      let d = invert body _ b.0 b.1.0 in
+      let eq : a +++ (d.0 +++ M.skip) ≡ code =
+          ap (λ tail. a +++ tail) (some-injective _ _ d.1.1 ∙ some-injective _ _ b.1.1)
+            ∙ some-injective _ _ more.1.1 in
+      (d.0, (d.1.0, finish code ∙ ap (λ b. b +++ C.return_unit) (sym eq)
+                    ∙ append a (d.0 +++ M.skip) C.return_unit))
+
+  mod _ (m : C.StateMachine) (lowered : C.lower_coroutine lang c ≡ some m)
+      (ctx : Context) where
+    abbrev types : List M.Ty
+    types = M.local_types m.poll
+
+    pub execute : (xs : List ℕ) (env : Locals) (suffix : M.Body)
+        → H.booleans lang c m lowered xs
+        → run_body ctx types (store xs +++ suffix) env ≡ run_body ctx types suffix (clear xs env)
+    execute [] env suffix _ = refl
+    execute (x ∷ xs) env suffix fields =
+        let local = C.local_of lang c x in
+        let next = update env local (bool false) in
+        let rest = store xs +++ suffix in
+        let step : run_statement ctx types (M.assign local (M.operand (M.constant M.bool 0))) env ≡
+              pure (normally next) =
+            pure-bind (bool false) (finish_with ctx types env local) ∙ rw (fields.0) refl in
+        rw (step) (pure-bind (normally next) (and_then (run_body ctx types rest))
+             ∙ execute xs next suffix fields.1)
+
+    pub clears : (p : Place) (w : Witness) (rest : Body) (code : M.Body)
+        → G.after lang c p w rest ≡ some code
+        → (next : M.Body) × (L.lower_body lang c.function (C.convention lang c) rest ≡ some next
+            × ((env : Locals) → run_body ctx types (ending code) env ≡
+                 run_body ctx types (ending next) (clear (flags p) env)))
+    clears p w rest code h =
+        let more = tail p w rest code h in
+        (more.0, (more.1.0, λ env.
+          ap (λ b. run_body ctx types b env) more.1.1 ∙
+          execute (flags p) env (ending more.0) (H.flags lang c m lowered (same_place p))))
+
+  abbrev pub unchanged : Context → Locals → Note → Type 0
+  unchanged ctx env it = (front : M.Body) ×
+      (C.lower_note lang c it ≡ some front ×
+       ((m : C.StateMachine) → C.lower_coroutine lang c ≡ some m → (suffix : M.Body)
+          → run_body ctx (M.local_types m.poll) (front +++ suffix) env ≡
+             run_body ctx (M.local_types m.poll) suffix env))
+
+  pub annotation : (site : Site) (it : Note) (rest : Body) (code front : M.Body)
+      → C.lower_note lang c it ≡ some front
+      → L.lower_body lang c.function (C.convention lang c) (seq site (note it) rest) ≡ some code
+      → (next : M.Body) × (L.lower_body lang c.function (C.convention lang c) rest ≡ some next
+          × ending code ≡ front +++ ending next)
+  annotation site it rest code front silent lowered =
+      let body = L.lower_body lang c.function (C.convention lang c) rest in
+      let no_flags = no_fills (length c.function.variables) c.function.flagged in
+      let same : L.in_order [ some front, some M.skip, some M.skip, body ] ≡ some code =
+          rw (silent, no_flags) at lowered in
+      let a = invert (L.in_order [ some M.skip, some M.skip, body ]) _ code same in
+      let b = invert (L.in_order [ some M.skip, body ]) _ a.0 a.1.0 in
+      let d = invert (L.in_order [ body ]) _ b.0 b.1.0 in
+      let e = invert body _ d.0 d.1.0 in
+      let eq : front +++ (e.0 +++ M.skip) ≡ code =
+          ap (λ rest. front +++ rest) (some-injective _ _ e.1.1 ∙ some-injective _ _ d.1.1
+            ∙ some-injective _ _ b.1.1) ∙ some-injective _ _ a.1.1 in
+      (e.0, (e.1.0, finish code ∙ ap (λ m. m +++ C.return_unit) (sym eq)
+                       ∙ append front (e.0 +++ M.skip) C.return_unit))

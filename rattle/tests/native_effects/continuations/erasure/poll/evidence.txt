@@ -1,6 +1,6 @@
 kernel: new
 kernel: proved
-checked: 12413 items
+checked: 12751 items
 -- content hash of the statement of "Rattle.Call.accept": 1806118b3289b60ae88aa62332f1d3bdb5e202e3c479877e1a4d2c7936050f42; 0 level parameters
 -- it rests on 973 other items; items that took an answer from native code: 405; axioms: none
 -- content hash of the statement of "Rattle.Call.invoke": 8ee3671186466328bba4d071944dab858f3a1c8ae9b512b00db7d6a73d2b3db8; 0 level parameters
@@ -203,6 +203,60 @@ checked: 12413 items
 -- it rests on 561 other items; items that took an answer from native code: 255; axioms: none
 -- content hash of the statement of "Rattle.Allocated.cycle": f75268ec70d4e62e05d787275f931495843f6f47b00666f66dd220206798ed99; 0 level parameters
 -- it rests on 4763 other items; items that took an answer from native code: 2118; axioms: none
+-- content hash of the statement of "Rattle.DropHead.first": a3c52910e6b23fc6f8d53f39d5daf88a7af5ce5dbc5da4d12a4dda041ce224a2; 0 level parameters
+-- it rests on 1415 other items; items that took an answer from native code: 632; axioms: none
+-- content hash of the statement of "Rattle.PollTypes.flags": cba23c635c9b4d4f1c1c3f73308bab2a1855f0e98bc0b90d88cfc6b22e19241e; 0 level parameters
+-- it rests on 1614 other items; items that took an answer from native code: 247; axioms: none
+-- content hash of the statement of "Rattle.DropStore.lowers": 86598fb8adb298a1714cb95c1ca326784e68a4cfc511d374d0279c15bce48c82; 0 level parameters
+-- it rests on 345 other items; items that took an answer from native code: 108; axioms: none
+-- content hash of the statement of "Rattle.DropStore.tail": 319eff726731f40607bca707e63a03ef7b622afb511be803aa5209a1fdfd1e50; 0 level parameters
+-- it rests on 478 other items; items that took an answer from native code: 158; axioms: none
+-- content hash of the statement of "Rattle.DropStore.execute": 24e94d463e2665d6ce9f8717c636cf6b7925f06ab9bbfc79777094ce44642e9f; 0 level parameters
+-- it rests on 1206 other items; items that took an answer from native code: 535; axioms: none
+-- content hash of the statement of "Rattle.DropStore.clears": dcec05a8babad3575ede24e5a89efa021567184a269a7692b173b84b2bc391dd; 0 level parameters
+-- it rests on 2354 other items; items that took an answer from native code: 631; axioms: none
+-- content hash of the statement of "Rattle.DropStore.annotation": 3b50476486c8bfcd37a5cf2bc5101dd26d9a0e684babf1d9b1072b6010bc3db3; 0 level parameters
+-- it rests on 469 other items; items that took an answer from native code: 151; axioms: none
+-- content hash of the statement of "Rattle.DropInvoke.early": 3ba6ab168443ff728a4e1a7e65e82faa2ee918d67e3712f28c54e1d44d525a4d; 0 level parameters
+-- it rests on 364 other items; items that took an answer from native code: 127; axioms: none
+-- content hash of the statement of "Rattle.DropInvoke.resident": ef88b94a8bee75fd26af36068a0b5babd8b3f038aabc7ba063cbd453bd02b254; 0 level parameters
+-- it rests on 796 other items; items that took an answer from native code: 403; axioms: none
+-- content hash of the statement of "Rattle.DropInvoke.invoke": d17d736298b4ada971f0e518f7c3751241b782bb688300bf275a31d9e9f7f6a3; 0 level parameters
+-- it rests on 2377 other items; items that took an answer from native code: 648; axioms: none
+-- content hash of the statement of "Rattle.DropChain.ordered": dc51e593c66839e0947a8758e643bd999cfe5fbea96304be7f7732ec57c9ce70; 0 level parameters
+-- it rests on 1109 other items; items that took an answer from native code: 541; axioms: none
+-- content hash of the statement of "Rattle.DropChain.run": e50a5085ee3d8c77494690e8223a659802f2e24626098802a178f5b814211bbb; 0 level parameters
+-- it rests on 2468 other items; items that took an answer from native code: 691; axioms: none
+-- content hash of the statement of "Rattle.DropOnce.spent": d9fd4c4ace9ba4153b9657bf078e736fba80a8be5fe170d8fef967f7cf7a7d92; 0 level parameters
+-- it rests on 241 other items; items that took an answer from native code: 58; axioms: none
+-- content hash of the statement of "Rattle.DropOnce.scratch": 342c61ac299d82b899c57e407f9101335475bc199c5ea2fd1f7361b7b33daffe; 0 level parameters
+-- it rests on 1649 other items; items that took an answer from native code: 267; axioms: none
+-- content hash of the statement of "Rattle.DropOnce.silent": 95fe07042af5eb53b332c22862ea5962d1a2e2a239aa80161cae35ca3bf93978; 0 level parameters
+-- it rests on 2254 other items; items that took an answer from native code: 635; axioms: none
+-- content hash of the statement of "Rattle.DropOnce.once": e12418d28f69f708cb6d095fad443456b04f9e2bc7a6b9a08bf766c4c3961f95; 0 level parameters
+-- it rests on 2274 other items; items that took an answer from native code: 646; axioms: none
+-- content hash of the statement of "Rattle.DropRefresh.preserve": 0e9a90a283a254e0e938fef89fdcf774c5d0a98de50f73976743a01818f06616; 0 level parameters
+-- it rests on 1864 other items; items that took an answer from native code: 430; axioms: none
+-- content hash of the statement of "Rattle.DropRefresh.refresh": a25d263de30cafc852943a7857f0e87ce009ca80f3937784f056f8b7ef6bfa36; 0 level parameters
+-- it rests on 1247 other items; items that took an answer from native code: 555; axioms: none
+-- content hash of the statement of "Rattle.DropReady.start": 699a50c9ba8c9877ce15e303aea2ceba812d49463fb5bbfdd948ce390b041e3e; 0 level parameters
+-- it rests on 728 other items; items that took an answer from native code: 339; axioms: none
+-- content hash of the statement of "Rattle.DropReady.agrees": afacb8b76e3afa47cae1700dce60d7c1bf86ebacdd6983a9f31d9cdbd46e70df; 0 level parameters
+-- it rests on 1667 other items; items that took an answer from native code: 278; axioms: none
+-- content hash of the statement of "Rattle.DropReady.preserve": 7c56af78b56cbca9f755d6dffa06dc9c04adc79d1ed21865339903947000e70b; 0 level parameters
+-- it rests on 1665 other items; items that took an answer from native code: 279; axioms: none
+-- content hash of the statement of "Rattle.DropReady.chain": 6f421a40ccac73f96574542be59353e23faac7f5cf0611bb7e406568f0819b7b; 0 level parameters
+-- it rests on 2444 other items; items that took an answer from native code: 693; axioms: none
+-- content hash of the statement of "Rattle.DropCycle.complete": c54fcf55d67ca45306d31599cd80716e67dcf0157dade18f884c0b0a8b14c8be; 0 level parameters
+-- it rests on 2719 other items; items that took an answer from native code: 848; axioms: none
+-- content hash of the statement of "Rattle.DropCases.checked": d974731b87903622a0d385ada2d7f5aeaedab3b1226053290a22f9bacf7fc219; 0 level parameters
+-- it rests on 146 other items; items that took an answer from native code: 57; axioms: none
+-- content hash of the statement of "Rattle.DropCases.first": 6ddaae3ad41c0d12ce33bfe60f2c64df22423105c2c1e8c797e4eba015ba433f; 0 level parameters
+-- it rests on 924 other items; items that took an answer from native code: 476; axioms: none
+-- content hash of the statement of "Rattle.DropCases.second": 38a8290ff848d8f39263128b81a1de1675fb029e75850b329456e4c57d97f383; 0 level parameters
+-- it rests on 924 other items; items that took an answer from native code: 476; axioms: none
+-- content hash of the statement of "Rattle.DropCases.repeated": 59f9e9e3025ca5c6d9371376aa64ff4565a491b9c5ce652bfc81a662c8022df5; 0 level parameters
+-- it rests on 388 other items; items that took an answer from native code: 130; axioms: none
 -- content hash of the statement of "Rattle.Sites.checked": 4b439351971b2126cd06d7509ed79e46af786cab1f7e63a6b821c87451e504f8; 0 level parameters
 -- it rests on 146 other items; items that took an answer from native code: 57; axioms: none
 -- content hash of the statement of "Rattle.Sites.matched": 27a0f61236f9b42942c7a672a2af3e562bfc4ae5681e11d0911e043192ee1846; 0 level parameters
@@ -247,6 +301,13 @@ PASS rejected mutation in Cancellation.row
 PASS rejected mutation in Cancellation.replay
 PASS rejected mutation in Cancellation.replay
 PASS rejected mutation in Allocated.cycle
+PASS rejected mutation in DropHead.first
+PASS rejected mutation in DropStore.lowers
+PASS rejected mutation in DropInvoke.invoke
+PASS rejected mutation in DropChain.run
+PASS rejected mutation in DropOnce.spent
+PASS rejected mutation in DropRefresh.preserve
+PASS rejected mutation in DropCycle.complete
 PASS rejected mutation in Coverage.poll
 PASS rejected mutation in Coverage.checked
 PASS rejected mutation in Align.loop
@@ -263,4 +324,7 @@ PASS rejected mutation in FrameWorld.write
 PASS rejected mutation in FrameWorld.read
 PASS rejected mutation in WorldTest.wrong_block
 PASS rejected mutation in WorldTest.overlap
+PASS rejected mutation in DropCases.first
+PASS rejected mutation in DropCases.second
+PASS rejected mutation in DropCases.repeated
 PASS rejected mutation in Sites.site2

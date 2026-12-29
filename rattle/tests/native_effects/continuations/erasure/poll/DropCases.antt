@@ -1,0 +1,125 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Specialize the guard-chain proof to both suspension sites in
+-- ownership/partial.rt. Only the runtime address and method facts
+-- are left at each call, not the guard, slot, order or witness.
+from Prim.Native.Nat use ℕ
+from Rattle.Partial use lang_778220812208187969 as lang, typed_778220812208187969 as exchange
+use Rattle.body.specs.Coroutines as C
+from Rattle.body.specs.Checking use is_well_formed_coroutine
+from Rattle.body.specs.Syntax use Place, Body, statements, variable, field, skip
+from Rattle.body.specs.Types use Witness
+use Rattle.body.specs.Lowering as L
+from Rattle.body.specs.Lowering use ◌≔◌
+use Rattle.DropInvoke as I
+use Rattle.DropReady as B
+use Rattle.DropChain as D
+from RattleDenotation.Context use Context, gives, has_type
+from RattleDenotation.Expressions use Locals, evaluate, read_callee, callee_too_deep
+use RattleLanguage.Syntax as M
+from RattleLanguage.Value use Pointer, Callee, ptr, bool
+from native.List use get_elem?
+from std.Bool use Bool, false, true, cond
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr
+from std.Option use some, none
+from std.Path use refl, ◌≡◌
+
+pub checked : is_well_formed_coroutine lang exchange ≡ true
+checked = refl
+
+abbrev extra : Place
+extra = variable 6
+
+abbrev tail : Place
+tail = field (variable 3) 1 2
+
+abbrev slot : ℕ → ℕ → M.Place
+slot x ty = M.deref (M.copy (C.local_of lang exchange x)) (C.mir_ty lang exchange ty)
+
+abbrev kept : ℕ → List ℕ
+kept i = elim (get_elem? (C.awaits (statements exchange.function.body)) i) [
+    some pair ↦ pair.0 | none ↦ [] ]
+
+abbrev body : ℕ → Body
+body i = elim (get_elem? (C.awaits (statements exchange.function.body)) i) [
+    some pair ↦ pair.1 | none ↦ skip ]
+
+mod _ (ctx : Context) (target : Place → Callee) (address : Place → Pointer) where
+  abbrev resolve : D.Resolve
+  resolve _ p w = record { place = p; witness = w; target = target p; address = address p }
+
+  abbrev event : Place → Witness → I.Event
+  event p w = resolve (λ _. none) p w
+
+  abbrev next : Locals → Place → Witness → Locals
+  next = D.after lang exchange resolve
+
+  abbrev runtime : Locals → Place → Witness → M.Place → Type 0
+  runtime env p w source =
+      let a = address p in
+      let e = I.entered lang exchange env a in
+      let name = I.name lang exchange w in
+      evaluate ctx env (M.address_of source) ≡ gives (ptr a) ×
+      has_type ctx (ptr a) M.non_null ≡ true ×
+      callee_too_deep ctx e name ≡ false × read_callee ctx e name ≡ some (target p)
+
+  access : (env : Locals) (p : Place) (w : Witness) (source : M.Place)
+      → let cursor = C.cursor lang exchange in
+        L.point_at lang exchange.function (C.convention lang exchange) cursor p
+           ≡ some (cursor ≔ M.address_of source)
+      → runtime env p w source → I.Access lang exchange ctx env p w (event p w)
+  access env p w source direct facts = record {
+      item = refl; method = refl; slot = source; direct = direct; resolves = facts.0;
+      fits = facts.1; shallow = facts.2; lookup = facts.3 }
+
+  abbrev facts : Locals → ℕ → Bool → Type 0
+  facts env child b =
+      let second = next env (variable child) 8 in
+      let last = next second extra 9 in
+      env 24 ≡ some (bool b) × runtime env (variable child) 8 (slot child 4) ×
+        (b ≡ true → runtime second extra 9 (slot 6 2)) ×
+        runtime last tail 9 (M.field_of (slot 3 3) 0 1)
+
+  abbrev pub calls : ℕ → Bool → List I.Event
+  calls child b = event (variable child) 8 ∷
+       cond b [ event extra 9, event tail 9 ] [ event tail 9 ]
+
+  mod _ (m : C.StateMachine) (lowered : C.lower_coroutine lang exchange ≡ some m) where
+    abbrev result : Locals → ℕ → ℕ → Bool → Type 0
+    result env i child b =
+        B.supported lang exchange m lowered (kept i) resolve ctx (body i) env ×
+        D.events lang exchange resolve (body i) env ≡ calls child b
+
+    pub first : (env : Locals) (b : Bool) → facts env 12 b → result env 0 12 b
+    first env b h =
+        let second = next env (variable 12) 8 in
+        let last = next second extra 9 in
+        let test : D.enabled lang exchange resolve second extra ≡ b = rw (h.0) refl in
+        ((refl, λ _. access env (variable 12) 8 (slot 12 4) refl h.1,
+          (inl refl,
+           (inr (6, (refl, inr (inr (inr (inl refl))), refl)),
+            (refl, λ yes_eq. access second extra 9 (slot 6 2) refl (h.2 (rw (← test) yes_eq)),
+             (inl refl, (inl refl,
+              (inr (3, (refl, inr (inl refl), refl)),
+               (refl, λ _. access last tail 9 (M.field_of (slot 3 3) 0 1) refl h.3,
+                (inl refl, tt))))))))), rw (test) refl)
+
+    pub second : (env : Locals) (b : Bool) → facts env 19 b → result env 1 19 b
+    second env b h =
+        let second = next env (variable 19) 8 in
+        let last = next second extra 9 in
+        let test : D.enabled lang exchange resolve second extra ≡ b = rw (h.0) refl in
+        ((refl, λ _. access env (variable 19) 8 (slot 19 4) refl h.1,
+          (inl refl,
+           (inr (6, (refl, inr (inr (inl refl)), refl)),
+            (refl, λ yes_eq. access second extra 9 (slot 6 2) refl (h.2 (rw (← test) yes_eq)),
+             (inl refl, (inl refl,
+              (inr (3, (refl, inl refl, refl)),
+               (refl, λ _. access last tail 9 (M.field_of (slot 3 3) 0 1) refl h.3,
+                (inl refl, tt))))))))), rw (test) refl)
+
+  -- Re-testing the same conditional mark after a different
+  -- destructor returns must still skip it.
+  pub repeated : (env : Locals) →
+      D.enabled lang exchange resolve (next (next env extra 9) tail 9) extra ≡ false
+  repeated env = refl
