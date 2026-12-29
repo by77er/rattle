@@ -106,3 +106,37 @@ replayed p q r a b c end log =
     let seen = E.visible linked.declarations.target (World.accesses (log_at s)) World.initial end log in
     (paths.2, seen.0, seen.1,
      E.execution linked (T.main linked) R.status (log_at s) end statics_empty paths.0 log)
+
+zero_offset : (n : ℕ) → n + 0 ≡ n
+zero_offset n = omega
+
+-- Every placement admitted by the memory allocator gives the same
+-- source replies, charge and exit. The contents of both captures vary
+-- with the actual pointer addresses and provenance.
+pub allocated : (x y z : ℕ) (site : World.Legal linked.declarations.target x y z) →
+    let d = linked.declarations in
+    let ok = World.addresses x y z d.target site in
+    let s = F.frame d captures (pointer_into 0 x) (pointer_into 1 y) (pointer_into 2 z)
+                ok.0 ok.1 ok.2 in
+    (end : FinalState) × World.replay d.target (World.accesses (log_at s)) World.initial end ×
+    map (λ (b : Block). b.live) end.memory ≡ [ false, false, false ] ×
+    length end.history.accesses ≡ 11 ×
+    O.refines checked (log_at s) × end.trace ≡ [] × end.sleepers ≡ [] ×
+    MayEnd linked (T.main linked) (returned R.status) []
+allocated x y z site =
+    let d = linked.declarations in
+    let ok = World.addresses x y z d.target site in
+    let p = pointer_into 0 x in
+    let q = pointer_into 1 y in
+    let r = pointer_into 2 z in
+    let s = F.frame d captures p q r ok.0 ok.1 ok.2 in
+    let u = I.pointer_bytes d I.action s.inner p in
+    let v = I.pointer_bytes d I.wrapper s.outer q in
+    let end = World.finished x y z u v in
+    let exact : World.accesses (log_at s) ≡ World.operations x y z u v =
+        rw ((readback s).0, (readback s).1, zero_offset z, zero_offset y) refl in
+    let memory = subst⁻¹ (λ xs. World.replay d.target xs World.initial end) exact
+          (World.run x y z u v d.target site) in
+    let cleared = World.retired x y z u v in
+    let result = replayed p q r ok.0 ok.1 ok.2 end memory in
+    (end, memory, cleared.0, cleared.1, result.0, result.1, result.2, result.3)

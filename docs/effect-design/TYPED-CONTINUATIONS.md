@@ -563,10 +563,18 @@ changing a resume target without changing the final output.
   128 axiom-free statements and 36 rejected mutations.
 - [x] The [scheduler](../../rattle/tests/native_effects/continuations/local/Execution.antt)
   derives external events and sleeper preservation from plain memory
-  operations. Both kernels passed 7,949 items and four axiom-free
-  statements. All five memory mutations failed. The linked verdict
-  also checks source accounting at arbitrary in-bounds addresses,
-  conditional on successful replay for machine termination.
+  operations. The [focused replay](../../rattle/tests/native_effects/continuations/source/world-evidence.txt)
+  passed both kernels for 7,984 items and seven axiom-free statements.
+  All eight memory mutations failed.
+- [x] The open thread proof passed both kernels for 799,951 items and
+  41 axiom-free statements. The linked `allocated` verdict also discharges
+  memory replay for every legal placement of this client's stack blocks.
+  It proves source accounting, cleanup and termination along that path.
+  The compiler accepted all eight bodies with the same executable.
+  The expanded independent kernel replay is in progress.
+- [x] `2bfc6bab7` and `41b27bd7b` derive the three nested responses
+  in linked call order and compare them with the C1 trace and charge.
+  Seven negative checks failed. Physical nested execution remains open.
 - [ ] Discharge the C3 input assumptions for each reachable arm. Relate
   the compiler's move analysis to dynamic initialization, prove untouched
   flags survive intervening instructions, and derive the storage premises

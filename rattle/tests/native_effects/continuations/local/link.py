@@ -174,6 +174,7 @@ def linked(work, source, theorem, binary, deps=(), *, kernels=False, providers=(
     if originals:
         emitted = [p.with_suffix('.rt') for p in providers] + [source]
         proof = ('from Prim.Native.String use String\n'
+                 'from Prim.Native.Nat use ℕ, ◌+◌\n'
                  'from TreeBudget.Codes use roundtrip\n'
                  'from std.Path use subst⁻¹\n'
                  'from TreeBudget.Spans use reader, parser\n'

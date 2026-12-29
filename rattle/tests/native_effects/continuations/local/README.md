@@ -254,9 +254,13 @@ The linked `placement` theorem checks the seven calls, responses and
 source charge for any three pointers satisfying the address bounds.
 The `replayed` theorem also requires that the memory operations succeed
 with those pointers. It derives the absence of sleepers and external
-events and constructs a terminating run. The concrete example above
-discharges the memory premise for one placement. A successful replay
-does not exclude different executions.
+events and constructs a terminating run. The `allocated` theorem discharges
+that premise for every placement meeting the allocator checks. Each
+address must be positive and aligned, each end must lie below the address
+space limit and each new block must be clear of earlier live blocks.
+The zero-sized arm still has its own provenance and cleanup. For each
+such placement the theorem constructs a successful execution. Other
+execution paths remain outside this theorem.
 
 The [scheduler](Execution.antt) computes the external trace for any
 finite thread proof using plain memory operations. A refused page

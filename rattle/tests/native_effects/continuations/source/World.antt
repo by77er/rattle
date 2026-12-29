@@ -1,14 +1,14 @@
 -- SPDX-License-Identifier: Apache-2.0
--- A concrete legal placement for the three live stack objects. The
+-- Any legal placement for the three live stack objects. The
 -- memory log forgets thread-internal calls and returns, nothing else.
 use Rattle.Install as I
 from Rattle.Steps use Event, invoke, reply, access
-from Prim.Native.Nat use ℕ, ◌+◌
-from RattleLanguage.Bytes use Bytes, range, in_range, overwrite, from_offset
+from Prim.Native.Nat use ℕ, ◌+◌, ◌%◌
+from RattleLanguage.Bytes use Bytes, is_inside, overlap, range, in_range, overwrite, from_offset
 from RattleLanguage.Proofs.Bytes use overwrite_inside, overwrite_outside
 from RattleLanguage.MemoryOp use allocate_stack, store, load, free_stack
-from RattleLanguage.Target use Target, bits64
-from RattleMemory.Memory use MemoryChoice, pointer_into, new_block, stack, Block, Memory
+from RattleLanguage.Target use Target, address_space, bits64
+from RattleMemory.Memory use is_clear_of, MemoryChoice, pointer_into, new_block, stack, Block, Memory
 from RattleMemory.Result use done
 from RattleMachine.History use History, learn, Access, collide, empty_history
 from RattleMachine.World use World, perform_plain
@@ -80,76 +80,129 @@ filled address b = record (block address 8) {
 abbrev dead : Block → Block
 dead b = record b { live = false }
 
-abbrev arm : Block
-arm = block 4096 0
+
+pub record Legal (t : Target) (x y z : ℕ) : Type 0 where
+  pub ax : ltb 0 x ≡ true
+  pub ay : ltb 0 y ≡ true
+  pub az : ltb 0 z ≡ true
+  pub mx : eqb (x % 1) 0 ≡ true
+  pub my : eqb (y % 8) 0 ≡ true
+  pub mz : eqb (z % 8) 0 ≡ true
+  pub bx : ltb (x + 0) (address_space t) ≡ true
+  pub by : ltb (y + 8) (address_space t) ≡ true
+  pub bz : ltb (z + 8) (address_space t) ≡ true
+  pub yx : is_clear_of (range y 8) (block x 0) ≡ true
+  pub zx : is_clear_of (range z 8) (block x 0) ≡ true
+  pub zy : is_clear_of (range z 8) (block y 8) ≡ true
+
+inside : (a n : ℕ) → is_inside (range a n) (range a n) ≡ true
+inside a n = grind
+
+empty : (a : ℕ) → overlap (range a 0) (range a 0) ≡ false
+empty a = grind
+
+full : (a : ℕ) → overlap (range a 8) (range a 8) ≡ true
+full a = grind
+
+mod _ (x y z : ℕ) where
+  pub addresses : (t : Target) → Legal t x y z →
+      I.Address t (pointer_into 0 x) × I.Address t (pointer_into 1 y) × I.Address t (pointer_into 2 z)
+  addresses t site = (address 0 x 0 site.ax site.bx,
+                      address 1 y 8 site.ay site.by,
+                      address 2 z 8 site.az site.bz)
+    where
+      address : (id a size : ℕ) → ltb 0 a ≡ true → ltb (a + size) (address_space t) ≡ true →
+          I.Address t (pointer_into id a)
+      address id a size pos fits = record { positive = grind; small = grind }
+
+  abbrev arm : Block
+  arm = block x 0
+
+  abbrev pub operations : Bytes → Bytes → List I.Event
+  operations inner outer =
+      let p = pointer_into 0 x in
+      let q = pointer_into 1 y in
+      let r = pointer_into 2 z in
+      [ (allocate_stack 0 1, p),
+        (allocate_stack 8 8, q),
+        (store p 0 1 I.padding, tt),
+        (store q 8 8 (padded inner), tt),
+        (allocate_stack 8 8, r),
+        (store r 8 8 (padded outer), tt),
+        (load r 8 8, from_offset 0 (padded outer)),
+        (load q 8 8, from_offset 0 (padded inner)),
+        (free_stack r 8, tt),
+        (free_stack q 8, tt),
+        (free_stack p 0, tt) ]
+
+  mod _ (inner outer : Bytes) where
+    abbrev action : Block
+    action = filled y inner
+    abbrev wrapper : Block
+    wrapper = filled z outer
+
+    abbrev a : World
+    a = changed initial [ arm ] 0 x 0 true
+    abbrev b : World
+    b = changed a [ arm, block y 8 ] 1 y 8 true
+    abbrev c : World
+    c = changed b b.memory 0 x 0 true
+    abbrev d : World
+    d = changed c [ arm, action ] 1 y 8 true
+    abbrev e : World
+    e = changed d [ arm, action, block z 8 ] 2 z 8 true
+    abbrev f : World
+    f = changed e [ arm, action, wrapper ] 2 z 8 true
+    abbrev g : World
+    g = changed f f.memory 2 z 8 false
+    abbrev h : World
+    h = changed g g.memory 1 y 8 false
+    abbrev i : World
+    i = changed h [ arm, action, dead wrapper ] 2 z 8 true
+    abbrev j : World
+    j = changed i [ arm, dead action, dead wrapper ] 1 y 8 true
+    abbrev pub finished : World
+    finished = changed j [ dead arm, dead action, dead wrapper ] 0 x 0 true
+
+    pub run : (t : Target) → Legal t x y z → replay t (operations inner outer) initial finished
+    run t site =
+        (x, a, rw (site.ax, site.mx, site.bx) refl,
+         (y, b, rw (site.ay, site.my, site.by, site.yx) refl,
+         (tt, c, rw (site.mx, empty x) refl,
+         (tt, d, rw (site.my, inside y 8, full y) refl,
+         (z, e, rw (site.az, site.mz, site.bz, site.zx, site.zy) refl,
+         (tt, f, rw (site.mz, inside z 8, full z) refl,
+         (tt, g, rw (site.mz, inside z 8, full z) (ap (λ bs. done (bs, g)) (back z outer)),
+         (tt, h, rw (site.my, inside y 8, full y) (ap (λ bs. done (bs, h)) (back y inner)),
+         (tt, i, rw (inside z 8, full z) refl,
+         (tt, j, rw (inside y 8, full y) refl,
+         (tt, finished, rw (inside x 0, empty x) refl, refl)))))))))))
+
+
+    pub retired :
+        map (λ (b : Block). b.live) finished.memory ≡ [ false, false, false ] ×
+        length finished.history.accesses ≡ 11 × finished.trace ≡ [] × finished.sleepers ≡ []
+    retired = (refl, refl, refl, refl)
 
 abbrev pub script : Bytes → Bytes → List I.Event
-script inner outer =
-    let p = pointer_into 0 4096 in
-    let q = pointer_into 1 8192 in
-    let r = pointer_into 2 12288 in
-    [ (allocate_stack 0 1, p),
-      (allocate_stack 8 8, q),
-      (store p 0 1 I.padding, tt),
-      (store q 8 8 (padded inner), tt),
-      (allocate_stack 8 8, r),
-      (store r 8 8 (padded outer), tt),
-      (load r 8 8, from_offset 0 (padded outer)),
-      (load q 8 8, from_offset 0 (padded inner)),
-      (free_stack r 8, tt),
-      (free_stack q 8, tt),
-      (free_stack p 0, tt) ]
+script = operations 4096 8192 12288
+abbrev pub final : Bytes → Bytes → World
+final = finished 4096 8192 12288
 
-mod _ (inner outer : Bytes) where
-  abbrev action : Block
-  action = filled 8192 inner
-  abbrev wrapper : Block
-  wrapper = filled 12288 outer
-
-  abbrev a : World
-  a = changed initial [ arm ] 0 4096 0 true
-  abbrev b : World
-  b = changed a [ arm, block 8192 8 ] 1 8192 8 true
-  abbrev c : World
-  c = changed b b.memory 0 4096 0 true
-  abbrev d : World
-  d = changed c [ arm, action ] 1 8192 8 true
-  abbrev e : World
-  e = changed d [ arm, action, block 12288 8 ] 2 12288 8 true
-  abbrev f : World
-  f = changed e [ arm, action, wrapper ] 2 12288 8 true
-  abbrev g : World
-  g = changed f f.memory 2 12288 8 false
-  abbrev h : World
-  h = changed g g.memory 1 8192 8 false
-  abbrev i : World
-  i = changed h [ arm, action, dead wrapper ] 2 12288 8 true
-  abbrev j : World
-  j = changed i [ arm, dead action, dead wrapper ] 1 8192 8 true
-  abbrev pub final : World
-  final = changed j [ dead arm, dead action, dead wrapper ] 0 4096 0 true
-
-  pub run : (t : Target) → t.pointer_size ≡ bits64 → replay t (script inner outer) initial final
-  run t size =
-      (4096, a, rw (size) refl,
-       (8192, b, rw (size) refl,
-       (tt, c, refl,
-       (tt, d, refl,
-       (12288, e, rw (size) refl,
-       (tt, f, refl,
-       (tt, g, ap (λ bs. done (bs, g)) (back 12288 outer),
-       (tt, h, ap (λ bs. done (bs, h)) (back 8192 inner),
-       (tt, i, refl,
-       (tt, j, refl,
-       (tt, final, refl, refl)))))))))))
+pub example : (t : Target) → t.pointer_size ≡ bits64 → Legal t 4096 8192 12288
+example t size = record {
+    ax = refl; ay = refl; az = refl; mx = refl; my = refl; mz = refl;
+    bx = rw (size) refl; by = rw (size) refl; bz = rw (size) refl;
+    yx = refl; zx = refl; zy = refl
+  }
 
 pub verified : (t : Target) → t.pointer_size ≡ bits64 → (inner outer : Bytes) →
     replay t (script inner outer) initial (final inner outer)
-verified t size inner outer = run inner outer t size
+verified t size inner outer = run 4096 8192 12288 inner outer t (example t size)
 
 -- The zero-sized arm still receives a distinct live block and a free.
 pub released : (inner outer : Bytes) →
     let w = final inner outer in
     (map (λ (b : Block). b.live) w.memory ≡ [ false, false, false ]) ×
     (length w.history.accesses ≡ 11) × (w.trace ≡ []) × (w.sleepers ≡ [])
-released inner outer = (refl, refl, refl, refl)
+released inner outer = retired 4096 8192 12288 inner outer

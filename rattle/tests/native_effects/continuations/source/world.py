@@ -31,26 +31,34 @@ def prepare(root):
 def mutations(root):
     source = root / 'src/World.antt'
     original = source.read_text()
+    invalid = {'aliased allocation': '8192', 'unaligned allocation': '12289',
+               'null allocation': '0', 'past address space': str(2**64 - 8)}
     for label, before, after in [
-            ('aliased allocation', '12288', '8192'),
+            *((label, '12288', address) for label, address in invalid.items()),
             ('stale action read', 'load q 8 8, from_offset 0 (padded inner)',
              'load q 8 8, from_offset 0 (padded outer)'),
-            ('wrong provenance', 'let r = pointer_into 2 12288', 'let r = pointer_into 1 12288'),
+            ('wrong provenance', 'let r = pointer_into 2 z', 'let r = pointer_into 1 z'),
             ('double free', 'free_stack q 8', 'free_stack r 8'),
-            ('missing zero-size free', ',\n      (free_stack p 0, tt)', '')]:
+            ('missing zero-size free', ',\n        (free_stack p 0, tt)', '')]:
         # Move the entire third block, including the requested allocation
         # address and expected pointer, so the allocation itself must fail.
         count = original.count(before)
-        need(count > 1 if label == 'aliased allocation' else count == 1, 'stale mutation ' + label)
+        need(count > 1 if label in invalid else count == 1, 'stale mutation ' + label)
         altered = original.replace(before, after)
+        if label == "double free":
+            # A dead block fails before bounds checking.
+            altered = altered.replace("rw (inside y 8, full y) refl", "refl")
         if label == 'missing zero-size free':
             # Remove the witness for the omitted step too. The remaining
             # steps must still establish the same final world.
-            altered = altered.replace('(tt, final, refl, refl)', 'refl')
+            step = '(tt, finished, rw (inside x 0, empty x) refl, refl)'
+            need(altered.count(step) == 1, 'missing free witness')
+            altered = altered.replace(step, 'refl')
         source.write_text(altered)
         result = elaborate(root, capture_output=True, text=True)
         log = result.stdout + result.stderr
-        need(result.returncode and 'TypeMismatch: in `run`' in log,
+        claim = 'example' if label in invalid else 'run'
+        need(result.returncode and f'TypeMismatch: in `{claim}`' in log,
              f'expected a replay failure for {label}\n{log[-1200:]}')
         print('rejected', label)
     source.write_text(original)
@@ -66,7 +74,8 @@ if __name__ == '__main__':
         prepare(root)
         elaborate(root, check=True)
         if args.kernels:
-            kernels(root, ['Rattle.World.verified', 'Rattle.World.released',
+            kernels(root, ['Rattle.World.run', 'Rattle.World.retired', 'Rattle.World.addresses',
+                           'Rattle.World.verified', 'Rattle.World.released',
                            'Rattle.Execution.visible', 'Rattle.Execution.execution'])
         if args.mutations:
             mutations(root)
