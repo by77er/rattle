@@ -1,0 +1,145 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- A path carries four allocator choices. Each replacement is justified
+-- by an impossible transition in the world just before that allocation.
+from Prim.Native.Nat use ℕ, zero, suc, ◌≤◌
+from RattleDenotation.Program use Program
+from RattleLanguage.Target use Target, address_space, bits64
+from RattleLanguage.Value use Value
+from RattleMachine.Machine use State, Steps
+from native.List use get_or
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr
+from std.Path use ◌≡◌, refl
+use TreeBudget.Forced as F
+use TreeBudget.Choices as C
+use TreeBudget.Space as A
+use TreeBudget.Legal as Legal
+use TreeBudget.Limit as L
+use TreeBudget.ChargedWorld as Y
+use TreeBudget.Slots as S
+use TreeBudget.Steps as T
+use TreeBudget.World as W
+
+abbrev cells : ℕ → ℕ → ℕ → ℕ → S.Cells
+cells a b c d i = get_or [ a, b, c, d ] i 0
+
+mod _ (t : Target) (wide : t.pointer_size ≡ bits64) (xs : S.Cells) where
+  pub record Match (p : S.Cells) : Type 0 where
+    pub count : A.pick t wide W.initial 1 1 (xs 0) (p 0)
+    pub arm : A.pick t wide (Y.at p 2) 0 1 (xs 1) (p 1)
+    pub action : A.pick t wide (Y.at p 3) 8 8 (xs 2) (p 2)
+    pub wrapper : A.pick t wide (Y.at p 6) 8 8 (xs 3) (p 3)
+
+  pub choose : (p : S.Cells) × Y.Legal p t × Match p
+  choose =
+      let a = A.choose t wide W.initial 1 1 (xs 0) 1
+                record { positive = refl; aligned = refl; small = rw (wide) refl; free = refl } in
+      let b = A.arm t wide (Y.at (cells a.0 0 0 0) 2) (xs 1) in
+      let c = A.pointer t wide (Y.at (cells a.0 b.0 0 0) 3) (xs 2) (refl, (refl, tt)) refl in
+      let d = A.pointer t wide (Y.at (cells a.0 b.0 c.0 0) 6) (xs 3) (refl, (refl, (refl, tt))) refl in
+      (cells a.0 b.0 c.0 d.0,
+       record { count = a.1; arm = b.1; action = c.1; wrapper = d.1 },
+       record { count = a.2; arm = b.2; action = c.2; wrapper = d.2 })
+
+abbrev after : F.Tape → ℕ → F.Tape
+after tape zero = tape
+after tape (suc n) = C.later (after tape n)
+
+abbrev pub raw : F.Tape → S.Cells
+raw tape i = C.first (after tape i)
+
+mod _ (p : Program) (v : Value) where
+  abbrev pub maps : F.Tape → S.Cells → Type 0
+  maps tape xs =
+      L.maps p v 1 1 (raw tape 0) (xs 0) ×
+      L.maps p v 0 1 (raw tape 1) (xs 1) ×
+      L.maps p v 8 8 (raw tape 2) (xs 2) ×
+      L.maps p v 8 8 (raw tape 3) (xs 3)
+
+  pub same : (tape : F.Tape) → maps tape (raw tape)
+  same tape = (inl refl, inl refl, inl refl, inl refl)
+
+  pub replay : (wide : p.declarations.target.pointer_size ≡ bits64) →
+      (xs a : S.Cells) → Y.Legal a p.declarations.target →
+      Match p.declarations.target wide xs a →
+      (tape : F.Tape) → maps tape xs →
+      F.script p v (Y.operations a) W.initial (Y.finish a) tape
+  unfolding Y.run
+  replay wide xs a ok picks tape h =
+      let e0 = Y.run a p.declarations.target ok in
+      let e1 = e0.3 in
+      let e2 = e1.3 in
+      let e3 = e2.3 in
+      let e4 = e3.3 in
+      let e5 = e4.3 in
+      let e6 = e5.3 in
+      let e7 = e6.3 in
+      let e8 = e7.3 in
+      let e9 = e8.3 in
+      let e10 = e9.3 in
+      let e11 = e10.3 in
+      let e12 = e11.3 in
+      let e13 = e12.3 in
+      let e14 = e13.3 in
+      let e15 = e14.3 in
+      let e16 = e15.3 in
+      (a 0, e0.1, after tape 1, e0.2, refl,
+       C.select p v (Y.at a 0) 1 1 (after tape 0) (a 0)
+          (L.adapt p v (Y.at a 0) 1 1 (raw tape 0) (xs 0) (a 0) h.0 picks.count),
+      (tt, e1.1, after tape 1, e1.2, refl, (λ _ _ eq. inr (refl, eq)),
+      (a 1, e2.1, after tape 2, e2.2, refl,
+       C.select p v (Y.at a 2) 0 1 (after tape 1) (a 1)
+          (L.adapt p v (Y.at a 2) 0 1 (raw tape 1) (xs 1) (a 1) h.1 picks.arm),
+      (a 2, e3.1, after tape 3, e3.2, refl,
+       C.select p v (Y.at a 3) 8 8 (after tape 2) (a 2)
+          (L.adapt p v (Y.at a 3) 8 8 (raw tape 2) (xs 2) (a 2) h.2 picks.action),
+      (tt, e4.1, after tape 3, e4.2, refl, (λ _ _ eq. inr (refl, eq)),
+      (tt, e5.1, after tape 3, e5.2, refl, (λ _ _ eq. inr (refl, eq)),
+      (a 3, e6.1, after tape 4, e6.2, refl,
+       C.select p v (Y.at a 6) 8 8 (after tape 3) (a 3)
+          (L.adapt p v (Y.at a 6) 8 8 (raw tape 3) (xs 3) (a 3) h.3 picks.wrapper),
+      (tt, e7.1, after tape 4, e7.2, refl, (λ _ _ eq. inr (refl, eq)),
+      (tt, e8.1, after tape 4, e8.2, refl, (λ _ _ eq. inr (refl, eq)),
+      (tt, e9.1, after tape 4, e9.2, refl, (λ _ _ eq. inr (refl, eq)),
+      (tt, e10.1, after tape 4, e10.2, refl, (λ _ _ eq. inr (refl, eq)),
+      (tt, e11.1, after tape 4, e11.2, refl, (λ _ _ eq. inr (refl, eq)),
+      (tt, e12.1, after tape 4, e12.2, refl, (λ _ _ eq. inr (refl, eq)),
+      (tt, e13.1, after tape 4, e13.2, refl, (λ _ _ eq. inr (refl, eq)),
+      (tt, e14.1, after tape 4, e14.2, refl, (λ _ _ eq. inr (refl, eq)),
+      (tt, e15.1, after tape 4, e15.2, refl, (λ _ _ eq. inr (refl, eq)),
+      (tt, e16.1, after tape 4, e16.2, refl, (λ _ _ eq. inr (refl, eq)),
+      e16.3)))))))))))))))))
+
+  abbrev pub family : State → S.Cells → Type 0
+  family start xs = (n : ℕ) × (log : List T.Event) ×
+      ((tape : F.Tape) → maps tape xs → F.valid p v n (F.visible log) tape start)
+
+  pub uniform : (start : State) → p.declarations.target.pointer_size ≡ bits64 →
+      ((xs : S.Cells) → family start xs) →
+      (n : ℕ) × ((end : State) (run : Steps p start end) → F.active p v run ≤ n)
+  uniform start wide build =
+      let t = p.declarations.target in
+      let k = address_space t in
+      let captures = λ (x : ℕ). L.three k (λ b c d. (build (cells x b c d)).0) in
+      let cap = L.bound k (λ x. (captures x).0) in
+      (cap.0, λ end run.
+          let tape = F.choices p v run in
+          let a = Legal.normalize t wide 1 1 (raw tape 0) in
+          let b = Legal.normalize t wide 0 1 (raw tape 1) in
+          let c = Legal.normalize t wide 8 8 (raw tape 2) in
+          let d = Legal.normalize t wide 8 8 (raw tape 3) in
+          let cert = build (cells a.0 b.0 c.0 d.0) in
+          let ok = cert.2 tape (a.2, b.2, c.2, d.2) in
+          let done = F.bounded p v cert.0 run (F.visible cert.1) ok in
+          let subtotal = (captures a.0).1 b.0 c.0 d.0 b.1 c.1 d.1 in
+          omega (done.1, subtotal, cap.1 a.0 a.1))
+
+idle : (p : S.Cells) → F.idle (Y.finish p)
+idle _ zero = refl
+idle _ (suc zero) = refl
+idle _ (suc (suc zero)) = refl
+idle _ (suc (suc (suc zero))) = refl
+idle _ (suc (suc (suc (suc _)))) = refl
+
+pub clean : (p : S.Cells) → F.clean (Y.finish p)
+clean p = (idle p, refl)

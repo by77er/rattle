@@ -78,7 +78,7 @@ mod _ (t : Target) (wide : t.pointer_size ≡ bits64) where
   abbrev pub result : World → ℕ → ℕ → ℕ → Type 0
   result w n k x = (a : ℕ) × Y.Valid t n k a w × pick w n k x a
 
-  choose : (w : World) (n k x : ℕ) → (fallback : ℕ) → Y.Valid t n k fallback w → result w n k x
+  pub choose : (w : World) (n k x : ℕ) → (fallback : ℕ) → Y.Valid t n k fallback w → result w n k x
   choose w n k x fallback ok =
       split (ltb 0 x) (eqb (x % k) 0) (ltb (x + n) (address_space t))
         (all (is_clear_of (range x n)) w.memory) refl refl refl refl

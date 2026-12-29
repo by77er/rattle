@@ -1,0 +1,121 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Physical storage for a checked one-byte request counter and one handler.
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌
+from RattleLanguage.Bytes use Bytes, range, number_bytes, overwrite, from_offset, in_range, overlap
+from RattleLanguage.Proofs.Bytes use overwrite_inside, overwrite_outside
+from RattleLanguage.MemoryOp use allocate_stack, load, store, free_stack
+from RattleLanguage.Target use Target, bits64, little_endian
+from RattleLanguage.Value use no_provenance
+from RattleMachine.World use World
+from RattleMemory.Result use done
+from native.Bool use ltb
+from native.List use get_or
+from std.Bool use Bool, true, false
+from std.List use List, [], ◌∷◌
+from std.Path use ◌≡◌, refl, ap, ◌∙◌, sym
+use TreeBudget.Slots as S
+use TreeBudget.Install as I
+use TreeBudget.World as W
+use TreeBudget.NestedWorld as Y
+
+abbrev pub counter : ℕ → Bytes
+counter n = number_bytes little_endian 1 n no_provenance
+
+abbrev pub read : ℕ → Bytes
+read n = overwrite (range 0 1) (counter n) I.padding
+
+mod _ (p : S.Cells) where
+  abbrev pub operations : List I.Event
+  operations =
+      let q = S.address p 0 in
+      let a = S.address p 1 in
+      let b = S.address p 2 in
+      let w = S.address p 3 in
+      [ (allocate_stack 1 1, q),
+        (store q 1 1 (counter 0), tt),
+        (allocate_stack 0 1, a),
+        (allocate_stack 8 8, b),
+        (store a 0 1 I.padding, tt),
+        (store b 8 8 (S.bytes a), tt),
+        (allocate_stack 8 8, w),
+        (store w 8 8 (S.bytes b), tt),
+        (load w 8 8, S.bytes b),
+        (load q 1 1, read 0),
+        (store q 1 1 (counter 1), tt),
+        (load b 8 8, S.bytes a),
+        (free_stack w 8, tt),
+        (free_stack b 8, tt),
+        (free_stack a 0, tt),
+        (load q 1 1, read 1),
+        (free_stack q 1, tt) ]
+
+  abbrev pub at : ℕ → World
+  at zero = W.initial
+  at (suc n) = Y.update (at n) (get_or operations n (allocate_stack 0 1, S.address p 0))
+
+  abbrev pub finish : World
+  finish = at 17
+
+  pub record Legal (t : Target) : Type 0 where
+    pub count : Y.Valid t 1 1 (p 0) (at 0)
+    pub arm : Y.Valid t 0 1 (p 1) (at 2)
+    pub action : Y.Valid t 8 8 (p 2) (at 3)
+    pub wrapper : Y.Valid t 8 8 (p 3) (at 6)
+
+full : (a : ℕ) → overlap (range a 1) (range a 1) ≡ true
+full a = grind
+
+-- The second write replaces the first even at a symbolic address.
+back : (a n : ℕ) (old : Bytes) →
+    overwrite (range 0 1) (from_offset a (overwrite (range a 1) (counter n) old)) I.padding ≡ read n
+back a n old = λ j i. at_byte i (ltb i 1) refl j
+  where
+    raw : Bytes
+    raw = from_offset a (overwrite (range a 1) (counter n) old)
+    at_byte : (i : ℕ) (small : Bool) → ltb i 1 ≡ small →
+        overwrite (range 0 1) raw I.padding i ≡ read n i
+    at_byte i true h =
+        let zero : 0 + i ≡ i = grind in
+        ap (overwrite (range 0 1) raw I.padding) (sym zero)
+          ∙ overwrite_inside (range 0 1) raw I.padding i (grind)
+          ∙ overwrite_inside (range a 1) (counter n) old i (grind)
+          ∙ sym (overwrite_inside (range 0 1) (counter n) I.padding i (grind))
+          ∙ ap (read n) zero
+    at_byte i false h =
+        let outside : in_range (range 0 1) i ≡ false = grind in
+        overwrite_outside (range 0 1) raw I.padding i outside
+          ∙ sym (overwrite_outside (range 0 1) (counter n) I.padding i outside)
+
+mod _ (p : S.Cells) where
+  unfoldable pub run : (t : Target) → Legal p t → W.replay t (operations p) W.initial (finish p)
+  unfolding full back
+  run t ok =
+      (p 0, at p 1, rw (ok.count.positive, ok.count.aligned, ok.count.small) refl,
+      (tt, at p 2, rw (ok.count.aligned, Y.inside (p 0) 1, full (p 0)) refl,
+      (p 1, at p 3, rw (ok.arm.positive, ok.arm.aligned, ok.arm.small, ok.arm.free) refl,
+      (p 2, at p 4, rw (ok.action.positive, ok.action.aligned, ok.action.small, ok.action.free) refl,
+      (tt, at p 5, rw (ok.arm.aligned, Y.empty (p 1)) refl,
+      (tt, at p 6, rw (ok.action.aligned, Y.inside (p 2) 8, Y.full (p 2)) refl,
+      (p 3, at p 7, rw (ok.wrapper.positive, ok.wrapper.aligned, ok.wrapper.small, ok.wrapper.free) refl,
+      (tt, at p 8, rw (ok.wrapper.aligned, Y.inside (p 3) 8, Y.full (p 3)) refl,
+      (tt, at p 9, rw (ok.wrapper.aligned, Y.inside (p 3) 8, Y.full (p 3))
+          (ap (λ b. done (b, at p 9)) (Y.load_back (S.address p 3) (S.address p 2))),
+      (tt, at p 10, rw (ok.count.aligned, Y.inside (p 0) 1, full (p 0))
+          (ap (λ b. done (b, at p 10)) (back (p 0) 0 I.padding)),
+      (tt, at p 11, rw (ok.count.aligned, Y.inside (p 0) 1, full (p 0)) refl,
+      (tt, at p 12, rw (ok.action.aligned, Y.inside (p 2) 8, Y.full (p 2))
+          (ap (λ b. done (b, at p 12)) (Y.load_back (S.address p 2) (S.address p 1))),
+      (tt, at p 13, rw (Y.inside (p 3) 8, Y.full (p 3)) refl,
+      (tt, at p 14, rw (Y.inside (p 2) 8, Y.full (p 2)) refl,
+      (tt, at p 15, rw (Y.inside (p 1) 0, Y.empty (p 1)) refl,
+      (tt, at p 16, rw (ok.count.aligned, Y.inside (p 0) 1, full (p 0))
+          (ap (λ b. done (b, at p 16)) (back (p 0) 1 (overwrite (range (p 0) 1) (counter 0) I.padding))),
+      (tt, at p 17, rw (Y.inside (p 0) 1, full (p 0)) refl, refl)))))))))))))))))
+
+pub standard : (t : Target) → t.pointer_size ≡ bits64 → Legal S.regular t
+standard t size = record {
+    count = record { positive = refl; aligned = refl; small = rw (size) refl; free = refl };
+    arm = record { positive = refl; aligned = refl; small = rw (size) refl; free = refl };
+    action = record { positive = refl; aligned = refl; small = rw (size) refl; free = refl };
+    wrapper = record { positive = refl; aligned = refl; small = rw (size) refl; free = refl }
+  }

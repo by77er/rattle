@@ -26,7 +26,7 @@ id p = elim (block_id p) [ some n ↦ n | none ↦ 0 ]
 
 -- Candidate intermediate states. Each equality in physical checks the
 -- actual perform_plain transition, including allocation and race checks.
-abbrev update : World → I.Event → World
+abbrev pub update : World → I.Event → World
 update w (allocate_stack n _, p) =
     W.changed w (w.memory ++ [ W.block p.address n ]) (id p) p.address n true
 update w (store p zero _ _, _) = W.changed w w.memory (id p) p.address 0 true
@@ -46,7 +46,7 @@ zero_offset b = λ j i. b (add i j)
     add : (i : ℕ) → 0 + i ≡ i
     add i = grind
 
-load_back : (p q : Pointer) →
+pub load_back : (p q : Pointer) →
     W.padded (from_offset p.address (overwrite (range p.address 8) (Z.bytes q) I.padding)) ≡ Z.bytes q
 load_back p q = W.back p.address (number_bytes little_endian 8 q.address q.provenance) ∙ zero_offset (Z.bytes q)
 
@@ -56,13 +56,13 @@ pub record Valid (t : Target) (n k a : ℕ) (w : World) : Type 0 where
   pub small : ltb (a + n) (address_space t) ≡ true
   pub free : all (is_clear_of (range a n)) w.memory ≡ true
 
-inside : (a n : ℕ) → is_inside (range a n) (range a n) ≡ true
+pub inside : (a n : ℕ) → is_inside (range a n) (range a n) ≡ true
 inside a n = grind
 
-empty : (a : ℕ) → overlap (range a 0) (range a 0) ≡ false
+pub empty : (a : ℕ) → overlap (range a 0) (range a 0) ≡ false
 empty a = grind
 
-full : (a : ℕ) → overlap (range a 8) (range a 8) ≡ true
+pub full : (a : ℕ) → overlap (range a 8) (range a 8) ≡ true
 full a = grind
 
 mod _ (p : Z.Cells) where

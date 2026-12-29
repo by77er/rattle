@@ -9,23 +9,30 @@ from stack import HERE, elaborate, need
 from world import prepare, kernels
 
 
-def check(root):
+def check(root, charged=False):
     prepare(root)
     src = root / 'src'
     with (src / 'Lib.antt').open('a') as lib:
-        for name in ('Slots', 'NestedWorld', 'Space', 'NestedPick', 'NestedTape', 'NestedBound'):
+        clients = ('ChargedWorld', 'ChargedTape') if charged else ('NestedPick', 'NestedTape', 'NestedBound')
+        for name in ('Slots', 'NestedWorld', 'Space', *clients):
             lib.write(f'pub mod {name}\n')
             text = (HERE / (name + '.antt')).read_text()
             (src / (name + '.antt')).write_text(text.replace('TreeBudget.', 'Rattle.'))
-    elaborate(root, check=True, capture_output=True)
+    result = elaborate(root, capture_output=True, text=True)
+    need(result.returncode == 0, result.stdout + result.stderr)
 
 
-def mutations(root):
-    for name, label, before, after, claim in [
+def mutations(root, charged=False):
+    cases = [
+            ('ChargedWorld', 'stale counter read', '(load q 1 1, read 1)', '(load q 1 1, read 0)', 'run'),
+            ('ChargedWorld', 'double free', '(free_stack q 1, tt)', '(free_stack w 8, tt)', 'run'),
+            ('ChargedTape', 'ignored counter allocation', 'W.initial 1 1 (xs 0) 1', 'W.initial 1 1 (xs 1) 1',
+             'choose')] if charged else [
             ('Space', 'null fallback', 'choose w 0 1 x 1', 'choose w 0 1 x 0', 'arm'),
             ('NestedPick', 'ignored ninth choice', '(raw 8) (refl', '(raw 7) (refl', 'choose'),
             ('NestedTape', 'allocation did not consume choice', 'e16.1, after tape 9',
-             'e16.1, after tape 8', 'replay')]:
+             'e16.1, after tape 8', 'replay')]
+    for name, label, before, after, claim in cases:
         file = root / 'src' / (name + '.antt')
         original = file.read_text()
         need(original.count(before) == 1, 'stale mutation ' + label)
@@ -41,14 +48,20 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--kernels', action='store_true')
     parser.add_argument('--mutations', action='store_true')
+    parser.add_argument('--charged', action='store_true', help='check the four-block metered program')
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as folder:
         path = Path(folder)
-        check(path)
+        check(path, args.charged)
         if args.kernels:
-            kernels(path, ['Rattle.NestedWorld.run', 'Rattle.NestedWorld.retired',
+            selected = ['Rattle.ChargedWorld.run', 'Rattle.ChargedWorld.standard',
+                        'Rattle.Space.room', 'Rattle.Space.choose', 'Rattle.Space.pointer',
+                        'Rattle.ChargedTape.choose', 'Rattle.ChargedTape.replay',
+                        'Rattle.ChargedTape.clean', 'Rattle.ChargedTape.uniform'] if args.charged else [
+                           'Rattle.NestedWorld.run', 'Rattle.NestedWorld.retired',
                            'Rattle.Space.room', 'Rattle.Space.arm', 'Rattle.Space.pointer',
                            'Rattle.NestedPick.choose', 'Rattle.NestedTape.replay', 'Rattle.NestedTape.clean',
-                           'Rattle.NestedBound.nine', 'Rattle.NestedBound.uniform'])
+                           'Rattle.NestedBound.nine', 'Rattle.NestedBound.uniform']
+            kernels(path, selected)
         if args.mutations:
-            mutations(path)
+            mutations(path, args.charged)
