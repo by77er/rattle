@@ -8,7 +8,7 @@ from Rattle.Cleanup use invert
 use Rattle.Entry as E
 use Rattle.Restore as R
 from Rattle.Restore use Snapshot, fits, member
-from RattleDenotation.Context use gives, Context, concrete
+from RattleDenotation.Context use performs, gives, Context, concrete
 from RattleDenotation.Expressions use evaluate, read, Locals, update, store_action
 from RattleDenotation.Operations use Op, Call, on_world, plain, on_memory
 from RattleDenotation.Denotation use choose_nans, Flow, normally, run_body, run_statement, run_action, and_then
@@ -41,7 +41,7 @@ Trace = Tree (Op ⊕ Call) Flow
 abbrev Readout : Type 0
 Readout = Node (Op ⊕ Call) Flow Trace
 
-abbrev drain_one : Writer → Snapshot → Readout → Option (Snapshot × Trace)
+abbrev pub drain_one : Writer → Snapshot → Readout → Option (Snapshot × Trace)
 drain_one put mem (op (inl (on_world (plain (store p size align bytes)))) k) =
     bind (put mem p size align bytes) λ after. some (after, k tt)
 drain_one put mem _ = none
@@ -67,6 +67,33 @@ pub record Writable (ctx : Context) (ty : M.Ty) (p : Pointer) (value : Value)
   pub visible : after p layout.size layout.align ≡ some bytes
   pub preserved : final p layout.size layout.align ≡ after p layout.size layout.align
 
+pub emit : (ctx : Context) (types : List M.Ty) (put : Writer) (before after : Snapshot)
+    (env : Locals) (place : M.Place) (source : M.Operand) (p : Pointer) (layout : Layout)
+    (bytes : Bytes) (rest : M.Body) (n : ℕ)
+    → choose_nans (read ctx env source) ≡ pure 0
+    → store_action ctx env place source 0
+        ≡ performs (on_memory (store p layout.size layout.align bytes)) (λ _. some unit)
+    → put before p layout.size layout.align bytes ≡ some after
+    → drain put (suc n) before (run_body ctx types (M.store place source ⨾ rest) env)
+        ≡ drain put n after (run_body ctx types rest env)
+emit ctx types put before after env place source p layout bytes rest n no_nan act written =
+    let action : ℕ → Tree (Op ⊕ Call) Value = λ k. run_action (store_action ctx env place source k) in
+    let req = on_memory (store p layout.size layout.align bytes) in
+    let first : Node (Op ⊕ Call) Value (Tree (Op ⊕ Call) Value) = op (inl req) (λ _. pure unit) in
+    let finish : Value → Trace = λ (_ : Value). pure (normally env) in
+    let more = and_then (run_body ctx types rest) in
+    let second : Readout = op (inl req) (λ _. pure unit >>= finish) in
+    let third : Readout = op (inl req) (λ _. (pure unit >>= finish) >>= more) in
+    let ready : action 0 ≡ node first =
+        rw (act) refl in
+    let head = M.store place source in
+    let step : run_statement ctx types head env ≡ node second =
+        let chose = pure-bind 0 (λ k. action k >>= finish) in
+        rw (no_nan) (chose ∙ ap (λ t. t >>= finish) ready ∙ node-bind first finish) in
+    let body : run_body ctx types (head ⨾ rest) env ≡ node third =
+        rw (step) (node-bind second more) in
+    rw (body, root-node third, written, pure-bind unit finish, pure-bind (normally env) more) refl
+
 pub send : (ctx : Context) (types : List M.Ty) (put : Writer) (before after final : Snapshot)
     (env : Locals) (cursor source : ℕ) (ty : M.Ty) (p : Pointer) (value : Value)
     (rest : M.Body) (n : ℕ)
@@ -76,23 +103,8 @@ pub send : (ctx : Context) (types : List M.Ty) (put : Writer) (before after fina
         ≡ drain put n after (run_body ctx types rest env)
 send ctx types put before after final env cursor source ty p value rest n at source_ok w =
     let place = M.deref (M.copy cursor) ty in
-    let action : ℕ → Tree (Op ⊕ Call) Value = λ k. run_action (store_action ctx env place (M.copy source) k) in
-    let req = on_memory (store p w.layout.size w.layout.align w.bytes) in
-    let first : Node (Op ⊕ Call) Value (Tree (Op ⊕ Call) Value) = op (inl req) (λ _. pure unit) in
-    let finish : Value → Trace = λ (_ : Value). pure (normally env) in
-    let more = and_then (run_body ctx types rest) in
-    let second : Readout = op (inl req) (λ _. pure unit >>= finish) in
-    let third : Readout = op (inl req) (λ _. (pure unit >>= finish) >>= more) in
-    let ready : action 0 ≡ node first =
-        rw (at, w.known, w.sized, source_ok, w.encoded) refl in
-    let head = M.store place (M.copy source) in
-    let step : run_statement ctx types head env ≡ node second =
-        let chose = pure-bind 0 (λ k. action k >>= finish) in
-        let no_nan : choose_nans (read ctx env (M.copy source)) ≡ pure 0 = rw (source_ok, w.stable) refl in
-        rw (no_nan) (chose ∙ ap (λ t. t >>= finish) ready ∙ node-bind first finish) in
-    let body : run_body ctx types (head ⨾ rest) env ≡ node third =
-        rw (step) (node-bind second more) in
-    rw (body, root-node third, w.written, pure-bind unit finish, pure-bind (normally env) more) refl
+    emit ctx types put before after env place (M.copy source) p w.layout w.bytes rest n
+      (rw (source_ok, w.stable) refl) (rw (at, w.known, w.sized, source_ok, w.encoded) refl) w.written
 
 abbrev count : Option Home → ℕ → ℕ
 count (some in_frame) n = n

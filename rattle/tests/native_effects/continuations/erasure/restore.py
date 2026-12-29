@@ -18,11 +18,13 @@ def check_restore(work, kernels):
     mounts['mounts']['RattleTrees'] = str(ROOT/'logic/semantics/trees')
     config.write_text(json.dumps(mounts))
     with (src/'Lib.antt').open('a') as lib:
-        lib.write('pub mod Restore\npub mod Pin\npub mod Save\n')
+        lib.write('pub mod Restore\npub mod Pin\npub mod Save\npub mod Tag\n')
     pin = src/'Pin.antt'
     pin.write_text((HERE/'Pin.antt').read_text())
     save = src/'Save.antt'
     save.write_text((HERE/'Save.antt').read_text())
+    tag = src/'Tag.antt'
+    tag.write_text((HERE/'Tag.antt').read_text())
     proof = src/'Restore.antt'
     text = (HERE/'Restore.antt').read_text()
     proof.write_text(text)
@@ -35,7 +37,9 @@ def check_restore(work, kernels):
         goals = ['Rattle.Restore.locate', 'Rattle.Restore.load_from', 'Rattle.Restore.restore',
                  'Rattle.Restore.resume', 'Rattle.Restore.initial', 'Rattle.Pin.resolve',
                  'Rattle.Pin.stable', 'Rattle.Pin.pinned', 'Rattle.Pin.across',
-                 'Rattle.Save.send', 'Rattle.Save.readable', 'Rattle.Save.save', 'Rattle.Save.roundtrip']
+                 'Rattle.Save.send', 'Rattle.Save.readable', 'Rattle.Save.save', 'Rattle.Save.roundtrip',
+                 'Rattle.Tag.encode', 'Rattle.Tag.decode', 'Rattle.Tag.publish', 'Rattle.Tag.inspect',
+                 'Rattle.Tag.route', 'Rattle.Tag.complete', 'Rattle.Tag.consumed', 'Rattle.Tag.pending']
         output = subprocess.check_output(
             [checker, '--kernel', 'both', '--hashes', '--allow-native-ext', 'nat,char,string',
              *(arg for goal in goals for arg in ('--show', goal)), cache], text=True)
@@ -49,8 +53,14 @@ def check_restore(work, kernels):
                                 '-- it rests on ', 'passed')):
                 print(line)
     mutations = [
+        (tag, 'put before p 4 (layout ctx).align (bytes ctx state)',
+         'put before p 4 (layout ctx).align (bytes ctx 0)', 'publish'),
+        (tag, 'mem p 4 (layout ctx).align ≡ some (bytes ctx finished)',
+         'mem p 4 (layout ctx).align ≡ some (bytes ctx 0)', 'consumed'),
+        (tag, 'C.return_poll lang c 1 [ result ]) env', 'C.return_poll lang c 0 [ result ]) env', 'complete'),
+        (tag, 'S.drain put (suc count) before', 'S.drain put count before', 'pending'),
         (save, "run.0 (local x) ≡ env (local x)", "run.0 (local x) ≡ env (local 0)", "roundtrip"),
-        (save, 'put mem p size align bytes', 'put mem p size 1 bytes', 'send'),
+        (save, 'put mem p size align bytes', 'put mem p size 1 bytes', 'emit'),
         (save, 'final p layout.size layout.align ≡ after', 'final p layout.size layout.align ≡ before', 'access'),
         (save, 'M.copy source)) ]', 'M.copy cursor)) ]', 'start'),
         (save, '→ saved (C.with_flags lang c kept) before binding.0 rest env',

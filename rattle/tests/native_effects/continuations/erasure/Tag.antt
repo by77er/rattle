@@ -1,0 +1,214 @@
+-- SPDX-License-Identifier: Apache-2.0
+from Prim.Native.Nat use ℕ, ◌<◌, suc, zero
+from Rattle.body.specs.Erasure use LangItems
+from Rattle.body.specs.Syntax use Coroutine
+use Rattle.body.specs.Coroutines as C
+from Rattle.body.specs.Lowering use ◌+++◌, single, in_order
+use Rattle.Entry as E
+use Rattle.Dispatch as D
+use Rattle.Restore as R
+use Rattle.Save as S
+from Rattle.Restore use Snapshot, fits
+from Rattle.Cleanup use invert
+from RattleDenotation.Context use Context, concrete
+from RattleDenotation.Expressions use Locals, update, scalar_value
+from RattleDenotation.Operations use Op, Call
+from RattleDenotation.Denotation use Flow, normally, exiting, returning, run_body, run_arms, run_statement, and_then
+from RattleDenotation.Coroutine use entries, or_abort
+from RattleLanguage.Bytes use Bytes, number_bytes
+from RattleLanguage.Layout use Layout
+from RattleLanguage.Layout.Scalars use int_layout
+from RattleLanguage.Proofs.Bytes use read_written_number
+from RattleLanguage.Proofs.Value use fits-from_bits, to_bits-from_bits
+use RattleLanguage.Syntax as M
+from RattleLanguage.Syntax use ◌⨾◌
+from RattleLanguage.Value use Pointer, Value, ptr, unit, int, no_provenance, from_bits
+from RattleTrees.Proofs.Tree use root-node, pure-bind, bind-pure
+from RattleTrees.Tree use Tree, root, pure, ret, ◌>>=◌, ◌⊕◌
+from native.Bool use eqb, ltb
+from std.Bool use true, false
+from std.List use List, map, ◌∷◌, []
+from std.Option use some, none, some-injective
+from std.Path use refl, ◌≡◌, ap, sym, ◌∙◌
+
+abbrev pub valid : ℕ → Type 0
+valid state = state < 4294967296
+
+abbrev pub value : ℕ → Value
+value state = int M.u32 (from_bits M.u32 state)
+
+mod _ (ctx : Context) where
+  abbrev pub layout : Layout
+  layout = int_layout ctx.declarations.target M.u32
+
+  abbrev pub bytes : ℕ → Bytes
+  bytes state = number_bytes ctx.declarations.target.endianness 4 state no_provenance
+
+  pub encode : (state : ℕ) → valid state → layout.encode 0 (value state) ≡ some (bytes state)
+  encode state small = rw (fits-from_bits M.u32 state small, to_bits-from_bits M.u32 state small) refl
+
+  pub decode : (state : ℕ) → valid state → layout.decode (bytes state) ≡ some (value state)
+  decode state small =
+      let back = read_written_number ctx.declarations.target.endianness 4 state no_provenance
+          (bytes state) small (λ i h. refl) in
+      rw (back) refl
+
+  pub constant : (state : ℕ) → valid state → scalar_value ctx C.u32 state ≡ some (value state)
+  constant state small =
+      let bounded : ltb state 4294967296 ≡ true = grind only small in
+      rw (bounded, encode state small) refl
+
+abbrev Trace : Type 0
+Trace = Tree (Op ⊕ Call) Flow
+
+mod _ (lang : LangItems) (c : Coroutine) (ctx : Context) (base p : Pointer) where
+  abbrev field : M.Place
+  field = C.frame_field lang c 0
+
+  abbrev tag : ℕ
+  tag = C.tag lang c
+
+  pub record TagAt : Type 0 where
+    pub slot : R.FieldAt ctx base (C.mir_ty lang c c.frame) 0 p
+    pub typed : concrete ctx C.u32 ≡ some slot.field_type
+
+  pub publish : (state : ℕ) (types : List M.Ty) (put : S.Writer) (before after : Snapshot)
+      (env : Locals) (rest : M.Body)
+      → TagAt → valid state → env 0 ≡ some (ptr base)
+      → put before p 4 (layout ctx).align (bytes ctx state) ≡ some after
+      → S.drain put 1 before (run_body ctx types (C.set_state lang c state +++ rest) env)
+          ≡ some (after, run_body ctx types rest env)
+  publish state types put before after env rest h small frame ok =
+      let f = h.slot in
+      S.emit ctx types put before after env field (M.constant C.u32 state) p (layout ctx)
+        (bytes ctx state) rest 0 (rw (constant ctx state small) refl)
+        (rw (frame, f.concrete_frame, f.sized, f.shaped, f.found, f.defined, f.typed, f.at,
+             some-injective _ _ (sym h.typed), constant ctx state small, encode ctx state small) refl) ok
+
+  abbrev pub dispatching : M.Arms → M.Body
+  dispatching arms = M.assign tag (M.load field) ⨾ M.switch (M.copy tag) arms ⨾ M.skip
+
+  mod _ (types : List M.Ty) (env : Locals) (state : ℕ) where
+    abbrev changed : Locals
+    changed = update env tag (value state)
+
+    choose : (arms : M.Arms) → valid state
+        → run_body ctx types (single (M.switch (M.copy tag) arms)) changed
+          ≡ run_arms ctx types arms state changed
+    choose arms small =
+        let same : eqb tag tag ≡ true = grind in
+        let step : run_statement ctx types (M.switch (M.copy tag) arms) changed
+                ≡ run_arms ctx types arms state changed =
+            rw (same, to_bits-from_bits M.u32 state small)
+                (pure-bind state (λ bits. run_arms ctx types arms bits changed)) in
+        let finished : (f : Flow) → and_then (run_body ctx types M.skip) f ≡ pure f =
+            λ f. elim f as (λ g. and_then (run_body ctx types M.skip) g ≡ pure g) [ normally e ↦ refl | returning v ↦ refl | exiting depth e ↦ refl ] in
+        let run = run_arms ctx types arms state changed in
+        rw (step) (ap (λ k. run >>= k) (λ i f. finished f i) ∙ bind-pure run)
+
+    pub inspect : (mem : Snapshot) (arms : M.Arms)
+        → TagAt → valid state → env 0 ≡ some (ptr base)
+        → fits ctx types tag (value state) → mem p 4 (layout ctx).align ≡ some (bytes ctx state)
+        → R.advance mem 1 (run_body ctx types (dispatching arms) env)
+          ≡ some (run_arms ctx types arms state changed)
+    inspect mem arms h small frame fit visible =
+        let f = h.slot in
+        let load = single (M.assign tag (M.load field)) in
+        let rest = single (M.switch (M.copy tag) arms) in
+        let run = run_body ctx types load env in
+        let got : R.replay mem 1 run ≡ some changed =
+            R.fetch ctx types mem env tag field p (layout ctx) (bytes ctx state) (value state) M.skip 0
+              (rw (frame, f.concrete_frame, f.sized, f.shaped, f.found, f.defined, f.typed,
+                   f.at, some-injective _ _ (sym h.typed)) refl)
+              visible (decode ctx state small) fit
+              ∙ rw (root-node (ret (normally changed))) refl in
+        ap (R.advance mem 1) (sym (R.sequence ctx types rest load env))
+          ∙ R.continue mem 1 run changed (and_then (run_body ctx types rest)) got
+          ∙ ap some (choose arms small)
+
+    mod _ (m : C.StateMachine) (plan : E.layout lang c m) where
+      abbrev pub follows : Snapshot → M.Body → Type 0
+      follows mem body =
+          R.advance mem 1 (run_body ctx types body env)
+            ≡ some (run_arms ctx types (D.switch_of body) state changed)
+
+      pub route : (mem : Snapshot) → TagAt → valid state → env 0 ≡ some (ptr base)
+          → fits ctx types tag (value state) → mem p 4 (layout ctx).align ≡ some (bytes ctx state)
+          → follows mem m.poll.body × follows mem plan.0.body
+      route mem h small frame fit visible =
+          let step = λ (arms : M.Arms). inspect mem arms h small frame fit visible in
+          (rw (plan.2.3.1.1) (step (entries (single (M.label 0) +++
+              (plan.1.1.1.0 +++ (plan.2.3.0 +++ M.skip))) (C.finished lang c))),
+           rw (plan.1.1.0) (step plan.1.0))
+
+  abbrev finished : ℕ
+  finished = C.finished lang c
+
+  -- A source return writes the terminal tag before constructing Ready.
+  pub complete : (types : List M.Ty) (put : S.Writer) (before after : Snapshot)
+      (env : Locals) (result : M.Operand)
+      → TagAt → valid finished → env 0 ≡ some (ptr base)
+      → put before p 4 (layout ctx).align (bytes ctx finished) ≡ some after
+      → S.drain put 1 before (run_body ctx types ((C.convention lang c).on_return result) env)
+          ≡ some (after, run_body ctx types (C.return_poll lang c 1 [ result ]) env)
+  complete types put before after env result =
+      publish finished types put before after env (C.return_poll lang c 1 [ result ])
+
+  -- The machine can always be polled; a Drop method exists only for
+  -- a non-linear coroutine. On this branch no cleanup body executes.
+  pub consumed : (m : C.StateMachine) (plan : E.layout lang c m)
+      (mem : Snapshot) (types : List M.Ty) (env : Locals)
+      → TagAt → valid finished → env 0 ≡ some (ptr base)
+      → fits ctx types tag (value finished)
+      → mem p 4 (layout ctx).align ≡ some (bytes ctx finished)
+      → (R.advance mem 1 (run_body ctx types m.poll.body env) ≡
+           some (run_body ctx types (or_abort none) (update env tag (value finished))) ×
+         (c.is_linear ≡ false → m.drop ≡ some plan.0 ×
+           R.advance mem 1 (run_body ctx types plan.0.body env) ≡ some (pure (returning unit))))
+  consumed m plan mem types env h small frame fit visible =
+      let next = update env tag (value finished) in
+      let step = route types env finished m plan mem h small frame fit visible in
+      let arms = D.dispatch lang c m plan ctx types next in
+      let returned : run_body ctx types C.return_unit next ≡ pure (returning unit) =
+          pure-bind (returning unit) (and_then (run_body ctx types M.skip)) in
+      (step.0 ∙ ap some arms.2, λ nonlinear.
+        (plan.2.0 ∙ (rw (nonlinear) refl), step.1 ∙ ap some (arms.4 ∙ returned)))
+
+-- Consume one more effect after a successful save prefix.
+next_write : (put : S.Writer) (n : ℕ) (before mid after : Snapshot) (t u v : Trace)
+    → S.drain put n before t ≡ some (mid, u)
+    → S.drain put 1 mid u ≡ some (after, v)
+    → S.drain put (suc n) before t ≡ some (after, v)
+next_write put zero before mid after t u v first last =
+    ap (λ pair. S.drain put 1 pair.0 pair.1) (some-injective _ _ first) ∙ last
+next_write put (suc n) before mid after t u v first last =
+    let step = invert (S.drain_one put before (root t)) _ (mid, u) first in
+    rw (step.1.0) (next_write put n step.0.0 mid after step.0.1 u v step.1.1 last)
+
+mod _ (lang : LangItems) (c : Coroutine) (ctx : Context) (base p : Pointer)
+    (types : List M.Ty) (put : S.Writer) (before mid after final : Snapshot)
+    (expected : ℕ → Value) where
+  pub pending : (kept : List ℕ) (loads : M.Body) (branch : E.branches lang c kept loads)
+      (env : Locals) (state : ℕ)
+      → TagAt lang c ctx base p → valid state → env 0 ≡ some (ptr base)
+      → S.plan lang c ctx types put mid final base expected (C.with_flags lang c kept) before
+      → S.available lang c ctx types put mid final base expected (C.with_flags lang c kept) env
+      → put mid p 4 (layout ctx).align (bytes ctx state) ≡ some after
+      → let saving = in_order
+           (map (C.save lang c) (C.with_flags lang c kept)) in
+        let count = R.reads lang c ctx types final base expected (C.with_flags lang c kept) in
+        (body : M.Body) × (next : Locals) ×
+          (C.if_pending lang c state saving ≡ some body ×
+           S.drain put (suc count) before (run_body ctx types body env)
+             ≡ some (after, run_body ctx types (C.return_poll lang c 0 [] +++ M.skip) next))
+  pending kept loads branch env state h small frame plan avail written =
+      let done = C.return_poll lang c 0 [] +++ M.skip in
+      let rest = C.set_state lang c state +++ done in
+      let body = branch.0.0 +++ rest in
+      let first = S.save lang c ctx types put mid final base expected kept before loads rest env
+          branch.0 plan frame avail in
+      let last = publish lang c ctx base p state types put mid after first.0 done h small first.1.1 written in
+      let count = R.reads lang c ctx types final base expected (C.with_flags lang c kept) in
+      (body, first.0, ((branch.1 state).0,
+        next_write put count before mid after (run_body ctx types body env)
+          (run_body ctx types rest first.0) (run_body ctx types done first.0) first.1.0 last))

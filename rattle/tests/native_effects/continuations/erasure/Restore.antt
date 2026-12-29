@@ -77,7 +77,7 @@ mod _ (ctx : Context) (types : List M.Ty) where
           rw (eval) (pure-bind (ptr p) (finish_with ctx types env target) ∙ finish env target (ptr p) ok) in
       rw (step) (pure-bind (normally (update env target (ptr p))) (and_then (run_body ctx types rest)))
 
-  fetch : (mem : Snapshot) (env : Locals) (target : ℕ) (place : M.Place)
+  pub fetch : (mem : Snapshot) (env : Locals) (target : ℕ) (place : M.Place)
       (p : Pointer) (layout : Layout) (bytes : Bytes) (value : Value) (rest : M.Body) (n : ℕ)
       → evaluate ctx env (M.load place) ≡
           performs (on_memory (load p layout.size layout.align)) layout.decode
