@@ -1,0 +1,100 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Embed the inferred direct tree in a mixed action table. Every call
+-- uses its resolved receiver. Arbitrary suspended actions coexist in
+-- the table, but no direct implementation receives a resume capability.
+from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌
+from effects.Source use Code, lower as plan
+from effects.Budget use summary
+use effects.Direct as C
+use direct.Ledger as L
+from std.List use List, [], ◌∷◌
+from std.Logic use ◌⊎◌, inl, inr
+from std.Path use ◌≡◌, refl, sym, subst, ap, ◌∙◌
+from effects.Trees use Tree, done, ask, stateful
+from effects.Lower use Expr, Env, Op, Answer, lower, run, correct
+from effects.Suspension use Op as Request, Reply
+from effects.Observations use response, direct as transactions
+use effects.Continuations as E
+use direct.OneShot as O
+
+mod _ {I J G S B : Type 0} (R D : I → Type 0) (U V : J → Type 0)
+    (step : (i : Op R D) → S → Answer R D i × S)
+    (drop : G → S → S) where
+  abbrev Key : Type 0
+  Key = Op R D ⊎ Request U V G
+
+  abbrev Result : Key → Type 0
+  Result = response {G = G} {S = S} R D U V
+
+  abbrev World : Type 0
+  World = O.World Result G S drop
+
+  abbrev Events : Type 0
+  Events = List (E.Event Result G S)
+
+  abbrev pub embed : {A : Type 0} → Tree (Op R D) (Answer R D) A → E.Source Result G S A
+  embed (done a) = E.pure a
+  embed (ask i k) = E.call (inl i) [] λ r. embed (k r)
+
+  mod _ (wait : (q : Request U V G) → List G → World → O.Out Result G S drop (Reply U V G q) B) where
+    abbrev pub table : O.Actions Result G S drop B
+    table (inl i) _ w =
+        let r = step i w.0 in
+        (inl r.0, (r.1, λ xs. w.1 (E.mutation w.0 r.1 ∷ E.reply (inl i) r.0 ∷ xs)))
+    table (inr q) gs w = wait q gs w
+
+    pub tree : {A : Type 0} (p : Tree (Op R D) (Answer R D) A) (s : S) (prior : Events → Events) →
+        O.eval Result G S drop (embed p) table (s, prior) ≡
+          (inl (stateful step p s).0, ((stateful step p s).1, λ xs. prior (transactions {G = G} R D U V step p s xs)))
+    tree (done _) _ _ = refl
+    tree (ask i k) s prior =
+        let r = step i s in
+        tree (k r.0) r.1 (λ xs. prior (E.publish (inl i) ∷ E.mutation s r.1 ∷ E.reply (inl i) r.0 ∷ xs))
+
+    pub through : {A : Type 0} (p : Expr R D A) (env : Env R D) (s : S) (prior : Events → Events) →
+        O.eval Result G S drop (embed (lower R D p env)) table (s, prior) ≡
+          (inl (run R D step p env s).0, ((run R D step p env s).1,
+            λ xs. prior (transactions {G = G} R D U V step (lower R D p env) s xs)))
+    through p env s prior =
+        tree (lower R D p env) s prior ∙
+        ap (λ out. (inl out.0, (out.1, λ xs. prior (transactions {G = G} R D U V step (lower R D p env) s xs))))
+          (correct R D step p env s)
+
+  -- Retain arbitrary prices for operations in the suspended part of the
+  -- program. The direct prefix cannot spend or release their resources.
+  mod _ (fee : I → ℕ) (reserve : Request U V G → ℕ) where
+    abbrev price : Key → ℕ
+    price (inl i) = fee i.0
+    price (inr q) = reserve q
+
+    pub paid : {A : Type 0} (p : Tree (Op R D) (Answer R D) A) (s : S) (xs : Events) →
+        L.issued Result G S price (transactions {G = G} R D U V step p s xs) ≡
+        C.charge (C.label R D) fee step (λ _ _. 0) p s + L.issued Result G S price xs
+    paid (done _) _ _ = omega
+    paid (ask i k) s xs = omega (paid (k (step i s).0) (step i s).1 xs)
+
+    pub settled : {A : Type 0} (p : Tree (Op R D) (Answer R D) A) (s : S) (xs : Events) →
+        L.resolved Result G S price (transactions {G = G} R D U V step p s xs) ≡
+        C.charge (C.label R D) fee step (λ _ _. 0) p s + L.resolved Result G S price xs
+    settled (done _) _ _ = omega
+    settled (ask i k) s xs = omega (settled (k (step i s).0) (step i s).1 xs)
+
+    abbrev pub holds : {A : Type 0} → (A → S → Type 0) → ℕ → O.Out Result G S drop A B → Type 0
+    holds _ _ (inr _, _) = ⊥
+    holds result cap (inl a, q) =
+        result a q.0 × L.issued Result G S price (q.1 []) ≤ cap ×
+        L.resolved Result G S price (q.1 []) ≡ L.issued Result G S price (q.1 [])
+
+    pub checked : {A : Type 0} (wait : (q : Request U V G) → List G → World →
+          O.Out Result G S drop (Reply U V G q) B)
+        (pre : Op R D → S → Type 0) (post : (i : Op R D) → S → Answer R D i → S → Type 0)
+        (p : Expr R D A) (env : Env R D) (s : S) (result : A → S → Type 0) (x : Code I) (cap : ℕ) →
+        C.Outline R D p x → (summary (plan fee (λ _. 1) x)).0 ≤ cap →
+        ((i : Op R D) (t : S) → pre i t → post i t (step i t).0 (step i t).1) →
+        C.requires R D pre post p env result s →
+        holds result cap (O.eval Result G S drop (embed (lower R D p env)) (table wait) (s, λ xs. xs))
+    checked wait pre post p env s result x cap outline fits law safe =
+        let h = C.checked R D step fee pre post p env s result x cap outline fits law safe in
+        let cost = paid (lower R D p env) s [] in
+        subst (holds result cap) (sym (through wait p env s (λ xs. xs)))
+          (h.1.0, omega (h.1.1, cost), settled (lower R D p env) s [] ∙ sym cost)

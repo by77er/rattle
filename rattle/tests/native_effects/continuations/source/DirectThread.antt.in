@@ -1,4 +1,6 @@
 -- SPDX-License-Identifier: Apache-2.0
+use TreeBudget.Continuations as EC
+from std.Logic use inl, inr
 use TreeBudget.Protocol as Protocol
 use TreeBudget.Meter as Meter
 use TreeBudget.Forced as F
@@ -345,3 +347,46 @@ pub trace_complete : (u : Value) (tr : List Platform)
     (run : Steps linked (running [ new_thread (T.main linked) ] begin) (halted (returned u) tr)) →
     observe (F.events linked (byte 0) run []) ≡ expected_reads
 trace_complete u tr run = ap observe (all_paths.3 u tr run) ∙ protocol
+
+-- Compare actual machine method entries and returns to the one-shot
+-- execution. The state update is a ghost counter in this client.
+abbrev expose : Caller.Events → List ReadEvent
+expose [] = []
+expose (EC.publish (inl op) ∷ xs) = issued op.0 ∷ expose xs
+expose (EC.reply (inl op) value ∷ xs) = answered op.0 value ∷ expose xs
+expose (EC.mutation _ _ ∷ xs) = expose xs
+expose (_ ∷ xs) = unmatched ∷ expose xs
+
+abbrev action_events : Caller.Wait → List ReadEvent
+action_events wait = expose ((Caller.drive wait).1.1 [])
+
+pub action_protocol : (wait : Caller.Wait) → expected_reads ≡ action_events wait
+action_protocol wait = sym (ap (λ out. expose (out.1.1 [])) (Caller.actions wait))
+
+pub action_prefix : (wait : Caller.Wait) (end : State)
+    (run : Steps linked (running [ new_thread (T.main linked) ] begin) end) →
+    (rest : List ReadEvent) × observe (F.events linked (byte 0) run []) ++ rest ≡ action_events wait
+action_prefix wait end run =
+    let h = trace_prefix end run in (h.0, h.1 ∙ action_protocol wait)
+
+pub action_returns : (wait : Caller.Wait) (u : Value) (tr : List Platform)
+    (run : Steps linked (running [ new_thread (T.main linked) ] begin) (halted (returned u) tr)) →
+    observe (F.events linked (byte 0) run []) ≡ action_events wait
+action_returns wait u tr run = trace_complete u tr run ∙ action_protocol wait
+
+-- The resumed caller consumes exactly the answer and state computed
+-- by the action table, on the same path as every acknowledged request.
+pub action_dispatch : (wait : Caller.Wait) (u : Value) (tr : List Platform)
+    (run : Steps linked (running [ new_thread (T.main linked) ] begin) (halted (returned u) tr)) →
+    let used = Meter.charge cost (F.events linked (byte 0) run []) in
+    (Caller.drive wait).0 ≡ inl (decode u) ×
+    (Caller.drive wait).1.0 ≡ used ×
+    observe (F.events linked (byte 0) run []) ≡ action_events wait ×
+    Caller.delivered (decode u) used
+action_dispatch wait u tr run =
+    let reply : decode u ≡ some false = ap decode (every_return u tr run).0 in
+    let paid : Meter.charge cost (F.events linked (byte 0) run []) ≡ 8 =
+        ap (Meter.charge cost) (all_paths.3 u tr run) in
+    (ap (λ x. x.0) (Caller.actions wait) ∙ ap inl (sym reply),
+     ap (λ x. x.1.0) (Caller.actions wait) ∙ sym paid,
+     action_returns wait u tr run, deliver u tr run)

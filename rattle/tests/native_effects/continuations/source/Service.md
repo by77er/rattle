@@ -127,3 +127,31 @@ in the nine-unit budget. The caller and its token are modeled in AnTT.
 Only the service runs in the linked executable. Stack or table exhaustion
 does not supply a reply, and the cancellation example applies before
 service begins.
+
+## Direct calls in a mixed action table
+
+[DirectAction](DirectAction.antt) embeds a direct computation into a table
+that can also contain suspended operations. An entry takes the resolved
+receiver, its input state and the history so far. It returns a tagged
+reply and the updated state. The caller records the publication. The
+entry records the mutation and reply. The theorem works for arbitrary
+implementations of the suspended entries and arbitrary receiver types.
+
+`through` proves equality of the value, state and ordered history with
+the direct tree. `checked` transfers the original implementation contract
+and request bound to the action evaluator. Its conclusion rules out a
+cancellation from a direct operation and accounts for every request even
+if a reply is ignored. The initial state, operation preconditions, law
+for each implementation and the static bound remain explicit premises.
+
+For the eight reads in this example, `action_dispatch` relates every
+normally returning machine path at the stated placement to this action
+evaluator. The model's counter is the number of actual method entries.
+The caller can resume with the observed result and that counter.
+`action_prefix` also checks a path that stops inside a method.
+
+[Focused evidence](direct-action-evidence.txt) includes both kernels on
+7,061 items and 33 statements without axiom dependencies. All 25 source
+and action mutations and seven linked controls failed. The native
+verdict preserved the executable. Independent replay of the new linked
+claims is pending.

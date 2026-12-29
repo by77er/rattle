@@ -548,6 +548,11 @@ live stack objects at the final return node. A [call-entry meter](rattle/tests/n
 checks every finite prefix, including calls still waiting for a reply.
 Independent replay of these stronger linked proofs is pending.
 
+The [mixed action table](rattle/tests/native_effects/continuations/source/DirectAction.antt)
+preserves direct contracts, charges and ordered mutations with arbitrary
+suspended entries. The linked eight-read service checks this result at
+one placement. Its caller and counter remain modeled.
+
 The [direct service proof](rattle/tests/native_effects/continuations/source/Service.md)
 connects inferred helper arguments to a parked caller in the C1 semantics.
 It preserves the result, state and charge for this direct grammar. A

@@ -744,6 +744,11 @@ changing a resume target without changing the final output.
 - [x] `4544b3e53` checks [physical frame cuts](../../rattle/tests/native_effects/continuations/erasure/ownership/watch-evidence.txt)
   and distinguishes two logical visits using the same child slot in
   the driver. Four incorrect local histories failed.
+- [x] The [direct action theorem](../../rattle/tests/native_effects/continuations/source/Service.md#direct-calls-in-a-mixed-action-table)
+  transfers direct contracts and bounds to the mixed action table.
+  Both kernels checked 7,061 items and 33 axiom-free statements.
+  The linked verdict joins the caller's resume condition to the
+  observed action result and all eight reads at one placement.
 - [ ] Discharge the C3 input assumptions for each reachable arm. Relate
   the compiler's move analysis to dynamic initialization, prove untouched
   flags survive intervening instructions, and derive the storage premises

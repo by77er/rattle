@@ -169,6 +169,12 @@ def project(root):
     for name in ('Grammar.antt', 'Projection.antt', 'Rows.antt', 'DirectRun.antt', 'Service.antt'):
         shutil.copyfile(HERE / name, src / name)
     (src / 'Lib.antt').write_text('pub mod Grammar\npub mod Rows\npub mod Projection\npub mod DirectRun\npub mod Service\npub mod Witness\n')
+    with (src / 'Lib.antt').open('a') as lib:
+        for name in ('ScopedFold', 'OneShot', 'Ledger', 'DirectAction'):
+            body = (HERE / (name + '.antt')).read_text()
+            (src / (name + '.antt')).write_text(body.replace('Rattle.Continuations', 'effects.Continuations')
+                                                .replace('Rattle.', 'direct.'))
+            lib.write('pub mod ' + name + '\n')
     return src / 'Witness.antt'
 
 
@@ -208,11 +214,13 @@ def run(root, source, kernels=False, bundle=None):
                  'direct.DirectRun.bind_helper', 'direct.DirectRun.independent',
                  'direct.DirectRun.same_trace', 'direct.DirectRun.answered',
                  'direct.Witness.checked', 'direct.Witness.calls', 'direct.Witness.answered',
+                 'direct.DirectAction.tree', 'direct.DirectAction.through',
+                 'direct.DirectAction.paid', 'direct.DirectAction.settled', 'direct.DirectAction.checked',
                  'direct.Service.outline', 'direct.Service.resolved', 'direct.Service.aligned',
                  'direct.Service.satisfies', 'direct.Service.resume']
         if example:
             names.extend('direct.Example.' + key
-                         for key in ('ready', 'budget', 'service', 'actual', 'cancel', 'dispatch'))
+                         for key in ('ready', 'budget', 'service', 'actual', 'cancel', 'dispatch', 'actions', 'charged', 'action_contract'))
         selected = [word for name in names for word in ('--show', name)]
         result = subprocess.run([checker, '--kernel', 'both', '--hashes', '--allow-native-ext',
                                  'nat,char,string', *selected, cache], check=True,

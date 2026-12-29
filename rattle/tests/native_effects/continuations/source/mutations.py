@@ -74,6 +74,22 @@ def exercise(root):
         log = result.stdout + result.stderr
         return result, log
 
+    action = src / 'DirectAction.antt'
+    original = action.read_text()
+    for label, before, after in [
+            ('drop mutation', 'E.mutation w.0 r.1 ∷ ', ''),
+            ('stale receiver', '(inl r.0, (r.1,', '(inl r.0, (w.0,'),
+            ('duplicate direct reply', 'E.mutation w.0 r.1 ∷ E.reply (inl i) r.0 ∷ xs',
+             'E.mutation w.0 r.1 ∷ E.reply (inl i) r.0 ∷ E.reply (inl i) r.0 ∷ xs'),
+            ('lose caller history', 'λ xs. w.1 (E.mutation', 'λ xs. (E.mutation')]:
+        check.need(original.count(before) == 1, f'stale edit {label}')
+        action.write_text(original.replace(before, after))
+        result, log = elaborate()
+        check.need(result.returncode and 'in `tree`' in log,
+                   f'expected action correspondence failure for {label}\n{log[:1200]}')
+        print('rejected', label)
+        action.write_text(original)
+
     for name, data in variants(observed):
         check.need(data != observed, f'stale edit {name}')
         (src / 'Witness.antt').write_text(check.witness(ast, data))

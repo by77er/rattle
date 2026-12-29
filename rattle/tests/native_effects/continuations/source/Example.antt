@@ -5,10 +5,15 @@ from Prim.Native.String use String
 from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌
 from std.Bool use Bool, false, true
 from std.Option use Option, some, none
-from std.List use [], ◌∷◌
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, ◌⊎◌
+use effects.Continuations as E
+use effects.Observations as Obs
+use direct.OneShot as Action
+use direct.DirectAction as DA
 from std.Path use refl, ◌≡◌
 from direct.Witness use checked
-from direct.Service use Bit, source, target, body, plan, satisfies, post, resume
+from direct.Service use Bit, source, target, body, plan, aligned, satisfies, post, resume
 use effects.Lower as L
 use effects.Direct as C
 use effects.Suspension as S
@@ -107,3 +112,43 @@ delivered answer count =
 
 pub dispatch : delivered (some false) 8
 dispatch = service.1.1
+
+abbrev pub Response : (L.Op Bit Bit ⊎ S.Op Bit Bit Bool) → Type 0
+Response = Obs.response {G = Bool} {S = ℕ} Bit Bit Bit Bit
+
+abbrev pub Events : Type 0
+Events = List (E.Event Response Bool ℕ)
+
+abbrev release : Bool → ℕ → ℕ
+release g s = (drop g s).0
+
+abbrev State : Type 0
+State = Action.World Response Bool ℕ release
+
+abbrev pub Wait : Type 0
+Wait = (q : S.Op Bit Bit Bool) → List Bool → State →
+    Action.Out Response Bool ℕ release (S.Reply Bit Bit Bool q) Bool
+
+abbrev pub drive : Wait → Action.Out Response Bool ℕ release (Option Bool) Bool
+drive wait =
+    Action.eval Response Bool ℕ release
+      (DA.embed {B = Bool} Bit Bit Bit Bit step release tree)
+      (DA.table Bit Bit Bit Bit step release wait) (0, λ xs. xs)
+
+abbrev pub events : Events
+events = Obs.direct {G = Bool} Bit Bit Bit Bit step tree 0 []
+
+pub actions : (wait : Wait) →
+    drive wait ≡ (inl (some false), (8, λ xs. Obs.direct {G = Bool} Bit Bit Bit Bit step tree 0 xs))
+actions wait = DA.tree Bit Bit Bit Bit step release wait tree 0 (λ xs. xs)
+
+pub charged : E.charge Response Bool ℕ events ≡ reserve request
+charged = refl
+
+pub action_contract : (wait : Wait) →
+    DA.holds Bit Bit Bit Bit step release price reserve (after request 0) (reserve request) (drive wait)
+action_contract wait =
+    DA.checked Bit Bit Bit Bit step release price reserve wait (λ _ _. Unit) (post step)
+      (body (target checked)) (λ _. none) 0 (after request 0) (plan (source checked))
+      (reserve request) (aligned checked) budget (λ _ _ _. refl)
+      (satisfies step (target checked) (λ _. none) 0 (after request 0) (refl, refl))

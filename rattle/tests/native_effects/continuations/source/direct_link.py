@@ -27,9 +27,9 @@ def companion(work, bundle):
         'Coverage': (HERE / 'DirectThread.antt.in').read_text(),
     }
     for folder, names in [
-            (HERE, 'Grammar Projection DirectRun Service Example Return Install Callback Parse Replay CallTree World StaticRun Protocol'),
+            (HERE, 'Grammar Projection DirectRun Service Example Return Install Callback Parse Replay CallTree World StaticRun Protocol ScopedFold OneShot Ledger DirectAction'),
             (HERE.parent / 'local', 'Steps Trace Execution Forced Meter Publication Reply Boundary Bindings Walk'),
-            (HERE.parents[1] / 'semantics/src', 'Trees Source Lower Budget Direct Suspension Mixed')]:
+            (HERE.parents[1] / 'semantics/src', 'Trees Source Lower Budget Direct Suspension Mixed Continuations Observations')]:
         for name in names.split():
             files[name] = (folder / (name + '.antt')).read_text()
     for name, text in files.items():
@@ -83,7 +83,7 @@ silent_entries = refl
 
 def kernels(work, src, theorem):
     goals = re.findall(r'^pub (\w+) :', (src / 'Coverage.antt').read_text(), re.M)
-    need({'thread', 'memory', 'execution', 'accounting', 'correspondence', 'all_paths', 'every_return', 'budget', 'reserved', 'deliver', 'protocol', 'trace_prefix', 'trace_complete'} <= set(goals),
+    need({'thread', 'memory', 'execution', 'accounting', 'correspondence', 'all_paths', 'every_return', 'budget', 'reserved', 'deliver', 'protocol', 'trace_prefix', 'trace_complete', 'action_protocol', 'action_prefix', 'action_returns', 'action_dispatch'} <= set(goals),
          'incomplete direct execution goals')
     placement.kernels(work, goals=(), coverage_goals=goals, caches=[theorem.with_suffix('.theorem.cache')])
 
