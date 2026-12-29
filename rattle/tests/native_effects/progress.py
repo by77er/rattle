@@ -34,6 +34,15 @@ for key, name, body in zip(sections[::3], sections[1::3], sections[2::3]):
     checks = re.findall(r'^- \[([ x])\] ', body, re.M)
     if not checks or len(checks) != len(re.findall(r'^- ', body, re.M)):
         raise SystemExit(f'Invalid acceptance list for {key}')
+    if key == 'E24':
+        parent = re.findall(r'^- \[([ x])\] \*\*E24-P\*\* ', body, re.M)
+        steps = re.findall(r'^  - \[([ x])\] P(\d+) ', body, re.M)
+        if len(parent) != 1 or [n for _, n in steps] != list('123456'):
+            raise SystemExit('Expected E24-P and its six continuation proof steps')
+        complete = sum(mark == 'x' for mark, _ in steps)
+        if parent == ['x'] and complete != len(steps):
+            raise SystemExit('E24-P requires all continuation proof steps')
+        print(f'E24-P {complete}/{len(steps)}     continuation preservation (part of E24)')
     count = checks.count('x')
     counts[int(key[1:])] = (count, len(checks))
     done += count

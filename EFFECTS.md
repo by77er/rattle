@@ -4,7 +4,7 @@ The goal is to write a computation once and interpret its operations at enclosin
 
 This is the project plan and acceptance record for `effects/composable`. It starts at [49d9e3b59](https://github.com/by77er/rattle/tree/49d9e3b59). The [earlier study](docs/effect-design/README.md) supplies baseline experiments. The [guide](docs/effect-design/COMPOSABLE-GUIDE.md) covers use, migration and diagnostics. The scoped frontend remains opt-in.
 
-**87/89 acceptance checks recorded, 23/24 deliverables closed.** Counts describe the available evidence. Checks vary in scope and effort.
+**87/90 acceptance checks recorded, 23/24 deliverables closed.** Counts describe the available evidence. Checks vary in scope and effort.
 
 ## How to read progress
 
@@ -18,7 +18,7 @@ A checked box means the named property has direct evidence in this repository. A
 | M4 Resumption | E13–17 | 16/16 | Resume or cancel through ordinary calls with a different answer type |
 | M5 Composition | E18–20 | 10/10 | Compose handlers, futures and ownership-safe resumption disciplines |
 | M6 Verification | E21–22 | 8/8 | Verify protocols and quantitative bounds through interpretation |
-| M7 Release | E23–24 | 7/9 | Reproduce library, proof, bootstrap and release checks on one revision |
+| M7 Release | E23–24 | 7/10 | Reproduce library, proof, bootstrap and release checks on one revision |
 
 ## Reproducing progress
 
@@ -54,7 +54,7 @@ clean bootstrap and compiler-wide kernel checks in E24 outstanding. See the
 
 ## Next acceptance work
 
-1. Generalize the E24 proofs from typed direct expressions, checked coroutine arms, the nested capture proof and the reservation client to the executable frontend. Direct parameters and installed locals now have linked operand equations. The remaining work includes proving completeness of the source projection, establishing that the static capture and spill equations describe live values on every resume path, and deriving a path and cost bound for each producer.
+1. Complete [E24-P, continuation preservation](#e24-p--continuation-preservation). Generalize the E24 proofs from typed direct expressions, checked coroutine arms, the nested capture proof and the reservation client to the executable frontend. Direct parameters and installed locals now have linked operand equations. The remaining work includes proving completeness of the source projection, establishing that the static capture and spill equations describe live values on every resume path, and deriving a path and cost bound for each producer.
 2. Run clean bootstrap, the optimized comparison, both independent kernels, regressions and library measurements on one adequately sized worker.
 
 ## Scope of the checks
@@ -369,12 +369,41 @@ Dependencies — E12, E18, E19, E20, E21, E22.
 ### E24 · Soundness and release
 Dependencies — E01 through E23.
 
-- [ ] Establish type preservation, handler resolution, elimination, behavioral substitution, suspended ownership, cancellation and cost soundness for the implemented fragment.
+- [ ] Establish type preservation, handler resolution, elimination, behavioral substitution, ownership and cost soundness for the direct fragment and its composition with suspended code.
+- [ ] **E24-P** Prove [continuation preservation](#e24-p--continuation-preservation) from the accepted source program to the linked implementation, including suspension, resumption and cancellation.
 - [x] Check correspondence to MIR. Audit trusted components and every axiom change.
 - [ ] Run clean compiler verification, bootstrap, optimized byte comparison, both independent kernel checks, regressions and both library suites on one revision.
 - [x] Reproduce the checks in CI. Publish stable syntax, inference rules, diagnostics, tutorial, reference, migration guide and limitations.
 
 The CI check above covers the opt-in project suites and dual-kernel application checks. The [version 1 guide](docs/effect-design/COMPOSABLE-GUIDE.md) defines the source compatibility baseline. [Guide checks](rattle/tests/native_effects/guide.py) tie ten examples and the Tap policy to their tested fixtures. Compiler release verification is tracked separately and remains open.
+
+#### E24-P · Continuation preservation
+
+For every accepted program in the supported fragment, prove that each
+execution of the generated code corresponds to a permitted source execution
+under the same inputs, handler contracts and scheduling assumptions. Internal
+polls may take extra steps. They must preserve the observable trace, answer
+or cancellation, ownership obligations, primitive permissions and abstract
+request bounds. A source termination guarantee must survive lowering under
+its stated assumptions.
+
+These six steps refine a single E24 acceptance check. Each step depends on
+the preceding ones. Record the checked statement and revision before marking
+a step complete.
+
+  - [ ] P1 Define the typed source semantics and validate the complete translation against the actual source and quoted linked bodies. Cover all accepted constructs or reject unsupported input before certification. No unproved premise may assume that the frontend selected the right sites.
+  - [ ] P2 Establish the initial state relation. Relate source bindings, live loans, continuation multiplicity and handler stacks to arguments, closures, split endpoints and frame fields, including shadowing, forwarding and calls across crates.
+  - [ ] P3 Prove step correspondence through every reachable poll and resume arm. Preserve payloads, handler selection, replies, retained mutations and answer transformations. Account for pending steps and show that internal steps cannot introduce divergence where termination was promised.
+  - [ ] P4 Prove ownership and cleanup on return, refusal, cancellation before the first poll and cancellation at every suspension. Preserve pinning, exclusive loans and exactly-once disposal. Check each supported replay discipline and exclude unauthorized duplication.
+  - [ ] P5 Relate each publication, dispatch, relay and response to the source trace. Prove the handler contracts and per-operation bounds along every path, including retries, silent requests and cancellation. Distinguish local dispatch from a forwarded publication.
+  - [ ] P6 Compose P1–P5 into a general preservation theorem checked by both kernels with no new axioms. Exercise the theorem on nested and cross-crate clients. Require rejection of altered captures, resume targets, cleanup, replies and budgets, and record the remaining trusted inputs.
+
+Current evidence includes the [translation audit](rattle/compiler/cli/scoped/suspendcheck.py),
+[linked channels](rattle/compiler/cli/requests/Channels.antt.in),
+[poll transitions](rattle/compiler/cli/requests/Calls.antt.in) and
+[reservation proof](rattle/tests/native_effects/refinement/README.md).
+These checks cover specific transformations and examples. The general
+theorem remains open.
 
 ## Final acceptance program
 
