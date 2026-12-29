@@ -1,0 +1,18 @@
+// SPDX-License-Identifier: Apache-2.0
+// A definitive refusal permits another attempt. A successful payment
+// consumes the hold, and a second refund cannot reuse the initial limit.
+fn main() -> u8
+    ensures { result ≡ 0 }
+{
+    let mut book = empty();
+    let mut hold = reserve(&mut book, 42);
+    let token = approve(&mut hold, true);
+    let _req = begin(&mut hold, token);
+    let token = decline(&mut hold);
+    let _req = begin(&mut hold, token);
+    commit(hold);
+    prove! { book.attempts ≡ 2 × book.approved ≡ true × book.paid ≡ 42 };
+    prove! { book.held ≡ 0 × book.review ≡ false };
+    let r = refunds(book, 14, 32);
+    if r == 14 { 0 } else { 1 }
+}

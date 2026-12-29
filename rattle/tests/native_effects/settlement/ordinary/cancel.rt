@@ -1,0 +1,34 @@
+// SPDX-License-Identifier: Apache-2.0
+fn checkout<G: Gateway>(gateway: &G, book: &mut Journal, amount: u8, allowed: bool, fail_until: u8, cancel_at: u8)
+    requires { 0 < amount × book.old.held ≡ 0 × book.old.attempts ≡ 0 }
+    requires { book.old.approved ≡ false × book.old.paid ≡ 0 × book.old.review ≡ false }
+    ensures { book.new.held ≡ 0 × book.new.attempts ≤ 3 × book.new.approved ≡ allowed }
+    ensures { book.new.paid ≡ 0 ⊎ (book.new.approved ≡ true × book.new.paid ≡ amount × fail_until < book.new.attempts × book.new.review ≡ false) }
+    ensures { book.new.review ≡ true → book.new.paid ≡ 0 × 0 < book.new.attempts × book.new.attempts ≡ cancel_at × book.new.approved ≡ true }
+{
+    let mut hold = reserve(book, amount);
+    let yes = gateway.authorize(amount, allowed);
+    if !yes { return; }
+    let token = approve(&mut hold, yes);
+    let request = begin(&mut hold, token);
+    if request.attempt == cancel_at { return; }
+    if gateway.capture(request, fail_until) {
+        commit(hold);
+        return;
+    }
+    let token = decline(&mut hold);
+    let request = begin(&mut hold, token);
+    if request.attempt == cancel_at { return; }
+    if gateway.capture(request, fail_until) {
+        commit(hold);
+        return;
+    }
+    let token = decline(&mut hold);
+    let request = begin(&mut hold, token);
+    if request.attempt == cancel_at { return; }
+    if gateway.capture(request, fail_until) {
+        commit(hold);
+        return;
+    }
+    let _ = decline(&mut hold);
+}

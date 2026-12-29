@@ -1,0 +1,11 @@
+// SPDX-License-Identifier: Apache-2.0
+#[derive(Drop)]
+struct Secondary;
+
+impl Gateway for Secondary {
+    fn authorize(&self, amount: u8, allowed: bool) -> bool { allowed }
+
+    fn capture(&self, request: Request, fail_until: u8) -> bool {
+        request.attempt > fail_until && request.attempt > 1
+    }
+}

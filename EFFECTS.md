@@ -2,9 +2,21 @@
 
 The goal is to write a computation once and interpret its operations at enclosing boundaries. A caller must be able to verify it from the operation contracts. A handler must preserve those contracts and discharge or expose every outstanding permission, resource and control obligation.
 
-This is the project plan and acceptance record for `effects/composable`. It starts at [49d9e3b59](https://github.com/by77er/rattle/tree/49d9e3b59). The [earlier study](docs/effect-design/README.md) supplies baseline experiments. The [guide](docs/effect-design/COMPOSABLE-GUIDE.md) covers use, migration and diagnostics. The scoped frontend remains opt-in.
+This is the project plan and acceptance record for the effects work on `main`. It starts at [49d9e3b59](https://github.com/by77er/rattle/tree/49d9e3b59). The [earlier study](docs/effect-design/README.md) supplies baseline experiments. The [guide](docs/effect-design/COMPOSABLE-GUIDE.md) covers use, migration and diagnostics. The scoped frontend remains opt-in.
 
 **87/90 acceptance checks recorded, 23/24 deliverables closed.** Counts describe the available evidence. Checks vary in scope and effort.
+
+## Parallel study of verification effort
+
+The [settlement study](rattle/tests/native_effects/settlement/study.py) compares
+two versions across five changes. It is separate from the 90 acceptance
+checks. Report a proof-maintenance advantage only if the measured edits
+and time support it against the ordinary implementation.
+
+- [x] Share a checked reservation protocol, one downstream contract and a common workload.
+- [x] Check negative controls for authorization, consumption, release, attempts and refund conservation.
+- [ ] Verify all ten programs and measure source edits, obligations, build time and runtime.
+- [ ] Publish the results and scope limits in the README-linked comparison.
 
 ## How to read progress
 

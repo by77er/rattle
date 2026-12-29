@@ -1,0 +1,118 @@
+// SPDX-License-Identifier: Apache-2.0
+// One journal belongs to one order. A pending attempt needs reconciliation
+// until the provider returns a definitive success or failure.
+#[derive(Drop)]
+struct Journal {
+    held: u8,
+    attempts: u8,
+    approved: bool,
+    paid: u8,
+    review: bool,
+}
+
+fn empty() -> Journal
+    effects {}
+    ensures { result.held ≡ 0 × result.attempts ≡ 0 × result.approved ≡ false }
+    ensures { result.paid ≡ 0 × result.review ≡ false }
+{
+    Journal { held: 0, attempts: 0, approved: false, paid: 0, review: false }
+}
+
+struct Reservation<'a> {
+    book: &'a mut Journal,
+    amount: u8,
+}
+
+impl<level m> Drop<m> for Reservation<'_> {
+    ghost dropped = {
+        λ it. Lift {0, m} (
+            it.book.new.held ≡ 0 × it.book.new.attempts ≡ it.book.old.attempts
+            × it.book.new.approved ≡ it.book.old.approved
+            × it.book.new.paid ≡ it.book.old.paid
+            × it.book.new.review ≡ it.book.old.review
+        )
+    };
+
+    fn drop(&mut self)
+        effects {}
+    {
+        self.book.held = 0;
+    }
+}
+
+fn reserve<'a>(book: &'a mut Journal, amount: u8) -> Reservation<'a>
+    effects {}
+    requires { 0 < amount × book.old.held ≡ 0 × book.old.attempts ≡ 0 }
+    requires { book.old.approved ≡ false × book.old.paid ≡ 0 × book.old.review ≡ false }
+    ensures { result.amount ≡ amount × result.book.new ≡ book.new }
+    ensures { result.book.old.held ≡ amount × result.book.old.attempts ≡ 0 }
+    ensures { result.book.old.approved ≡ false × result.book.old.paid ≡ 0 × result.book.old.review ≡ false }
+{
+    book.held = amount;
+    Reservation { book, amount }
+}
+
+// An approval can be abandoned but not copied. Starting an attempt
+// consumes it. Only a definite failure issues a replacement.
+#[derive(Drop)]
+struct Approval { amount: u8 }
+
+#[derive(Clone, Copy)]
+struct Request { amount: u8, attempt: u8 }
+
+fn approve(hold: &mut Reservation<'_>, yes: bool) -> Approval
+    effects {}
+    requires { yes ≡ true × hold.old.book.old.held ≡ hold.old.amount }
+    requires { hold.old.book.old.approved ≡ false × hold.old.book.old.attempts ≡ 0 }
+    requires { hold.old.book.old.paid ≡ 0 × hold.old.book.old.review ≡ false }
+    ensures { hold.new.book.new ≡ hold.old.book.new × hold.new.amount ≡ hold.old.amount }
+    ensures { hold.new.book.old.approved ≡ true × hold.new.book.old.held ≡ hold.old.amount }
+    ensures { hold.new.book.old.attempts ≡ 0 × hold.new.book.old.paid ≡ 0 × hold.new.book.old.review ≡ false }
+    ensures { result.amount ≡ hold.old.amount }
+{
+    hold.book.approved = true;
+    Approval { amount: hold.amount }
+}
+
+fn begin(hold: &mut Reservation<'_>, token: Approval) -> Request
+    effects {}
+    requires { token.amount ≡ hold.old.amount × hold.old.book.old.held ≡ hold.old.amount }
+    requires { hold.old.book.old.approved ≡ true × hold.old.book.old.attempts < 3 }
+    requires { hold.old.book.old.paid ≡ 0 × hold.old.book.old.review ≡ false }
+    ensures { hold.new.book.new ≡ hold.old.book.new × hold.new.amount ≡ hold.old.amount }
+    ensures { hold.new.book.old.approved ≡ true × hold.new.book.old.held ≡ hold.old.amount }
+    ensures { hold.new.book.old.paid ≡ 0 × hold.new.book.old.review ≡ true }
+    ensures { hold.new.book.old.attempts ≡ hold.old.book.old.attempts + 1 }
+    ensures { result.amount ≡ hold.old.amount × result.attempt ≡ hold.new.book.old.attempts }
+{
+    hold.book.attempts += 1;
+    hold.book.review = true;
+    Request { amount: token.amount, attempt: hold.book.attempts }
+}
+
+fn decline(hold: &mut Reservation<'_>) -> Approval
+    effects {}
+    requires { hold.old.book.old.held ≡ hold.old.amount × hold.old.book.old.approved ≡ true }
+    requires { 1 ≤ hold.old.book.old.attempts × hold.old.book.old.attempts ≤ 3 }
+    requires { hold.old.book.old.paid ≡ 0 × hold.old.book.old.review ≡ true }
+    ensures { hold.new.book.new ≡ hold.old.book.new × hold.new.amount ≡ hold.old.amount }
+    ensures { hold.new.book.old.approved ≡ true × hold.new.book.old.held ≡ hold.old.amount }
+    ensures { hold.new.book.old.paid ≡ 0 × hold.new.book.old.review ≡ false }
+    ensures { hold.new.book.old.attempts ≡ hold.old.book.old.attempts × result.amount ≡ hold.old.amount }
+{
+    hold.book.review = false;
+    Approval { amount: hold.amount }
+}
+
+fn commit(mut hold: Reservation<'_>)
+    effects {}
+    requires { hold.book.old.held ≡ hold.amount × hold.book.old.approved ≡ true }
+    requires { 1 ≤ hold.book.old.attempts × hold.book.old.attempts ≤ 3 }
+    requires { hold.book.old.paid ≡ 0 × hold.book.old.review ≡ true }
+    ensures { hold.book.new.held ≡ 0 × hold.book.new.approved ≡ true }
+    ensures { hold.book.new.paid ≡ hold.amount × hold.book.new.review ≡ false }
+    ensures { hold.book.new.attempts ≡ hold.book.old.attempts }
+{
+    hold.book.paid = hold.amount;
+    hold.book.review = false;
+}

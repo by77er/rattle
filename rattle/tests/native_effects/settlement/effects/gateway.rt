@@ -1,0 +1,20 @@
+// SPDX-License-Identifier: Apache-2.0
+effect Gateway {
+    fn authorize(&self, amount: u8, allowed: bool) -> bool
+        ensures { result ≡ allowed };
+
+    fn capture(&self, request: Request, fail_until: u8) -> bool
+        requires { 0 < request.attempt × request.attempt ≤ 3 }
+        ensures { result ≡ true → fail_until < request.attempt };
+}
+
+#[derive(Drop)]
+struct Primary;
+
+handler Gateway for Primary {
+    fn authorize(&self, amount: u8, allowed: bool) -> bool { allowed }
+
+    fn capture(&self, request: Request, fail_until: u8) -> bool {
+        request.attempt > fail_until
+    }
+}

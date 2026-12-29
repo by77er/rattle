@@ -1,0 +1,46 @@
+// SPDX-License-Identifier: Apache-2.0
+// Refusal must never mint an approval.
+fn after_refusal() {
+    let mut book = empty();
+    let mut hold = reserve(&mut book, 42);
+    let token = approve(&mut hold, false);
+    let _req = begin(&mut hold, token);
+}
+
+// All three attempts received a definitive refusal. A fourth is still forbidden.
+fn fourth_attempt() {
+    let mut book = empty();
+    let mut hold = reserve(&mut book, 42);
+    let token = approve(&mut hold, true);
+    let _req = begin(&mut hold, token);
+    let token = decline(&mut hold);
+    let _req = begin(&mut hold, token);
+    let token = decline(&mut hold);
+    let _req = begin(&mut hold, token);
+    let token = decline(&mut hold);
+    let _req = begin(&mut hold, token);
+}
+
+// A paid order cannot be reserved again.
+fn duplicate_settlement() {
+    let mut book = empty();
+    let mut hold = reserve(&mut book, 42);
+    let token = approve(&mut hold, true);
+    let _req = begin(&mut hold, token);
+    commit(hold);
+    let _again = reserve(&mut book, 42);
+}
+
+// A second refund cannot use the original balance.
+fn over_refund() -> u8
+    ensures { result ≡ 46 }
+{
+    let mut book = empty();
+    let mut hold = reserve(&mut book, 42);
+    let token = approve(&mut hold, true);
+    let _req = begin(&mut hold, token);
+    commit(hold);
+    refunds(book, 14, 32)
+}
+
+fn main() -> u8 { 0 }

@@ -1,0 +1,26 @@
+// SPDX-License-Identifier: Apache-2.0
+fn reused_approval() {
+    let mut book = empty();
+    let mut hold = reserve(&mut book, 42);
+    let token = approve(&mut hold, true);
+    let _req = begin(&mut hold, token);
+    let _fresh = decline(&mut hold);
+    let _req = begin(&mut hold, token);
+}
+
+fn reused_reservation() {
+    let mut book = empty();
+    let mut hold = reserve(&mut book, 42);
+    let token = approve(&mut hold, true);
+    let _req = begin(&mut hold, token);
+    commit(hold);
+    commit(hold);
+}
+
+fn reused_ledger() {
+    let book = empty();
+    refunds(book, 0, 0);
+    refunds(book, 0, 0);
+}
+
+fn main() -> u8 { 0 }

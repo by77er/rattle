@@ -1,0 +1,19 @@
+// SPDX-License-Identifier: Apache-2.0
+fn checkout(book: &mut Journal, amount: u8, allowed: bool, fail_until: u8)
+    requires { 0 < amount × book.old.held ≡ 0 × book.old.attempts ≡ 0 }
+    requires { book.old.approved ≡ false × book.old.paid ≡ 0 × book.old.review ≡ false }
+    ensures { book.new.held ≡ 0 × book.new.attempts ≤ 1 × book.new.approved ≡ allowed }
+    ensures { book.new.paid ≡ 0 ⊎ (book.new.approved ≡ true × book.new.paid ≡ amount × fail_until < book.new.attempts × book.new.review ≡ false) }
+    ensures { book.new.review ≡ false }
+{
+    let mut hold = reserve(book, amount);
+    let yes = perform Gateway.authorize(amount, allowed);
+    if !yes { return; }
+    let token = approve(&mut hold, yes);
+    let request = begin(&mut hold, token);
+    if perform Gateway.capture(request, fail_until) {
+        commit(hold);
+        return;
+    }
+    let _ = decline(&mut hold);
+}

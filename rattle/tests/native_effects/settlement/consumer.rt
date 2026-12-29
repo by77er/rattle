@@ -1,0 +1,11 @@
+// SPDX-License-Identifier: Apache-2.0
+// A downstream caller depends only on the common settlement contract.
+fn reconcile(second: bool, amount: u8, allowed: bool, failures: u8, cancel_at: u8) -> Journal
+    requires { 0 < amount }
+    ensures { result.held ≡ 0 × result.attempts ≤ 3 }
+    ensures { result.paid ≤ amount }
+    ensures { 0 < result.paid → allowed ≡ true × result.approved ≡ true × 0 < result.attempts }
+    ensures { result.review ≡ true → result.paid ≡ 0 }
+{
+    run(second, amount, allowed, failures, cancel_at)
+}

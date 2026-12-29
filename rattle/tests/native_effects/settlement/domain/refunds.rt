@@ -1,0 +1,36 @@
+// SPDX-License-Identifier: Apache-2.0
+// A failed request leaves all remaining credit for the next one.
+struct RefundBook {
+    paid: u8,
+    returned: u8,
+}
+
+fn credit(state: &mut RefundBook, amount: u8) -> bool
+    effects {}
+    requires { state.old.returned ≤ state.old.paid }
+    ensures { state.new.paid ≡ state.old.paid × state.new.returned ≤ state.new.paid }
+    ensures { state.old.returned + amount ≤ state.old.paid → result ≡ true }
+    ensures { result ≡ true → state.new.returned ≡ state.old.returned + amount }
+    ensures { result ≡ false → state.new ≡ state.old }
+{
+    if amount > state.paid - state.returned { return false; }
+    state.returned += amount;
+    true
+}
+
+// Consume the journal so a caller cannot start another batch with its
+// original balance. A declined first request does not block a smaller one.
+fn refunds(book: Journal, first: u8, second: u8) -> u8
+    effects {}
+    ensures { result ≤ book.paid }
+    ensures { first + second ≤ book.paid → result ≡ first + second }
+    ensures { first ≤ book.paid × book.paid < first + second → result ≡ first }
+    ensures { book.paid < first × second ≤ book.paid → result ≡ second }
+    ensures { book.paid < first × book.paid < second → result ≡ 0 }
+{
+    let mut state = RefundBook { paid: book.paid, returned: 0 };
+    credit(&mut state, first);
+    credit(&mut state, second);
+    let RefundBook { paid: _, returned } = state;
+    returned
+}

@@ -1,0 +1,11 @@
+// SPDX-License-Identifier: Apache-2.0
+fn run(second: bool, amount: u8, allowed: bool, fail_until: u8, cancel_at: u8) -> Journal
+    requires { 0 < amount }
+    ensures { result.held ≡ 0 × result.attempts ≤ 1 × result.approved ≡ allowed }
+    ensures { result.paid ≡ 0 ⊎ (result.approved ≡ true × result.paid ≡ amount × fail_until < result.attempts × result.review ≡ false) }
+    ensures { result.review ≡ false }
+{
+    let mut book = empty();
+    checkout(&Primary, &mut book, amount, allowed, fail_until);
+    book
+}
