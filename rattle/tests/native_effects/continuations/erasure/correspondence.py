@@ -10,29 +10,73 @@ For a checked scoped bundle in $B, run from rattle/ with typed_body_quote built:
     "$B/input/input" "$B/app/app"
 
 --dependency supplies the interface stems needed to type the source. --link
-lists all non-core theorem stems in dependency order, ending in app. The
-source quotation, language items and .frames census are external inputs.
-The checked claim starts at the typed quotation, after any scoped lowering.
+lists all non-core theorem stems in dependency order, ending in the executable crate.
+The compiler checks its storage equations and the verdict reads the same
+quotation. Both rely on the typed reader and reconstructed compiler inputs.
 """
 import argparse
 from pathlib import Path
 import tempfile
 
-from placement import extract, identifiers, modules, verdict, kernels
+import sys
+from placement import HERE, identifiers, modules, verdict, kernels
+sys.path.insert(0, str(HERE/'quote'))
+import lang_link
+from render import collect, bodies
 from frame_binding import frames
 
 
-def check(work, source, crate, census, dependencies, link, recheck):
-    quote = extract(source, crate=crate, dependencies=dependencies)
-    creators = identifiers(quote)
-    if set(map(int, creators)) != set(frames(census.read_text())):
+def compare(rows, plan):
+    """Compare the two independent readers before normalizing any type indices."""
+    (creator, n, _, frame, poll, linear, _, _, start, end), = rows['frame']
+    (_, _, _, drop, _, *layout, drop_id), = plan['frame']
+    if layout != [frame, poll, n, start, end] or drop != ('-' if linear == 'true' else drop_id):
+        raise ValueError(f'{creator}: stale frame header')
+    variables = [[ty, mode, mutable, pinned] for ty, mutable, pinned, mode, *_ in rows['var']]
+    fields, = rows['fields']
+    for key, expected in [('var', variables), ('field', [[v] for v in fields]),
+                          ('shared', rows['shared']), ('flag', rows['flag'])]:
+        if plan[key] != [[str(i), *row] for i, row in enumerate(expected)]:
+            raise ValueError(f'{creator}: stale {key} table')
+    sites = []
+    for point, (_, lo, size, _, op, *args) in enumerate(rows['stmt']):
+        if op == 'await':
+            dest, child, polled, witness, label, *cleanup = args
+            sites.append([label, str(point), lo, str(int(lo)+int(size)),
+                          dest, child, polled, witness, *cleanup])
+    if plan['await'] != sites:
+        raise ValueError(f'{creator}: stale await inventory')
+
+
+def census_ids(facts, census):
+    groups = bodies(facts) if facts else []
+    creators = [rows['frame'][0][0] for rows in groups]
+    records = frames(census.read_text())
+    if len(set(creators)) != len(creators) or set(map(int, creators)) != set(records):
         raise ValueError('quoted creators differ from compiler frame inventory')
+    for rows, creator in zip(groups, creators, strict=True):
+        compare(rows, records[int(creator)])
+    return creators
+
+
+def check(work, source, crate, census, dependencies, link, recheck, headers=None):
+    facts = collect(source, crate=crate, dependencies=dependencies)
+    creators = census_ids(facts, census)
+    check_facts(work, facts, creators, link, recheck, headers)
+
+
+def check_facts(work, facts, creators, link, recheck, headers):
+    storage = work/'storage'
+    storage.mkdir()
+    quote = lang_link.check(storage, headers, False, recheck, facts=facts)
+    if identifiers(quote) != creators:
+        raise ValueError('missing, duplicate or reordered quotation')
     src = modules(work, quote, proof=None)
     proofs = [stem.with_suffix('.theorem') for stem in link]
-    result = verdict(work, src, 'checked', proofs)
+    result = verdict(work, src, 'checked', proofs, crate=link[-1].name)
     if result.returncode or not (work/'checked.cache/TreeBudget.Coverage.oantt').is_file():
         raise ValueError('missing correspondence verdict\n' + result.stdout)
-    print(f'PASS {crate} linked frame and methods for {", ".join(creators)}', flush=True)
+    print(f'PASS {link[-1].name} linked frame and methods for {", ".join(creators)}', flush=True)
     if recheck:
         caches = [stem.with_suffix(ext) for stem in link[:-1]
                   for ext in ('.contracts.cache', '.theorem.cache')]
@@ -47,11 +91,12 @@ def main():
     parser.add_argument('--frames', required=True, type=Path)
     parser.add_argument('--dependency', action='append', default=[], type=Path)
     parser.add_argument('--link', required=True, nargs='+', type=Path)
+    parser.add_argument('--headers', type=Path, help='flat directory of compiler interfaces')
     parser.add_argument('--kernels', action='store_true')
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as directory:
         check(Path(directory), args.source, args.crate, args.frames,
-              args.dependency, args.link, args.kernels)
+              args.dependency, args.link, args.kernels, args.headers.resolve() if args.headers else None)
 
 
 if __name__ == '__main__':

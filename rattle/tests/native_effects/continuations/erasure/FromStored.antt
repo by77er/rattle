@@ -13,6 +13,7 @@ from Rattle.lower.specs.Lowers use typed_coroutine_with, coroutine_lowering, cor
 use Rattle.Entry
 use Rattle.Cleanup
 use Rattle.Dispatch
+use Rattle.Labels
 from Rattle.Locate use check, located, complete, fully_linked
 from RattleDenotation.Platform use SystemCall
 from RattleGuarantees.Crates use CrateCode
@@ -41,6 +42,18 @@ mod _ (crates : List CrateCode) (creator : ℕ) (known : Known) (raw : Coroutine
       let lowered = subst (located crates creator lang body) (sym machine) placed in
       subst (λ c. located crates creator env c (coroutine_lowering known raw)) (sym typed) lowered
 
+  abbrev pub evidence {κ μ} : {target : Target} {limits : CompilationConfig}
+      {system : String → Option SystemCall} {Input : Type 0} {loader : Loader Input}
+      {main : ℕ} {claim : Input → Claim {κ, μ}}
+      (v : IsVerified target limits system loader crates main claim)
+      → Type 0
+  evidence {target = target} {limits = limits} {system = system} v =
+      (binding : complete crates creator env actual target limits system) ×
+        Entry.claim_for crates creator env actual v binding ×
+        Cleanup.claim_for crates creator env actual v binding ×
+        Dispatch.claim_for crates creator env actual v binding ×
+        Labels.claim_for crates creator env actual v binding
+
   pub initial {κ μ} : {target : Target} {limits : CompilationConfig}
       {system : String → Option SystemCall} {Input : Type 0} {loader : Loader Input}
       {main : ℕ} {claim : Input → Claim {κ, μ}}
@@ -49,13 +62,12 @@ mod _ (crates : List CrateCode) (creator : ℕ) (known : Known) (raw : Coroutine
       → actual ≡ body
       → coroutine_lowering known raw ≡ lower_coroutine lang body
       → check crates creator lang body
-      → (binding : complete crates creator env actual target limits system) ×
-        Entry.claim_for crates creator env actual v binding ×
-        Cleanup.claim_for crates creator env actual v binding ×
-        Dispatch.claim_for crates creator env actual v binding
-  initial v lang body typed machine placed =
+      → Labels.check env actual
+      → evidence v
+  initial v lang body typed machine placed labels =
       let h = transfer lang body typed machine placed in
       let binding = fully_linked crates creator env actual _ _ _ v h in
       (binding, Entry.linked crates creator env actual v binding,
        Cleanup.from_verdict crates creator env actual v binding,
-       Dispatch.linked crates creator env actual v binding)
+       Dispatch.linked crates creator env actual v binding,
+       Labels.linked crates creator env actual v binding labels)

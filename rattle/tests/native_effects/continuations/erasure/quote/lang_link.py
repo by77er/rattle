@@ -20,6 +20,20 @@ IMPORTS = '''from Rattle.base.specs.Item use child_id
 from Rattle.body.specs.Coroutines use lower_coroutine
 from Rattle.body.specs.Erasure use LangItems
 from Rattle.typed_link.specs.Lang use lang_of
+use Rattle.typed_link.specs.Labels
+use Rattle.typed_link.specs.FromStored
+use Rattle.typed_link.specs.Locate
+from Prim.Native.Nat use ℕ
+from Prim.Native.String use String
+from RattleDenotation.Platform use SystemCall
+from RattleGuarantees.Crates use CrateCode
+from RattleGuarantees.Guarantee use Claim
+from RattleGuarantees.Verified use Loader, IsVerified
+from RattleLanguage.Limits use CompilationConfig
+from RattleLanguage.Target use Target
+from std.List use List
+from std.Option use Option
+from std.Path use subst, sym
 from Rattle.typed_link.specs.Lowers use coroutine_lowering, coroutine_lowering_with
 from RattleLanguage.Options use any
 from std.Bool use cond, ◌&&◌
@@ -77,6 +91,21 @@ slot_{id}_{impl}_{index} = refl
 pub machine_{id} : coroutine_lowering known_{id} raw_{id} ≡ lower_coroutine Q.lang_{id} Q.typed_{id}
 unfolding coroutine_lowering_with listing reads visit number shows is_marker term_of node_at body_at place_of raw_{id} function_{id} child_id
 machine_{id} = refl
+
+pub labels_{id} : Labels.check actual_{id} (typed_coroutine_with known_{id} raw_{id} [])
+unfolding function_{id} child_id
+labels_{id} = subst (Labels.check actual_{id}) (sym link_{id}) (refl, refl)
+
+pub checked_{id} {{κ μ}} : {{target : Target}} {{limits : CompilationConfig}}
+    {{system : String → Option SystemCall}} {{Input : Type 0}} {{loader : Loader Input}}
+    {{main : ℕ}} {{claim : Input → Claim {{κ, μ}}}} (crates : List CrateCode)
+    (v : IsVerified target limits system loader crates main claim)
+    → Locate.check crates {id} Q.lang_{id} Q.typed_{id}
+    → FromStored.evidence crates {id} known_{id} raw_{id} v
+unfolding raw_{id} function_{id}
+checked_{id} crates v placed =
+    FromStored.initial crates {id} known_{id} raw_{id} v Q.lang_{id} Q.typed_{id}
+        link_{id} machine_{id} placed labels_{id}
 '''
     return source
 
@@ -101,11 +130,13 @@ def substitute_poll(facts):
     raise ValueError('no Future methods to substitute')
 
 
-def check(work, headers, negative, kernels):
-    facts = fixtures(work)
+def check(work, headers, negative, kernels, *, facts=None):
+    if facts is None:
+        facts = fixtures(work)
     prepare(work)
     (work / 'Build.antt').write_text((ROOT / 'compiler/lower/tests/statement/specs/Build.antt').read_text())
-    (work / 'Quoted.antt').write_text(compiler_quote(facts))
+    quotation = compiler_quote(facts)
+    (work / 'Quoted.antt').write_text(quotation)
     raw = stored.IMPORTS + IMPORTS + ''.join(map(checked_body, bodies(facts)))
     (work / 'Raw.antt').write_text(raw)
     with (work / 'Lib.antt').open('a') as lib:
@@ -116,11 +147,12 @@ def check(work, headers, negative, kernels):
         raise ValueError('missing language-item proofs')
     print('PASS compiler language items, method slots and coroutine_lowering')
     if kernels:
-        names = re.findall(r'^pub (\w+) :', raw, re.M)
+        names = re.findall(r'^pub (\w+)(?: \{κ μ\})? :', raw, re.M)
         if sum(name.startswith('machine_') for name in names) != len(bodies(facts)):
             raise ValueError('missing machine equality')
         check_kernels(work, ['Rattle-typed_link-specs.StorageLink.stored_bindings',
                              'Rattle-typed_link-specs.StorageLink.from_crate',
+                             'Rattle-typed_link-specs.FromStored.initial',
                              *('Rattle-typed_link-specs.Raw.' + name for name in names)])
     if negative:
         changed, poll, finish = substitute_poll(facts)
@@ -131,6 +163,7 @@ def check(work, headers, negative, kernels):
         if not result.returncode or not all(tag in log for tag in ('Raw.antt:', 'slot_', poll, finish)):
             raise ValueError(f'unexpected verdict for a substituted method {log[:1800]}')
         print('PASS rejected finish in the poll slot')
+    return quotation
 
 
 if __name__ == '__main__':

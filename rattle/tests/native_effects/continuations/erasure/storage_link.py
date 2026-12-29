@@ -28,14 +28,14 @@ def prepare(work):
     modules = {}
     for name in ('Known', 'BuiltIn', 'Terms', 'Order', 'Lang', 'Refusals', 'Lowers'):
         modules[name] = (lower/'specs'/f'{name}.antt').read_text()
-    for name in ('FrameTypes', 'FrameIndex', 'Published', 'Locate', 'Cleanup', 'Entry', 'Dispatch'):
+    for name in ('FrameTypes', 'FrameIndex', 'Published', 'Locate', 'Cleanup', 'Entry', 'Dispatch', 'Labels'):
         modules[name] = (work/'src'/f'{name}.antt').read_text()
     modules['StorageLink'] = (HERE/'StorageLink.antt').read_text()
     modules['FromStored'] = (HERE/'FromStored.antt').read_text()
     for name, source in modules.items():
         source = source.replace('Rattle.FrameMethods', 'Rattle.lower.specs.Lowers')
         source = source.replace('Rattle.lower.', 'Rattle.typed_link.')
-        for local in ('FrameTypes', 'FrameIndex', 'Published', 'Locate', 'Cleanup', 'Entry', 'Dispatch'):
+        for local in ('FrameTypes', 'FrameIndex', 'Published', 'Locate', 'Cleanup', 'Entry', 'Dispatch', 'Labels'):
             source = source.replace(f'Rattle.{local}', f'Rattle.typed_link.specs.{local}')
         (work/f'{name}.antt').write_text(source)
     (work/'Lib.antt').write_text(''.join(f'pub mod {name}\n' for name in modules))
