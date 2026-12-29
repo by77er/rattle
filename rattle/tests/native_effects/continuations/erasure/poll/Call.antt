@@ -1,0 +1,61 @@
+-- SPDX-License-Identifier: Apache-2.0
+from Prim.Native.Nat use ℕ
+from RattleLanguage.Options use bind, traverse
+from RattleDenotation.Tables use if_late
+from RattleDenotation.Context use Context, concrete, has_type
+from RattleDenotation.Expressions use read, read_callee, callee_too_deep, Locals, update
+from RattleDenotation.Operations use Op, Call, call
+from RattleDenotation.Denotation use Flow, normally, run_body, run_statement, and_then, finish_with
+use RattleLanguage.Syntax as M
+from RattleLanguage.Syntax use ◌⨾◌
+from RattleLanguage.Types use Concrete
+from RattleLanguage.Value use Callee, Value
+from RattleTrees.Proofs.Tree use trigger-bind, node-bind, root-node, pure-bind
+from RattleTrees.Tree use Tree, Node, op, node, trigger, root, pure, ◌>>=◌, ◌⊕◌
+from native.List use get_elem?
+from std.Bool use true, false
+from std.List use List
+from std.Logic use inr
+from std.Option use some, none
+from std.Path use refl, ◌≡◌, ap, ◌∙◌
+
+abbrev Trace : Type 0
+Trace = Tree (Op ⊕ Call) Flow
+
+mod _ (ctx : Context) (types : List M.Ty) where
+  abbrev pub fits : ℕ → Value → Type 0
+  fits target value = (ty : M.Ty) × (get_elem? types target ≡ some ty × has_type ctx value ty ≡ true)
+
+  abbrev pub reply : Locals → ℕ → M.Body → Value → Trace
+  reply env target rest v = finish_with ctx types env target v >>= and_then (run_body ctx types rest)
+
+  pub accept : (env : Locals) (target : ℕ) (rest : M.Body) (v : Value)
+      → fits target v
+      → reply env target rest v ≡ run_body ctx types rest (update env target v)
+  accept env target rest v ok =
+      let step : finish_with ctx types env target v ≡ pure (normally (update env target v)) =
+          rw (ok.1.0, ok.1.1) refl in
+      rw (step) (pure-bind (normally (update env target v)) (and_then (run_body ctx types rest)))
+
+  pub invoke : (env : Locals) (target : ℕ) (name : M.FunctionRef) (args : List M.Operand) (rest : M.Body)
+      (callee : Callee) (values : List Value) (result : Concrete)
+      → if_late name ≡ none → callee_too_deep ctx env name ≡ false
+      → read_callee ctx env name ≡ some callee → traverse (read ctx env) args ≡ some values
+      → bind (get_elem? types target) (concrete ctx) ≡ some result
+      → root (run_body ctx types (M.call target name args ⨾ rest) env)
+          ≡ op (inr (call callee values result)) (reply env target rest)
+  invoke env target name args rest callee values result early shallow found operands known =
+      let send = λ (c : Callee) (vs : List Value) (ty : Concrete).
+          trigger {E = Op ⊕ Call} (inr (call c vs ty)) >>= finish_with ctx types env target in
+      let typed = λ (c : Callee) (vs : List Value). pure result >>= send c vs in
+      let supplied = λ (c : Callee). pure values >>= typed c in
+      let request : (Op ⊕ Call).Operation = inr (call callee values result) in
+      let first : Node (Op ⊕ Call) Flow Trace = op request (finish_with ctx types env target) in
+      let step : run_statement ctx types (M.call target name args) env ≡ node first =
+          rw (shallow, found, operands, known)
+            (pure-bind callee supplied ∙ pure-bind values (typed callee)
+             ∙ pure-bind result (send callee values)
+             ∙ trigger-bind request (finish_with ctx types env target)) in
+      rw (early, step)
+        (ap root (node-bind first (and_then (run_body ctx types rest)))
+         ∙ root-node (op request (reply env target rest)))
