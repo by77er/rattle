@@ -1,0 +1,77 @@
+// SPDX-License-Identifier: Apache-2.0
+// Reserve inventory before contacting the carrier. The carrier can
+// decline without taking ownership of the reservation.
+effect Stock {
+    fn reserve(&mut self, units: u8) -> u16;
+    fn dispatch(&mut self, cents: u16);
+    fn release(&mut self);
+}
+
+suspend effect Carrier {
+    fn quote(grams: u16) -> u16;
+}
+
+#[derive(Drop)]
+struct Bin {
+    available: u8,
+    grams_each: u16,
+    held: u8,
+    shipped: u8,
+    released: u8,
+    freight: u16,
+}
+
+handler Stock for Bin {
+    fn reserve(&mut self, units: u8) -> u16 {
+        if units == 0 || self.grams_each == 0 || units > self.available { return 0; }
+        self.available = self.available.saturating_sub(units);
+        self.held = units;
+        self.grams_each.saturating_mul(units as u16)
+    }
+
+    fn dispatch(&mut self, cents: u16) {
+        self.shipped = self.held;
+        self.held = 0;
+        self.freight = cents;
+    }
+
+    fn release(&mut self) {
+        self.released = self.held;
+        self.available = self.available.saturating_add(self.held);
+        self.held = 0;
+    }
+}
+
+fn shipping(grams: u16) -> u16 {
+    perform Carrier.quote(grams)
+}
+
+fn fulfill(units: u8) -> bool {
+    let grams = perform Stock.reserve(units);
+    if grams == 0 { return false; }
+    let cents = shipping(grams);
+    perform Stock.dispatch(cents);
+    true
+}
+
+fn place(units: u8) -> bool {
+    let outcome = handle { fulfill(units) } with {
+        Carrier.quote(grams) => if grams <= 1000 { Some(475) } else { None },
+    };
+    match outcome {
+        Some(sent) => sent,
+        None => { perform Stock.release(); false },
+    }
+}
+
+fn order(units: u8) -> (bool, u8, u8, u8, u8, u16) {
+    let mut bin = Bin { available: 8, grams_each: 250, held: 0, shipped: 0, released: 0, freight: 0 };
+    let sent = handle { place(units) } with { Stock => &mut bin };
+    (sent, bin.available, bin.held, bin.shipped, bin.released, bin.freight)
+}
+
+fn main() -> u8 {
+    match order(4) { (true, 4, 0, 4, 0, 475) => (), _ => return 1 }
+    match order(5) { (false, 8, 0, 0, 5, 0) => (), _ => return 2 }
+    match order(9) { (false, 8, 0, 0, 0, 0) => 0, _ => 3 }
+}

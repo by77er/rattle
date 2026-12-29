@@ -1,0 +1,73 @@
+// SPDX-License-Identifier: Apache-2.0
+// Reserve inventory before contacting the carrier. The carrier can
+// decline without taking ownership of the reservation.
+effect Stock {
+    fn reserve(&mut self, units: u8) -> u16;
+    fn dispatch(&mut self, cents: u16);
+    fn release(&mut self);
+}
+
+
+
+#[derive(Drop)]
+struct Bin {
+    available: u8,
+    grams_each: u16,
+    held: u8,
+    shipped: u8,
+    released: u8,
+    freight: u16,
+}
+
+handler Stock for Bin {
+    fn reserve(&mut self, units: u8) -> u16 {
+        if units == 0 || self.grams_each == 0 || units > self.available { return 0; }
+        self.available = self.available.saturating_sub(units);
+        self.held = units;
+        self.grams_each.saturating_mul(units as u16)
+    }
+
+    fn dispatch(&mut self, cents: u16) {
+        self.shipped = self.held;
+        self.held = 0;
+        self.freight = cents;
+    }
+
+    fn release(&mut self) {
+        self.released = self.held;
+        self.available = self.available.saturating_add(self.held);
+        self.held = 0;
+    }
+}
+
+fn shipping(grams: u16, rattle_scope_arg0: &mut ::resumable::Port<'_, u16, u16>) -> impl ::core::future::Future<Output = u16> + ::core::ops::Drop {
+    rattle_scope_arg0.request(grams)
+}
+
+async fn fulfill<RattleDirect0: Stock>(units: u8, rattle_direct_arg0: &mut RattleDirect0, rattle_scope_arg0: &mut ::resumable::Port<'_, u16, u16>) -> bool {
+    let grams = Stock::reserve(rattle_direct_arg0, units);
+    if grams == 0 { return false; }
+    let cents = shipping(grams, rattle_scope_arg0).await;
+    Stock::dispatch(rattle_direct_arg0, cents);
+    true
+}
+
+fn place<RattleDirect0: Stock>(units: u8, rattle_direct_arg0: &mut RattleDirect0) -> bool {
+    let outcome = { let mut rattle_scope_1 = ::resumable::Channel::<u16, u16>::new(); let (mut rattle_scope_1_port, rattle_scope_1_handler) = rattle_scope_1.split(); let rattle_scope_1_borrow = &mut rattle_scope_1_port; let rattle_scope_body = async { fulfill(units, rattle_direct_arg0, rattle_scope_1_borrow).await }; let rattle_scope_1_future = rattle_scope_1_handler.handle(rattle_scope_body, |grams: u16| -> ::core::option::Option<u16> { if grams <= 1000 { Some(475) } else { None } }); ::resumable::run(rattle_scope_1_future) };
+    match outcome {
+        Some(sent) => sent,
+        None => { Stock::release(rattle_direct_arg0); false },
+    }
+}
+
+fn order(units: u8) -> (bool, u8, u8, u8, u8, u16) {
+    let mut bin = Bin { available: 8, grams_each: 250, held: 0, shipped: 0, released: 0, freight: 0 };
+    let sent = { let rattle_direct_1 = &mut bin; { place(units, rattle_direct_1) } };
+    (sent, bin.available, bin.held, bin.shipped, bin.released, bin.freight)
+}
+
+fn main() -> u8 {
+    match order(4) { (true, 4, 0, 4, 0, 475) => (), _ => return 1 }
+    match order(5) { (false, 8, 0, 0, 5, 0) => (), _ => return 2 }
+    match order(9) { (false, 8, 0, 0, 0, 0) => 0, _ => 3 }
+}

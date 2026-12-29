@@ -1,0 +1,133 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- The two handlers have distinct reply families. Stock methods update
+-- one bin. Carrier may abandon the continuation after reserve.
+use Freight.Continuations as C
+from Prim.Native.Nat use ℕ, ◌<◌, ◌+◌, ◌-◌, ◌*◌
+from native.Bool use eqb, leb, of_all_below
+from std.Bool use Bool, true, false, cond, not, ◌&&◌, false≢true
+from std.List use List, [], ◌∷◌, ◌++◌
+from std.Option use Option, some, none
+from std.Path use ◌≡◌, refl
+
+pub data Request : Type 0 where
+  reserve : ℕ → Request
+  quote : ℕ → Request
+  dispatch : ℕ → Request
+  release : Request
+
+abbrev pub Response : Request → Type 0
+Response (reserve _) = ℕ
+Response (quote _) = ℕ
+Response (dispatch _) = Unit
+Response release = Unit
+
+pub record Bin : Type 0 where
+  pub available : ℕ
+  pub held : ℕ
+  pub shipped : ℕ
+  pub released : ℕ
+  pub freight : ℕ
+
+abbrev bin : ℕ → ℕ → ℕ → ℕ → ℕ → Bin
+bin a h s r f = record { available = a; held = h; shipped = s; released = r; freight = f }
+
+abbrev initial : Bin
+initial = bin 8 0 0 0 0
+
+abbrev hold : ℕ → Bin → Bin
+hold n b = cond (leb n b.available)
+    (bin (b.available - n) n b.shipped b.released b.freight) b
+
+abbrev ship : ℕ → Bin → Bin
+ship cents b = bin b.available 0 b.held b.released cents
+
+abbrev refund : Bin → Bin
+refund b = bin (b.available + b.held) 0 b.shipped b.held b.freight
+
+abbrev isCarrier : Request → Bool
+isCarrier (quote _) = true
+isCarrier _ = false
+
+abbrev ambient : (i : Request) → Response i
+ambient (reserve _) = 0
+ambient (quote _) = 0
+ambient (dispatch _) = tt
+ambient release = tt
+
+abbrev stock : (i : Request) → not (isCarrier i) ≡ true →
+    C.Source Response Unit Bin (C.Choice Response Bool i)
+stock (reserve n) _ = C.update (hold n) λ b. C.pure (C.resume (b.held * 250))
+stock (dispatch cents) _ = C.update (ship cents) λ _. C.pure (C.resume tt)
+stock release _ = C.update refund λ _. C.pure (C.resume tt)
+stock (quote _) e = absurd (false≢true e)
+
+abbrev carrier : (i : Request) → isCarrier i ≡ true →
+    C.Source Response Unit Bin (C.Choice Response (Option Bool) i)
+carrier (quote g) _ = C.pure (cond (leb g 1000) (C.resume 475) (C.refuse none))
+carrier (reserve _) e = absurd (false≢true e)
+carrier (dispatch _) e = absurd (false≢true e)
+carrier release e = absurd (false≢true e)
+
+abbrev fulfill : ℕ → C.Source Response Unit Bin Bool
+fulfill n = C.call (reserve n) [] λ g. cond (eqb g 0) (C.pure false)
+    (C.call (quote g) [] λ c. C.call (dispatch c) [] λ _. C.pure true)
+
+abbrev finish : Option Bool → C.Source Response Unit Bin Bool
+finish none = C.call release [] λ _. C.pure false
+finish (some sent) = C.pure sent
+
+abbrev place : ℕ → C.Source Response Unit Bin Bool
+place n = C.sequence (C.delimit (fulfill n) (λ sent. C.pure (some sent))
+    isCarrier carrier) [] finish
+
+abbrev pub Event : Type 0
+Event = C.Event Response Unit Bin
+
+abbrev pub order : ℕ → Bool × (Bin × List Event)
+order n = C.run Response Unit Bin ambient (λ _ b. b)
+    (C.lower Response Unit Bin (C.delimit (place n) C.pure
+        (λ i. not (isCarrier i)) stock)) initial
+
+abbrev reserved : ℕ → Bin → ℕ → List Event
+reserved n b g = [ C.publish (reserve n), C.relay (reserve n),
+                   C.mutation initial b, C.reply (reserve n) g ]
+
+pub accepted : order 4 ≡ (true, (bin 4 0 4 0 475,
+    reserved 4 (bin 4 4 0 0 0) 1000 ++ [
+        C.publish (quote 1000), C.reply (quote 1000) 475,
+        C.publish (dispatch 475), C.relay (dispatch 475),
+        C.mutation (bin 4 4 0 0 0) (bin 4 0 4 0 475), C.reply (dispatch 475) tt ]))
+accepted = refl
+
+pub declined : order 5 ≡ (false, (bin 8 0 0 5 0,
+    reserved 5 (bin 3 5 0 0 0) 1250 ++ [
+        C.publish (quote 1250), C.canceled (quote 1250), C.publish release,
+        C.mutation (bin 3 5 0 0 0) (bin 8 0 0 5 0), C.reply release tt ]))
+declined = refl
+
+pub unavailable : order 9 ≡ (false, (initial, reserved 9 initial 0))
+unavailable = refl
+
+abbrev charge : ℕ → ℕ
+charge n = C.charge Response Unit Bin (order n).1.1
+
+pub charges : charge 4 ≡ 3 × charge 5 ≡ 3 × charge 9 ≡ 1
+charges = (refl, refl, refl)
+
+-- The entire u8 domain. Prices and quantities fit the source types
+-- because reservation limits the parcel to eight 250g items.
+abbrev pub balanced : ℕ → Bool
+balanced n =
+    let result = order n in
+    let b = result.1.0 in
+    let valid = (leb 1 n && leb n 8) in
+    let sent = (valid && leb n 4) in
+    eqb b.held 0 && eqb (b.available + b.shipped) 8 &&
+    eqb b.shipped (cond sent n 0) &&
+    eqb b.released (cond (valid && not sent) n 0) &&
+    eqb b.freight (cond sent 475 0) &&
+    cond result.0 sent (not sent) &&
+    eqb (charge n) (cond valid 3 1)
+
+pub every_order : (n : ℕ) → n < 256 → balanced n ≡ true
+every_order = of_all_below 256 balanced refl

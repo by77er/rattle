@@ -1,0 +1,43 @@
+freight.rt 4745e871bbb781d3c464774244609b71f6495361d42bdcc2da6e919cb662beab
+freight.emitted.rt 8dbc55e9f4e354a1aa5070d84b1a85cfdd630c573f505c43095b0179066167e4
+Stock routes 5, Carrier routes 3, await sites 2
+6 source/emitted mutations rejected
+C1 traces, all 256 quantities and source/emitted receipts passed
+kernel: new
+kernel: proved
+checked: 3807 items
+-- content hash of the statement of "Freight.Orders.accepted": 7b2fcfa0daa99b10bd572b3d20673b876cdeb44548078ad162e708b823da04f5; 0 level parameters
+-- it rests on 72 other items; items that took an answer from native code: 20; axioms: none
+-- content hash of the statement of "Freight.Orders.declined": a0722743bdc931ed45eae670bec3d8b41977d8f84a7f9d42c6ead600cd990ee2; 0 level parameters
+-- it rests on 72 other items; items that took an answer from native code: 20; axioms: none
+-- content hash of the statement of "Freight.Orders.unavailable": f90d39dcf28ac0924981e19794ff5fe8200f67b58db892d6a6ae854aa8797055; 0 level parameters
+-- it rests on 72 other items; items that took an answer from native code: 20; axioms: none
+-- content hash of the statement of "Freight.Orders.charges": a5bc38a0b306873045a6e3e8ec40621b4787aaa0300a8164dcbb68b513f40832; 0 level parameters
+-- it rests on 73 other items; items that took an answer from native code: 21; axioms: none
+-- content hash of the statement of "Freight.Orders.every_order": a396a0f7fb3d0126b3ed52b15bf26b286d62915d9e49f9978e2c47031be190ea; 0 level parameters
+-- it rests on 202 other items; items that took an answer from native code: 25; axioms: none
+-- content hash of the statement of "Freight.Grammar.source": d6a0e49428e790794c6d9ce36b4c15e46d29c714f701393a359a431247b9a454; 0 level parameters
+-- it rests on 84 other items; items that took an answer from native code: 26; axioms: none
+-- content hash of the statement of "Freight.Grammar.emitted": 0e845357658e57f6eedc24e1ec487772387ff045102333f75a3df94dab6f573e; 0 level parameters
+-- it rests on 84 other items; items that took an answer from native code: 26; axioms: none
+passed
+
+Tools (SHA-256)
+build/effects 7dc6c5ac38c66ef2ab1375c87dc6c7b1833734944ae881728f1d9ea022078783
+build/antt d0c5009a2caf3a12c0257a93821281ee17e197efe77560d6b2658cbfbcccb6fe
+antt-core eeaae7dcb2a071323c1d20c9e89b950165b7c3408f8baf635ec1a1262f391253
+requests 8eb77ea439cff8fcda1b6db593d38a325948f6a4e3beafaeaeec2a0a6d831ae6
+
+Native checks and artifacts (SHA-256)
+resumable: theorem and typing passed
+resumable: reused checked dependency
+app: theorem and typing passed
+native verdict passed
+note: request proof checked without additional axioms
+app.ir a7b7b6c2bdce6eac0c47630d7462a9aabdc149be4febf1f335648b1f51239b21
+app.frames c6c41d2d91ce94138acf8f201210e3ca173450a78b8307c4fa4d1fa754453c93
+Lib.antt 9b28efa83a5da838c22d64f83f84026b1042224990aee21fae50bfa8b4952ce2
+app e142a9d077df008bbd1d0c1b030068fb3463d49ef3a001abf38809f4882ec7ab
+native exit 0
+forwarded_stock, stock_recovery, stock_release checked, identical executable
+note: request proof checked without additional axioms

@@ -1,0 +1,52 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Appended to the generated TreeBudget module for this linked verdict.
+-- Track the Stock argument of place (input 1) through the captured fields
+-- of its async block, with no presumed identity for the other captures.
+abbrev pub stock_closure : Option Function → ChannelValue
+stock_closure none = single_end unknown_end
+stock_closure (some f) = channel_call
+    (channels 7113555249111368549 2347721685483653883 f.body
+        (set_channel no_channel 1 (single_end (input_end 1)))) 2 1
+
+abbrev pub stock_parent : List (List ChannelValue)
+stock_parent = channel_child 15989295850345370427 2347721685483653883
+    (executable_program.functions 2305433758118504008)
+    (executable_program.functions 15989295850345370427)
+    (stock_closure (executable_program.functions 7113555249111368549))
+
+-- channel_call's first slot is the result. The second argument of
+-- fulfill therefore occupies slot 2. The other origin checks use
+-- zero-based argument slots without the result.
+pub forwarded_stock : incoming_end (channel_call stock_parent 0 2) ≡ some 1
+forwarded_stock = refl
+
+abbrev pub stock_creator : Option Function
+stock_creator = executable_program.functions 552649887091779310
+
+abbrev pub stock_poll : Option Function
+stock_poll = executable_program.functions 17093684114560368361
+
+abbrev pub stock_local : Option Function → ℕ → Option ℕ
+stock_local (some f) n = elim f.body [
+    (assign _ _ ⨾ switch _ arms ⨾ skip) ↦
+        call_origin (3 ∷ []) (call_sites (initial_body arms)) local_id n 0
+    | _ ↦ none ]
+stock_local none _ = none
+
+-- The reserve and dispatch calls reborrow the same poll local. Its
+-- constructor source is argument 1. The only suspension uses frame
+-- field 2 for this local and field 4 for the resident request.
+pub stock_recovery :
+    (stock_local stock_poll 0 ≡ some 3) ×
+    (stock_local stock_poll 4 ≡ some 3) ×
+    (poll_port stock_creator stock_poll (3 ∷ []) 0 0 ≡ some 1) ×
+    (poll_port stock_creator stock_poll (3 ∷ []) 4 0 ≡ some 1) ×
+    (linked_bindings stock_poll ≡ some (some (recovery_at 1 12 13 9
+        (spill 3 2 ∷ resident 12 4 ∷ [])) ∷ []))
+stock_recovery = (refl, refl, refl, refl, binding_17093684114560368361)
+
+-- Cancellation occurs after the async block has been abandoned.
+-- The release call uses the original argument of place.
+pub stock_release : linked_origin [] (executable_program.functions 7113555249111368549) 7 0
+    ≡ incoming_end (channel_call stock_parent 0 2)
+stock_release = refl

@@ -1,0 +1,125 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- The fixture has a closed grammar. Share identical declarations and
+-- derive all main assertions (including cancellation) from C1 execution.
+use Freight.Orders as O
+use Freight.Input as F
+from Prim.Native.Nat use ℕ
+from Prim.Native.String use String, ◌++◌
+from native.Bool use eqb
+from std.Bool use Bool, true, false, cond
+from std.Path use ◌≡◌, refl
+
+abbrev dec : ℕ → String
+dec n = cond (eqb n 0) "0" (cond (eqb n 4) "4" (cond (eqb n 5) "5"
+        (cond (eqb n 8) "8" (cond (eqb n 9) "9" (cond (eqb n 475) "475" "<invalid>")))))
+
+abbrev receipt : ℕ → String
+receipt n =
+    let result = O.order n in
+    let b = result.1.0 in
+    "    match order(" ++ dec n ++ ") { (" ++ cond result.0 "true" "false" ++
+    ", " ++ dec b.available ++ ", " ++ dec b.held ++ ", " ++ dec b.shipped ++
+    ", " ++ dec b.released ++ ", " ++ dec b.freight ++ ") => "
+
+abbrev render : Bool → String
+render emitted =
+    "// SPDX-License-Identifier: Apache-2.0\n" ++
+    "// Reserve inventory before contacting the carrier. The carrier can\n" ++
+    "// decline without taking ownership of the reservation.\n" ++
+    "effect Stock {\n" ++
+    "    fn reserve(&mut self, units: u8) -> u16;\n" ++
+    "    fn dispatch(&mut self, cents: u16);\n" ++
+    "    fn release(&mut self);\n" ++
+    "}\n" ++
+    "\n" ++
+    cond emitted
+        ("\n")
+        ("suspend effect Carrier {\n" ++
+         "    fn quote(grams: u16) -> u16;\n" ++
+         "}\n") ++
+    "\n" ++
+    "#[derive(Drop)]\n" ++
+    "struct Bin {\n" ++
+    "    available: u8,\n" ++
+    "    grams_each: u16,\n" ++
+    "    held: u8,\n" ++
+    "    shipped: u8,\n" ++
+    "    released: u8,\n" ++
+    "    freight: u16,\n" ++
+    "}\n" ++
+    "\n" ++
+    "handler Stock for Bin {\n" ++
+    "    fn reserve(&mut self, units: u8) -> u16 {\n" ++
+    "        if units == 0 || self.grams_each == 0 || units > self.available { return 0; }\n" ++
+    "        self.available = self.available.saturating_sub(units);\n" ++
+    "        self.held = units;\n" ++
+    "        self.grams_each.saturating_mul(units as u16)\n" ++
+    "    }\n" ++
+    "\n" ++
+    "    fn dispatch(&mut self, cents: u16) {\n" ++
+    "        self.shipped = self.held;\n" ++
+    "        self.held = 0;\n" ++
+    "        self.freight = cents;\n" ++
+    "    }\n" ++
+    "\n" ++
+    "    fn release(&mut self) {\n" ++
+    "        self.released = self.held;\n" ++
+    "        self.available = self.available.saturating_add(self.held);\n" ++
+    "        self.held = 0;\n" ++
+    "    }\n" ++
+    "}\n" ++
+    "\n" ++
+    cond emitted
+        ("fn shipping(grams: u16, rattle_scope_arg0: &mut ::resumable::Port<'_, u16, u16>) -> impl ::core::future::Future<Output = u16> + ::core::ops::Drop {\n" ++
+         "    rattle_scope_arg0.request(grams)\n")
+        ("fn shipping(grams: u16) -> u16 {\n" ++
+         "    perform Carrier.quote(grams)\n") ++
+    "}\n" ++
+    "\n" ++
+    cond emitted
+        ("async fn fulfill<RattleDirect0: Stock>(units: u8, rattle_direct_arg0: &mut RattleDirect0, rattle_scope_arg0: &mut ::resumable::Port<'_, u16, u16>) -> bool {\n" ++
+         "    let grams = Stock::reserve(rattle_direct_arg0, units);\n")
+        ("fn fulfill(units: u8) -> bool {\n" ++
+         "    let grams = perform Stock.reserve(units);\n") ++
+    "    if grams == 0 { return false; }\n" ++
+    cond emitted
+        ("    let cents = shipping(grams, rattle_scope_arg0).await;\n" ++
+         "    Stock::dispatch(rattle_direct_arg0, cents);\n")
+        ("    let cents = shipping(grams);\n" ++
+         "    perform Stock.dispatch(cents);\n") ++
+    "    true\n" ++
+    "}\n" ++
+    "\n" ++
+    cond emitted
+        ("fn place<RattleDirect0: Stock>(units: u8, rattle_direct_arg0: &mut RattleDirect0) -> bool {\n" ++
+         "    let outcome = { let mut rattle_scope_1 = ::resumable::Channel::<u16, u16>::new(); let (mut rattle_scope_1_port, rattle_scope_1_handler) = rattle_scope_1.split(); let rattle_scope_1_borrow = &mut rattle_scope_1_port; let rattle_scope_body = async { fulfill(units, rattle_direct_arg0, rattle_scope_1_borrow).await }; let rattle_scope_1_future = rattle_scope_1_handler.handle(rattle_scope_body, |grams: u16| -> ::core::option::Option<u16> { if grams <= 1000 { Some(475) } else { None } }); ::resumable::run(rattle_scope_1_future) };\n")
+        ("fn place(units: u8) -> bool {\n" ++
+         "    let outcome = handle { fulfill(units) } with {\n" ++
+         "        Carrier.quote(grams) => if grams <= 1000 { Some(475) } else { None },\n" ++
+         "    };\n") ++
+    "    match outcome {\n" ++
+    "        Some(sent) => sent,\n" ++
+    cond emitted
+        ("        None => { Stock::release(rattle_direct_arg0); false },\n")
+        ("        None => { perform Stock.release(); false },\n") ++
+    "    }\n" ++
+    "}\n" ++
+    "\n" ++
+    "fn order(units: u8) -> (bool, u8, u8, u8, u8, u16) {\n" ++
+    "    let mut bin = Bin { available: 8, grams_each: 250, held: 0, shipped: 0, released: 0, freight: 0 };\n" ++
+    cond emitted
+        ("    let sent = { let rattle_direct_1 = &mut bin; { place(units, rattle_direct_1) } };\n")
+        ("    let sent = handle { place(units) } with { Stock => &mut bin };\n") ++
+    "    (sent, bin.available, bin.held, bin.shipped, bin.released, bin.freight)\n" ++
+    "}\n" ++
+    "\n" ++
+    "fn main() -> u8 {\n" ++
+    receipt 4 ++ "(), _ => return 1 }\n" ++
+    receipt 5 ++ "(), _ => return 2 }\n" ++
+    receipt 9 ++ "0, _ => 3 }\n}\n"
+
+pub source : F.source ≡ render false
+source = refl
+
+pub emitted : F.emitted ≡ render true
+emitted = refl
