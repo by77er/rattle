@@ -145,7 +145,12 @@ resumes_{owner} = (refl, refl)
 ''')
             drop = polls[owner] + '::impl-Drop::drop'
             if typed is not None:
-                output.append(frame_binding.certificate(owner, typed[owner]))
+                frame = typed[owner]
+                creator = names[polls[owner].removesuffix('::future')]
+                output.append(frame_binding.certificate(owner, frame))
+                output.append(f"""pub entry_{owner} : linked_entry (executable_program.functions {creator}) (executable_program.functions {owner}) (executable_program.functions {frame.finish}) {frame.parameters}
+entry_{owner} = (refl, refl, refl, refl, refl, refl, refl)
+""")
             if typed is not None and typed[owner].destructor is None:
                 absent = typed[owner].drop_id
                 output.append(f'''pub linear_{owner} : executable_program.functions {absent} ≡ none

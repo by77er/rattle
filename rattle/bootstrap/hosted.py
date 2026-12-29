@@ -59,6 +59,7 @@ STATEMENTS = {
                     'TreeBudget.typed_8531378633731166868',
                     'TreeBudget.resumes_8531378633731166868',
                     'TreeBudget.binding_8531378633731166868',
+                    'TreeBudget.entry_8531378633731166868',
                     'TreeBudget.cancel_storage_8531378633731166868'],
     'reservation': ['Program.theorem', 'Rattle-refinement-crate-proofs.Endpoint.refine',
                     'Rattle-refinement-crate-proofs.admission-returns',
@@ -68,6 +69,7 @@ STATEMENTS = {
                     'TreeBudget.typed_6179645482965663227',
                     'TreeBudget.resumes_6179645482965663227',
                     'TreeBudget.binding_6179645482965663227',
+                    'TreeBudget.entry_6179645482965663227',
                     'TreeBudget.cancel_storage_6179645482965663227'],
     'checkout': ['Program.theorem', *(f'TreeBudget.linux{i}' for i in range(4))],
 }

@@ -92,6 +92,14 @@ result local and inputs with types in the current environment, including
 locals introduced by witness scopes. The inventory retains the target and
 operand list. Recovering an erased source loan requires additional evidence.
 
+The [entry check](../../../compiler/cli/requests/Binding.antt.in) uses the
+typed parameter count to reconstruct the constructor in the linked
+program. The first field starts at zero. The next fields hold the arguments
+in order. Extra slots start at zero with the types from the constructor's
+generic table. The first poll must restore the arguments. The completion
+method takes a frame pointer and returns unit without touching storage.
+Linear frames have the same entry checks even when they have no destructor.
+
 Entry zero is reserved. The completion tag selects no resume arm.
 
 At each await the poll result must supply the discriminant and the ready
@@ -107,7 +115,9 @@ call sites and keeps the suffixes consistent. The transition proof must
 still reject a changed label, source field or local. One mutation gives
 all live values the same field. Another directs all loads into one local.
 Both also modify the saves so pairwise matches still hold. Two more controls
-check duplicate and absent labels. These checks depend on the emitter's
+check duplicate and absent labels. Changing only the expected constructor
+arity, reply local or resident field also invalidates the proof.
+These checks depend on the emitter's
 await shape. They do not infer which locals should be live, or check that
 a resident address identifies the intended source variable.
 

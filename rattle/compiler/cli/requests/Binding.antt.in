@@ -34,3 +34,40 @@ linked_bindings (some f) = elim (resume_dispatch f.body) [
   | some arms ↦ elim (arm_count arms) [
       zero ↦ none
     | suc count ↦ some (bindings count (resume_sites (local_types f) (initial_body arms))) ] ]
+
+-- Reconstruct the entire constructor, including zeroed slots for
+-- non-arguments. The constructor appends frame type terms to the
+-- enclosing function's generics. The poll retains the original table.
+abbrev pub frame_blanks : ℕ → List Term → List Operand
+frame_blanks _ [] = []
+frame_blanks i (_ ∷ more) = constant (generic i) 0 ∷ frame_blanks (suc i) more
+
+abbrev pub frame_args : ℕ → ℕ → List Operand
+frame_args _ zero = []
+frame_args i (suc n) = copy i ∷ frame_args (suc i) n
+
+abbrev pub frame_start : Option Arms → List Ty → List Operand → Bool
+frame_start none _ _ = false
+frame_start (some arms) params args =
+    cancel_arguments 0 (0 ∷ 1 ∷ []) params args (initial_body arms) (initial_body arms)
+
+abbrev pub linked_entry : Option Function → Option Function → Option Function → ℕ → Type 0
+linked_entry (some ctor) (some poll) (some finish) n =
+    let offset = frame_length poll.generics.terms + n in
+    let args = frame_args 0 n ++ frame_blanks (poll.generics.parameter_count + offset)
+        (frame_drop offset ctor.generics.terms) in
+    (frame_length ctor.parameters ≡ n)
+      × (ctor.parameters ≡ frame_take n poll.variables)
+      × (ctor.variables ≡ (ctor.result ∷ []))
+      × (ctor.body ≡ (assign n (construct ctor.result 0 (constant (int_ty u32) 0 ∷ args))
+          ⨾ return (copy n) ⨾ skip))
+      × (poll.parameters ≡ (frame_pointer ∷ frame_pointer ∷ []))
+      × (frame_start (resume_dispatch poll.body) ctor.parameters args ≡ true)
+      × (finish ≡ record {
+          generics = poll.generics;
+          parameters = frame_pointer ∷ [];
+          result = frame_unit;
+          variables = [];
+          body = return (constant frame_unit 0) ⨾ skip;
+        })
+linked_entry _ _ _ _ = ⊥

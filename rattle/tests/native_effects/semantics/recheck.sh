@@ -121,6 +121,7 @@ if [[ ${2:-} == --native || ${2:-} == --all ]]; then
         --show TreeBudget.typed_8531378633731166868 \
         --show TreeBudget.resumes_8531378633731166868 \
         --show TreeBudget.binding_8531378633731166868 \
+        --show TreeBudget.entry_8531378633731166868 \
         --show TreeBudget.cancel_storage_8531378633731166868
 
     mkdir "$out/reservation"
@@ -147,6 +148,7 @@ PYTHON
         --show TreeBudget.typed_6179645482965663227 \
         --show TreeBudget.resumes_6179645482965663227 \
         --show TreeBudget.binding_6179645482965663227 \
+        --show TreeBudget.entry_6179645482965663227 \
         --show TreeBudget.cancel_storage_6179645482965663227
 fi
 if [[ ${2:-} == --checkout || ${2:-} == --all ]]; then
