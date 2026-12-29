@@ -1,8 +1,11 @@
 -- SPDX-License-Identifier: Apache-2.0
+from Rattle.FrameTypes use read
+from Rattle.body.specs.Syntax use await, statements, skip, Body
+from Rattle.body.specs.Coroutines use awaits
 from Prim.Native.Nat use ℕ, suc, zero
 from Rattle.Nested use row, fragment, inventory
 from Rattle.Labels use tags
-from Rattle.body.specs.Checking use is_well_formed_coroutine
+from Rattle.body.specs.Checking use is_statement, is_well_formed_coroutine
 from Rattle.Quoted use lang_3209923744406662769 as lang, typed_3209923744406662769 as walk
 use RattleLanguage.Syntax as M
 from RattleLanguage.Syntax use ◌⨾◌
@@ -38,3 +41,13 @@ site2 = refl
 
 pub site3 : row lang walk 3 ≡ fragment lang walk 10 12 13 3 3 [ 12 ] (suffix 3) []
 site3 = refl
+
+abbrev cleanup : ℕ → Body
+cleanup k = elim (read (awaits (statements walk.function.body)) k) [
+    some pair ↦ pair.1 | none ↦ skip ]
+
+pub eligible :
+    is_statement lang walk.function true [ 4, 5, 2, 3, 0, 1 ] 0 (await 2 4 5 3 1 [ 4 ] (cleanup 0)) ≡ true ×
+    is_statement lang walk.function true [ 8, 9, 6, 7, 0, 1 ] 0 (await 6 8 9 3 2 [ 8 ] (cleanup 1)) ≡ true ×
+    is_statement lang walk.function true [ 12, 13, 10, 11, 0, 1 ] 0 (await 10 12 13 3 3 [ 12 ] (cleanup 2)) ≡ true
+eligible = (refl, refl, refl)

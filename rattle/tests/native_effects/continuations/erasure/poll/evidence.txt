@@ -1,10 +1,12 @@
 kernel: new
 kernel: proved
-checked: 10521 items
+checked: 10558 items
 -- content hash of the statement of "Rattle.Call.accept": 1806118b3289b60ae88aa62332f1d3bdb5e202e3c479877e1a4d2c7936050f42; 0 level parameters
 -- it rests on 973 other items; items that took an answer from native code: 405; axioms: none
 -- content hash of the statement of "Rattle.Call.invoke": 8ee3671186466328bba4d071944dab858f3a1c8ae9b512b00db7d6a73d2b3db8; 0 level parameters
 -- it rests on 978 other items; items that took an answer from native code: 404; axioms: none
+-- content hash of the statement of "Rattle.Eligible.retained": d0aff311960eda33ba18a14e5b7038d90db3d83054f5b3685e11ba4db211c811; 0 level parameters
+-- it rests on 328 other items; items that took an answer from native code: 80; axioms: none
 -- content hash of the statement of "Rattle.Poll.shape": 5584659c0382fb682e066151b000694f9ebd7f5aae1210abe5dbcd066e5f505f; 0 level parameters
 -- it rests on 335 other items; items that took an answer from native code: 112; axioms: none
 -- content hash of the statement of "Rattle.Poll.landing": 6ccb3c011be56a276130d8a04491283c7fb7506a742533993fefcea8b351ded3; 0 level parameters
@@ -51,6 +53,8 @@ checked: 10521 items
 -- it rests on 580 other items; items that took an answer from native code: 219; axioms: none
 -- content hash of the statement of "Rattle.Nested.poll": a7a2fd7534fe76a2614318a2c90476237e1ba22a118702044f0a321c03fe16cd; 0 level parameters
 -- it rests on 2704 other items; items that took an answer from native code: 830; axioms: none
+-- content hash of the statement of "Rattle.Nested.cycle": 92809fed4200e6255bd1881ab9d5d347a895c6c7ac4ec9614c4dffa8eca3e511; 0 level parameters
+-- it rests on 2867 other items; items that took an answer from native code: 944; axioms: none
 -- content hash of the statement of "Rattle.Nested.rearm": 07499d5271b65ff0e1c8113cfcd464352cf208b3b4b898b01ce2f6a303f1404f; 0 level parameters
 -- it rests on 71 other items; items that took an answer from native code: 27; axioms: none
 -- content hash of the statement of "Rattle.Nested.duplicate": fd9697c8862eb6058073dc650e2258f14740b4427058e0fa18afc4d5c747c17c; 0 level parameters
@@ -67,16 +71,20 @@ checked: 10521 items
 -- it rests on 472 other items; items that took an answer from native code: 159; axioms: none
 -- content hash of the statement of "Rattle.Sites.site3": 499a7849d14dd4938fd9f8881fc74d332ee9f0dba17e3e40800c4b07d79f917e; 0 level parameters
 -- it rests on 472 other items; items that took an answer from native code: 159; axioms: none
+-- content hash of the statement of "Rattle.Sites.eligible": c2a5bfb92de75ab5d86cf0f50c4e0d9cc263b9cd779c8db11748ce66ecfd3831; 0 level parameters
+-- it rests on 139 other items; items that took an answer from native code: 52; axioms: none
 passed
-PASS rejected mutation in cycle
-PASS rejected mutation in landing
-PASS rejected mutation in request
-PASS rejected mutation in pending
-PASS rejected mutation in returned
-PASS rejected mutation in ready
-PASS rejected mutation in poll
-PASS rejected mutation in unique
-PASS rejected mutation in rearm
-PASS rejected mutation in duplicate
-PASS rejected mutation in poll
-PASS rejected mutation in site2
+PASS rejected mutation in Poll.cycle
+PASS rejected mutation in Poll.landing
+PASS rejected mutation in Poll.request
+PASS rejected mutation in Poll.pending
+PASS rejected mutation in Poll.returned
+PASS rejected mutation in Poll.ready
+PASS rejected mutation in Poll.poll
+PASS rejected mutation in Eligible.retained
+PASS rejected mutation in Nested.cycle
+PASS rejected mutation in Nested.unique
+PASS rejected mutation in Nested.rearm
+PASS rejected mutation in Nested.duplicate
+PASS rejected mutation in Nested.poll
+PASS rejected mutation in Sites.site2

@@ -1,11 +1,12 @@
 -- SPDX-License-Identifier: Apache-2.0
+from Rattle.Eligible use retained
 from RattleLanguage.Types use Concrete
 from std.Logic use inr
 from RattleLanguage.Options use bind, only_if
 from Prim.Native.Nat use ℕ, suc, zero, ◌+◌
-from Rattle.body.specs.Checking use is_well_formed_coroutine
+from Rattle.body.specs.Checking use is_statement, is_well_formed_coroutine
 from Rattle.body.specs.Erasure use LangItems
-from Rattle.body.specs.Syntax use Coroutine
+from Rattle.body.specs.Syntax use Coroutine, Body, await
 use Rattle.body.specs.Coroutines as C
 from Rattle.body.specs.Lowering use ◌+++◌
 from Rattle.FrameTypes use read
@@ -18,16 +19,17 @@ use Rattle.Save as S
 use Rattle.Tag as T
 use Rattle.Poll as P
 from Rattle.Restore use Snapshot, fits
-from RattleDenotation.Context use Context
+from RattleDenotation.Context use Context, concrete
 from RattleDenotation.Expressions use Locals, update
 from RattleDenotation.Operations use Op, Call, call
 from RattleDenotation.Denotation use Flow, returning, run_body, and_then, after_block
 from RattleDenotation.Coroutine use append, from_label, inside, inside_arms, first_of
 use RattleLanguage.Syntax as M
 from RattleLanguage.Syntax use ◌⨾◌
-from RattleLanguage.Value use Callee, Pointer, Value, ptr
+from RattleLanguage.Value use Callee, Pointer, Value, ptr, aggregate, to_values
 from RattleTrees.Proofs.Tree use root-bind, pure-bind, bind_assoc, bind-pure
 from RattleTrees.Tree use root, op, Tree, pure, ◌>>=◌, ◌⊕◌
+from native.List use length
 from native.Bool use eqb, ltb
 from std.Bool use Bool, true, false, false≢true, ◌&&◌, cond
 from std.List use List, map, ◌∷◌, []
@@ -319,6 +321,73 @@ mod _ (lang : LangItems) (c : Coroutine) (m : C.StateMachine)
        (run.0, (R.after_read mem (run_body ctx types m.poll.body env)
                   (run_body ctx types entry changed) n landed
                 ∙ restore ctx types mem frames loads code changed run.0 n run.1.0, run.1.1, run.1.2)))
+
+  -- Link the last store of one poll to the first read of the next.
+  -- The value map and the post-publication snapshot are shared, even
+  -- though the second invocation starts with entirely fresh locals.
+  pub cycle : (ctx : Context) (types : List M.Ty) (env : Locals)
+      (dest future polled w state index : ℕ) (kept : List ℕ)
+      (loads : M.Body) (branch : E.branches lang c kept loads) (rest : M.Body) (frames : List M.Body)
+      (base p : Pointer) (put : S.Writer) (before mid final : Snapshot) (expected : ℕ → Value)
+      (child_type own : Concrete) (fresh : Locals) (scope : List ℕ) (cleanup : Body) (depth : ℕ)
+      → is_well_formed_coroutine lang c ≡ true
+      → inventory lang c ≡ some (tags lang c)
+      → row lang c index ≡ fragment lang c dest future polled w state kept rest frames
+      → T.TagAt lang c ctx base p → T.valid state
+      → env 0 ≡ some (ptr base) → fresh 0 ≡ some (ptr base)
+      → let xs = C.with_flags lang c kept in
+        let d = C.local_of lang c polled in
+        let source = C.local_of lang c future in
+        let tag = C.tag lang c in
+        let v = aggregate child_type 0 (to_values []) in
+        let saved = P.tagged ctx types env d tag v 0 in
+        let n = suc (R.reads lang c ctx types final base expected xs) in
+        fits ctx types d v → fits ctx types tag (T.value 0)
+        → fits ctx types tag (T.value state)
+        → concrete ctx (C.mir_ty lang c c.poll) ≡ some own
+        → fits ctx types (C.local_of lang c (length (C.locals lang c))) (aggregate own 0 (to_values []))
+        → S.plan lang c ctx types put mid final base expected xs before
+        → S.available lang c ctx types put mid final base expected xs saved
+        → put mid p 4 (T.layout ctx).align (T.bytes ctx state) ≡ some final
+        → final p 4 (T.layout ctx).align ≡ some (T.bytes ctx state)
+        → is_statement lang c.function true scope depth (await dest future polled w state kept cleanup) ≡ true
+        → S.drain put n before
+            (P.respond lang c ctx types dest future polled w state kept loads branch env rest v
+               >>= continue ctx types frames)
+             ≡ some (final, pure (returning (aggregate own 0 (to_values [])))) ×
+          ((next : Locals) ×
+            (R.advance final n (run_body ctx types m.poll.body fresh)
+               ≡ some (run_body ctx types (P.child lang c dest future polled w state kept loads branch rest) next
+                  >>= continue ctx types frames)
+             × next 0 ≡ some (ptr base) × next source ≡ env source
+             × ((x : ℕ) → R.member x xs → next (C.local_of lang c x) ≡ saved (C.local_of lang c x))))
+  cycle ctx types env dest future polled w state index kept loads branch rest frames base p put
+      before mid final expected child_type own fresh scope cleanup depth checked match equal
+        slot small frame restarted child_fit zero_fit state_fit known fits_result plan avail
+        written visible eligible =
+      let keeper = retained lang c scope future dest polled w state kept cleanup depth eligible in
+      let kept_child = keeper.0 in
+      let distinct = keeper.1 in
+      let xs = C.with_flags lang c kept in
+      let readable = S.readable lang c ctx types put mid final base expected xs before plan in
+      let run = (poll ctx types fresh dest future polled w state index kept loads branch rest frames
+          final base p expected checked match equal slot small restarted state_fit visible readable).1 in
+      let saved = P.tagged ctx types env (C.local_of lang c polled) (C.tag lang c)
+                    (aggregate child_type 0 (to_values [])) 0 in
+      let same : (x : ℕ) → R.member x xs → run.0 (C.local_of lang c x) ≡ saved (C.local_of lang c x) =
+          λ x member. (run.1.2 x member).1 ∙ sym (avail x member) in
+      let within = (run.1.2 future kept_child).0 in
+      let separate : eqb (C.local_of lang c future) (C.tag lang c) ≡ false = grind only within in
+      let same_child : run.0 (C.local_of lang c future) ≡ env (C.local_of lang c future) =
+          same future kept_child ∙ rw (separate, distinct) refl in
+      let n = suc (R.reads lang c ctx types final base expected xs) in
+      let trace = P.respond lang c ctx types dest future polled w state kept loads branch env rest
+          (aggregate child_type 0 (to_values [])) in
+      (suspend ctx types frames put n before final trace (aggregate own 0 (to_values []))
+         (P.pending lang c ctx types dest future polled w state kept loads branch env rest child_type own
+         base p put before mid final final expected child_fit zero_fit slot small frame plan avail
+         written known fits_result),
+       (run.0, (run.1.0, run.1.1, same_child, same)))
 
 -- Concrete traversal control. The chosen case is in a loop nested inside
 -- a block. The first case must not shadow it and the loop must be rearmed.

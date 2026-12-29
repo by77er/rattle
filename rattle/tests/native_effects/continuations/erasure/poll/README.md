@@ -45,26 +45,35 @@ then starts at the actual poll method and reaches the child call with
 the enclosing continuations installed. `Nested.propagate` preserves
 those continuations across the child and finish calls. `Nested.suspend`
 proves that Pending returns to the caller without executing an enclosing
-suffix or restarting the loop.
+suffix or restarting the loop. `Nested.cycle` connects this return to
+the next poll of the same child. After fresh dispatch, it restores the
+saved values and reinstalls those same enclosing continuations.
+
+The await checker requires the child to have an address, the result
+locals to have none and every addressable in-scope local to be kept.
+`Eligible.retained` uses those requirements to show that the child
+uses a retained local distinct from both result locals. After restoration,
+the child's local index is below the scratch tag.
 
 `nested.rt` has one await in the true branch and two inside a nested
 conditional in the false branch. `Sites.antt` checks the quoted
-coroutine's well-formedness, exact label inventory and all three
-indexed await fragments. The quotation is a test input. Its production
+coroutine's well-formedness, exact label inventory, all three
+indexed await fragments and their statement checks. The quotation is a
+test input. Its production
 by the frontend is outside the proof. A separate MIR traversal test
 checks loop reinstatement under a block and a switch.
 
 ## Proof boundary
 
-The single-poll nested theorem requires a successful lowering, agreement
+The nested theorems require a successful lowering, agreement
 between emitted and source label lists and a concrete match for the
-indexed fragment. The fixture discharges the static checks for its three
-sites. A general proof of those matches for every lowering is open.
-`Poll.cycle` still covers the straight-line case. The storage layout, write plan, tag
-visibility, available values and type checks are explicit hypotheses.
-The single-poll result requires a readable snapshot. The two-poll
-result derives this for the saved slots and requires that the child be
-among them, distinct from the result and scratch tag.
+indexed fragment. The fixture checks label order and the three indexed
+fragments. A general proof of those matches for every lowering is open.
+The storage layout, write plan, tag visibility, available values and
+type checks are explicit hypotheses.
+The single-poll result requires a readable snapshot. The nested
+two-poll result derives this for the saved slots and uses the await
+statement check for the selected variables, scope and cleanup.
 Ready requires distinct child, result and scratch locations where a
 write might overwrite a needed value. Method lookup, depth and the
 child's response are supplied at the call boundary. These lemmas neither
@@ -79,7 +88,7 @@ The fixture uses the typed body quotation tool and the core interfaces.
 Omit `--fixture` to check just the general proofs and MIR controls.
 
 The script uses the parent erasure project's compiler specification
-slice, an empty temporary cache and both independent kernels. Twelve
+slice, an empty temporary cache and both independent kernels. Fourteen
 negative controls include dropping reloads, passing the frame as
 context, losing an enclosing continuation, omitting loop reinstatement,
 accepting a duplicate label and substituting a different child at the

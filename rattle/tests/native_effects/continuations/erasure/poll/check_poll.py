@@ -24,7 +24,7 @@ def check_poll(work, kernels, fixture):
             lib.write(f'pub mod {module}\n')
             file = f'{module}.antt'
             (src/file).write_text((HERE/file).read_text())
-        for module in ('Call', 'Poll', 'Nested'):
+        for module in ('Call', 'Poll', 'Eligible', 'Nested'):
             lib.write(f'pub mod {module}\n')
             file = f'{module}.antt'
             (src/file).write_text((HERE/'poll'/file).read_text())
@@ -40,16 +40,16 @@ def check_poll(work, kernels, fixture):
     subprocess.run(cmd, env=env, check=True)
     if kernels:
         checker = os.environ.get('ANTT_CORE', ROOT/'build/cargo/release/antt-core')
-        goals = ['Rattle.Call.accept', 'Rattle.Call.invoke']
+        goals = ['Rattle.Call.accept', 'Rattle.Call.invoke', 'Rattle.Eligible.retained']
         goals += ['Rattle.Poll.' + name for name in
                  ('shape', 'landing', 'first', 'resumed', 'pending_arm',
                   'ready_arm', 'early_method', 'returned', 'request', 'pending', 'ready', 'poll', 'cycle')]
         goals += ['Rattle.Nested.' + name for name in
                   ('equivalent', 'unique', 'enclosed', 'returns', 'restore', 'propagate', 'suspend',
-                   'link', 'locate', 'poll', 'rearm', 'duplicate')]
+                   'link', 'locate', 'poll', 'cycle', 'rearm', 'duplicate')]
         if fixture:
             goals += ['Rattle.Sites.' + name for name in
-                      ('checked', 'matched', 'ordinals', 'site1', 'site2', 'site3')]
+                      ('checked', 'matched', 'ordinals', 'site1', 'site2', 'site3', 'eligible')]
         output = subprocess.check_output(
             [checker, '--kernel', 'both', '--hashes', '--allow-native-ext', 'nat,char,string',
              *(arg for goal in goals for arg in ('--show', goal)), cache], text=True)
@@ -78,6 +78,8 @@ def check_poll(work, kernels, fixture):
     mutations = [(proof, *change) for change in mutations]
     nested = src/'Nested.antt'
     mutations.extend([
+        (src/'Eligible.antt', 'member future (C.with_flags', 'member dest (C.with_flags', 'retained'),
+        (nested, 'next source ≡ env source', 'next source ≡ fresh source', 'cycle'),
         (nested, 'n ≡ index × ltb n', 'n ≡ 0 × ltb n', 'unique'),
         (nested, 'M.skip, M.loop (inner 1 body) ⨾ M.skip', 'M.skip, M.skip', 'rearm'),
         (nested, 'sample 2 M.skip))) ≡ false', 'sample 2 M.skip))) ≡ true', 'duplicate'),
@@ -85,7 +87,7 @@ def check_poll(work, kernels, fixture):
          'code next >>= continue ctx types []', 'poll'),
     ])
     if fixture:
-        mutations.append((src/'Sites.antt', '6 8 9 3 2 [ 8 ]', '6 4 9 3 2 [ 8 ]', 'site2'))
+        mutations.append((src/'Sites.antt', 'fragment lang walk 6 8 9 3 2', 'fragment lang walk 6 4 9 3 2', 'site2'))
     for proof, original, mutation, goal in mutations:
         text = proof.read_text()
         if text.count(original) != 1:
@@ -98,7 +100,7 @@ def check_poll(work, kernels, fixture):
                 f'{proof.name}:' in line and f'in `{goal}`' in line and
                 ('TypeMismatch:' in line or 'RewriteNoOccurrence:' in line) for line in lines):
             raise ValueError('unexpected mutation result\n' + '\n'.join(lines[-24:]))
-        print(f'PASS rejected mutation in {goal}')
+        print(f'PASS rejected mutation in {proof.stem}.{goal}')
 
 
 if __name__ == '__main__':
