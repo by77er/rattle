@@ -24,6 +24,7 @@ sys.path.insert(0, str(HERE/'quote'))
 import lang_link
 from render import collect, bodies
 from frame_binding import frames
+from tap import AUDIT
 
 
 def compare(rows, plan):
@@ -65,17 +66,25 @@ def check(work, source, crate, census, dependencies, link, recheck, headers=None
     check_facts(work, facts, creators, link, recheck, headers)
 
 
-def check_facts(work, facts, creators, link, recheck, headers):
+def check_facts(work, facts, creators, link, recheck, headers, *, routes=None):
     storage = work/'storage'
     storage.mkdir()
     quote = lang_link.check(storage, headers, False, recheck, facts=facts)
     if identifiers(quote) != creators:
         raise ValueError('missing, duplicate or reordered quotation')
     src = modules(work, quote, proof=None)
+    if routes is not None:
+        (src/'Routes.antt').write_text(routes)
+        with (src/'Lib.antt').open('a') as library:
+            library.write('pub mod Routes\n')
     proofs = [stem.with_suffix('.theorem') for stem in link]
     result = verdict(work, src, 'checked', proofs, crate=link[-1].name)
-    if result.returncode or not (work/'checked.cache/TreeBudget.Coverage.oantt').is_file():
+    if (result.returncode or AUDIT not in result.stdout.splitlines()
+            or (work/'checked.axioms').exists() or not (work/'checked').is_file()
+            or not (work/'checked.cache/TreeBudget.Coverage.oantt').is_file()):
         raise ValueError('missing correspondence verdict\n' + result.stdout)
+    if routes is not None and not (work/'checked.cache/TreeBudget.Routes.oantt').is_file():
+        raise ValueError('missing linked route proofs')
     print(f'PASS {link[-1].name} linked frame and methods for {", ".join(creators)}', flush=True)
     if recheck:
         caches = [stem.with_suffix(ext) for stem in link[:-1]

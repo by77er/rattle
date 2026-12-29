@@ -10,6 +10,9 @@ import tempfile
 
 from correspondence import census_ids, check_facts, collect
 from placement import ROOT
+import frame_binding
+import frame_methods
+import routeproof
 
 
 def sources(bundle):
@@ -55,11 +58,42 @@ def inventory(bundle):
     return ''.join(facts), creators, link
 
 
+def route_module(bundle):
+    """Replay native route equations on the exact same compiled_program."""
+    text = (bundle/'checked/Lib.antt').read_text()
+    header = 'mod TreeBudget where\n'
+    if text.count(header) != 1:
+        raise ValueError('expected the native scoped verdict')
+    routes = json.loads((bundle/'routes.json').read_text())
+    if len(re.findall(r'^pub lexical_receiver_[0-9]+ :', text, re.M)) != len(routes):
+        raise ValueError('incomplete source receiver proofs')
+    if routeproof.checks(routes) not in text:
+        raise ValueError('stale source receiver proof')
+    files = sorted(bundle.glob('*.frames'))
+    polls = set()
+    for path in files:
+        for rows in frame_binding.frames(path.read_text()).values():
+            plan = frame_binding.reconstruct(rows)
+            if plan.poll in polls:
+                raise ValueError('repeated poll in frame inventory')
+            polls.add(plan.poll)
+            proof = frame_binding.certificate(plan.poll, plan)
+            binding = proof[proof.index('pub binding_'):]
+            if binding not in text:
+                raise ValueError('stale linked frame binding')
+    if set(map(int, re.findall(r'^pub binding_([0-9]+) :', text, re.M))) != polls:
+        raise ValueError('incomplete linked frame bindings')
+    ids = ''.join(frame_methods._claims(files))
+    imports = ('from TreeBudget.base.specs.Item use child_id\n'
+               'from TreeBudget.Codes use codes\n')
+    return text.replace(header, imports) + '\n' + ids
+
+
 def check(bundle, headers, kernels):
     facts, creators, link = inventory(bundle)
     with tempfile.TemporaryDirectory() as folder:
         work = Path(folder)
-        check_facts(work, facts, creators, link, kernels, headers)
+        check_facts(work, facts, creators, link, kernels, headers, routes=route_module(bundle))
         binary = (work/'checked').read_bytes()
         if binary != (bundle/'checked/app').read_bytes():
             raise ValueError('linked executable changed')
