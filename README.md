@@ -218,9 +218,21 @@ check_invoice review --suspend
 
 ## Verification and performance
 
-Rattle checks ownership and contracts on the generated program. The effects pass runs first, so we still trust it to translate the source faithfully. For example, two handlers can satisfy the same contract yet return different prices. Proving the generated program meets that contract alone can't tell us whether the pass chose the right handler.
+**Verification.** Rattle checks ownership and contracts after translation. We still trust the effects pass to route each request correctly. For example, swapping the preview and posting handlers could change the invoice total while satisfying both handlers’ types.
 
-The pass adds work at compile time. Direct requests compile to ordinary calls. Suspending calls can also cost memory for saved state and time spent polling. In one direct-handler benchmark, explicit and effectful versions had the same binary size and similar throughput. That comparison tells us little about suspension costs or compiler performance.
+**Executable size.** The verified invoice binaries were 78,968 bytes with callbacks and 93,280 bytes with suspension (+18.1%). The latter saves the pending calculation and polls it for a reply. We measured file size only.
+
+**Runtime and build time.** A separate benchmark checked whether to admit a request, either by passing a gate explicitly or installing it as a direct handler. Neither version allocated during admission.
+
+| Measurement | Explicit gate | Direct handler |
+|---|---:|---:|
+| Executable size | 396,264 bytes | 396,264 bytes |
+| Median admissions per second | 2.06 million | 2.08 million |
+| Median of per-run p95 latency | 635 ns | 657.5 ns |
+| Proof generation and type checking | 7.021 s | 6.821 s |
+| Code generation and linking | 3.251 s | 3.505 s |
+
+Runtime figures cover 20 paired runs of binaries built without proofs. Each build stage was timed once, after translation. These timings exclude the effects pass itself.
 
 ## Further reading
 
