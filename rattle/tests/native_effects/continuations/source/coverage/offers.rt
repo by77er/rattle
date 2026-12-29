@@ -1,0 +1,28 @@
+// SPDX-License-Identifier: Apache-2.0
+// A direct pricing call in a suspended clause and a generic helper
+// with two outcomes. Neither fits the byte-reader grammar.
+effect Pricing { fn cents(&self, units: u8) -> u8; }
+#[derive(Drop)]
+struct Table { rate: u8 }
+handler Pricing for Table {
+    fn cents(&self, units: u8) -> u8 { self.rate.saturating_mul(units) }
+}
+suspend effect Carrier { fn quote(units: u8) -> u8; }
+
+fn offer<T: Drop>(_token: T, units: u8) -> u8 {
+    if units == 0 { 0 } else { perform Carrier.quote(units) }
+}
+
+fn price(units: u8) -> Option<u8> {
+    handle { offer(false, units) } with {
+        Carrier.quote(n) => Some(perform Pricing.cents(n)),
+    }
+}
+
+fn main() -> u8 {
+    let table = Table { rate: 7 };
+    match handle { price(6) } with { Pricing => &table } {
+        Some(42) => 0,
+        _ => 1,
+    }
+}

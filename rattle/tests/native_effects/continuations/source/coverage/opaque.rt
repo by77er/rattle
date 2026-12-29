@@ -1,0 +1,13 @@
+// SPDX-License-Identifier: Apache-2.0
+// The closure is a native value. Its row must stay unknown.
+effect Tick { fn read() -> u8; }
+#[derive(Drop)]
+struct Fixed;
+handler Tick for Fixed { fn read() -> u8 { 42 } }
+fn twice<F: Fn() -> u8>(f: &F) -> u8 { f().saturating_add(f()) }
+fn main() -> u8 {
+    handle {
+        let sample = || -> u8 { perform Tick.read() };
+        if twice(&sample) == 84 { 0 } else { 1 }
+    } with { Tick => Fixed }
+}

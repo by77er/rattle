@@ -1,0 +1,16 @@
+// SPDX-License-Identifier: Apache-2.0
+// A nested payload is evaluated before the outer request.
+suspend effect Fee { fn add(value: u8) -> u8; }
+
+fn collect<T: Drop>(_unit: T, value: u8) {
+    if value == 0 { return; }
+    let _total = perform Fee.add(perform Fee.add(value));
+}
+
+fn main() -> u8 {
+    let mut calls = 0u8;
+    let _out = handle { collect(false, 1); } with {
+        Fee.add(v) => { calls = calls.saturating_mul(10).saturating_add(v); Some(v.saturating_add(1)) },
+    };
+    if calls == 12 { 0 } else { 1 }
+}
