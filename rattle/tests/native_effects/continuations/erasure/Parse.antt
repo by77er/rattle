@@ -1,0 +1,72 @@
+-- SPDX-License-Identifier: Apache-2.0
+from Prim.Native.Nat use ℕ
+from RattleGuarantees.Crates use CrateCode, all_code
+from RattleGuarantees.Typed use ProgramIsTyped
+from RattleLanguage.Target use Target
+from RattleLanguage.Limits use CompilationConfig
+from RattleLanguage.Syntax use Function
+from RequestInput use crates
+from RattleDenotation.Program use Program
+from RattleGuarantees.Guarantee use Claim
+from RattleGuarantees.Verified use IsCorrectForAllInputs
+from RattleLinuxInputs.Inputs use Inputs, linux_loader
+from package.Program use theorem as compiled_program
+use Quoted.app as App
+use Quoted.input as Provider
+use TreeBudget.body.specs.Coroutines as C
+from TreeBudget.FrameMethods use functions_of
+from TreeBudget.Published use verified_local, local, poll_id
+from TreeBudget.FrameTypes use read, effective
+from TreeBudget.body.specs.Syntax use Declaration
+from TreeBudget.Source use lang_8108154784680491596, typed_8108154784680491596
+from std.List use List, [], ◌∷◌, ◌++◌
+from std.Path use ◌≡◌, refl
+from std.Option use Option, some
+
+abbrev pub listed : {target : Target} {limits : CompilationConfig}
+    {exports : List ℕ} {cs : List CrateCode} → ProgramIsTyped target limits exports cs → List CrateCode
+listed {cs = cs} _ = cs
+
+pub same_verdict : listed (compiled_program {0}).typed ≡ crates
+same_verdict = refl
+
+-- The input crate contributes a direct forwarder followed by one
+-- coroutine. This equation includes all four generated functions.
+abbrev pub parse : C.StateMachine
+parse = record {
+  frame = Provider.declaration-2; create = Provider.function-4; poll = Provider.function-1;
+  finish = Provider.function-2; drop = some Provider.function-3;
+}
+
+pub lowered_parse : C.lower_coroutine lang_8108154784680491596 typed_8108154784680491596 ≡ some parse
+lowered_parse = refl
+
+abbrev pub later : List CrateCode → List (ℕ × Function)
+later (_ ∷ _ ∷ rest) = (all_code rest).functions
+later _ = []
+
+abbrev pub old : List (ℕ × Function)
+old = (635746833194287437, Provider.function-0) ∷ []
+
+abbrev pub new : List (ℕ × Function)
+new = old ++ functions_of 8108154784680491596 parse
+
+pub placement : (all_code crates).functions ≡ App.code.functions ++ (new ++ later crates)
+unfolding TreeBudget.base.specs.Item.child_id
+placement = refl
+
+abbrev checked_program {κ μ} : {p : Program} {entry : ℕ} {claim : Inputs → Claim {κ, μ}}
+    → IsCorrectForAllInputs linux_loader p entry claim → Program
+checked_program {p = p} _ = p
+
+abbrev poll : ℕ → Option Function
+poll creator = (checked_program (compiled_program {0}).correct).functions (poll_id creator)
+
+pub linked_parse : poll 8108154784680491596 ≡ some Provider.function-1 ×
+    ((x : ℕ) (d : Declaration) → read typed_8108154784680491596.function.variables x ≡ some d
+      → local (poll 8108154784680491596) (C.local_of lang_8108154784680491596 typed_8108154784680491596 x)
+          ≡ some (effective lang_8108154784680491596 typed_8108154784680491596 d))
+linked_parse =
+    verified_local _ _ _ crates (compiled_program {0}) 8108154784680491596
+      lang_8108154784680491596 typed_8108154784680491596 parse
+      App.code.functions old new (later crates) lowered_parse refl placement

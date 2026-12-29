@@ -21,7 +21,7 @@ sys.path.insert(0, str(ROOT/'compiler/cli/requests'))
 from enforce import linux_logic
 
 
-def modules(work, quote):
+def modules(work, quote, *, proof='Placement.antt'):
     src = project(work)
     # A companion is one library. Keep the spec definitions in their
     # original modules relative to its new root.
@@ -37,23 +37,22 @@ from std.List use List, [], ◌∷◌
     lib = src/'Lib.antt'
     lib.write_text(lib.read_text() + "pub mod Codes\npub mod Source\npub mod Placement\n")
     (src/"Source.antt").write_text(quote.replace("Rattle.", "TreeBudget."))
-    (src/'Placement.antt').write_text((HERE/'Placement.antt').read_text())
+    (src/'Placement.antt').write_text((HERE/proof).read_text())
     return src
 
 
-def verdict(work, src, name):
+def verdict(work, src, name, theorems=None):
     args = [a for path in sorted(src.rglob('*.antt'))
             for a in ('--antt', f'{path.relative_to(src)}={path}')]
     return subprocess.run(['build/effects', 'verdict', '--output', work/name, *args,
                            '--threads', '1', '--crate-name', 'app', *linux_logic(),
-                           'bazel-bin/library/core/core.theorem', work/'app.theorem'],
+                           'bazel-bin/library/core/core.theorem', *(theorems or [work/'app.theorem'])],
                           text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
 
 
-def kernels(work):
-    statements = ['Program.theorem', *['TreeBudget.Placement.' + key for key in
-                  ('same_verdict', 'placement', 'lowered_tick', 'lowered_choose',
-                   'linked_tick', 'linked_choose')]]
+def kernels(work, *, goals=('same_verdict', 'placement', 'lowered_tick', 'lowered_choose',
+                          'linked_tick', 'linked_choose'), caches=None):
+    statements = ['Program.theorem', *['TreeBudget.Placement.' + key for key in goals]]
     cmd = [os.environ.get('ANTT_CORE', 'build/cargo/release/antt-core'),
            '--kernel', 'both', '--hashes', '-j', '1', '--process-memory', '6GiB',
            '--step-limit', '400000000000', '--memory-limit', '256GiB',
@@ -61,7 +60,7 @@ def kernels(work):
            '--allow-axioms', 'Prim.Axiom.lem,Prim.Axiom.ac',
            *(a for name in statements for a in ('--show', name)),
            'bazel-bin/bazel/checked_linux_logic', 'bazel-bin/library/core/core.contracts.cache',
-           'bazel-bin/library/core/core.theorem.cache', work/'app.theorem.cache',
+           'bazel-bin/library/core/core.theorem.cache', *(caches or [work/'app.theorem.cache']),
            work/'checked.cache']
     lines = []
     with subprocess.Popen(cmd, stdout=subprocess.PIPE, text=True) as child:
