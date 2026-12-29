@@ -1,0 +1,18 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- One continuous replay of all calls in partial.rt, from the image
+-- used in Coverage.start. A failed search cannot satisfy matches.
+use TreeBudget.Cases as K
+use TreeBudget.CheckedWorld as W
+use TreeBudget.World as World
+from TreeBudget.Methods use linked
+from std.Path use refl, ◌≡◌
+
+pub matches : W.matches linked.declarations.target K.image.world (K.run K.entry K.image)
+matches = (refl, refl)
+
+pub physical : World.replay linked.declarations.target (W.script (K.run K.entry K.image))
+    K.image.world (K.final K.entry K.image)
+physical = W.checked linked.declarations.target K.image.world (K.run K.entry K.image) matches
+
+pub silent : (K.final K.entry K.image).trace ≡ K.image.world.trace
+silent = refl

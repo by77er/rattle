@@ -1,0 +1,68 @@
+-- SPDX-License-Identifier: Apache-2.0
+use TreeBudget.Coverage as B
+use TreeBudget.CheckedWorld as Mem
+from TreeBudget.Steps use done as stop
+from TreeBudget.Execution use schedule
+from RattleMachine.Machine use Steps, running
+from RattleMachine.Thread use Caller, at_node
+from RattleTrees.Tree use root, ret
+from std.List use List
+use TreeBudget.Auto as A
+use TreeBudget.Closure as E
+use TreeBudget.CallTree as C
+from TreeBudget.Methods use linked
+from TreeBudget.Steps use Runs
+from RattleDenotation.Operations use Invocation, call
+from RattleDenotation.Program use enter
+from RattleLanguage.Value use Pointer, Value, aggregate, to_values, ptr
+from RattleMemory.Memory use pointer_into
+from native.List use length
+from std.Path use ◌≡◌, refl
+from std.Bool use true
+from std.Option use Option, some, none
+from std.List use [], ◌∷◌
+
+abbrev q : Pointer
+q = pointer_into (length (B.stored true).memory) 3145728
+
+abbrev initial : A.Cursor
+initial = record {
+    next = 4194304; log = λ rest. rest;
+    world = B.put q B.region_size B.task_bytes (B.alloc 3145728 B.region_size (B.stored true))
+  }
+
+abbrev poll : Invocation
+poll = call B.route [ ptr B.p, ptr q ] (B.ty B.inner 8)
+
+abbrev pending : Value
+pending = aggregate (B.ty B.inner 8) 0 (to_values [])
+
+abbrev first : Option A.Answer
+first = A.search linked 12 poll initial
+
+abbrev plan : A.Plan
+plan = Mem.plan first
+
+pub success : (elim first [ none ↦ ⊥ | some a ↦ a.0 ≡ pending ])
+unfolding TreeBudget.base.specs.Item.child_id
+success = refl
+
+pub valid : E.valid linked poll pending plan
+unfolding TreeBudget.base.specs.Item.child_id
+valid = refl
+
+pub run : Runs linked (enter linked poll) pending (C.log (A.cues plan))
+run = E.expand linked poll pending plan valid
+
+pub memory : Mem.matches linked.declarations.target initial.world first
+unfolding TreeBudget.base.specs.Item.child_id
+memory = (refl, refl)
+
+pub machine : (stack : List Caller) →
+    Steps linked
+      (running [ at_node (root (enter linked poll)) stack ] initial.world)
+      (running [ at_node (ret pending) stack ] (Mem.final initial.world first))
+machine stack =
+    let replay = Mem.checked linked.declarations.target initial.world first memory in
+    let last = at_node (ret pending) stack in
+    schedule linked (run stack last [] (stop last)) initial.world (Mem.final initial.world first) refl replay

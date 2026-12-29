@@ -1,0 +1,52 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- The same linked caller runs with the optional destructor either
+-- absent or present, at every cancellation point and on completion.
+use TreeBudget.CheckedWorld as W
+use TreeBudget.World as World
+use TreeBudget.Cases as K
+from TreeBudget.Methods use linked
+from Prim.Native.Nat use ℕ
+from std.Path use refl, ◌≡◌
+from std.Option use some
+from RattleMemory.Memory use load_bytes
+from RattleMemory.Result use done
+from RattleLanguage.Bytes use read_number
+from RattleLanguage.Target use little_endian
+from TreeBudget.Coverage use log
+from std.Bool use Bool, true, false
+
+abbrev good : Bool → ℕ → Type 0
+good bit n = W.matches linked.declarations.target K.state.world (K.run (K.driving bit n) K.state)
+
+pub without : good false 0 × good false 1 × good false 2 × good false 3
+without = ((refl, refl), (refl, refl), (refl, refl), (refl, refl))
+
+pub with_extra : good true 0 × good true 1 × good true 2 × good true 3
+with_extra = ((refl, refl), (refl, refl), (refl, refl), (refl, refl))
+
+abbrev pub memory : Bool → ℕ → Type 0
+memory bit n = World.replay linked.declarations.target
+    (W.script (K.run (K.driving bit n) K.state)) K.state.world (K.final (K.driving bit n) K.state)
+
+pub replay : (bit : Bool) (n : ℕ) → good bit n → memory bit n
+replay bit n = W.checked linked.declarations.target K.state.world (K.run (K.driving bit n) K.state)
+
+pub physical : (bit : Bool) → memory bit 0 × memory bit 1 × memory bit 2 × memory bit 3
+physical false = (replay false 0 without.0, replay false 1 without.1,
+                  replay false 2 without.2, replay false 3 without.3)
+physical true = (replay true 0 with_extra.0, replay true 1 with_extra.1,
+                 replay true 2 with_extra.2, replay true 3 with_extra.3)
+
+-- Read the live caller's cell after drive has returned and freed both
+-- its stack allocations. None of the expected digits are evaluator inputs.
+abbrev digits : Bool → ℕ → ℕ → Type 0
+digits bit n value =
+    let w = K.final (K.driving bit n) K.state in
+    elim (load_bytes w.memory log 4 4) [
+        done bytes ↦ read_number little_endian 4 bytes ≡ some value | _ ↦ ⊥ ]
+
+pub ordinary : digits false 0 12 × digits false 1 12 × digits false 2 142 × digits false 3 142
+ordinary = (refl, refl, refl, refl)
+
+pub installed : digits true 0 12 × digits true 1 132 × digits true 2 1432 × digits true 3 1432
+installed = (refl, refl, refl, refl)
