@@ -599,3 +599,55 @@ retirement. They recover each intermediate state from a successful
 whole trace. The driver projection uses these checks for child futures
 which return unit. It does not claim that a machine token survives
 arbitrary copying, or that a user-supplied serial cannot wrap.
+
+## Following the local and its stored byte
+
+```sh
+python3 -B tests/native_effects/continuations/erasure/ownership/watch.py --kernels
+python3 -B tests/native_effects/continuations/erasure/ownership/linked.py --watch --derivation --agreement
+```
+
+The second command includes `--arms` and `--visits`. The two representations
+of the flag have different lifetimes. Consider the call that installs
+the extra mark and cancels after two polls.
+
+1. The first poll initializes the local to false, sets it to true when
+   installing the mark and spills true to frame byte 72.
+2. The next poll restores true, finishes the first child and suspends
+   the second child. It saves true again at the same address.
+3. Cancellation restores true, drops the pending child and tests the
+   local before dropping the extra mark. Cleanup clears the local.
+   The old saved byte still reads true until the frame is freed.
+
+`LocalFlag` follows both outcomes of installation, including the explicit
+clear when the local is already false. It checks all eight isolated
+drives and the whole application. `Watch` replays each parent poll and
+destructor against the exact arguments, returned values, memory operations
+and call replies from the linked plan. It checks the local before and
+after each intervening instruction with a surviving environment. It
+descends into branches, blocks and storage scopes. A write followed by
+a compensating write would change the recorded sequence. Loops inside a
+watched method are unsupported. The outer driver loop still runs through
+the existing loop replay.
+
+`Resident` checks the isolated drives at every memory boundary. Before
+allocation the block is absent. While live the frame must be writable,
+intact and visible to the thread. Once spilled, its byte must decode to
+the installation bit even across nested calls and destructor writes.
+After release the block is dead. `Resident.during` gives ownership, the
+byte observation and both halves of the same memory execution at any
+cut in the spilled phase. The ownership witness uses an empty snapshot.
+The byte check is separate, and `Arms.reachable` supplies the full
+snapshot at cancellation entry.
+
+`AtVisit.cases` interleaves the actual memory operations with the
+one-shot protocol. Filtering this history must reproduce both the memory
+replay and the logical ledger. Each save and reload sees one outstanding
+visit. The first pair sees one issue and zero retirements. The second
+pair sees two issues and one retirement, even though both use the same
+address and block. No such access occurs before the first poll.
+
+The [small kernel check](watch-evidence.txt) covers the generic cut and
+preservation lemmas. The application-specific observations use the
+linked verdict on this fixture and placement. They leave the general
+simulation between arbitrary checker derivations and machine states open.

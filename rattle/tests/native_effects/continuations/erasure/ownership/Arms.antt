@@ -78,7 +78,7 @@ cancel = method_id 778220812208187969 (codes "impl-Drop") (codes "drop")
 abbrev scratch : Pointer
 scratch = offset_by B.p 49
 
-abbrev flag : Pointer
+abbrev pub flag : Pointer
 flag = offset_by B.p 72
 
 pub data Seen : Type 0 where
@@ -114,7 +114,7 @@ observe (access (load p n _) b ∷ xs) =
       (touch false p n (read_number little_endian n b) ∷ rest) rest
 observe (_ ∷ xs) = observe xs
 
-abbrev trace : Bool → ℕ → List Event
+abbrev pub trace : Bool → ℕ → List Event
 trace bit n = CT.log (A.cues (K.plan (K.driving bit n) K.state)) []
 
 -- Restrict to the prefix before entry into the generated parent destructor.
@@ -132,7 +132,7 @@ suffix (_ ∷ xs) = suffix xs
 
 -- History visibility is proved even for unknown future accesses, not
 -- just for specific loads seen in this particular destructor.
-abbrev visible : View → ℕ → List Access → Bool
+abbrev pub visible : View → ℕ → List Access → Bool
 visible _ _ [] = true
 visible view n (_ ∷ xs) = view n && visible view (n + 1) xs
 
@@ -147,7 +147,7 @@ seen v n (x ∷ xs) a h =
     let ok = both (v n) (visible v (n + 1) xs) h in
     rw (ok.0, include (not (conflict x a)), seen v (n + 1) xs a ok.1) refl
 
-abbrev live : World → Type 0
+abbrev pub live : World → Type 0
 live w = visible (w.history.views 0) 0 w.history.accesses ≡ true ×
     elim (get_elem? w.memory B.id) [
       none ↦ ⊥

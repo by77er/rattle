@@ -1,0 +1,87 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Attach an abstract visit to each physical flag save and reload. Both
+-- projections must be the original sequences, with all access answers.
+from TreeBudget.VisitProof use Event
+from TreeBudget.Permit use mandatory
+from TreeBudget.Published use poll_id
+from TreeBudget.Closure use Test, compare, holds, pair
+use TreeBudget.Arms as A
+use TreeBudget.Auto as D
+use TreeBudget.Cases as K
+use TreeBudget.Install as I
+use TreeBudget.Resident as R
+use TreeBudget.VisitLedger as L
+use TreeBudget.Visits as V
+from RattleDenotation.Operations use call
+from RattleLanguage.MemoryOp use store, load
+from RattleLanguage.Value use Pointer
+from Prim.Native.Nat use ℕ, suc
+from native.Bool use eqb
+from std.Bool use Bool, true, false, cond
+from std.List use List, [], ◌∷◌, ◌++◌, map
+from std.Option use Option, some
+from std.Path use refl
+
+pub data Item : Type 0 where
+    memory : I.Event → Item
+    logical : Event → Item
+
+abbrev both : D.Plan → List Item
+both D.end = []
+both (D.access m a rest) = memory (m, a) ∷ both rest
+both (D.invoke (call k _ _) v body rest) =
+    let before = cond (eqb k.id L.child) [ logical (V.publish tt) ]
+        (cond (eqb k.id L.drop) [ logical V.revoke ] []) in
+    let after = cond (eqb k.id (poll_id L.child)) (map logical (L.reply v)) [] in
+    before ++ both body ++ after ++ both rest
+
+abbrev ops : List Item → List I.Event
+ops [] = []
+ops (memory e ∷ xs) = e ∷ ops xs
+ops (_ ∷ xs) = ops xs
+
+abbrev events : List Item → List Event
+events [] = []
+events (logical e ∷ xs) = e ∷ events xs
+events (_ ∷ xs) = events xs
+
+pub record Cut : Type 0 where
+    pub saved : Bool
+    pub cell : Pointer
+    pub phase : R.Phase
+    pub issued : ℕ
+    pub retired : ℕ
+    pub state : Option (V.Slot Unit Unit)
+
+abbrev mark : Bool → Pointer → R.Phase → List Event → List Cut → List Cut
+mark save p phase past rest =
+    cond (eqb p.address A.flag.address)
+      (record { saved = save; cell = p; phase = phase; issued = V.count V.fee past;
+                retired = V.count V.retire past; state = V.run mandatory V.idle past } ∷ rest) rest
+
+abbrev scan : R.Phase → List Event → List Item → List Cut
+scan _ _ [] = []
+scan phase past (logical e ∷ xs) = scan phase (past ++ [ e ]) xs
+scan phase past (memory e ∷ xs) =
+    let now = R.next phase e in
+    let rest = scan now past xs in
+    elim e.0 [
+        store p _ _ _ ↦ mark true p now past rest
+      | load p _ _ ↦ mark false p now past rest
+      | _ ↦ rest ]
+
+abbrev at : ℕ → List Cut
+at n = map (λ saved. record { saved = saved; cell = A.flag; phase = R.spilled;
+    issued = suc n; retired = n; state = some (V.asked 0 tt) }) [ true, false ]
+
+abbrev check : Bool → ℕ → List Cut → Test
+check bit n expected =
+    let xs = both (K.plan (K.driving bit n) K.state) in
+    pair (compare (ops xs) (R.ops bit n))
+         (pair (compare (events xs) (L.isolated bit n)) (compare (scan R.absent [] xs) expected))
+
+pub cases : (bit : Bool) → holds (check bit 0 []) × holds (check bit 1 (at 0)) ×
+    holds (check bit 2 (at 0 ++ at 1)) × holds (check bit 3 (at 0 ++ at 1))
+unfolding TreeBudget.base.specs.Item.child_id
+cases false = (refl, refl, refl, refl)
+cases true = (refl, refl, refl, refl)

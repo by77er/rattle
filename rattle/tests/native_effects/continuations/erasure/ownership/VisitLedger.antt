@@ -17,13 +17,13 @@ from std.Bool use Bool, true, false, cond
 from std.List use List, [], ◌∷◌, ◌++◌, map
 from std.Path use ◌≡◌, refl, ap, sym, subst
 
-abbrev child : ℕ
+abbrev pub child : ℕ
 child = 9299471302419613807
 
-abbrev drop : ℕ
+abbrev pub drop : ℕ
 drop = method_id child (codes "impl-Drop") (codes "drop")
 
-abbrev reply : Value → List Event
+abbrev pub reply : Value → List Event
 reply (aggregate _ zero _) = [ V.wait ]
 reply (aggregate _ (suc zero) _) = [ V.answer tt, V.deliver ]
 -- No malformed Poll can finish a mandatory visit.
@@ -65,7 +65,7 @@ second = completed ++ first
 abbrev both : List Event
 both = completed ++ completed
 
-abbrev isolated : Bool → ℕ → List Event
+abbrev pub isolated : Bool → ℕ → List Event
 isolated bit n = project (K.plan (K.driving bit n) K.state)
 
 abbrev entry : A.Plan

@@ -75,6 +75,17 @@ def visit_modules(src):
     ) for name in names.split()]
 
 
+def watch_modules(src):
+    include(src, ((HERE, 'Watch WorldCuts LocalFlag Resident AtVisit'),))
+    return [f'TreeBudget.{module}.{name}' for module, names in (
+        ('Watch', 'untouched'),
+        ('WorldCuts', 'at certified'),
+        ('LocalFlag', 'isolated application'),
+        ('Resident', 'during cases'),
+        ('AtVisit', 'cases'),
+    ) for name in names.split()]
+
+
 def arm_modules(src):
     include(src, (
         (HERE.parent, 'Order'),
@@ -118,7 +129,9 @@ def theorem_modules(work, derivation):
 
 
 def check(work, stdlib, replay, boot=False, driver=False, agreement=False, arms=False,
-          derivation=False, visits=False):
+          derivation=False, visits=False, watch=False):
+    arms = arms or watch
+    visits = visits or watch
     driver = driver or agreement or arms or visits
     reader = build(work, stdlib)
     original = SOURCE.read_bytes()
@@ -143,6 +156,8 @@ def check(work, stdlib, replay, boot=False, driver=False, agreement=False, arms=
         extra.extend(arm_modules(src))
     if visits:
         extra.extend(visit_modules(src))
+    if watch:
+        extra.extend(watch_modules(src))
     logic = (ROOT / 'compiler/cli/requests/tests/logic.args').read_text().splitlines()
     proofs, claims = theorem_modules(work, derivation)
     subprocess.run(['build/effects', 'theorem', *HEADERS, '--untracked', *logic,
@@ -177,6 +192,8 @@ def check(work, stdlib, replay, boot=False, driver=False, agreement=False, arms=
         print("PASS parked frame ownership, saved loans and flag histories")
     if visits:
         print('PASS logical visits on child requests, completions and cancellations')
+    if watch:
+        print("PASS instruction-level local preservation and frame residency at all memory cuts")
     if replay:
         kernels(work, goals=(), coverage_goals=goals, extra_goals=extra + claims)
 
@@ -196,7 +213,9 @@ if __name__ == '__main__':
                         help='instantiate the async checker rules on the actual theorem derivations')
     parser.add_argument('--visits', action='store_true',
                         help='number child visits in the linked driver and application')
+    parser.add_argument('--watch', action='store_true',
+                        help='check live flag locals and storage between suspensions, including --arms and --visits')
     options = parser.parse_args()
     with tempfile.TemporaryDirectory() as tmp:
         check(Path(tmp), options.stdlib, options.kernels, options.boot, options.driver, options.agreement,
-              options.arms, options.derivation, options.visits)
+              options.arms, options.derivation, options.visits, options.watch)

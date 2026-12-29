@@ -1,0 +1,106 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Local observations use exactly the linked plan's calls and memory
+-- replies. Only normal destinations can update the live caller's bit.
+from Prim.Native.Nat use ℕ
+from TreeBudget.Methods use linked
+from TreeBudget.Published use poll_id
+from TreeBudget.FrameMethods use method_id
+from TreeBudget.Codes use codes
+from TreeBudget.Source use typed_778220812208187969, lang_778220812208187969
+use TreeBudget.body.specs.Coroutines as C
+use TreeBudget.Auto as A
+use TreeBudget.Cases as K
+use TreeBudget.CallTree as CT
+use TreeBudget.Turn as T
+use TreeBudget.Watch as W
+from TreeBudget.Closure use Test, holds, compare, pair, invalid
+from TreeBudget.Watch use Change, fill, reload
+from RattleDenotation.Operations use call
+from RattleLanguage.Value use Value, bool
+from RattleMachine.Thread use Computation
+from native.Bool use eqb
+from native.List use length
+from std.List use List, [], ◌∷◌, ◌++◌
+from std.Bool use Bool, true, false, cond, ◌||◌
+from std.Option use Option, some, none
+from std.Path use ◌≡◌, refl
+
+abbrev target : ℕ
+target = let c = typed_778220812208187969 in
+    C.local_of lang_778220812208187969 c (length c.function.variables)
+
+abbrev poll : ℕ
+poll = poll_id 778220812208187969
+
+abbrev drop : ℕ
+drop = method_id 778220812208187969 (codes "impl-Drop") (codes "drop")
+
+abbrev result : {t : Computation} → Option (T.Segment W.State t) → Value → A.Plan → Test × List Change
+result none _ _ = (invalid, [])
+result (some x) v body =
+    (pair (compare x.rest.0 []) (pair (compare x.rows (T.events (CT.events (A.cues body))))
+          (pair (compare x.value v) (W.stable x.rest.1))), W.changes x.rest.1)
+
+abbrev Logs : Type 0
+Logs = List (ℕ × List Change)
+
+abbrev audit : A.Plan → Test × Logs
+audit A.end = (compare true true, [])
+audit (A.access _ _ rest) = audit rest
+audit (A.invoke (call k args _) v body rest) =
+    let inner = audit body in
+    let more = audit rest in
+    let nested = pair inner.0 more.0 in
+    let logs = inner.1 ++ more.1 in
+    cond (eqb k.id poll || eqb k.id drop)
+       (elim (linked.functions k.id) [
+          none ↦ (invalid, logs)
+        | some f ↦
+          let c = CT.ctx linked k.id k.generic_args in
+          let run = W.evaluate target c f args (CT.inputs (A.cues body), []) in
+          let got = result run v body in
+          (pair got.0 nested, (k.id, got.1) ∷ logs) ])
+       (nested, logs)
+
+abbrev claim : A.Plan → Logs → Type 0
+claim plan expected =
+    let found = audit plan in holds (pair found.0 (compare found.1 expected))
+
+-- Each invocation records local writes most recent first. A final drop
+-- clears the bit even when the guard was false and no Mark was dropped.
+abbrev first : Bool → Logs
+first bit = [ (poll, cond bit [ fill 1 (some (bool true)), fill 0 (some (bool false)) ]
+                              [ fill 0 (some (bool false)) ]) ]
+
+abbrev resume : Bool → Logs
+resume bit = [ (poll, [ reload (some (bool bit)) ]) ]
+
+abbrev cancel : Bool → Logs
+cancel bit = [ (drop, [ fill 0 (some (bool false)), reload (some (bool bit)) ]) ]
+
+abbrev finish : Bool → Logs
+finish bit = [ (poll, [ fill 0 (some (bool false)), reload (some (bool bit)) ]) ]
+
+abbrev empty : Logs
+empty = [ (drop, []) ]
+
+abbrev drive : Bool → ℕ → A.Plan
+drive bit n = K.plan (K.driving bit n) K.state
+
+pub isolated : (bit : Bool) →
+    claim (drive bit 0) empty ×
+    claim (drive bit 1) (first bit ++ cancel bit) ×
+    claim (drive bit 2) (first bit ++ resume bit ++ cancel bit) ×
+    claim (drive bit 3) (first bit ++ resume bit ++ finish bit ++ empty)
+unfolding TreeBudget.base.specs.Item.child_id
+isolated false = (refl, refl, refl, refl)
+isolated true = (refl, refl, refl, refl)
+
+pub application : claim (K.plan K.entry K.image)
+    (empty ++ empty ++
+      first false ++ cancel false ++ first true ++ cancel true ++
+      first false ++ resume false ++ cancel false ++ first true ++ resume true ++ cancel true ++
+      first false ++ resume false ++ finish false ++ empty ++
+      first true ++ resume true ++ finish true ++ empty)
+unfolding TreeBudget.base.specs.Item.child_id
+application = refl

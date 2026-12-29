@@ -1,0 +1,112 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- The parent allocation should remain available through child calls,
+-- every Pending, the return from poll and destruction. Check the stored
+-- flag from its first spill until the frame is freed.
+use TreeBudget.Arms as A
+use TreeBudget.AutoWorld as AW
+use TreeBudget.Cases as K
+use TreeBudget.Coverage as B
+use TreeBudget.FrameWorld as F
+use TreeBudget.Install as I
+use TreeBudget.World as W
+use TreeBudget.WorldCuts as U
+from TreeBudget.Methods use linked
+from TreeBudget.Closure use Test, holds, compare, pair, invalid, split
+from RattleMachine.World use World
+from RattleMemory.Memory use load_bytes, Block
+from RattleMemory.Result use done
+from RattleLanguage.Bytes use is_inside, read_number
+from RattleLanguage.MemoryOp use allocate_stack, free_stack, store
+from RattleLanguage.Target use little_endian
+from Prim.Native.Nat use ℕ
+from native.Bool use eqb
+from native.List use get_elem?
+from std.List use List, [], ◌++◌
+from std.Option use Option, some, none
+from std.Bool use Bool, true, false, cond, ◌&&◌, false≢true
+from std.Path use ◌≡◌, refl, subst
+
+pub data Phase : Type 0 where
+    absent fresh spilled released : Phase
+
+abbrev pub next : Phase → I.Event → Phase
+next absent (allocate_stack _ _, p) = cond (eqb p.address B.p.address) fresh absent
+next phase (store p n _ _, _) =
+    cond (eqb p.address A.flag.address && eqb n 1) spilled phase
+next phase (free_stack p _, _) = cond (eqb p.address B.p.address) released phase
+next phase _ = phase
+
+abbrev block : Option Block → Test
+block none = invalid
+block (some b) = pair (compare b.live true) (pair (compare b.writable true)
+    (pair (compare (is_inside B.area b.addresses) true) (compare b.holes [])))
+
+abbrev visible : World → Test
+visible w = compare (A.visible (w.history.views 0) 0 w.history.accesses) true
+
+abbrev available : World → Test
+available w = pair (visible w) (block (get_elem? w.memory B.id))
+
+owner : (w : World) → holds (available w) → F.Owns 0 B.id B.area w F.empty
+owner w ok =
+    let proof = split (visible w) (block (get_elem? w.memory B.id)) ok in
+    A.owns w (proof.0, details (get_elem? w.memory B.id) proof.1)
+  where
+    details : (o : Option Block) → holds (block o) →
+        elim o [ none ↦ ⊥ | some b ↦ b.live ≡ true × b.writable ≡ true ×
+            is_inside B.area b.addresses ≡ true × b.holes ≡ [] ]
+    details none h = absurd (false≢true h)
+    details (some b) h =
+        let bounds = compare (is_inside B.area b.addresses) true in
+        let holes = compare b.holes [] in
+        let writable = compare b.writable true in
+        let live = split (compare b.live true) (pair writable (pair bounds holes)) h in
+        let write = split writable (pair bounds holes) live.1 in
+        let sub = split bounds holes write.1 in
+        (live.0, write.0, sub.0, sub.1)
+
+abbrev pub flag : Bool → World → Test
+flag bit w = elim (load_bytes w.memory A.flag 1 1) [
+    done bytes ↦ compare (read_number little_endian 1 bytes) (some (cond bit 1 0))
+  | _ ↦ invalid ]
+
+abbrev pub test : Bool → Phase → World → Test
+test _ absent w = compare (get_elem? w.memory B.id) none
+test _ fresh w = available w
+test bit spilled w = pair (available w) (flag bit w)
+test _ released w = elim (get_elem? w.memory B.id) [
+    none ↦ invalid | some b ↦ compare b.live false ]
+
+abbrev pub ops : Bool → ℕ → List I.Event
+ops bit n = W.accesses (A.trace bit n)
+
+abbrev pub checked : Bool → ℕ → Test
+checked bit n =
+    let t = linked.declarations.target in
+    let xs = ops bit n in
+    U.required t Phase next (test bit) absent xs B.before (K.final (K.driving bit n) K.state)
+        (AW.compute t xs B.before)
+
+pub during : (bit : Bool) (n : ℕ) (pre post : List I.Event) →
+    let t = linked.declarations.target in
+    let last = K.final (K.driving bit n) K.state in
+    holds (checked bit n) → ops bit n ≡ pre ++ post →
+    U.advance t Phase next (test bit) absent pre ≡ spilled →
+    (mid : World) × W.replay t pre B.before mid × F.Owns 0 B.id B.area mid F.empty ×
+        holds (flag bit mid) × W.replay t post mid last
+during bit n pre post ok eq phase =
+    let t = linked.declarations.target in
+    let last = K.final (K.driving bit n) K.state in
+    let run = U.certified t Phase next (test bit) absent (ops bit n) B.before last
+        (AW.compute t (ops bit n) B.before) ok in
+    let path = subst (λ xs. U.audited t Phase next (test bit) absent xs B.before last) eq run in
+    let cut = U.at t Phase next (test bit) absent pre post B.before last path.0 path.1 in
+    let active = subst (λ s. holds (test bit s cut.0)) phase cut.2 in
+    let checks = split (available cut.0) (flag bit cut.0) active in
+    (cut.0, cut.1, owner cut.0 checks.0, checks.1, cut.3)
+
+pub cases : (bit : Bool) → holds (checked bit 0) × holds (checked bit 1) ×
+    holds (checked bit 2) × holds (checked bit 3)
+unfolding TreeBudget.base.specs.Item.child_id
+cases false = (refl, refl, refl, refl)
+cases true = (refl, refl, refl, refl)
