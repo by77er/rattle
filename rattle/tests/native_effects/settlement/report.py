@@ -14,6 +14,7 @@ FIXED = RESULTS / 'fixed-6482b5781.json'
 OPAQUE = RESULTS / 'opaque-de0e0490d.json'
 BATCH = RESULTS / 'batch-56ced5b23.json'
 WARM = RESULTS / 'prebuilt-d5dc85d4b.json'
+CONTENT = RESULTS / 'answers-de0e0490d.json'
 
 
 def check(ok, context):
@@ -109,6 +110,33 @@ def prebuilt(data, baseline):
     return '\n'.join(rows)
 
 
+def changes(data, baseline):
+    check(data['complete'] and data['kernel'] == 'new', 'answer recheck')
+    previous = {}
+    rows = []
+    for stage, ref in zip(data['stages'], baseline['stages'], strict=True):
+        check(set(stage) == set(ref) - {'stage', 'change'}, 'incomplete answer coverage')
+        for kind in ('ordinary', 'effects', 'async_control'):
+            if kind not in stage:
+                continue
+            current = stage[kind]['answers']
+            check(sorted(current) == ref[kind]['answers']
+                  and stage[kind]['binary_sha256'] == ref[kind]['binary_sha256'], 'wrong answer set')
+            for digest in current.values():
+                check(re.fullmatch('[a-f0-9]{64}', digest), 'invalid digest')
+            if kind in previous:
+                old = previous[kind]
+                shared = old.keys() & current.keys()
+                changed = {n for n in shared if old[n] != current[n]}
+                caller = sum(n.startswith('reconcile-') for n in changed)
+                label = {'ordinary': 'Explicit', 'effects': 'Effects', 'async_control': 'Future'}[kind]
+                rows.append(f"| {ref['stage']} | {label} | {len(shared)} | {len(changed)} | {caller} |")
+            previous[kind] = current
+            if ref['stage'] == 3 and kind == 'ordinary':
+                previous['async_control'] = current
+    return '\n'.join(rows)
+
+
 def main():
     fixed, opaque = [json.loads(path.read_text()) for path in (FIXED, OPAQUE)]
     check(fixed['tools'] == opaque['tools'], 'different tools')
@@ -129,9 +157,10 @@ def main():
     timing = runtime(batch)
     print(timing)
     check(timing in document, 'stale runtime table')
-    warm = prebuilt(json.loads(WARM.read_text()), opaque)
-    print(warm)
-    check(warm in document, 'stale prebuilt table')
+    for path, render in ((WARM, prebuilt), (CONTENT, changes)):
+        table = render(json.loads(path.read_text()), opaque)
+        print(table)
+        check(table in document, f'stale {path.name} table')
 
 
 if __name__ == '__main__':

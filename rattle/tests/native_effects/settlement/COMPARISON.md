@@ -9,7 +9,8 @@ charge the customer twice.
 **Effects let the caller decide when to stop without passing that decision
 through checkout.** That separation cost 34 extra lines over an explicit stop
 signal and 14 over an ordinary future. All three kept the same downstream
-contract. We found no proof-maintenance advantage in this example.
+contract and the same five reconciler statements through every change.
+We found no proof-maintenance advantage in this example.
 
 ## Where the decision lives
 
@@ -151,6 +152,37 @@ Times include the full driver call, in seconds, with median and range
 for three runs in rotating order. The [prebuilt run](results/prebuilt-d5dc85d4b.json)
 used `d5dc85d4b`. The ordinary command-line driver continues to rebuild the
 support crate.
+
+### Did any existing generated answers change?
+
+A [separate recheck](proof_changes.py) matched each opaque executable and
+asked the new AnTT kernel to check its linked program. For names present
+before and after each change, we compared the kernel’s statement
+hashes. The last column counts changes among the five generated answers for the reconciler.
+
+| Stage | Version | Shared names | Changed | Reconciler changed |
+|---|---|---:|---:|---:|
+| 2 | Explicit | 51 | 23 | 0 |
+| 2 | Effects | 51 | 23 | 0 |
+| 3 | Explicit | 54 | 9 | 0 |
+| 3 | Effects | 54 | 9 | 0 |
+| 4 | Explicit | 68 | 23 | 0 |
+| 4 | Effects | 56 | 19 | 0 |
+| 4 | Future | 56 | 22 | 0 |
+| 5 | Explicit | 77 | 9 | 0 |
+| 5 | Effects | 73 | 14 | 0 |
+| 5 | Future | 68 | 10 | 0 |
+
+All five reconciler statements stayed the same through every change
+in each version. Introducing cancellation changed 19 existing statements
+with effects and 23 with an explicit stop. Adding refunds reversed that
+ordering, with 14 and 9 respectively. The sets of shared names differ,
+so these counts alone cannot tell us which change was easier to prove.
+The first future row compares against the explicit version at stage 3.
+
+The [answer hashes](results/answers-de0e0490d.json) describe individual
+statements, excluding proof bodies. A matching hash doesn't establish
+that all dependencies are unchanged or that an incremental build could skip checking the answer.
 
 ### How much does the executable cost?
 

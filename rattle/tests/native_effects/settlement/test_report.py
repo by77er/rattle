@@ -41,6 +41,18 @@ class EvidenceTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'median'):
             report.validate(self.data, True)
 
+    def test_statement_change(self):
+        data = json.loads(report.CONTENT.read_text())
+        before = report.changes(data, self.data)
+        answers = data['stages'][4]['effects']['answers']
+        name = next(k for k in answers if k.startswith('reconcile-'))
+        answers[name] = '0'*64
+        self.assertIn('| 5 | Effects | 73 | 15 | 1 |', report.changes(data, self.data))
+        self.assertIn('| 5 | Effects | 73 | 14 | 0 |', before)
+        del answers[name]
+        with self.assertRaisesRegex(ValueError, 'wrong answer set'):
+            report.changes(data, self.data)
+
     def test_repeated_dependencies(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp)/'listing'
