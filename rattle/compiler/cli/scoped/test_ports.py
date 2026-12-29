@@ -36,3 +36,20 @@ class Ports(unittest.TestCase):
         self.assertIn(old, p.code)
         with self.assertRaisesRegex(Diagnostic, 'suspension port mismatch'):
             ports.validate(p.suspended, p.code.replace(old, '.relay(rattle_scope_body, rattle_scope_1_borrow'))
+
+    def test_swapping_two_poll_operands_cannot_reorder_the_witness(self):
+        import sys
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'requests'))
+        from portproof import Parameters
+        program = Program((CASES/'instances.rt').read_text())
+        routes = ports.validate(program.suspended, program.code)
+        rows = [('fn', '1', 'app::collect'),
+                ('fn', '2', 'app::collect::future::impl-Future::poll'),
+                ('fn', '3', 'resumable::impl-Port-T::request')]
+        rows.extend(('arg', '1', str(i), f'rattle_scope_arg{i}') for i in range(3))
+        params = Parameters(rows, routes)
+        events = [('call', '3', [v]) for v in ('v3', 'v2', 'v4')]
+        self.assertEqual(params.checks({'2': events}).count(' : poll_port '), 3)
+        events[0], events[1] = events[1], events[0]
+        with self.assertRaisesRegex(ValueError, 'wrong linked port debit.amount'):
+            params.checks({'2': events})

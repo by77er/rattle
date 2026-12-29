@@ -51,14 +51,14 @@ def reject(bundle, work):
     print('PASS rejected swapped reborrows with unchanged call arguments')
 
 
-def expect_failure(bundle, work, altered, expected):
+def expect_failure(bundle, work, altered, expected, dependencies=()):
     module = work/'Lib.antt'
     module.write_text(altered)
     binary = work/'app'
     result = subprocess.run([os.environ.get('RATTLE', 'build/effects'), 'verdict',
                              '--threads', '2', '--crate-name', 'app', '--output', binary,
                              '--antt', f'Lib.antt={module}', *linux_logic(),
-                             'bazel-bin/library/core/core.theorem', bundle/'app/app.theorem'],
+                             'bazel-bin/library/core/core.theorem', *dependencies, bundle/'app/app.theorem'],
                             stderr=subprocess.PIPE, text=True)
     if not result.returncode or binary.exists() or expected not in result.stderr:
         raise RuntimeError('expected invalid forwarding certificate: ' + result.stderr[-1200:])

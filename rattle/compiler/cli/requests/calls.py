@@ -50,6 +50,11 @@ def checks(rows, routes=()):
         if row[0] == 'local' and routeproof.installation(row[4]):
             installed[number(row[1])].add('v' + row[2])
 
+    import portproof
+    suspended = portproof.Parameters(rows, routes)
+    for key, indices in suspended.stops.items():
+        installed[number(key)].update(f'v{i}' for i in indices)
+
     def walk(table, index):
         origins = {}
         if index not in table:
@@ -123,6 +128,7 @@ sites_{owner} = refl
         output.append(routeproof.links(routes, rows, events))
         import captures
         output.append(captures.checks(routes, rows, events))
+        output.append(suspended.checks(events))
     return '\n'.join(output)
 
 

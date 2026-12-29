@@ -1,0 +1,34 @@
+
+-- Field zero holds the state tag. Resolve a poll local back to the
+-- constructor argument stored at the field from which it was restored.
+abbrev pub port_source : List Operand → ℕ → Option ℕ
+port_source [] _ = none
+port_source (copy i ∷ _) zero = some i
+port_source (_ ∷ _) zero = none
+port_source (_ ∷ rest) (suc n) = port_source rest n
+
+abbrev pub restored_port : Body → List Operand → ℕ → Option ℕ
+restored_port
+    (assign a (address_of (field_of (deref (copy zero) _) zero (suc f)))
+     ⨾ assign d (load (deref (copy b) _)) ⨾ rest) fields i =
+    cond (eqb a b && eqb i d) (port_source fields f) (restored_port rest fields i)
+restored_port
+    (assign d (address_of (field_of (deref (copy zero) _) zero (suc f))) ⨾ rest) fields i =
+    cond (eqb i d) (port_source fields f) (restored_port rest fields i)
+restored_port _ _ _ = none
+
+abbrev pub initial_port : Body → Body → Option ℕ → Option ℕ
+initial_port (assign d (construct _ zero (constant (int_ty u32) zero ∷ fields))
+              ⨾ return (copy r) ⨾ skip) start (some i) =
+    cond (eqb d r) (restored_port start fields i) none
+initial_port _ _ _ = none
+
+abbrev pub poll_input : Body → Body → List ℕ → ℕ → ℕ → Option ℕ
+poll_input ctor (assign _ _ ⨾ switch _ arms ⨾ skip) stops n slot =
+    let start = initial_body arms in
+    initial_port ctor start (call_origin stops (call_sites start) local_id n slot)
+poll_input _ _ _ _ _ = none
+
+abbrev pub poll_port : Option Function → Option Function → List ℕ → ℕ → ℕ → Option ℕ
+poll_port (some ctor) (some poll) stops n slot = poll_input ctor.body poll.body stops n slot
+poll_port _ _ _ _ _ = none

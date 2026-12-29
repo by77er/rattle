@@ -22,20 +22,24 @@ def expected(program, fn, plan, stack, numbers):
             actions.append((offset, site, target))
     actions.extend((scope.start.start, scope, None) for scope in plan.scopes)
 
-    def use(key, method, slot, offset):
+    ends = {site.start: args.end for site, args, _ in plan.calls}
+
+    def use(key, method, slot, offset, target=None):
         receiver = next(local for frame in stack for k, _, local in frame if k == key)
         route = dict(crate=program.crate, function=fn, offset=offset, key=key,
                      method=method, slot=slot, receiver=receiver, frames=stack,
-                     mixed=True, callback=False, suspension=True)
+                     mixed=True, callback=False, suspension=True,
+                     parameter_use=target is not None and plan is program.functions[fn].plan,
+                     target=target, call_end=ends.get(offset), elided=program.functions[fn].elided)
         return (method, slot, receiver), route
 
     for _, item, target in sorted(actions, key=lambda entry: entry[0]):
         if target in program.effects:
-            yield use(target, 'request', 0, item.start)
+            yield use(target, 'request', 0, item.start, target)
         elif target is not None:
             keys = program.external[target] if target in program.external else sorted(program.needs(target))
             for i, key in enumerate(keys):
-                yield use(key, target.split('::')[-1], i-len(keys), item.start)
+                yield use(key, target.split('::')[-1], i-len(keys), item.start, target)
         else:
             scope = item
             frame = []

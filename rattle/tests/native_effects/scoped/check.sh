@@ -7,6 +7,7 @@ out=$(mktemp -d)
 trap 'rm -rf -- "$out"' EXIT
 check=(python3 -B compiler/cli/scoped/check.py --core)
 python3 -B compiler/cli/scoped/test_lower.py
+python3 -B -m unittest discover -s compiler/cli/scoped -p test_ports.py
 for test in clock instances higher annotations; do
     "${check[@]}" app="$dir/$test.rt" -o "$out/$test"
 done
@@ -115,6 +116,10 @@ if [[ ${1:-} == --native ]]; then
 fi
 example generic "${native[@]}" app="$dir/generic.rt"
 example install "${native[@]}" app="$dir/install.rt"
+example ports "${native[@]}" --suspend app=tests/native_effects/resumable/instances.rt
+if [[ ${1:-} == --native ]]; then
+    python3 -B "$dir/reject_port.py" "$out/ports"
+fi
 example mixed "${native[@]}" --suspend app="$dir/mixed.rt"
 example mixed_ordinary "${native[@]}" --suspend app="$dir/mixed_ordinary.rt"
 if [[ ${1:-} == --native ]]; then
