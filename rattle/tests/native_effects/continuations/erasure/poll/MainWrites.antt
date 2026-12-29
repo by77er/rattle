@@ -1,0 +1,145 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Follow the exact plan from the linked entry point. Every drive has
+-- its own log pointer. The poll entries count even when their answers
+-- are Pending and the corresponding operation never completes.
+use TreeBudget.Cases as K
+use TreeBudget.Auto as A
+from TreeBudget.Published use poll_id
+from RattleDenotation.Operations use call
+from RattleLanguage.MemoryOp use store
+from RattleLanguage.Bytes use overlap, range, read_number
+from RattleLanguage.Target use little_endian
+from RattleLanguage.Value use Pointer, Value, bool, int, ptr, aggregate
+from RattleIntegers.Integer use pos
+use RattleLanguage.Syntax as M
+from Prim.Native.Nat use ℕ, zero, suc
+from native.Bool use eqb
+from std.Bool use Bool, true, false, cond
+from std.Option use Option, some, none
+from std.List use List, [], ◌∷◌, ◌++◌
+from std.Path use ◌≡◌, refl, ap
+
+pub data Seen : Type 0 where
+  run : Bool → ℕ → Seen
+  drive : ℕ → Seen
+  poll : Seen
+  request : Seen
+  release : Seen
+  child_wait : Seen
+  child_ready : Seen
+  waiting : Seen
+  ready : Seen
+  mark : Seen
+  write : ℕ → Option ℕ → Seen
+  invalid : Seen
+
+abbrev start_run : List Value → Seen
+start_run (bool bit ∷ int M.u8 (pos n) ∷ []) = run bit n
+start_run _ = invalid
+
+abbrev start_drive : List Value → Seen × Option Pointer
+start_drive (_ ∷ int M.u8 (pos n) ∷ ptr cell ∷ []) = (drive n, some cell)
+start_drive _ = (invalid, none)
+
+abbrev response : Seen → Seen → Value → Seen
+response pending _ (aggregate _ zero _) = pending
+response _ done (aggregate _ (suc zero) _) = done
+response _ _ _ = invalid
+
+abbrev child : ℕ
+child = poll_id 9299471302419613807
+
+abbrev parent : ℕ
+parent = poll_id 778220812208187969
+
+abbrev note : Option Pointer → ℕ → List Value → Value → List Seen × Option Pointer × List Seen
+note cell id args answer =
+    cond (eqb id 17206952677255285355) ([ start_run args ], cell, [])
+    (cond (eqb id 6996351594143522028) ([ (start_drive args).0 ], (start_drive args).1, [])
+    (cond (eqb id parent) ([ poll ], cell, [ response waiting ready answer ])
+    (cond (eqb id 9299471302419613807) ([ request ], cell, [])
+    (cond (eqb id child) ([ release ], cell, [ response child_wait child_ready answer ])
+    (cond (eqb id 521110214662392824) ([ mark ], cell, []) ([], cell, []))))))
+
+abbrev pub observe : Option Pointer → A.Plan → List Seen
+observe _ A.end = []
+observe (some cell) (A.access (store p n _ bytes) _ xs) =
+    let rest = observe (some cell) xs in
+    cond (overlap (range p.address n) (range cell.address 4))
+      (write n (read_number little_endian n bytes) ∷ rest) rest
+observe cell (A.access _ _ xs) = observe cell xs
+observe cell (A.invoke (call k args _) v body xs) =
+    let hit = note cell k.id args v in
+    hit.0 ++ observe hit.1 body ++ hit.2 ++ observe cell xs
+
+abbrev first : List Seen
+first = [ poll, request, release, child_wait, waiting ]
+
+abbrev digit : ℕ → Seen
+digit n = write 4 (some n)
+
+abbrev second : List Seen
+second = [ poll, release, mark, digit 1, child_ready, request, release, child_wait, waiting ]
+
+abbrev final : Bool → List Seen
+final false = [ mark, digit 142 ]
+final true = [ mark, digit 143, mark, digit 1432 ]
+
+abbrev unpolled : Bool → List Seen
+unpolled bit = [ run bit 0, drive 0, mark, digit 1, mark, digit 12 ]
+
+abbrev cancelled : Bool → List Seen
+cancelled bit = [ run bit 1, drive 1 ] ++ first ++ [ mark, digit 1 ] ++
+    cond bit [ mark, digit 13, mark, digit 132 ] [ mark, digit 12 ]
+
+abbrev resumed : Bool → List Seen
+resumed bit = [ run bit 2, drive 2 ] ++ first ++ second ++ [ mark, digit 14 ] ++ final bit
+
+abbrev completed : Bool → List Seen
+completed bit = [ run bit 3, drive 3 ] ++ first ++ second ++
+    [ poll, release, mark, digit 14, child_ready ] ++ final bit ++ [ ready ]
+
+pub exact : observe none (K.plan K.entry K.image) ≡
+    unpolled false ++ unpolled true ++ cancelled false ++ cancelled true ++
+    resumed false ++ resumed true ++ completed false ++ completed true
+unfolding TreeBudget.base.specs.Item.child_id
+exact = refl
+
+abbrev count : (Seen → Bool) → List Seen → ℕ
+count _ [] = 0
+count accepts (x ∷ xs) =
+    let rest = count accepts xs in
+    cond (accepts x) (suc rest) rest
+
+pub record Counts : Type 0 where
+  pub parent_polls : ℕ
+  pub parent_pending : ℕ
+  pub parent_finished : ℕ
+  pub children_started : ℕ
+  pub child_polls : ℕ
+  pub child_pending : ℕ
+  pub children_finished : ℕ
+  pub drops : ℕ
+  pub writes : ℕ
+
+abbrev pub counts : List Seen → Counts
+counts xs = record {
+    parent_polls = count (elim [ poll ↦ true | _ ↦ false ]) xs;
+    parent_pending = count (elim [ waiting ↦ true | _ ↦ false ]) xs;
+    parent_finished = count (elim [ ready ↦ true | _ ↦ false ]) xs;
+    children_started = count (elim [ request ↦ true | _ ↦ false ]) xs;
+    child_polls = count (elim [ release ↦ true | _ ↦ false ]) xs;
+    child_pending = count (elim [ child_wait ↦ true | _ ↦ false ]) xs;
+    children_finished = count (elim [ child_ready ↦ true | _ ↦ false ]) xs;
+    drops = count (elim [ mark ↦ true | _ ↦ false ]) xs;
+    writes = count (elim [ write _ _ ↦ true | _ ↦ false ]) xs
+  }
+
+-- Four release futures are cancelled after returning Pending. Counting
+-- only finished calls would lose their entries and their cleanup costs.
+pub totals : counts (observe none (K.plan K.entry K.image)) ≡ record {
+    parent_polls = 12; parent_pending = 10; parent_finished = 2;
+    children_started = 10; child_polls = 16; child_pending = 10;
+    children_finished = 6; drops = 23; writes = 23
+  }
+totals = ap counts exact
