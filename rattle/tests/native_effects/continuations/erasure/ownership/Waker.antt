@@ -1,0 +1,84 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleDenotation.Context use Context, concrete, has_type, have_types
+from RattleDenotation.Denotation use run_body, run_statement, run_function, and_then, Flow, returning,
+    returned_value, or_fault, finish_with
+from RattleDenotation.Expressions use update
+from RattleDenotation.Operations use on_memory
+from RattleLanguage.MemoryOp use find_static
+from RattleLanguage.Types use Concrete
+from RattleLanguage.Value use Value, Pointer, ptr, aggregate, to_values
+use RattleLanguage.Syntax as M
+from RattleLanguage.Syntax use ◌⨾◌
+from RattleTrees.Tree use node, op, root, pure, ◌>>=◌
+from RattleTrees.Proofs.Tree use root-node, root-bind, pure-bind
+from Rattle.Reach use Request, Trace
+use Rattle.Helpers as H
+use Rattle.Restore as R
+use Rattle.Call as K
+from native.List use get_elem?
+from std.Bool use true
+from std.List use [], ◌∷◌
+from std.Logic use inl
+from std.Option use some
+from std.Path use refl, ◌≡◌, ap, ◌∙◌
+
+abbrev pub observes : Context → M.Function → Pointer → Type 0
+observes ctx f p = (k : Pointer → Trace Value) ×
+    (root (run_function ctx f []) ≡ op (inl (on_memory (find_static H.key))) k × k p ≡ pure (ptr p))
+
+pub noop : (ctx : Context) (f : M.Function) (p : Pointer) (own : Concrete)
+    → H.noop (some f) → concrete ctx (M.generic 0) ≡ some own
+    → has_type ctx (ptr p) M.non_null ≡ true → observes ctx f p
+noop ctx f p own h known fits =
+    let value = ptr p in
+    let env = get_elem? {A = Value} [] in
+    let types = M.local_types f in
+    let loc = update env 1 value in
+    let read = M.address_of (M.deref (M.copy 1) (M.generic 0)) in
+    let give = M.return (M.copy 0) ⨾ M.skip in
+    let rest = M.assign 0 read ⨾ give in
+    let receive = finish_with ctx types env 1 in
+    let next = and_then (run_body ctx types rest) in
+    let finish : Flow → Trace Value = λ flow. or_fault (returned_value ctx f.result flow) in
+    let req : Request = inl (on_memory (find_static H.key)) in
+    let source : Trace Value = node (op req (λ q. pure (ptr q))) in
+    let reply : Pointer → Trace Value = λ q. ((pure (ptr q) >>= receive) >>= next) >>= finish in
+    let typed : have_types ctx [] f.parameters ≡ true = rw (h.1) refl in
+    let full : run_function ctx f [] ≡ (((source >>= receive) >>= next) >>= finish) =
+        rw (typed) (pure-bind env (λ e. run_body ctx types f.body e >>= finish) ∙
+                   ap (λ body. run_body ctx types body env >>= finish) h.0) in
+    let head : root (run_function ctx f []) ≡ op req reply =
+        rw (full, root-bind ((source >>= receive) >>= next) finish, root-bind (source >>= receive) next,
+             root-bind source receive, root-node (op req (λ q. pure (ptr q)))) refl in
+    let ok = K.accept ctx types env 1 rest value (M.non_null, (h.4, fits)) in
+    let at = R.address ctx types loc 0 (M.deref (M.copy 1) (M.generic 0)) p give
+                   (rw (known) refl) (M.non_null, (h.3, fits)) in
+    let end : run_body ctx types give (update loc 0 value) ≡ pure (returning value) =
+        pure-bind (returning value) (and_then (run_body ctx types M.skip)) in
+    let got : reply p ≡ pure value = rw (pure-bind value receive, ok, at, end)
+                 (pure-bind (returning value) finish ∙ rw (h.2, fits) refl) in
+    (reply, (head, got))
+
+abbrev pub context : Concrete → Pointer → Value
+context own p = aggregate own 0 (to_values [ ptr p ])
+
+pub construct : (ctx : Context) (f : M.Function) (p : Pointer) (own : Concrete)
+    → H.from_waker (some f) → concrete ctx (M.generic 0) ≡ some own
+    → has_type ctx (ptr p) M.non_null ≡ true → has_type ctx (context own p) (M.generic 0) ≡ true
+    → run_function ctx f [ ptr p ] ≡ pure (context own p)
+construct ctx f p own h known fits valid =
+    let value = context own p in
+    let env = get_elem? [ ptr p ] in
+    let types = M.local_types f in
+    let finish : Flow → Trace Value = λ flow. or_fault (returned_value ctx f.result flow) in
+    let make = M.assign 1 (M.construct (M.generic 0) 0 [ M.copy 0 ]) in
+    let give = M.return (M.copy 1) ⨾ M.skip in
+    let step : run_statement ctx types make env ≡ finish_with ctx types env 1 value =
+          rw (known) (pure-bind value (finish_with ctx types env 1)) in
+    let end : run_body ctx types give (update env 1 value) ≡ pure (returning value) =
+        pure-bind (returning value) (and_then (run_body ctx types M.skip)) in
+    let run : run_body ctx types f.body env ≡ pure (returning value) =
+        rw (h.0, step) (K.accept ctx types env 1 give value (M.generic 0, (h.3, valid)) ∙ end) in
+    let typed : have_types ctx [ ptr p ] f.parameters ≡ true = rw (h.1, fits) refl in
+    rw (typed) (pure-bind env (λ e. run_body ctx types f.body e >>= finish)
+       ∙ rw (run) (pure-bind (returning value) finish ∙ rw (h.2, valid) refl))

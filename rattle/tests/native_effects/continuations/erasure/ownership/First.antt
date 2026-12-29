@@ -1,0 +1,99 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Consume the continuation after the frame store. Every operation up
+-- to the poll request has the answer used in the corresponding world
+-- transition or in the helper's own denotation.
+from Prim.Native.Nat use ℕ
+from RattleDenotation.Context use Context, concrete, has_type
+from RattleDenotation.Denotation use run_function
+from RattleDenotation.Expressions use Locals, callee_too_deep, read_callee
+from RattleLanguage.Bytes use Range, Bytes
+from RattleLanguage.Target use Target
+from RattleLanguage.Types use Concrete
+from RattleLanguage.Layout use Layout, layout_of
+from RattleLanguage.Value use Value, Callee, Pointer, ptr, int
+from RattleIntegers.Integer use pos
+use RattleLanguage.Syntax as M
+from RattleMachine.World use World
+from RattleMemory.Memory use Block, pointer_into, find_block, holds_static
+from RattleTrees.Tree use pure
+from Rattle.Reach use follows
+from Rattle.Restore use Snapshot
+use Rattle.Driver as D
+use Rattle.Caller as C
+use Rattle.Helpers as H
+use Rattle.Waker as K
+use Rattle.Task as T
+use Rattle.Allocate as A
+use Rattle.FrameWorld as W
+from native.List use length, get_elem?
+from std.List use List, [], ◌∷◌
+from std.Bool use true, false
+from std.Option use some
+from std.Path use refl, ◌≡◌
+
+mod _ (drive : M.Function) (path : D.reaches (some drive))
+    (ctx wake make : Context) (noop build : M.Function)
+    (args : List Value) (n : ℕ) (p : Pointer)
+    (frame context result static : Concrete) (callee : Callee)
+    (layout : Layout) (bytes : Bytes) (addr me id : ℕ)
+    (region : Range) (m : Snapshot) (stored : World) (owner : W.Owns me id region stored m)
+    (pair : ℕ × Block) where
+  abbrev target : Target
+  target = ctx.declarations.target
+
+  abbrev q : Pointer
+  q = pointer_into (length stored.memory) addr
+
+  abbrev w : Pointer
+  w = pointer_into pair.0 pair.1.addresses.start
+
+  abbrev value : Value
+  value = K.context context w
+
+  abbrev pub setup : Type 0
+  setup =
+      H.noop (some noop) × H.from_waker (some build) ×
+      ctx.declarations ≡ make.declarations × ctx.declarations ≡ wake.declarations ×
+      D.enough n × get_elem? args 1 ≡ some (int M.u8 (pos n)) ×
+      concrete ctx C.ty ≡ some frame × concrete ctx (M.generic 7) ≡ some context ×
+      concrete ctx (M.generic 8) ≡ some result × concrete wake (M.generic 0) ≡ some static ×
+      concrete make (M.generic 0) ≡ some context × has_type ctx (ptr p) M.non_null ≡ true ×
+      has_type ctx (ptr w) M.non_null ≡ true ×
+      callee_too_deep ctx (get_elem? args) D.poll ≡ false × read_callee ctx (get_elem? args) D.poll ≡ some callee ×
+      layout_of ctx.declarations context ≡ some layout × layout.encode 0 value ≡ some bytes ×
+      A.space target me addr layout.size layout.align stored ×
+      find_block (holds_static H.key) 0 stored.memory ≡ some pair
+
+  abbrev pub reached : World → World → Type 0
+  reached opened later =
+      ((answer : Value) → follows (D.events context layout q (ptr w) value bytes callee result p answer)
+            (C.tail drive ctx args p)) ×
+      K.observes wake noop w × run_function make build [ ptr w ] ≡ pure value ×
+      T.effects target me id region m stored owner addr layout.size layout.align bytes pair opened later
+
+  pub enter : setup → (opened : World) × (later : World) × reached opened later
+  enter h =
+      let state = T.prepare target me id region m stored owner addr layout.size layout.align bytes pair
+                    h.17 h.18 in
+      let valid = C.pointer ctx me addr layout stored h.17 in
+      let initial : has_type wake (ptr w) M.non_null ≡ true = rw (← h.3) h.12 in
+      let next : has_type make (ptr w) M.non_null ≡ true = rw (← h.2) h.12 in
+      let fit : has_type make value (M.generic 0) ≡ true = rw (h.10, ← h.2, h.15, h.16) refl in
+      let first = K.noop wake noop w static h.0 h.9 initial in
+      let second = K.construct make build w context h.1 h.10 next fit in
+      (state.0, state.1, ((λ answer.
+          path.1 ctx args n p q frame context result callee answer layout (ptr w) value bytes
+            h.4 h.5 h.6 h.7 h.8 h.11 valid h.13 h.14 h.15 h.16 refl h.12),
+        first, second, state.2))
+
+  -- The continuation from Transfer.launch gets the actual two pointer
+  -- arguments. No preserved-block or safe-history premise remains here.
+  pub apply : (succeeds : World → Locals → Type 0)
+      → ((later : World) (env : Locals) → env 0 ≡ some (ptr p)
+          → get_elem? later.memory id ≡ some owner.block → W.safe me id region later.history
+          → succeeds later env)
+      → setup → (opened : World) × (later : World) ×
+         (reached opened later × succeeds later (get_elem? [ ptr p, ptr q ]))
+  apply succeeds proceed h =
+      let got = enter h in
+      (got.0, got.1, (got.2, proceed got.1 (get_elem? [ ptr p, ptr q ]) refl got.2.3.3 got.2.3.4))

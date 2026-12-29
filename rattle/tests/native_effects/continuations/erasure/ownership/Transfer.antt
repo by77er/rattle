@@ -6,6 +6,8 @@ from Rattle.body.specs.Types use Witness
 use Rattle.body.specs.Coroutines as C
 use Rattle.Allocate as A
 use Rattle.Caller as D
+use Rattle.First as First
+use Rattle.Driver as Driver
 use Rattle.Install as I
 use Rattle.Slice as S
 use Rattle.FrameWorld as W
@@ -20,11 +22,11 @@ from RattleDenotation.Expressions use Locals, read
 from RattleDenotation.Operations use Op, Call
 from RattleLanguage.Bytes use range, Bytes
 from RattleLanguage.Layout use Layout, layout_of
-from RattleLanguage.Types use GenericArgs, instance_of
-from RattleLanguage.Value use Value, ptr, bool, aggregate, to_values, has_nan
+from RattleLanguage.Types use Concrete, GenericArgs, instance_of
+from RattleLanguage.Value use Callee, Value, ptr, bool, aggregate, to_values, has_nan
 from RattleLanguage.Options use traverse
 use RattleLanguage.Syntax as M
-from RattleMemory.Memory use pointer_into
+from RattleMemory.Memory use Block, pointer_into
 from RattleMachine.World use World
 from RattleTrees.Tree use Tree, pure, ◌⊕◌, ◌>>=◌
 from native.List use length, get_elem?, drop
@@ -49,12 +51,26 @@ mod _ (lang : LangItems) (c : Coroutine) (index arg : ℕ) (choice b : Bool) (p 
   abbrev init : List ℕ
   init = F.fields lang c 0
 
+  abbrev arrived : C.StateMachine → Context → ℕ → ℕ → ℕ → Layout → Bytes → List Value →
+      (Context → Locals → Trace) → World → Locals → Type 0
+  arrived m ctx me block addr layout bytes vs k later env =
+      let types = M.local_types m.poll in
+      let base = pointer_into block addr in
+      let view = S.view block base layout.size bytes in
+      let inputs : ℕ → Value = λ x. S.selected vs (suc x) in
+      let steps = suc (R.reads lang c ctx types (W.physical view) base inputs init) in
+      (next : Locals) ×
+        (Run.sim ctx.declarations.target me block (range addr layout.size) later view
+             (run_body ctx types (U.before lang c index arg choice b) next >>= and_then (k ctx))
+             (Run.run ctx.declarations.target me steps later (run_body ctx types m.poll.body env))
+         × next 0 ≡ some (ptr base) × next (C.local_of lang c arg) ≡ some (bool choice))
+
   abbrev pub enters : Option C.StateMachine → Option Q.Park → Option M.Function → Type 0
   enters (some m) (some r) (some drive) =
       let types = M.local_types m.poll in
-      let prefix = U.before lang c index arg choice b in
       let switch = U.dispatch lang c index arg choice b in
       I.enters lang c index arg choice b p w (some m) (some r) × D.shape (some drive) ×
+      (route : Driver.reaches (some drive)) ×
       ((make caller ctx : Context) (args vs extra : List Value) (id : ℕ) (inst : GenericArgs)
         (layout : Layout) (bytes : Bytes) (addr me : ℕ) (before : World)
         (k : Context → Locals → Trace)
@@ -65,8 +81,6 @@ mod _ (lang : LangItems) (c : Coroutine) (index arg : ℕ) (choice b : Bool) (p 
           let region = range addr layout.size in
           let target = ctx.declarations.target in
           let view = S.view block base layout.size bytes in
-          let inputs : ℕ → Value = λ x. S.selected vs (suc x) in
-          let steps = suc (R.reads lang c ctx types (W.physical view) base inputs init) in
           make.declarations ≡ ctx.declarations → caller.declarations ≡ ctx.declarations
           → have_types make args m.create.parameters ≡ true
           → concrete make frame ≡ some own
@@ -84,22 +98,26 @@ mod _ (lang : LangItems) (c : Coroutine) (index arg : ℕ) (choice b : Bool) (p 
           → run_function make m.create args ≡ pure value ×
             ((stored : World) ×
               (placed : D.execution caller me addr layout before drive (value ∷ extra) bytes stored) ×
-              ((later : World) (env : Locals) → env 0 ≡ some (ptr base)
-                  → get_elem? later.memory block ≡ some placed.1.4.block → W.safe me block region later.history
-                  → (next : Locals) ×
-                     (Run.sim target me block region later view
-                        (run_body ctx types prefix next >>= and_then (k ctx))
-                        (Run.run target me steps later (run_body ctx types m.poll.body env)) ×
-                      next 0 ≡ some (ptr base) × next (C.local_of lang c arg) ≡ some (bool choice)))))
+              ((wake build : Context) (noop create : M.Function) (n : ℕ)
+               (task result static : Concrete) (callee : Callee) (task_layout : Layout) (raw : Bytes)
+               (location : ℕ) (pair : ℕ × Block)
+               → let q = pointer_into (length stored.memory) location in
+                 First.setup drive route caller wake build noop create (value ∷ extra) n base
+                    own task result static callee task_layout raw location me block region view stored placed.1.4 pair
+                 → (opened : World) × (later : World) ×
+                    (First.reached drive route caller wake build noop create (value ∷ extra) n base
+                      own task result static callee task_layout raw location me block region view stored placed.1.4 pair
+                      opened later
+                     × arrived m ctx me block addr layout bytes vs k later (get_elem? [ ptr base, ptr q ])))))
   enters _ _ _ = ⊥
 
   pub launch : (model : Option C.StateMachine) (selected : Option Q.Park) (driver : Option M.Function)
-      → I.enters lang c index arg choice b p w model selected → D.shape driver → enters model selected driver
-  launch none _ _ impossible _ = absurd impossible
-  launch (some m) none _ impossible _ = absurd impossible
-  launch (some m) (some r) none _ impossible = absurd impossible
-  launch (some m) (some r) (some drive) h exact =
-      (h, exact, λ make caller ctx args vs extra id inst layout bytes addr me before k same linked typed known
+      → I.enters lang c index arg choice b p w model selected → D.shape driver → Driver.reaches driver → enters model selected driver
+  launch none _ _ impossible _ _ = absurd impossible
+  launch (some m) none _ impossible _ _ = absurd impossible
+  launch (some m) (some r) none _ impossible _ = absurd impossible
+  launch (some m) (some r) (some drive) h exact route =
+      (h, exact, route, λ make caller ctx args vs extra id inst layout bytes addr me before k same linked typed known
           evaluated input definition concrete_frame sized enc generic stable others room params agrees.
         let own = instance_of id inst in
         let value = aggregate own 0 (to_values vs) in
@@ -123,4 +141,9 @@ mod _ (lang : LangItems) (c : Coroutine) (index arg : ℕ) (choice b : Bool) (p 
         let path : D.execution caller me addr layout before drive row bytes stored =
             (start.0, (request, rw (linked) start.1.0, transfer, ran.0,
                        taken.1.1, ran.1 ∙ start.1.4)) in
-        (taken.0, (stored, path, ran.2)))
+        let view = S.view block base layout.size bytes in
+        let region = range addr layout.size in
+        (taken.0, (stored, path, λ wake build noop create n task result static callee task_layout raw location pair.
+           First.apply drive route caller wake build noop create row n base own task result static callee
+               task_layout raw location me block region view stored path.1.4 pair
+               (arrived m ctx me block addr layout bytes vs k) ran.2)))

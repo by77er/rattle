@@ -1,0 +1,108 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- The task context gets a different stack block. Its allocation, static
+-- waker lookup and write preserve both the frame bytes and access rights.
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌<◌
+from RattleLanguage.Bytes use Bytes, Range, range, is_inside, overwrite
+from RattleLanguage.Target use Target
+from RattleLanguage.Value use Pointer
+from RattleLanguage.MemoryOp use allocate_stack, find_static, store
+from RattleLanguage.Proofs.Options use index_in_bounds
+from RattleMemory.Memory use Memory, Block, find_block, holds_static, pointer_into, store_bytes
+from RattleMemory.Result use done, require, ◌>>◌
+from RattleMachine.World use World, perform_plain
+from Rattle.Restore use Snapshot
+use Rattle.FrameWorld as W
+use Rattle.Allocate as A
+use Rattle.Helpers as H
+from native.List use get_elem?, length, set
+from native.Bool use eqb
+from std.List use [], ◌∷◌, ◌++◌
+from std.Bool use Bool, true, false, cond
+from std.Option use some, none-ne-some
+from std.Path use refl, ◌≡◌
+
+extend : (xs : Memory) (id : ℕ) (b item : Block)
+    → get_elem? xs id ≡ some b → get_elem? (xs ++ [ item ]) id ≡ some b
+extend [] _ b _ h = absurd (none-ne-some b h)
+extend (_ ∷ _) zero _ _ h = h
+extend (_ ∷ xs) (suc i) b item h = extend xs i b item h
+
+other : (xs : Memory) (id new : ℕ) (b item : Block)
+    → get_elem? xs id ≡ some b → id < new → get_elem? (set xs new item) id ≡ some b
+other [] _ _ b _ h _ = absurd (none-ne-some b h)
+other (_ ∷ _) _ zero _ _ _ lt = absurd (grind_qf only lt)
+other (_ ∷ _) zero (suc _) _ _ h _ = h
+other (_ ∷ xs) (suc i) (suc j) b item h lt = other xs i j b item h (grind_qf only lt)
+
+locate : (xs : Memory) (first : ℕ) (pair : ℕ × Block) (item : Block)
+    → find_block (holds_static H.key) first xs ≡ some pair
+    → find_block (holds_static H.key) first (xs ++ [ item ]) ≡ some pair
+locate [] _ pair _ h = absurd (none-ne-some pair h)
+locate (x ∷ xs) first pair item h = check (holds_static H.key x) refl h (locate xs (first + 1) pair item)
+  where
+    check : (ok : Bool) → holds_static H.key x ≡ ok
+        → cond ok (some (first, x)) (find_block (holds_static H.key) (first + 1) xs) ≡ some pair
+        → (find_block (holds_static H.key) (first + 1) xs ≡ some pair
+           → find_block (holds_static H.key) (first + 1) (xs ++ [ item ]) ≡ some pair)
+        → find_block (holds_static H.key) first ((x ∷ xs) ++ [ item ]) ≡ some pair
+    check true hit found _ = rw (hit) found
+    check false miss found more = rw (miss) (more found)
+
+mod _ (target : Target) (me id : ℕ) (region : Range) (m : Snapshot)
+    (before : World) (frame : W.Owns me id region before m)
+    (addr size align : ℕ) (bytes : Bytes) (pair : ℕ × Block) where
+  abbrev block : ℕ
+  block = length before.memory
+  abbrev context : Range
+  context = range addr size
+  abbrev q : Pointer
+  q = pointer_into block addr
+
+  abbrev pub effects : World → World → Type 0
+  effects opened stored =
+      perform_plain target me (allocate_stack size align) addr before ≡ done (q, opened)
+      × perform_plain target me (find_static H.key) tt opened ≡
+            done (pointer_into pair.0 pair.1.addresses.start, opened)
+      × perform_plain target me (store q size align bytes) tt opened ≡ done (tt, stored)
+      × get_elem? stored.memory id ≡ some frame.block × W.safe me id region stored.history
+      × stored.trace ≡ before.trace
+
+  pub prepare : A.space target me addr size align before
+      → find_block (holds_static H.key) 0 before.memory ≡ some pair
+      → (opened : World) × (stored : World) × effects opened stored
+  prepare room found =
+      let placed = A.extend target me addr size align before room in
+      let opened = placed.0 in
+      let owner = placed.1.3 in
+      let valid : W.valid block context q size align ≡ true = grind_qf only room.1 in
+      let valid_access = W.locate me block context opened W.empty owner q size align valid in
+      let static : perform_plain target me (find_static H.key) tt opened
+                   ≡ done (pointer_into pair.0 pair.1.addresses.start, opened) =
+          rw (placed.1.5, locate before.memory 0 pair _ found) refl in
+      let prior : get_elem? opened.memory id ≡ some frame.block =
+          rw (placed.1.5) (extend before.memory id frame.block _ frame.found) in
+      let lt = index_in_bounds before.memory id frame.block frame.found in
+      let kept = placed.1.6 id region frame.ordered in
+      let content = overwrite context bytes owner.block.contents in
+      let item = record owner.block { contents = content } in
+      let memory = cond (eqb size 0) opened.memory (set opened.memory block item) in
+      let fresh : store_bytes opened.memory q size align bytes ≡ done memory =
+          rw (valid_access.2, valid_access.3)
+            (write (eqb size 0) opened.memory (set opened.memory block item) owner.block.writable owner.writable) in
+      let inside : is_inside context context ≡ true = grind_qf in
+      let log = W.logged me block context opened.history context true owner.ordered inside in
+      let stored = record opened { memory = memory; history = log.0 } in
+      (opened, stored, (placed.1.0, static, rw (fresh, log.1.0) refl,
+         stays (eqb size 0) opened.memory item prior lt,
+         A.preserves me block context opened.history owner.ordered inside id region kept, placed.1.4))
+    where
+      write : (zeroed : Bool) (xs ys : Memory) (w : Bool) → w ≡ true
+          → cond zeroed (done xs) (require w >> done ys) ≡ done (cond zeroed xs ys)
+      write true _ _ _ _ = refl
+      write false _ _ _ ok = rw (ok) refl
+
+      stays : (zeroed : Bool) (xs : Memory) (item : Block)
+          → get_elem? xs id ≡ some frame.block → id < block
+          → get_elem? (cond zeroed xs (set xs block item)) id ≡ some frame.block
+      stays true _ _ h _ = h
+      stays false xs item h lt = other xs id block frame.block item h lt

@@ -1,0 +1,305 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- First iteration of partial.rt's ordinary driver.
+from Prim.Native.Nat use ℕ
+from RattleDenotation.Context use Context, concrete, has_type, gives
+from RattleDenotation.Expressions use Locals, read, evaluate, read_callee, callee_too_deep,
+    update, store_action, begin_storage, end_storage
+from RattleDenotation.Operations use call, on_memory
+from RattleDenotation.Denotation use Flow, run_body, run_statement, run_action, and_then, normally,
+    after_block, after_iteration, write, or_fault, choose_nans, finish_with, returned_value
+use Rattle.Call as K
+use Rattle.Restore as R
+use Rattle.Caller as D
+from Rattle.Reach use Request, Trace, follows, Row, bind
+from RattleLanguage.Types use Concrete, scalar
+from RattleLanguage.Layout use Layout, layout_of
+from RattleLanguage.Bytes use Bytes
+from RattleLanguage.MemoryOp use allocate_stack, store
+from RattleLanguage.Value use Callee, Value, Pointer, ptr, bool, int, unit, has_nan
+from RattleIntegers.Integer use pos
+use RattleLanguage.Syntax as M
+from RattleLanguage.Syntax use ◌⨾◌
+from RattleTrees.Tree use op, pure, ◌>>=◌, node, iterate
+from RattleTrees.Proofs.Tree use pure-bind, root-bind, root-node, iterate_unfold, again
+from native.List use get_elem?
+from std.Bool use true, false, cond
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, some, none
+from std.Path use refl, ◌≡◌
+
+abbrev noop : M.FunctionRef
+noop = M.function 14505186541439797204 []
+
+abbrev build : M.FunctionRef
+build = M.function 8054391545307867896 []
+
+abbrev pub poll : M.FunctionRef
+poll = M.method (M.known 1) 5828525242193335279 0 []
+
+abbrev cell : M.Place
+cell = M.deref (M.copy 5) (M.generic 7)
+
+abbrev future : M.Place
+future = M.deref (M.copy 3) D.ty
+
+abbrev test : M.Rvalue
+test = M.binary M.gt (M.int M.u8) (M.copy 1) (M.constant (M.int M.u8) 0)
+
+abbrev start : M.Body → M.Body
+start tail = M.assign 10 (M.address_of future) ⨾ M.assign 11 (M.address_of cell) ⨾
+     M.call 9 poll [ M.copy 10, M.copy 11 ] ⨾ tail
+
+abbrev inside : M.Body → M.Body → M.Body
+inside tail rest = M.block (M.block (start tail) ⨾ M.skip) ⨾ rest
+
+abbrev loop : M.Body → M.Body → M.Body → M.Body
+loop tail rest stop = M.assign 8 test ⨾ M.cond (M.copy 8) (inside tail rest) stop ⨾ M.skip
+
+abbrev spin : M.Body → M.Body → M.Body → M.Body → M.Body
+spin tail rest stop done = M.block (M.loop (loop tail rest stop) ⨾ M.skip) ⨾ done
+
+abbrev prefix : M.Body → M.Body
+prefix after =
+    M.call 6 noop [] ⨾ M.call 7 build [ M.copy 6 ] ⨾ M.store cell (M.copy 7) ⨾ after
+
+abbrev leaving : M.Body → M.Body
+leaving (_ ⨾ tail) = tail
+leaving _ = M.skip
+
+abbrev initial : M.Body → M.Body → M.Body
+initial after next = M.with_storage 5 (M.generic 7) (prefix after) ⨾ next
+
+abbrev pieces : M.Body → M.Body × M.Body × M.Body × M.Body
+pieces (M.with_storage _ _ (_ ⨾ _ ⨾ _ ⨾
+    M.block (M.loop (_ ⨾ M.cond _ (M.block (M.block (_ ⨾ _ ⨾ _ ⨾ tail) ⨾ _) ⨾ rest) stop ⨾ _) ⨾ _)
+    ⨾ done) ⨾ _) = (tail, rest, stop, done)
+pieces _ = (M.skip, M.skip, M.skip, M.skip)
+
+abbrev pub shape : Option M.Function → Type 0
+shape none = ⊥
+shape (some f) =
+    let body = D.rest f.body in
+    let x = pieces body in
+    let types = M.local_types f in
+    body ≡ initial (spin x.0 x.1 x.2 x.3) (leaving body) ×
+    get_elem? types 5 ≡ some M.non_null × get_elem? types 6 ≡ some M.non_null ×
+    get_elem? types 7 ≡ some (M.generic 7) × get_elem? types 8 ≡ some M.bool ×
+    get_elem? types 9 ≡ some (M.generic 8) × get_elem? types 10 ≡ some M.non_null ×
+    get_elem? types 11 ≡ some M.non_null
+
+abbrev pub enough : ℕ → Type 0
+enough n = (ctx : Context) (env : Locals) → env 1 ≡ some (int M.u8 (pos n))
+    → evaluate ctx env test ≡ gives (bool true)
+
+pub once : enough 1
+once ctx env h = rw (h) refl
+
+pub twice : enough 2
+twice ctx env h = rw (h) refl
+
+pub thrice : enough 3
+thrice ctx env h = rw (h) refl
+
+abbrev pub request : Callee → Concrete → Pointer → Pointer → Value → List Row
+request callee result p q answer =
+    [ (inr (call callee [ ptr p, ptr q ] result), answer) ]
+
+mod _ (ctx : Context) (f : M.Function) (ok : shape (some f)) where
+  abbrev types : List M.Ty
+  types = M.local_types f
+
+  block : (rows : List Row) (body tail : M.Body) (env : Locals)
+      → follows rows (run_body ctx types body env)
+      → follows rows (run_body ctx types (M.block body ⨾ tail) env)
+  block rows body tail env h =
+      let done : Flow → Trace Flow = λ (flow : Flow). pure (after_block flow) in
+      let t = run_body ctx types body env in
+      bind rows (t >>= done) (and_then (run_body ctx types tail)) (bind rows t done h)
+
+  iterate_first : (rows : List Row) (body : M.Body) (env : Locals)
+      → follows rows (run_body ctx types body env)
+      → follows rows (run_body ctx types (M.loop body ⨾ M.skip) env)
+  iterate_first rows body env h =
+      let done : Flow → Trace (Locals ⊎ Flow) = λ flow. pure (after_iteration flow) in
+      let run = run_body ctx types body in
+      let once : Locals → Trace (Locals ⊎ Flow) = λ (e : Locals). run e >>= done in
+      let step : follows rows (iterate once env) = rw (iterate_unfold once env)
+            (bind rows (once env) (again once) (bind rows (run env) done h)) in
+      bind rows (iterate once env) (and_then (run_body ctx types M.skip)) step
+
+  pub first : (tail rest stop done : M.Body) (env : Locals)
+      (p q : Pointer) (frame context result : Concrete) (callee : Callee) (answer : Value)
+      → env 3 ≡ some (ptr p) → env 5 ≡ some (ptr q) → evaluate ctx env test ≡ gives (bool true)
+      → concrete ctx D.ty ≡ some frame → concrete ctx (M.generic 7) ≡ some context
+      → concrete ctx (M.generic 8) ≡ some result
+      → has_type ctx (ptr p) M.non_null ≡ true → has_type ctx (ptr q) M.non_null ≡ true
+      → callee_too_deep ctx env poll ≡ false → read_callee ctx env poll ≡ some callee
+      → follows (request callee result p q answer) (run_body ctx types (spin tail rest stop done) env)
+  first tail rest stop done env p q frame context result callee answer base addr positive known found
+      output valid fit shallow resolves =
+      let rows = request callee result p q answer in
+      let ready = update env 8 (bool true) in
+      let saved = update ready 10 (ptr p) in
+      let args = update saved 11 (ptr q) in
+      let ask = M.call 9 poll [ M.copy 10, M.copy 11 ] ⨾ tail in
+      let setup = M.assign 11 (M.address_of cell) ⨾ ask in
+      let compute = M.assign 8 test in
+      let branch = M.cond (M.copy 8) (inside tail rest) stop in
+      let compare : run_statement ctx types compute env ≡ finish_with ctx types env 8 (bool true) =
+          rw (positive) (pure-bind (bool true) (finish_with ctx types env 8)) in
+      let advance : run_body ctx types (loop tail rest stop) env ≡
+            run_body ctx types (branch ⨾ M.skip) ready =
+          rw (compare) (K.accept ctx types env 8 (branch ⨾ M.skip) (bool true) (M.bool, (ok.4, refl))) in
+      let select : run_statement ctx types branch ready ≡ run_body ctx types (inside tail rest) ready =
+          pure-bind true (λ b. cond b (run_body ctx types (inside tail rest) ready) (run_body ctx types stop ready)) in
+      let at = R.address ctx types ready 10 future p setup (rw (base, known) refl)
+                 (M.non_null, (ok.6, valid)) in
+      let both = R.address ctx types saved 11 cell q ask (rw (addr, found) refl)
+                   (M.non_null, (ok.7, fit)) in
+      let sent = K.invoke ctx types args 9 poll [ M.copy 10, M.copy 11 ] tail callee
+                   [ ptr p, ptr q ] result refl shallow resolves refl (rw (ok.5) output) in
+      let reached : follows rows (run_body ctx types (start tail) ready) =
+           rw (at, both) (K.reply ctx types args 9 tail, (sent, tt)) in
+      let inside_ok = block rows (M.block (start tail) ⨾ M.skip) rest ready
+                          (block rows (start tail) M.skip ready reached) in
+      let entered : follows rows (run_body ctx types (loop tail rest stop) env) =
+           rw (advance, select) (bind rows (run_body ctx types (inside tail rest) ready)
+                                     (and_then (run_body ctx types M.skip)) inside_ok) in
+      let body = loop tail rest stop in
+      block rows (M.loop body ⨾ M.skip) done env (iterate_first rows body env entered)
+
+abbrev pub waker : Callee
+waker = record { id = 14505186541439797204; generic_args = [] }
+
+abbrev pub make : Callee
+make = record { id = 8054391545307867896; generic_args = [] }
+
+abbrev pub setup : Concrete → Layout → Pointer → Value → Value → Bytes → List Row → List Row
+setup context layout q w value bytes rows =
+    (inl (on_memory (allocate_stack layout.size layout.align)), q) ∷
+    (inr (call waker [] (scalar M.non_null)), w) ∷
+    (inr (call make [ w ] context), value) ∷
+    (inl (on_memory (store q layout.size layout.align bytes)), tt) ∷ rows
+
+mod _ (ctx : Context) (f : M.Function) (ok : shape (some f)) where
+  abbrev locals : List M.Ty
+  locals = M.local_types f
+
+  pub save : (after : M.Body) (env : Locals) (context : Concrete) (layout : Layout) (q : Pointer)
+      (value : Value) (bytes : Bytes) (rows : List Row)
+      → env 5 ≡ some (ptr q) → env 7 ≡ some value → has_nan value ≡ false
+      → concrete ctx (M.generic 7) ≡ some context → layout_of ctx.declarations context ≡ some layout
+      → layout.encode 0 value ≡ some bytes
+      → follows rows (run_body ctx locals after env)
+      → follows ((inl (on_memory (store q layout.size layout.align bytes)), tt) ∷ rows)
+           (run_body ctx locals (M.store cell (M.copy 7) ⨾ after) env)
+  save after env context layout q value bytes rows at given stable known sized enc more =
+      let action : ℕ → Trace Value = λ k. run_action (store_action ctx env cell (M.copy 7) k) in
+      let end : Value → Trace Flow = λ _. pure (normally env) in
+      let next = and_then (run_body ctx locals after) in
+      let head = M.store cell (M.copy 7) in
+      let chosen : choose_nans (read ctx env (M.copy 7)) ≡ pure 0 = rw (given, stable) refl in
+      let begin : run_statement ctx locals head env ≡ (action 0 >>= end) =
+          rw (chosen) (pure-bind 0 (λ k. action k >>= end)) in
+      let req : Request = inl (on_memory (store q layout.size layout.align bytes)) in
+      let act : action 0 ≡ node (op req (λ _. pure unit)) =
+          rw (at, known, sized, given, enc) refl in
+      let last : Unit → Trace Flow = λ (_ : Unit). (pure unit >>= end) >>= next in
+      (last, (rw (begin, root-bind (action 0 >>= end) next, root-bind (action 0) end, act,
+                  root-node (op req (λ _. pure unit))) refl,
+              rw (pure-bind unit end, pure-bind (normally env) next) more))
+
+  pub prepare : (after next : M.Body) (env : Locals) (context : Concrete) (layout : Layout) (q : Pointer)
+      (w value : Value) (bytes : Bytes) (rows : List Row)
+      → let entered = update env 5 (ptr q) in
+        let received = update entered 6 w in
+        let ready = update received 7 value in
+        concrete ctx (M.generic 7) ≡ some context → layout_of ctx.declarations context ≡ some layout
+        → layout.encode 0 value ≡ some bytes → has_nan value ≡ false
+        → has_type ctx (ptr q) M.non_null ≡ true → has_type ctx w M.non_null ≡ true
+        → follows rows (run_body ctx locals after ready)
+        → follows (setup context layout q w value bytes rows) (run_body ctx locals (initial after next) env)
+  prepare after next env context layout q w value bytes rows known sized enc stable fits valid more =
+      let entered = update env 5 (ptr q) in
+      let received = update entered 6 w in
+      let ready = update received 7 value in
+      let store_tail = M.store cell (M.copy 7) ⨾ after in
+      let build_tail = M.call 7 build [ M.copy 6 ] ⨾ store_tail in
+      let fit : has_type ctx value (M.generic 7) ≡ true = rw (known, sized, enc) refl in
+      let got = save after ready context layout q value bytes rows refl refl stable known sized enc more in
+      let a = K.invoke ctx locals entered 6 noop [] build_tail waker [] (scalar M.non_null)
+                 refl refl refl refl (rw (ok.2) refl) in
+      let b = K.invoke ctx locals received 7 build [ M.copy 6 ] store_tail make [ w ] context
+                 refl refl refl refl (rw (ok.3) known) in
+      let accept = K.accept ctx locals entered 6 build_tail w (M.non_null, (ok.2, valid)) in
+      let set = K.accept ctx locals received 7 store_tail value (M.generic 7, (ok.3, fit)) in
+      let suffix : List Row = (inr (call waker [] (scalar M.non_null)), w) ∷
+           (inr (call make [ w ] context), value) ∷
+           (inl (on_memory (store q layout.size layout.align bytes)), tt) ∷ rows in
+      let calls : follows suffix (run_body ctx locals (prefix after) entered) =
+           (K.reply ctx locals entered 6 build_tail, (a, rw (accept)
+               (K.reply ctx locals received 7 store_tail, (b, rw (set) got)))) in
+      let input = run_action (begin_storage ctx (M.generic 7)) in
+      let req : Request = inl (on_memory (allocate_stack layout.size layout.align)) in
+      let alloc : input ≡ node (op req (λ p. pure (ptr p))) = rw (known, sized) refl in
+      let close : Value → Flow → Trace Flow =
+          λ p flow. run_action (end_storage ctx (M.generic 7) p) >>= λ _. pure flow in
+      let inside : Value → Locals → Trace Flow =
+          λ p e. run_body ctx locals (prefix after) e >>= close p in
+      let entry : Value → Trace Flow = λ p. or_fault (write ctx locals env 5 p) >>= inside p in
+      let accepted : entry (ptr q) ≡ inside (ptr q) entered =
+          rw (ok.1, fits) (pure-bind entered (inside (ptr q))) in
+      let events = setup context layout q w value bytes rows in
+      let placed : follows events (input >>= entry) =
+           (λ p. pure (ptr p) >>= entry, (rw (root-bind input entry, alloc, root-node (op req (λ p. pure (ptr p)))) refl,
+               rw (pure-bind (ptr q) entry, accepted)
+                   (bind suffix (run_body ctx locals (prefix after) entered) (close (ptr q)) calls))) in
+      bind events (input >>= entry) (and_then (run_body ctx locals next)) placed
+
+abbrev pub events : Concrete → Layout → Pointer → Value → Value → Bytes →
+    Callee → Concrete → Pointer → Value → List Row
+events context layout q w value bytes callee result p answer =
+    setup context layout q w value bytes (request callee result p q answer)
+
+abbrev pub reaches : Option M.Function → Type 0
+reaches none = ⊥
+reaches (some f) =
+    shape (some f) ×
+    ((ctx : Context) (args : List Value) (n : ℕ)
+      (p q : Pointer) (frame context result : Concrete) (callee : Callee) (answer : Value)
+      (layout : Layout) (w value : Value) (bytes : Bytes)
+      → let env = get_elem? args in
+        enough n → env 1 ≡ some (int M.u8 (pos n))
+        → concrete ctx D.ty ≡ some frame → concrete ctx (M.generic 7) ≡ some context
+        → concrete ctx (M.generic 8) ≡ some result
+        → has_type ctx (ptr p) M.non_null ≡ true → has_type ctx (ptr q) M.non_null ≡ true
+        → callee_too_deep ctx env poll ≡ false → read_callee ctx env poll ≡ some callee
+        → layout_of ctx.declarations context ≡ some layout → layout.encode 0 value ≡ some bytes
+        → has_nan value ≡ false → has_type ctx w M.non_null ≡ true
+        → follows (events context layout q w value bytes callee result p answer) (D.tail f ctx args p))
+
+pub through : (driver : Option M.Function) → shape driver → reaches driver
+through none impossible = absurd impossible
+through (some f) ok =
+    (ok, λ ctx args n p q frame context result callee answer layout w value bytes
+        run count known found output valid fits shallow resolves sized enc stable typed.
+      let types = M.local_types f in
+      let body = D.rest f.body in
+      let x = pieces body in
+      let env = update (get_elem? args) 3 (ptr p) in
+      let ready = update (update (update env 5 (ptr q)) 6 w) 7 value in
+      let start = first ctx f ok x.0 x.1 x.2 x.3 ready p q frame context result callee answer
+                    refl refl (run ctx ready count) known found output valid fits shallow resolves in
+      let rows = events context layout q w value bytes callee result p answer in
+      let initial : follows rows (run_body ctx types body env) =
+          rw (ok.0) (prepare ctx f ok (spin x.0 x.1 x.2 x.3) (leaving body)
+                       env context layout q w value bytes (request callee result p q answer)
+                       found sized enc stable fits typed start) in
+      let exit : Flow → Trace Flow =
+          λ flow. run_action (end_storage ctx D.ty (ptr p)) >>= λ _. pure flow in
+      let next = and_then (run_body ctx types M.skip) in
+      let finish : Flow → Trace Value = λ flow. or_fault (returned_value ctx f.result flow) in
+      let call = run_body ctx types body env in
+      bind rows ((call >>= exit) >>= next) finish
+            (bind rows (call >>= exit) next (bind rows call exit initial)))

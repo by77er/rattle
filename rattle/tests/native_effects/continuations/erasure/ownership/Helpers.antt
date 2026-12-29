@@ -1,0 +1,26 @@
+-- SPDX-License-Identifier: Apache-2.0
+from Prim.Native.Nat use ℕ
+use RattleLanguage.Syntax as M
+from RattleLanguage.Syntax use ◌⨾◌
+from native.List use get_elem?
+from std.List use [], ◌∷◌
+from std.Option use Option, some, none
+from std.Path use ◌≡◌
+
+abbrev pub key : ℕ
+key = 2299444693222178764
+
+abbrev pub noop : Option M.Function → Type 0
+noop none = ⊥
+noop (some f) =
+    f.body ≡ (M.assign 1 (M.static_pointer key) ⨾ M.assign 0 (M.address_of (M.deref (M.copy 1)
+            (M.generic 0))) ⨾ M.return (M.copy 0) ⨾ M.skip) ×
+    f.parameters ≡ [] × f.result ≡ M.non_null ×
+    get_elem? (M.local_types f) 0 ≡ some M.non_null × get_elem? (M.local_types f) 1 ≡ some M.non_null
+
+abbrev pub from_waker : Option M.Function → Type 0
+from_waker none = ⊥
+from_waker (some f) =
+    f.body ≡ (M.assign 1 (M.construct (M.generic 0) 0 [ M.copy 0 ]) ⨾ M.return (M.copy 1) ⨾ M.skip) ×
+    f.parameters ≡ [ M.non_null ] × f.result ≡ M.generic 0 ×
+    get_elem? (M.local_types f) 1 ≡ some (M.generic 0)

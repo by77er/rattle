@@ -295,7 +295,7 @@ pub {resume} : U.resumed {args}
             call = f'{combined} {machine} {parked} driver'
             text += f"""
 pub drive_{name} : Transfer.enters {call}
-drive_{name} = Transfer.launch {call} install_{name} caller
+drive_{name} = Transfer.launch {call} install_{name} caller first_iteration
 """
             goals.append('drive_' + name)
     return text, goals
@@ -330,6 +330,20 @@ select_{n} = F.resume {selected} refl resumed_{n} {checked}
     return text, goals
 
 
+DRIVE = '6996351594143522028'
+RUN = '17206952677255285355'
+
+
+def callers(reader, work):
+    ordinary, _ = capture(reader, HERE / 'partial.rt', work, stack=True)
+    groups = list(bodies(ordinary, header='stack'))
+    definitions = []
+    for name in (DRIVE, RUN):
+        [body] = [g for g in groups if g['stack'][0][0] == name]
+        definitions.append(quote(body))
+    return ''.join(definitions)
+
+
 def fixture(reader, work, histories=False):
     definitions = ["""from Prim.Native.Nat use ℕ
 from std.List use List
@@ -347,29 +361,30 @@ use Rattle.Install as Install
 use Rattle.Transfer as Transfer
 use Rattle.Handoff as Handoff
 use Rattle.Caller as Caller
+use Rattle.Driver as Driver
 use Rattle.body.specs.Lowering as L
 from std.Option use Option
 """)
-        ordinary, _ = capture(reader, HERE / 'partial.rt', work, stack=True)
-        key = '6996351594143522028'
-        run = '17206952677255285355'
-        groups = list(bodies(ordinary, header='stack'))
-        for name in (key, run):
-            [body] = [g for g in groups if g['stack'][0][0] == name]
-            definitions.append(quote(body))
+        definitions.append(callers(reader, work))
         definitions.append(f"""
 abbrev driver : Option M.Function
-driver = L.lower_function lang_{key} typed_{key}
+driver = L.lower_function lang_{DRIVE} typed_{DRIVE}
 pub caller : Caller.shape driver
 caller = (refl, refl, refl)
+
+pub first_shape : Driver.shape driver
+first_shape = (refl, refl, refl, refl, refl, refl, refl, refl)
+
+pub first_iteration : Driver.reaches driver
+first_iteration = Driver.through driver first_shape
 abbrev outer : Option M.Function
-outer = L.lower_function lang_{run} typed_{run}
+outer = L.lower_function lang_{RUN} typed_{RUN}
 pub chain : Handoff.exact outer
 chain = (refl, refl, refl, refl)
 pub handoff : Handoff.linked outer
 handoff = Handoff.handoff outer chain
 """)
-        goals.extend(('caller', 'chain', 'handoff'))
+        goals.extend(('caller', 'first_shape', 'first_iteration', 'chain', 'handoff'))
     controls = []
     for source in [HERE / 'partial.rt', HERE.parents[2] / 'correspondence/layout.rt']:
         count = 0
@@ -503,7 +518,8 @@ def check(work, reader, kernels, histories=False):
                 include(poll, module)
             include(poll, 'WorldCycle', 'Physical')
             for module in ('Flags', 'History', 'Route', 'Guard', 'Upstream', 'Physical', 'Parked',
-                           'Slice', 'Install', 'Allocate', 'Caller', 'Transfer', 'Handoff'):
+                           'Slice', 'Install', 'Allocate', 'Caller', 'Reach', 'Helpers', 'Driver',
+                           'Task', 'Waker', 'First', 'Transfer', 'Handoff'):
                 include(HERE, module)
         lib.write('pub mod Planned\n')
     proof = src / 'Planned.antt'
@@ -532,7 +548,11 @@ def check(work, reader, kernels, histories=False):
                            'Rattle.Install.initialize', 'Rattle.Install.launch'))
             wanted.extend(('Rattle.Allocate.fresh', 'Rattle.Allocate.allocate', 'Rattle.Caller.pointer',
                            'Rattle.Caller.request', 'Rattle.Caller.transfer', 'Rattle.Transfer.launch',
-                           'Rattle.Handoff.handoff'))
+                           'Rattle.Handoff.handoff', 'Rattle.Allocate.preserves', 'Rattle.Allocate.extend',
+                           'Rattle.Reach.bind', 'Rattle.Driver.once', 'Rattle.Driver.twice', 'Rattle.Driver.thrice',
+                           'Rattle.Driver.first', 'Rattle.Driver.save', 'Rattle.Driver.prepare', 'Rattle.Driver.through',
+                           'Rattle.Waker.noop', 'Rattle.Waker.construct', 'Rattle.Task.prepare',
+                           'Rattle.First.enter', 'Rattle.First.apply'))
         output = subprocess.check_output([core, '--kernel', 'both', '--hashes',
                     '--allow-native-ext', 'nat,char,string',
                     *(arg for key in wanted for arg in ('--show', key)), cache], text=True)
@@ -569,6 +589,11 @@ def check(work, reader, kernels, histories=False):
         # three. Change just the ordinary driver's source instruction.
         first_store = next(line for line in text.splitlines() if 'S.write (S.variable 3) (S.move 0)' in line)
         mutations(proof, cmd, env, [
+            ('S.binary M.gt (S.copy 1) (S.constant 11 0)',
+             'S.binary M.gt (S.copy 1) (S.constant 11 1)', 'first_shape'),
+            ('S.call 9 (S.method 1 5828525242193335279 0',
+             'S.call 9 (S.method 1 5828525242193335279 1', 'first_shape'),
+            ('S.write (S.variable 5) (S.move 7)', 'S.write (S.variable 5) (S.move 6)', 'first_shape'),
             (first_store, first_store.replace('S.move 0', 'S.move 1'), 'caller'),
             ('S.move 13) ∷ (S.copy 1) ∷ (S.move 16)', 'S.move 14) ∷ (S.copy 1) ∷ (S.move 16)', 'chain'),
             (f'park_{first} = R.park 1 typed_{first.split("_")[0]} [ true ]',

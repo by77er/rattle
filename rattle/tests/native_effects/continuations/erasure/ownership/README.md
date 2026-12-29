@@ -369,20 +369,40 @@ size and alignment, then stores the aggregate through the returned
 pointer. `Allocate.allocate` derives the new block ID, live writable
 storage and access history from the machine operation. The proof keeps
 the remainder of the driver and the eventual stack free in the
-continuation. If the same block is presented for the first poll, the
-case follows `Install.launch` through the tag and parameter reads.
+continuation.
 
 The allocation requires a legal address choice and a prior history
 that names only existing block IDs. There is no guarantee that address
 space will always be available. The call-site proof assumes the locals
 at that site and matching types and witnesses. Placement uses a frame
 without NaN choices and the same parameter layout conditions as above.
-These checks leave the earlier setup in `run`, linked callee lookup,
-and execution of the intervening driver loop up to the poll outside
-the proof. The block still has to remain unchanged and safe to access
-during that interval.
+The [initial caller check](caller-evidence.txt) stopped after the store.
 
-[Both kernels](caller-evidence.txt) checked 13,245 items. All 142
-selected statements reported no axioms. All 40 mutations failed,
-including forwarding the wrong local, moving the wrong argument into
-the stack slot and changing either machine request to use zero bytes.
+## From the stored frame to the first poll
+
+The driver allocates a second stack slot for the task context. A write
+to that slot must leave the original future intact. `Task.prepare`
+proves that the allocation, static waker lookup and context store in
+`perform_plain` preserve the frame bytes and the right to read them.
+`Waker.noop` and `Waker.construct` evaluate the helpers that supply
+the pointer and context value used in those operations.
+
+`Driver.through` follows the actual operation tree of the driver from
+the frame store to the first poll request. `Reach.bind` carries this
+finite prefix through the enclosing blocks, loop and storage scopes.
+For each positive budget in the fixture (1, 2 or 3), the loop takes
+the polling branch. `First.apply` connects its two pointer arguments
+and the resulting memory to the tag and parameter reads in
+`Transfer.launch`. This step no longer assumes that the frame survived
+context setup unchanged.
+
+The proof starts with the locals at the constructor call in `run`.
+It requires a legal second allocation, the static waker in memory,
+valid pointer and layout information and matching call contexts and
+types. It stops at the first poll entry. The zero-budget branch, later
+iterations and whole-machine scheduling remain outside this proof.
+
+[Both kernels](first-evidence.txt) checked 13,372 items. All 159
+selected statements reported no axioms. All 43 mutations failed,
+including changing the loop threshold, the context write and the
+method index of the poll call.

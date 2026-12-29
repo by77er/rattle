@@ -1,0 +1,31 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- A prefix of the actual operation tree. The pending rest of a block,
+-- a loop, and its enclosing storage all bind continuations to that tree.
+from RattleDenotation.Operations use Op, Call
+from RattleTrees.Proofs.Tree use root-bind
+from RattleTrees.Tree use Tree, op, root, ◌⊕◌, ◌>>=◌
+from std.List use List, [], ◌∷◌
+from std.Path use refl, ◌≡◌
+
+abbrev pub Request : Type 0
+Request = (Op ⊕ Call).Operation
+
+abbrev pub Answer : Request → Type 0
+Answer = (Op ⊕ Call).Answer
+
+abbrev pub Row : Type 0
+Row = (o : Request) × Answer o
+
+abbrev pub Trace : Type 0 → Type 0
+Trace A = Tree (Op ⊕ Call) A
+
+abbrev pub follows : {A : Type 0} → List Row → Trace A → Type 0
+follows [] _ = Unit
+follows {A = A} (x ∷ xs) tree =
+    (k : Answer x.0 → Trace A) × (root tree ≡ op x.0 k × follows xs (k x.1))
+
+pub bind : {A B : Type 0} (xs : List Row) (tree : Trace A) (rest : A → Trace B)
+    → follows xs tree → follows xs (tree >>= rest)
+bind [] _ _ _ = tt
+bind (x ∷ xs) tree rest h =
+    (λ a. h.0 a >>= rest, (rw (root-bind tree rest, h.1.0) refl, bind xs (h.0 x.1) rest h.1.1))

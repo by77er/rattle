@@ -2,22 +2,22 @@
 -- Allocate the complete pinned frame. The machine supplies the new
 -- block ID, checks the address choice and logs a write to that block.
 from Prim.Native.Nat use ℕ, ◌+◌, ◌%◌, ◌<◌
-from RattleLanguage.Bytes use Range, range, end_of
+from RattleLanguage.Bytes use Range, range, end_of, is_inside
 from RattleLanguage.Value use Pointer, uninit
 from RattleLanguage.Target use Target, address_space
 from RattleLanguage.MemoryOp use allocate_stack
 from RattleLanguage.Options use all
 from RattleMemory.Memory use Block, Memory, block_id, pointer_into, stack, is_clear_of, new_block
-from RattleMemory.Result use done
-from RattleMachine.History use Access, View, sees_conflicts
+from RattleMemory.Result use Result, done
+from RattleMachine.History use Access, View, History, sees_conflicts, learn, collide, record_access
 from RattleMachine.World use World, perform_plain
 use Rattle.FrameWorld as W
 from native.Bool use eqb, ltb
 from native.List use get_elem?, length
-from std.Bool use Bool, true, false
+from std.Bool use Bool, true, false, cond, ◌&&◌
 from std.List use List, [], ◌∷◌, ◌++◌
 from std.Option use some
-from std.Path use refl, ◌≡◌
+from std.Path use refl, ◌≡◌, ap, sym, ◌∙◌
 
 abbrev pub prior : ℕ → List Access → Type 0
 prior block [] = Unit
@@ -34,6 +34,26 @@ append : (mem : Memory) (b : Block) → get_elem? (mem ++ [ b ]) (length mem) �
 append [] b = refl
 append (_ ∷ rest) b = append rest b
 
+-- Logging a new request preserves every other allocation that this
+-- thread could already access safely.
+pub preserves : (me id : ℕ) (region : Range) (h : History)
+    (ok : W.safe me id region h) (inside : is_inside region region ≡ true)
+    (old : ℕ) (prior : Range)
+    → W.safe me old prior h
+    → W.safe me old prior (W.logged me id region h region true ok inside).0
+preserves me id region h ok inside old prior safe =
+    let me_ok : eqb me me ≡ true = grind_qf in
+    let new = W.event id region true in
+    let recorded = learn me (eqb (length h.accesses)) (record h {
+         accesses = h.accesses ++ [ new ];
+         messages = λ other. cond (new.writes && collide other new.location) [] (h.messages other) }) in
+    let observed : record_access me new h ≡ done recorded = rw (ok region true inside) refl in
+    let log = W.logged me id region h region true ok inside in
+    let project : Result History → History = elim [ done x ↦ x | _ ↦ h ] in
+    let eq : log.0 ≡ recorded = ap project (sym log.1.0 ∙ observed) in
+    rw (eq) (λ r w fits. rw (me_ok) (W.sees h.accesses (h.views me) new
+           (W.event old r w) 0 (length h.accesses) (grind_qf) (safe r w fits)))
+
 mod _ (target : Target) (me addr size align : ℕ) (before : World) where
   abbrev region : Range
   region = range addr size
@@ -48,14 +68,17 @@ mod _ (target : Target) (me addr size align : ℕ) (before : World) where
   space = 0 < addr × addr % align ≡ 0 × end_of region < address_space target ×
           all (is_clear_of region) before.memory ≡ true × prior block before.history.accesses
 
-  pub allocate : space → (after : World) ×
+  pub extend : space → (after : World) ×
       (perform_plain target me (allocate_stack size align) addr before ≡ done (base, after)
        × block_id base ≡ some block × base.address % align ≡ 0
-       × W.Owns me block region after W.empty × after.trace ≡ before.trace)
-  allocate h =
+       × W.Owns me block region after W.empty × after.trace ≡ before.trace ×
+         after.memory ≡ before.memory ++ [ new_block stack region (λ _. uninit) ] ×
+         ((old : ℕ) (r : Range) → W.safe me old r before.history → W.safe me old r after.history))
+  extend h =
       let free : W.safe me block region before.history =
           λ r write _. fresh block before.history.accesses (before.history.views me) 0 r write h.4 in
-      let log = W.logged me block region before.history region true free (grind_qf) in
+      let inside : is_inside region region ≡ true = grind_qf in
+      let log = W.logged me block region before.history region true free inside in
       let item = new_block stack region (λ _. uninit) in
       let after = record before { memory = before.memory ++ [ item ]; history = log.0 } in
       let positive : ltb 0 addr ≡ true = grind_qf only h.0 in
@@ -63,4 +86,13 @@ mod _ (target : Target) (me addr size align : ℕ) (before : World) where
       let within : ltb (end_of region) (address_space target) ≡ true = grind_qf only h.2 in
       (after, (rw (positive, aligned, within, h.3, log.1.0) refl, refl, h.1,
                W.start me block region after item (append before.memory item)
-                 refl refl (grind_qf) refl log.1.1, refl))
+                 refl refl (grind_qf) refl log.1.1, refl, refl,
+               preserves me block region before.history free inside))
+
+  pub allocate : space → (after : World) ×
+      (perform_plain target me (allocate_stack size align) addr before ≡ done (base, after)
+       × block_id base ≡ some block × base.address % align ≡ 0
+       × W.Owns me block region after W.empty × after.trace ≡ before.trace)
+  allocate h =
+      let created = extend h in
+      (created.0, (created.1.0, created.1.1, created.1.2, created.1.3, created.1.4))
