@@ -1,0 +1,150 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Lift a loop-aware path into the existing thread trace. Each loop
+-- back edge is a real ThreadStep, never a call or memory request.
+from Prim.Native.Nat use ℕ
+from RattleDenotation.Context use Context
+from RattleDenotation.Denotation use context_of, can_start, check_result, run_function, prologue
+from RattleDenotation.Operations use Invocation, call
+from RattleDenotation.Program use Program, enter
+from RattleLanguage.Syntax use Function
+from RattleLanguage.Types use Concrete
+from RattleLanguage.Value use Callee, Value
+from RattleMachine.Thread use Computation, chooses
+from RattleTrees.Tree use step, choose, fin
+from RattleTrees.Proofs.Tree use root-node
+from TreeBudget.Closure use Test, holds, compare, pair, invalid, split
+from TreeBudget.Steps use Runs, Log, finish, memory, push, open_call
+use TreeBudget.Steps as Steps
+use TreeBudget.Turn as T
+use TreeBudget.Auto as A
+use TreeBudget.CallTree as C
+use TreeBudget.Replay as R
+use TreeBudget.Return as D
+use TreeBudget.Boundary as B
+from std.Bool use Bool, true, false, false≢true
+from std.List use List, [], ◌∷◌
+from std.Option use Option, some, none
+from std.Path use refl, ◌≡◌, ap, sym, subst
+
+abbrev visible : T.Events → List D.Event
+visible [] = []
+visible (none ∷ xs) = visible xs
+visible (some x ∷ xs) = x ∷ visible xs
+
+abbrev any : List D.Event → Bool
+any [] = false
+any (_ ∷ _) = true
+
+abbrev head : D.Event → List D.Event → D.Event
+head x [] = x
+head _ (x ∷ _) = x
+
+abbrev tail : List D.Event → List D.Event
+tail [] = []
+tail (_ ∷ xs) = xs
+
+align : (x y : D.Event) (xs : T.Events) (ys : List D.Event) (t : Computation) (v : Value)
+    → x ∷ visible xs ≡ y ∷ ys → T.path (some x ∷ xs) t v
+    → T.path (some y ∷ xs) t v × visible xs ≡ ys
+align x y xs ys t v same ran =
+    (subst (λ r. T.path (some r ∷ xs) t v) (ap (head x) same) ran, ap tail same)
+
+mod _ (p : Program) where
+  silent : (t : Computation) (v : Value) (log : Log) → Runs p t v log → Runs p (step t) v log
+  silent t v log ran stack end rest k =
+      rw (root-node (choose (fin 0) (λ _. t)))
+          (Steps.step (chooses (fin 0) (λ _. t) stack (0, omega)) tt (ran stack end rest k))
+
+  pub lift : (xs : T.Events) (cs : List C.Cue) (t : Computation) (out : Value) →
+      visible xs ≡ C.events cs → T.path xs t out → C.ready p cs → Runs p t out (C.log cs)
+  lift [] [] t out _ ran _ = finish p t out ran
+  lift [] (C.external _ _ ∷ _) _ _ h _ _ = absurd (false≢true (ap any h))
+  lift [] (C.nested _ _ _ ∷ _) _ _ h _ _ = absurd (false≢true (ap any h))
+  lift (none ∷ xs) cs t out eq ran ok =
+      rw (ran.1.0) (silent ran.0 out (C.log cs) (lift xs cs ran.0 out eq ran.1.1 ok))
+  lift (some _ ∷ _) [] _ _ h _ _ = absurd (false≢true (sym (ap any h)))
+  lift (some x ∷ xs) (C.external m v ∷ cs) t out eq ran ok =
+      let matched = align x (D.mem (m, v)) xs (C.events cs) t out eq ran in
+      memory p t m v matched.0.0 out (C.log cs) matched.0.1.0
+          (lift xs cs (matched.0.0 v) out matched.1 matched.0.1.1 ok)
+  lift (some x ∷ xs) (C.nested target v child ∷ cs) t out eq ran ok =
+      let matched = align x (D.answered target v) xs (C.events cs) t out eq ran in
+      push p t target matched.0.0 v out child (C.log cs) matched.0.1.0 ok.0
+          (lift xs cs (matched.0.0 v) out matched.1 matched.0.1.1 ok.1)
+
+abbrev validate : {t : Computation} → Option (T.Segment R.Inputs t) → List D.Event → Value → Test
+validate none _ _ = invalid
+validate (some r) rows v = pair (compare r.rest [])
+    (pair (compare (visible r.rows) rows) (compare r.value v))
+
+mod _ (p : Program) (fuel : ℕ) where
+  mod _ (k : Callee) (args : List Value) (ty : Concrete) (v : Value) (steps : List C.Cue) where
+    abbrev c : Context
+    c = C.ctx p k.id k.generic_args
+
+    abbrev start : Function → Test
+    start f = pair (compare (context_of p.declarations f k.generic_args) (some c))
+        (pair (compare (can_start c f) true) (compare (check_result c f ty) (some tt)))
+
+    abbrev eval : Function → Test
+    eval f = validate (T.function fuel c f args (C.inputs steps)) (C.events steps) v
+
+    abbrev entry : Option Function → Test
+    entry none = invalid
+    entry (some f) = pair (start f) (eval f)
+
+    replay : (t : Computation) (r : Option (T.Segment R.Inputs t)) →
+        holds (validate r (C.events steps) v) → C.ready p steps → Runs p t v (C.log steps)
+    replay t none bad _ = absurd (false≢true bad)
+    replay t (some run) checked active =
+        let expected = compare (visible run.rows) (C.events steps) in
+        let value = compare run.value v in
+        let both = split (compare run.rest []) (pair expected value) checked in
+        let eq = split expected value both.1 in
+        rw (← eq.1) (lift p run.rows steps t run.value eq.0 run.ran active)
+
+    open_entry : (f : Function) (ctx : Context) → p.functions k.id ≡ some f →
+        B.prepared p.declarations (some f) ctx k ty →
+        enter p (call k args ty) ≡ prologue f (run_function ctx f args)
+    open_entry f ctx found valid =
+        rw (found) (B.begin p.declarations (some f) ctx k args ty valid)
+
+    accepts : (f : Option Function) → p.functions k.id ≡ f → holds (entry f) → C.ready p steps →
+        Runs p (enter p (call k args ty)) v (C.log steps)
+    accepts none _ bad _ = absurd (false≢true bad)
+    accepts (some f) found h active =
+        let outer = split (start f) (eval f) h in
+        let room = compare (can_start c f) true in
+        let result = compare (check_result c f ty) (some tt) in
+        let init = split (compare (context_of p.declarations f k.generic_args) (some c))
+                         (pair room result) outer.0 in
+        let inner = split room result init.1 in
+        let started : enter p (call k args ty) ≡ prologue f (run_function c f args) =
+            open_entry f c found (init.0, inner.0, inner.1) in
+        open_call p (call k args ty) f (run_function c f args) v (C.log steps) started
+          (replay (run_function c f args) (T.function fuel c f args (C.inputs steps)) outer.1 active)
+
+  abbrev pub check : A.Plan → Test
+  check A.end = compare true true
+  check (A.access _ _ rest) = check rest
+  check (A.invoke (call k args ty) v child rest) =
+      pair (entry k args ty v (A.cues child) (p.functions k.id))
+        (pair (check child) (check rest))
+
+  pub checked : (plan : A.Plan) → holds (check plan) → C.ready p (A.cues plan)
+  checked A.end _ = tt
+  checked (A.access _ _ rest) h = checked rest h
+  checked (A.invoke (call k args ty) v child rest) h =
+      let top = split (entry k args ty v (A.cues child) (p.functions k.id))
+                      (pair (check child) (check rest)) h in
+      let children = split (check child) (check rest) top.1 in
+      (accepts k args ty v (A.cues child) (p.functions k.id) refl top.0 (checked child children.0),
+       checked rest children.1)
+
+  abbrev pub valid : Invocation → Value → A.Plan → Type 0
+  valid i v child = holds (check (A.invoke i v child A.end))
+
+  pub expand : (i : Invocation) (v : Value) (child : A.Plan)
+      → valid i v child → Runs p (enter p i) v (C.log (A.cues child))
+  expand (call k args ty) v child h =
+      (checked (A.invoke (call k args ty) v child A.end) h).0

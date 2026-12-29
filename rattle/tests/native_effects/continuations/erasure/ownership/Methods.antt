@@ -25,7 +25,7 @@ abbrev checked_program {κ μ} : {p : Program} {entry : ℕ} {claim : Inputs →
     → IsCorrectForAllInputs linux_loader p entry claim → Program
 checked_program {p = p} _ = p
 
-abbrev linked : Program
+abbrev pub linked : Program
 linked = checked_program (compiled_program {0}).correct
 
 pub run : linked.functions 17206952677255285355 ≡
@@ -50,7 +50,7 @@ from_waker = (refl, refl, refl, refl)
 
 -- Resolve the actual generics at the two call sites via the program's
 -- instantiated tables. None of the callee expressions reads a local.
-abbrev resolved : Option Callee
+abbrev pub resolved : Option Callee
 resolved = do
   outer ← linked.functions 17206952677255285355
   ctx ← context_of linked.declarations outer []

@@ -1,0 +1,177 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleDenotation.Context use Action, have_types
+from RattleDenotation.Expressions use begin_storage, end_storage
+from RattleDenotation.Denotation use normally, returning, exiting, after_block, and_then, run_statement, run_function, run_action, or_fault, write, returned_value, reserving
+from RattleDenotation.Tables use late_method
+from RattleDenotation.Operations use for_tables
+from RattleLanguage.Syntax use ◌⨾◌
+from RattleLanguage.Options use only_if, is_some
+from RattleLanguage.Value use Value
+from std.Bool use Bool, true, false
+from native.List use get_elem?
+-- Thread the real reply values through the body of a MIR loop. The
+-- singleton choice in iterate remains a separate step in each back edge.
+from Prim.Native.Nat use ℕ, suc, zero
+from RattleDenotation.Context use Context
+from RattleDenotation.Expressions use Locals
+from RattleDenotation.Denotation use Flow, after_iteration, run_body
+from RattleLanguage.Options use bind
+use RattleLanguage.Syntax as M
+from RattleTrees.Tree use pure, step, iterate, root, op, ◌>>=◌
+from RattleTrees.Proofs.Tree use pure-bind, root-bind, step-bind, iterate_unfold, again
+from Rattle.Reach use Trace, Row, Answer
+use Rattle.Return as R
+use Rattle.Replay as E
+from std.List use List, [], ◌∷◌, ◌++◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, some, none
+from std.Path use refl, ◌≡◌
+
+abbrev pub Events : Type 0
+Events = List (Option Row)
+
+abbrev pub path : {A : Type 0} → Events → Trace A → A → Type 0
+path [] t value = t ≡ pure value
+path {A} (none ∷ xs) t value = (q : Trace A) × (t ≡ step q × path xs q value)
+path {A} (some r ∷ xs) t value =
+    (k : Answer r.0 → Trace A) × (root t ≡ op r.0 k × path xs (k r.1) value)
+
+abbrev pub events : List Row → Events
+events [] = []
+events (x ∷ xs) = some x ∷ events xs
+
+pub lift : {A : Type 0} (xs : List Row) (t : Trace A) (v : A)
+    → R.runs xs t v → path (events xs) t v
+lift [] _ _ h = h
+lift (x ∷ xs) t v h = (h.0, (h.1.0, lift xs (h.0 x.1) v h.1.1))
+
+pub join : {A B : Type 0} (xs ys : Events) (t : Trace A) (k : A → Trace B) (v : A) (w : B)
+    → path xs t v → path ys (k v) w → path (xs ++ ys) (t >>= k) w
+join [] ys t k v w h r = rw (h, pure-bind v k) r
+join (none ∷ xs) ys t k v w h r =
+    (h.0 >>= k, (rw (h.1.0) (step-bind h.0 k), join xs ys h.0 k v w h.1.1 r))
+join (some x ∷ xs) ys t k v w h r =
+    (λ a. h.0 a >>= k, (rw (root-bind t k, h.1.0) refl, join xs ys (h.0 x.1) k v w h.1.1 r))
+
+pub record Segment (State : Type 0) {A : Type 0} (t : Trace A) : Type 0 where
+    pub value : A
+    pub rest : State
+    pub rows : Events
+    pub ran : path rows t value
+
+mod _ (State : Type 0) (supply : (o : E.OpCode) → State → Option (E.Answer o × State)) where
+  abbrev pub Eval : {A : Type 0} → Trace A → Type 0
+  Eval t = State → Option (Segment State t)
+
+  abbrev pub now : {A : Type 0} (x : A) → Eval (pure x)
+  now x xs = some record { value = x; rest = xs; rows = []; ran = refl }
+
+  abbrev convert : {A : Type 0} (t : Trace A) → E.Run State t → Segment State t
+  convert t x = record {
+      value = x.value; rest = x.rest; rows = events x.steps; ran = lift x.steps t x.value x.path
+    }
+
+  abbrev pub body : (ctx : Context) (ts : List M.Ty) (b : M.Body) (e : Locals) →
+      Eval (run_body ctx ts b e)
+  body ctx ts b e xs = bind (E.body State supply ctx ts b e xs) λ a. some (convert (run_body ctx ts b e) a)
+
+  abbrev pub then : {A B : Type 0} {t : Trace A} (k : A → Trace B) →
+      Eval t → ((a : A) → Eval (k a)) → Eval (t >>= k)
+  then {t = t} k first second xs =
+      bind (first xs) λ a. bind (second a.value a.rest) λ b.
+      some record {
+          value = b.value; rest = b.rest; rows = a.rows ++ b.rows;
+          ran = join a.rows b.rows t k a.value b.value a.ran b.ran
+        }
+
+  abbrev pause : {A : Type 0} (t : Trace A) → Eval t → Eval (step t)
+  pause t f xs = bind (f xs) λ a. some record {
+      value = a.value; rest = a.rest; rows = none ∷ a.rows; ran = (t, (refl, a.ran))
+    }
+
+  mod _ (ctx : Context) (ts : List M.Ty) (b : M.Body) where
+    abbrev once : Locals → Trace (Locals ⊎ Flow)
+    once e = run_body ctx ts b e >>= λ flow. pure (after_iteration flow)
+
+    abbrev next : ((e : Locals) → Eval (iterate once e))
+        → (v : Locals ⊎ Flow) → Eval (again once v)
+    next run (inl e) = pause (iterate once e) (run e)
+    next _ (inr flow) = now flow
+
+    abbrev pub loop : ℕ → (e : Locals) → Eval (iterate once e)
+    loop zero _ _ = none
+    loop (suc fuel) e xs =
+        let first : Eval (once e) = then (λ flow. pure (after_iteration flow))
+            (body ctx ts b e) (λ flow. now (after_iteration flow)) in
+        let run = then (again once) first (next (loop fuel)) in
+        bind (run xs) λ a. some record {
+            value = a.value; rest = a.rest; rows = a.rows;
+            ran = rw (iterate_unfold once e) a.ran
+          }
+
+  abbrev import_run : {A : Type 0} (t : Trace A) →
+      (State → Option (E.Run State t)) → Eval t
+  import_run t f xs = bind (f xs) λ a. some (convert t a)
+
+  abbrev act : (x : Option Action) → Eval (run_action x)
+  act x = import_run _ (E.act State supply x)
+
+  abbrev fault : {A : Type 0} (x : Option A) → Eval (or_fault x)
+  fault x = import_run _ (E.fault State supply x)
+
+  abbrev after : (k : Locals → Trace Flow) → ((e : Locals) → Eval (k e)) →
+      (x : Flow) → Eval (and_then k x)
+  after _ run (normally e) = run e
+  after _ _ (exiting n e) = now (exiting n e)
+  after _ _ (returning v) = now (returning v)
+
+  abbrev reserve : (b : Bool) {x : Trace Flow} →
+      Eval x → Eval (reserving b for_tables x)
+  reserve false run = run
+  reserve true _ = λ _. none
+
+  mod _ (fuel : ℕ) (ctx : Context) (types : List M.Ty) where
+    abbrev mutual
+      pub code : (b : M.Body) (e : Locals) → Eval (run_body ctx types b e)
+      code M.skip e = now (normally e)
+      code (s ⨾ rest) e =
+          let k = run_body ctx types rest in
+          then (and_then k) (reserve (is_some (late_method s)) (instruction s e)) (after k (code rest))
+
+      instruction : (s : M.Statement) (e : Locals) → Eval (run_statement ctx types s e)
+      instruction (M.with_storage v ty b) e =
+          then _ (act (begin_storage ctx ty)) λ p.
+          then _ (fault (write ctx types e v p)) λ inner.
+          then _ (code b inner) λ flow.
+          then (λ _. pure flow) (act (end_storage ctx ty p)) λ _. now flow
+      instruction (M.block b) e =
+          then (λ x. pure (after_block x)) (code b e) λ x. now (after_block x)
+      instruction (M.loop b) e = loop ctx types b fuel e
+      instruction s e = import_run _ (E.stmt State supply ctx types s e)
+
+  abbrev pub evaluate : (fuel : ℕ) (ctx : Context) (f : M.Function) (args : List Value) →
+      Eval (run_function ctx f args)
+  evaluate fuel ctx f args =
+      then _ (fault (only_if (have_types ctx args f.parameters) (get_elem? args))) λ locals.
+      then (λ flow. or_fault (returned_value ctx f.result flow)) (code fuel ctx (M.local_types f) f.body locals)
+        λ flow. fault (returned_value ctx f.result flow)
+
+abbrev pub function : (fuel : ℕ) (ctx : Context) (f : M.Function) (args : List Value) →
+    E.Inputs → Option (Segment E.Inputs (run_function ctx f args))
+function = evaluate E.Inputs E.feed
+
+abbrev verdict : {t : Trace Value} → Option (Segment E.Inputs t) → Events → Value → Type 0
+verdict none _ _ = ⊥
+verdict (some run) xs out = run.rest ≡ [] × run.rows ≡ xs × run.value ≡ out
+
+mod _ (fuel : ℕ) (ctx : Context) (f : M.Function) (args : List Value)
+      (inputs : E.Inputs) (rows : Events) (out : Value) where
+  abbrev pub checks : Type 0
+  checks = verdict (function fuel ctx f args inputs) rows out
+
+  pub verified : checks → path rows (run_function ctx f args) out
+  verified = go (run_function ctx f args) (function fuel ctx f args inputs)
+    where
+      go : (t : Trace Value) (r : Option (Segment E.Inputs t)) → verdict r rows out → path rows t out
+      go _ none h = absurd h
+      go _ (some r) h = rw (← h.1, ← h.2) r.ran

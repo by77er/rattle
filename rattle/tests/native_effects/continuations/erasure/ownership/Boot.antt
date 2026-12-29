@@ -1,0 +1,440 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- A closed instance of the run -> drive -> poll prefix for partial.rt.
+-- Each projected default is checked by an explicit lookup or by the
+-- corresponding operation equation. The prefix does not return a value.
+from RattleTrees.Tree use pure
+from TreeBudget.Published use poll_id
+use TreeBudget.Prefix as P
+from RattleDenotation.Expressions use Locals, update
+from RattleLanguage.Syntax use ◌⨾◌
+from Prim.Native.Nat use suc, zero
+from RattleDenotation.Context use Context, concrete, have_types
+from RattleDenotation.Denotation use context_of, run_function, run_body, Flow
+use TreeBudget.Reach as Reach
+from RattleLanguage.Value use aggregate, to_values, uninit
+from RattleLanguage.Target use Target
+from RattleLanguage.Layout use Layout, layout_of
+from RattleLanguage.Layout.Scalars use unit_layout
+from RattleLanguage.Bytes use Bytes, range, Range
+from RattleLanguage.MemoryOp use allocate_stack, store
+from RattleMemory.Result use Result
+from std.List use List
+from std.Bool use Bool
+use TreeBudget.Slice as S
+use TreeBudget.Allocate as L
+use TreeBudget.FrameWorld as W
+use TreeBudget.First as F
+use TreeBudget.Waker as Wake
+use TreeBudget.Replay as Replay
+use TreeBudget.Return as Returned
+from std.Path use subst, ap, sym
+from TreeBudget.Methods use linked, resolved
+use TreeBudget.Helpers as H
+from Prim.Native.Nat use ℕ
+from RattleLanguage.Value use Callee
+from std.Option use Option, none, some
+from std.Path use refl, ◌≡◌
+from std.List use [], ◌∷◌
+use RattleLanguage.Syntax as M
+from Prim.Native.Nat use ◌+◌, ◌*◌
+from RattleMachine.Statics use position_of, Placement, initial_memory
+from RattleMachine.History use empty_history
+from RattleMachine.Machine use Starts, running
+from RattleDenotation.Operations use call
+from RattleMachine.Thread use new_thread
+from RattleMachine.World use World, perform_plain
+from RattleMemory.Result use done
+from RattleLanguage.Types use scalar, Concrete
+from RattleMemory.Memory use Block, new_block, stack, pointer_into, find_block, holds_static
+from RattleLanguage.Value use Pointer, Value, ptr, bool, int
+from native.List use length, get_elem?
+from std.Bool use true, false
+from RattleIntegers.Integer use pos
+use TreeBudget.Caller as C
+use TreeBudget.Driver as D
+use TreeBudget.Handoff as A
+
+-- Load the actual static image, including the noop waker.
+abbrev index : ℕ → ℕ
+index id = elim (position_of id linked.statics) [ some i ↦ i | none ↦ 4 ]
+
+abbrev address : ℕ → ℕ
+address id = (index id + 1) * 4096
+
+abbrev pointer : ℕ → Pointer
+pointer id = pointer_into (index id) (address id)
+abbrev placement : Placement linked.declarations.target
+placement = record {
+    of_static = address; of_nans = λ _. 0;
+    of_function = λ _ _. (0, omega); of_table = λ _ _. (0, omega)
+  }
+
+abbrev pub begin : World
+begin = record {
+    memory = elim (initial_memory linked placement) [ done mem ↦ mem | _ ↦ [] ];
+    history = empty_history; sleepers = []; trace = []
+  }
+
+abbrev pub main : Callee
+main = record { id = 12930405624297993497; generic_args = [] }
+
+pub start : let entry = call main [] (scalar (M.int M.u8)) in
+  Starts linked entry (running [ new_thread entry ] begin)
+start = (placement, refl)
+
+pub present : (elim (find_block (holds_static H.key) 0 begin.memory) [
+    none ↦ ⊥ | some pair ↦ pair.0 ≡ index H.key × pair.1.addresses.start ≡ address H.key ])
+present = (refl, refl)
+
+pub chain : A.linked (linked.functions 17206952677255285355)
+chain = A.handoff (linked.functions 17206952677255285355) (refl, refl, refl, refl)
+
+pub request : C.shape (linked.functions 6996351594143522028)
+request = (refl, refl, refl)
+
+pub through : D.reaches (linked.functions 6996351594143522028)
+through = D.through (linked.functions 6996351594143522028) (refl, refl, refl, refl, refl, refl, refl, refl)
+
+abbrev target : Target
+target = linked.declarations.target
+
+abbrev get : {X : Type 0} → X → Option X → X
+get fallback none = fallback
+get _ (some v) = v
+
+abbrev pub function : ℕ → M.Function
+function id = get (record {
+    generics = record { parameter_count = 0; terms = [] };
+    parameters = []; result = M.bool; variables = []; body = M.skip
+  }) (linked.functions id)
+
+abbrev pub context : ℕ → List Concrete → Context
+context id terms = get (record { declarations = linked.declarations; environment = [] })
+    (context_of linked.declarations (function id) terms)
+
+abbrev pub ty : Context → ℕ → Concrete
+ty ctx n = get (scalar M.bool) (concrete ctx (M.generic n))
+
+abbrev pub layout : Concrete → Layout
+layout t = get unit_layout (layout_of linked.declarations t)
+
+abbrev encode : Concrete → Value → Bytes
+encode t v = get (λ _. uninit) ((layout t).encode 0 v)
+
+abbrev pub outer : Context
+outer = context 17206952677255285355 []
+
+abbrev drive : M.Function
+drive = function 6996351594143522028
+
+abbrev pub actual : List Concrete
+actual = [ ty outer 8, ty outer 9, ty outer 10 ]
+
+abbrev pub inner : Context
+inner = context 6996351594143522028 actual
+
+abbrev make : ℕ
+make = 1959107803692312664
+
+abbrev creator : ℕ
+creator = 778220812208187969
+
+abbrev pub log : Pointer
+log = pointer_into (length begin.memory) 1048576
+
+abbrev mark : ℕ → Value
+mark n = aggregate (ty outer 5) 0 (to_values [ ptr log, int M.u32 (pos n) ])
+
+abbrev both : Value
+both = aggregate (ty outer 6) 0 (to_values [ mark 1, mark 2 ])
+
+abbrev evaluate : ℕ → List Concrete → List Value → Value
+evaluate id terms xs = elim (Replay.function (context id terms) (function id) xs []) [
+    none ↦ bool false | some path ↦ path.value ]
+
+abbrev pub future : Bool → Value
+future bit = evaluate creator [] [ both, ptr log, bool bit ]
+
+abbrev pub args : Bool → ℕ → List Value
+args bit n = [ future bit, int M.u8 (pos n), ptr log ]
+
+abbrev cell : Value
+cell = evaluate make [ ty outer 2 ] [ int M.u32 (pos 0) ]
+
+abbrev created : Bool → Type 0
+created bit = Replay.checks (context creator []) (function creator)
+   [ both, ptr log, bool bit ] [] [] (future bit)
+
+pub initializing : Replay.checks (context make [ ty outer 2 ]) (function make)
+   [ int M.u32 (pos 0) ] [] [] cell
+initializing = (refl, refl, refl)
+
+pub created_false : created false
+created_false = (refl, refl, refl)
+
+pub created_true : created true
+created_true = (refl, refl, refl)
+
+pub prepared : have_types inner (args true 1) drive.parameters ≡ true
+prepared = refl
+
+abbrev after : {X : Type 0} → Result (X × World) → World
+after (done r) = r.1
+after _ = begin
+
+abbrev pub alloc : ℕ → Layout → World → World
+alloc at l w = after (perform_plain target 0 (allocate_stack l.size l.align) at w)
+
+abbrev pub put : Pointer → Layout → Bytes → World → World
+put p l b w = after (perform_plain target 0 (store p l.size l.align b) tt w)
+
+abbrev log_layout : Layout
+log_layout = layout (ty outer 4)
+
+abbrev building : World
+building = alloc 1048576 log_layout begin
+
+abbrev pub before : World
+before = put log log_layout (encode (ty outer 4) cell) building
+
+pub initialized :
+    let l = log_layout in
+    perform_plain target 0 (allocate_stack l.size l.align) 1048576 begin ≡ done (log, building) ×
+    perform_plain target 0 (store log l.size l.align (encode (ty outer 4) cell)) tt building ≡ done (tt, before)
+initialized = (refl, refl)
+
+abbrev pub frame : Layout
+frame = layout (ty outer 8)
+
+pub available : L.space target 0 2097152 frame.size frame.align before
+available = (omega, refl, omega, refl, (omega, (omega, tt)))
+
+abbrev pub id : ℕ
+id = length before.memory
+
+abbrev pub p : Pointer
+p = pointer_into id 2097152
+
+abbrev pub raw : Bool → Bytes
+raw bit = encode (ty outer 8) (future bit)
+
+abbrev pub open_frame : World
+open_frame = alloc 2097152 frame before
+
+abbrev pub stored : Bool → World
+stored bit = put p frame (raw bit) open_frame
+
+abbrev allocated : Type 0
+allocated = perform_plain target 0 (allocate_stack frame.size frame.align) 2097152 before ≡
+             done (p, open_frame)
+
+pub allocation : allocated
+allocation = refl
+
+abbrev placement_ok : Bool → Type 0
+placement_ok bit = perform_plain target 0 (store p frame.size frame.align (raw bit)) tt open_frame
+                     ≡ done (tt, stored bit)
+
+pub placed_false : placement_ok false
+placed_false = refl
+
+pub placed_true : placement_ok true
+placed_true = refl
+
+abbrev pub region_size : Layout
+region_size = layout (ty inner 7)
+
+abbrev registered : Bool → Type 0
+registered bit = (elim (find_block (holds_static H.key) 0 (stored bit).memory) [
+  none ↦ ⊥ | some pair ↦ pair.0 ≡ index H.key × pair.1.addresses.start ≡ address H.key ])
+
+pub waker : registered true
+waker = (refl, refl)
+
+abbrev pub area : Range
+area = range 2097152 frame.size
+
+pub owner : W.Owns 0 id area open_frame W.empty
+owner =
+    let step = L.allocate target 0 2097152 frame.size frame.align before available in
+    let eq : open_frame ≡ step.0 = ap after step.1.0 in
+    subst (λ w. W.Owns 0 id area w W.empty) (sym eq) step.1.3
+
+pub stored_owner : (bit : Bool) → W.Owns 0 id area (stored bit) (S.view id p frame.size (raw bit))
+stored_owner bit =
+    let step = S.place id p frame.size (raw bit) target 0 frame.align open_frame owner refl in
+    let eq : stored bit ≡ step.0 = ap after step.1.0 in
+    subst (λ w. W.Owns 0 id area w (S.view id p frame.size (raw bit))) (sym eq) step.1.1
+
+abbrev pub route : Callee
+route = get main resolved
+
+abbrev noop : ℕ
+noop = 14505186541439797204
+
+abbrev build : ℕ
+build = 8054391545307867896
+
+abbrev wake : Context
+wake = context noop []
+
+abbrev create : Context
+create = context build []
+
+abbrev static : ℕ × Block
+static = get (0, new_block stack (range 0 0) (λ _. uninit))
+             (find_block (holds_static H.key) 0 begin.memory)
+
+abbrev pub task : Concrete
+task = ty inner 7
+
+abbrev pub task_bytes : Bytes
+task_bytes = encode task (Wake.context task (pointer H.key))
+
+mod _ (bit : Bool) (n : ℕ) where
+  abbrev run : Type 0
+  run = C.execution inner 0 2097152 frame before drive (args bit n) (raw bit) (stored bit)
+
+  abbrev setup : Type 0
+  setup = F.setup drive through inner wake create (function noop) (function build)
+      (args bit n) n p (ty outer 8) task (ty inner 8) (ty wake 0) route region_size task_bytes
+      3145728 0 id area (S.view id p frame.size (raw bit)) (stored bit) (stored_owner bit) static
+
+  abbrev reached : Type 0
+  reached = (opened : World) × (later : World) ×
+      F.reached drive through inner wake create (function noop) (function build)
+      (args bit n) n p (ty outer 8) task (ty inner 8) (ty wake 0) route region_size task_bytes
+      3145728 0 id area (S.view id p frame.size (raw bit)) (stored bit) (stored_owner bit) static opened later
+
+  enter : setup → reached
+  enter = F.enter drive through inner wake create (function noop) (function build)
+      (args bit n) n p (ty outer 8) task (ty inner 8) (ty wake 0) route region_size task_bytes
+      3145728 0 id area (S.view id p frame.size (raw bit)) (stored bit) (stored_owner bit) static
+
+pub handed : run true 1
+handed =
+    (open_frame,
+      (C.request drive inner (args true 1) (ty outer 8) frame request prepared refl refl, allocation,
+       C.transfer drive inner (args true 1) (ty outer 8) frame (future true) (raw true) p
+         request refl refl refl refl refl refl, placed_true, stored_owner true, refl))
+
+pub initial : setup true 1
+initial = ((refl, refl, refl, refl, refl), (refl, refl, refl, refl), refl, refl,
+          D.once, refl, refl, refl, refl, refl, refl, refl, refl, refl, refl, refl, refl,
+          (omega, refl, omega, refl, (omega, (omega, (omega, (omega, tt))))), refl)
+
+pub entered : reached true 1
+entered = enter true 1 initial
+
+-- Replay the call site up to its fifth operation. A typed reply
+-- completes the evaluator's input but is discarded by the prefix proof.
+abbrev pub key : ℕ → List Concrete → Callee
+key id xs = record { id = id; generic_args = xs }
+
+abbrev zero_value : Value
+zero_value = int M.u32 (pos 0)
+
+abbrev witness : Value
+witness = aggregate (ty outer 7) 0
+    (to_values [ aggregate (ty outer 1) 0 (to_values []), zero_value ])
+
+abbrev path : Bool → ℕ → List Returned.Event
+path bit n = [
+    Returned.answered (call (key make [ ty outer 2 ]) [ zero_value ] (ty outer 4)) cell,
+    Returned.mem (store log log_layout.size log_layout.align (encode (ty outer 4) cell), tt),
+    Returned.answered (call (key creator []) [ both, ptr log, bool bit ] (ty outer 8)) (future bit),
+    Returned.answered (call (key 6996351594143522028 actual) (args bit n) (ty outer 7)) witness
+  ]
+
+abbrev inputs : Bool → List Replay.Input
+inputs bit = [ Replay.result cell, Replay.result (future bit),
+               Replay.result witness ]
+
+abbrev original : Bool → ℕ → Reach.Trace Value
+original bit n = run_function outer (function 17206952677255285355) [ bool bit, int M.u8 (pos n) ]
+
+abbrev check : List Returned.Event → List Returned.Event → Type 0
+check [] _ = Unit
+check (_ ∷ _) [] = ⊥
+check (x ∷ xs) (y ∷ ys) = x ≡ y × check xs ys
+
+follow : (xs ys : List Returned.Event) (t : Reach.Trace Flow) (answer : Flow)
+    → check xs ys → Returned.runs ys t answer → Reach.follows xs t
+follow [] _ _ _ _ _ = tt
+follow (_ ∷ _) [] _ _ bad _ = absurd bad
+follow (x ∷ xs) (y ∷ ys) t answer correct h =
+    rw (correct.0) (h.0, (h.1.0, follow xs ys (h.0 y.1) answer correct.1 h.1.1))
+
+abbrev before_driver : Bool → ℕ → Type 0
+before_driver bit n = Reach.follows
+    (Returned.mem (allocate_stack log_layout.size log_layout.align, log) ∷ path bit n) (original bit n)
+
+abbrev truncate : ℕ → M.Body → M.Body
+truncate zero _ = M.skip
+truncate _ M.skip = M.skip
+truncate (suc n) (h ⨾ rest) = h ⨾ truncate n rest
+
+abbrev skip : ℕ → M.Body → M.Body
+skip zero b = b
+skip _ M.skip = M.skip
+skip (suc n) (_ ⨾ rest) = skip n rest
+
+abbrev run_body_inner : M.Body
+run_body_inner = elim (function 17206952677255285355).body [
+    (M.with_storage _ _ code ⨾ _) ↦ code | _ ↦ M.skip ]
+
+abbrev outside : M.Body
+outside = elim (function 17206952677255285355).body [ (_ ⨾ code) ↦ code | _ ↦ M.skip ]
+
+abbrev front : M.Body
+front = truncate 12 run_body_inner
+
+abbrev env : Bool → ℕ → Locals
+env bit n = update (get_elem? [ bool bit, int M.u8 (pos n) ]) 3 (ptr log)
+
+abbrev table : List M.Ty
+table = M.local_types (function 17206952677255285355)
+
+abbrev local : Bool → ℕ → Reach.Trace Flow
+local bit n = run_body outer table front (env bit n)
+
+abbrev candidate : Bool → ℕ → Type 0
+candidate bit n = elim (Replay.body Replay.Inputs Replay.feed outer table front (env bit n) (inputs bit)) [
+    none ↦ ⊥ | some r ↦ check (path bit n) r.steps ]
+
+verified : (bit : Bool) (n : ℕ) → candidate bit n → Reach.follows (path bit n) (local bit n)
+verified bit n = go (Replay.body Replay.Inputs Replay.feed outer table front (env bit n) (inputs bit))
+  where
+    go : (r : Option (Replay.Run Replay.Inputs (local bit n)))
+        → (elim r [ none ↦ ⊥ | some a ↦ check (path bit n) a.steps ]) → Reach.follows (path bit n) (local bit n)
+    go none h = absurd h
+    go (some a) h = follow (path bit n) a.steps (local bit n) a.value h a.path
+
+pub launch : before_driver true 1
+launch = P.storage outer (function 17206952677255285355) [ bool true, int M.u8 (pos 1) ]
+    front (skip 12 run_body_inner) outside log log_layout (path true 1) refl refl refl refl
+    (verified true 1 (refl, (refl, (refl, (refl, tt)))))
+
+pub made_log : run_function (context make [ ty outer 2 ]) (function make) [ zero_value ] ≡ pure cell
+made_log = Replay.verified (context make [ ty outer 2 ]) (function make) [ zero_value ] [] [] cell initializing
+
+pub made_frame : (bit : Bool) →
+    run_function (context creator []) (function creator) [ both, ptr log, bool bit ] ≡ pure (future bit)
+made_frame bit = Replay.verified (context creator []) (function creator)
+    [ both, ptr log, bool bit ] [] [] (future bit) (branch bit)
+  where
+    branch : (b : Bool) → created b
+    branch true = created_true
+    branch false = created_false
+
+abbrev exists : ℕ → List Concrete → Type 0
+exists id xs = linked.functions id ≡ some (function id)
+    × context_of linked.declarations (function id) xs ≡ some (context id xs)
+
+pub lookups :
+    exists 17206952677255285355 [] × exists make [ ty outer 2 ] × exists creator [] ×
+    exists 6996351594143522028 actual × exists noop [] × exists build [] ×
+    resolved ≡ some route × route.id ≡ poll_id creator × exists route.id route.generic_args
+unfolding TreeBudget.base.specs.Item.child_id
+lookups = ((refl, refl), (refl, refl), (refl, refl), (refl, refl), (refl, refl), (refl, refl),
+           refl, refl, (refl, refl))

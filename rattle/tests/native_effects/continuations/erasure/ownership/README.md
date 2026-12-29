@@ -428,3 +428,23 @@ theorem and the six lookup statements reported no axioms. The executable
 passed all eight completion and cancellation cases. The verdict uses
 `--untracked`, so the test checks these lookup statements against the
 compiled program without establishing a source-level contract for the log.
+
+## A concrete first poll
+
+Add `--boot` to the linked check to instantiate the previous argument
+for `run(true, 1)`. The `start` theorem in `Boot.antt` supplies a legal initial image for the
+linked application, including the static waker. In that image the
+example calls `run` directly. Its log, frame and task context use stack
+addresses 1,048,576, 2,097,152 and 3,145,728 respectively.
+
+`Prefix.storage` evaluates the start of a function under stack storage
+while keeping the rest in its continuation. `launch` checks the first
+five operations of `run`, ending at the call to `drive`. `made_log`
+and `made_frame` derive the two helper replies from the linked functions.
+`handed` and `entered` check the real log and frame stores, the live
+frame owner, the context setup and the invocation of the poll method.
+`lookups` checks every concrete function and call context used here.
+
+This is a witness for one placement at a fresh entry to `run`. It does
+not derive that entry from the preceding calls in `main` or assume the
+poll must return any particular value.

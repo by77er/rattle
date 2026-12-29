@@ -1,0 +1,20 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Build a candidate nested replay with bounded loops. A successful
+-- search alone makes no claim about the result or the program.
+from Prim.Native.Nat use ℕ, zero, suc
+from RattleDenotation.Denotation use context_of
+from RattleDenotation.Operations use call
+from RattleDenotation.Program use Program
+from RattleLanguage.Options use bind
+from std.Option use some, none
+use TreeBudget.Auto as A
+use TreeBudget.Turn as T
+
+mod _ (p : Program) (turns : ℕ) where
+  abbrev pub run : ℕ → A.Driver
+  run zero _ _ = none
+  run (suc depth) (call k args _) state =
+      bind (p.functions k.id) λ f.
+      bind (context_of p.declarations f k.generic_args) λ c.
+      bind (T.evaluate A.Cursor (A.supply p (run depth)) turns c f args state) λ ran.
+      some (ran.value, ran.rest)

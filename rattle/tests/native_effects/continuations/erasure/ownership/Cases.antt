@@ -1,0 +1,36 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Shared concrete inputs for call and memory replay.
+from Prim.Native.Nat use ℕ
+from TreeBudget.Methods use linked
+use TreeBudget.Search as Search
+use TreeBudget.Auto as Auto
+use TreeBudget.Coverage as B
+from RattleDenotation.Operations use call, Invocation
+from RattleLanguage.Types use scalar
+from RattleMachine.World use World
+use RattleLanguage.Syntax as M
+from std.List use []
+from std.Bool use Bool
+from std.Option use Option
+use TreeBudget.CheckedWorld as MWorld
+
+abbrev pub image : Auto.Cursor
+image = record { world = B.begin; next = 1048576; log = λ rest. rest }
+
+abbrev pub state : Auto.Cursor
+state = record { world = B.before; next = 2097152; log = λ rest. rest }
+
+abbrev pub entry : Invocation
+entry = call B.main [] (scalar (M.int M.u8))
+
+abbrev pub driving : Bool → ℕ → Invocation
+driving bit n = call (B.key 6996351594143522028 B.actual) (B.args bit n) (B.ty B.outer 7)
+
+abbrev pub run : Invocation → Auto.Cursor → Option Auto.Answer
+run = Search.run linked 4 32
+
+abbrev pub plan : Invocation → Auto.Cursor → Auto.Plan
+plan i initial = MWorld.plan (run i initial)
+
+abbrev pub final : Invocation → Auto.Cursor → World
+final i initial = MWorld.final initial.world (run i initial)
