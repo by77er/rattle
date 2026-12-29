@@ -1,11 +1,13 @@
 -- SPDX-License-Identifier: Apache-2.0
 -- One parked caller holds a reservation. Successful service runs all
--- eight direct reads before resuming. Cancellation releases it instead.
-from direct.Grammar use Octet, octet
+-- direct reads before resuming. Cancellation releases it instead.
+from direct.Grammar use Octet
+use direct.DirectRun as Read
+from native.List use length
 from Prim.Native.String use String
 from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌
-from std.Bool use Bool, true
-from std.Option use Option, some, none
+from std.Bool use Bool, true, false
+from std.Option use Option, none
 from std.List use List, [], ◌∷◌, ◌++◌
 from std.Logic use inl, ◌⊎◌
 use effects.Continuations as E
@@ -25,6 +27,16 @@ use effects.Source as P
 from effects.Budget use summary
 from effects.Trees use stateful, done, Tree
 
+-- The caller uses the source evaluation, before row inference.
+abbrev pub answer : Option Octet
+answer = (Read.trace checked false).0
+
+abbrev pub quota : ℕ
+quota = length (Read.trace checked false).1
+
+abbrev pub limit : ℕ
+limit = quota + 1
+
 abbrev pub request : S.Op ByteResult ByteResult Bool
 request = ("quote", none)
 
@@ -35,7 +47,7 @@ abbrev pub price : String → ℕ
 price _ = 1
 
 abbrev pub reserve : S.Op ByteResult ByteResult Bool → ℕ
-reserve _ = 8
+reserve _ = quota
 
 abbrev pub drop : Bool → ℕ → ℕ × ℕ
 drop _ h = (h + 1, 1)
@@ -44,13 +56,13 @@ abbrev pub before : S.Op ByteResult ByteResult Bool → ℕ → Type 0
 before _ h = h ≡ 0
 
 abbrev pub after : S.Op ByteResult ByteResult Bool → ℕ → Option Octet → ℕ → Type 0
-after _ _ v h = v ≡ some (octet 0 refl) × h ≡ 8
+after _ _ v h = v ≡ answer × h ≡ quota
 
 abbrev pub result : Option Octet → ℕ → ℕ → Type 0
-result v h n = after request 0 v h × n ≡ 8
+result v h n = after request 0 v h × n ≡ quota
 
 abbrev pub canceled : ℕ → ℕ → Type 0
-canceled h n = h ≡ 1 × n ≡ 9
+canceled h n = h ≡ 1 × n ≡ limit
 
 abbrev pub owns : Bool → ℕ → Type 0
 owns token h = token ≡ true × h ≡ 0
@@ -59,18 +71,18 @@ abbrev pub released : Bool → ℕ → ℕ → Type 0
 released token h t = token ≡ true × t ≡ h + 1
 
 abbrev pub Point : Type 0
-Point = S.Phase ByteResult ByteResult Bool reserve drop before after owns released 9 result canceled
+Point = S.Phase ByteResult ByteResult Bool reserve drop before after owns released limit result canceled
 
 abbrev pub safe : Point → ℕ → ℕ → Type 0
-safe = S.safe ByteResult ByteResult Bool reserve drop before after owns released 9 result canceled
+safe = S.safe ByteResult ByteResult Bool reserve drop before after owns released limit result canceled
 
 abbrev pub move : Point → ℕ → ℕ → Point → ℕ → ℕ → Type 0
-move = S.Step ByteResult ByteResult Bool reserve drop before after owns released 9 result canceled
+move = S.Step ByteResult ByteResult Bool reserve drop before after owns released limit result canceled
 
 abbrev pub held : Point
 held = S.parked request [ true ] done
 
-pub ready : safe held 0 8
+pub ready : safe held 0 quota
 ready = (refl, (omega, (((refl, refl), ((refl, refl), (omega, (refl, refl)))),
                         λ v h ok. (omega, (ok, refl)))))
 
@@ -83,38 +95,38 @@ budget = omega
 pub service :
     let out = stateful step tree 0 in
     out ≡ L.run ByteResult ByteResult step (body (source checked)) (λ _. none) 0 ×
-    (0 + C.charge (C.label ByteResult ByteResult) price step (λ _ _. 0) tree 0 ≤ 9 ×
-     (move held 0 8 (S.running (done out.0)) out.1 8 ×
-      safe (S.running (done out.0)) out.1 8))
+    (0 + C.charge (C.label ByteResult ByteResult) price step (λ _ _. 0) tree 0 ≤ limit ×
+     (move held 0 quota (S.running (done out.0)) out.1 quota ×
+      safe (S.running (done out.0)) out.1 quota))
 service =
     resume checked ByteResult step price (λ _ _. Unit) (post step) reserve drop before after
-        owns released 9 result canceled request [ true ] done 0 0 budget
+        owns released limit result canceled request [ true ] done 0 0 budget
         (λ _ _ _. refl)
         (λ _. satisfies step (source checked) (λ _. none) 0 (after request 0) (refl, refl)) ready
 
 pub actual :
-    stateful step tree 0 ≡ (some (octet 0 refl), 8) ×
-    C.charge (C.label ByteResult ByteResult) price step (λ _ _. 0) tree 0 ≡ 8
+    stateful step tree 0 ≡ (answer, quota) ×
+    C.charge (C.label ByteResult ByteResult) price step (λ _ _. 0) tree 0 ≡ quota
 actual = (refl, refl)
 
 pub cancel :
-    move held 0 8 (S.dropping [ true ]) 0 8 ×
-    move (S.dropping [ true ]) 0 8 (S.dropping []) 1 9 ×
-    safe (S.dropping []) 1 9
+    move held 0 quota (S.dropping [ true ]) 0 quota ×
+    move (S.dropping [ true ]) 0 quota (S.dropping []) 1 limit ×
+    safe (S.dropping []) 1 limit
 cancel =
-    let first : move held 0 8 (S.dropping [ true ]) 0 8 = S.cancel request [ true ] done 0 8 in
-    let last : move (S.dropping [ true ]) 0 8 (S.dropping []) 1 9 = S.release true [] 0 8 in
-    (first, last, S.preserve ByteResult ByteResult Bool reserve drop before after owns released 9 result canceled last
-       (S.preserve ByteResult ByteResult Bool reserve drop before after owns released 9 result canceled first ready))
+    let first : move held 0 quota (S.dropping [ true ]) 0 quota = S.cancel request [ true ] done 0 quota in
+    let last : move (S.dropping [ true ]) 0 quota (S.dropping []) 1 limit = S.release true [] 0 quota in
+    (first, last, S.preserve ByteResult ByteResult Bool reserve drop before after owns released limit result canceled last
+       (S.preserve ByteResult ByteResult Bool reserve drop before after owns released limit result canceled first ready))
 
 -- The caller stores the reply and advances the counter once per entry.
 -- The counter is ghost state, recovered from the service execution.
 abbrev pub delivered : Option Octet → ℕ → Type 0
 delivered answer count =
-    move held 0 8 (S.running (done answer)) count 8 ×
-    safe (S.running (done answer)) count 8
+    move held 0 quota (S.running (done answer)) count quota ×
+    safe (S.running (done answer)) count quota
 
-pub dispatch : delivered (some (octet 0 refl)) 8
+pub dispatch : delivered (answer) quota
 dispatch = service.1.1
 
 abbrev pub Response : (L.Op ByteResult ByteResult ⊎ S.Op ByteResult ByteResult Bool) → Type 0
@@ -143,7 +155,7 @@ abbrev pub events : Events
 events = Obs.direct {G = Bool} ByteResult ByteResult ByteResult ByteResult step tree 0 []
 
 pub actions : (wait : Wait) →
-    drive wait ≡ (inl (some (octet 0 refl)), (8, λ xs. Obs.direct {G = Bool} ByteResult ByteResult ByteResult ByteResult step tree 0 xs))
+    drive wait ≡ (inl (answer), (quota, λ xs. Obs.direct {G = Bool} ByteResult ByteResult ByteResult ByteResult step tree 0 xs))
 actions wait = DA.tree ByteResult ByteResult ByteResult ByteResult step release wait tree 0 (λ xs. xs)
 
 pub charged : E.charge Response Bool ℕ events ≡ reserve request
@@ -159,25 +171,25 @@ action_contract wait =
 
 abbrev pub prefix : Wait → Point → ℕ → ℕ → ℕ → Type 1
 prefix wait = AM.Path ByteResult ByteResult ByteResult ByteResult step price (λ _ _. Unit) (post step)
-    reserve drop before after owns released 9 result canceled wait held 0 8 0
+    reserve drop before after owns released limit result canceled wait held 0 quota 0
 
--- Waiting spends nothing. Service consumes the eight reserved units.
-pub polled : (wait : Wait) → prefix wait (S.running (done (some (octet 0 refl)))) 8 8 8
+-- Waiting spends nothing. Service consumes the reserved units.
+pub polled : (wait : Wait) → prefix wait (S.running (done (answer))) quota quota quota
 polled wait =
-    AM.next (AM.poll request [ true ] done 0 8 0)
+    AM.next (AM.poll request [ true ] done 0 quota 0)
       (AM.next (AM.execute ByteResult ByteResult ByteResult ByteResult step price (λ _ _. Unit) (post step)
-        reserve drop before after owns released 9 result canceled wait request [ true ] done 0 0 0
+        reserve drop before after owns released limit result canceled wait request [ true ] done 0 0 0
         (body (target checked)) (λ _. none) (plan (source checked)) (aligned checked) budget
         (λ _. satisfies step (target checked) (λ _. none) 0 (after request 0) (refl, refl))
         _ _ _ (DS.finish ByteResult ByteResult ByteResult ByteResult step tree 0))
         (AM.here _ _ _ _))
 
 -- Cancellation keeps the reservation, charging just one disposal.
-pub abandoned : (wait : Wait) → prefix wait (S.dropping []) 1 9 1
+pub abandoned : (wait : Wait) → prefix wait (S.dropping []) 1 limit 1
 abandoned wait =
-    AM.next (AM.poll request [ true ] done 0 8 0)
-      (AM.next (AM.abort request [ true ] done 0 8 0)
-        (AM.next (AM.dispose true [] 0 8 0) (AM.here _ _ _ _)))
+    AM.next (AM.poll request [ true ] done 0 quota 0)
+      (AM.next (AM.abort request [ true ] done 0 quota 0)
+        (AM.next (AM.dispose true [] 0 quota 0) (AM.here _ _ _ _)))
 
 abbrev pub Cursor : Type 0
 Cursor = DS.Cursor {G = Bool} {A = Option Octet} ByteResult ByteResult ByteResult ByteResult step
@@ -195,7 +207,7 @@ abbrev pub covered : Cursor → Events → Type 0
 covered q es =
     let out = DS.outcome ByteResult ByteResult ByteResult ByteResult step q in
     after request 0 out.0 out.1 ×
-    amount es + DS.future ByteResult ByteResult ByteResult ByteResult step price reserve release q ≤ 8 ×
+    amount es + DS.future ByteResult ByteResult ByteResult ByteResult step price reserve release q ≤ quota ×
     settled es + DS.outstanding ByteResult ByteResult ByteResult ByteResult step price reserve release q ≡ amount es
 
 mod _ (X : Type 0) (view : E.Event Response Bool ℕ → Option X) where
@@ -218,14 +230,14 @@ continues p xs =
     let out = DS.outcome ByteResult ByteResult ByteResult ByteResult step p in
     let tail = DS.remaining ByteResult ByteResult ByteResult ByteResult step p in
     DS.Path ByteResult ByteResult ByteResult ByteResult step p tail (DS.ready (done out.0) out.1) ×
-    amount xs + DS.future ByteResult ByteResult ByteResult ByteResult step price reserve release p ≡ 8 ×
-    amount (xs ++ tail) ≡ 8 × delivered out.0 out.1
+    amount xs + DS.future ByteResult ByteResult ByteResult ByteResult step price reserve release p ≡ quota ×
+    amount (xs ++ tail) ≡ quota × delivered out.0 out.1
 
 pub resume_cut : (wait : Wait) (p : Cursor) (xs : Events) →
     DS.Path ByteResult ByteResult ByteResult ByteResult step start xs p → continues p xs
 resume_cut wait p xs path =
     let h = AM.interrupted ByteResult ByteResult ByteResult ByteResult step price (λ _ _. Unit) (post step)
-        reserve drop before after owns released 9 result canceled wait (λ _ _ _. refl)
+        reserve drop before after owns released limit result canceled wait (λ _ _ _. refl)
         request [ true ] done 0 0 0 (body (target checked)) (λ _. none)
         (plan (source checked)) (aligned checked) budget
         (λ _. satisfies step (target checked) (λ _. none) 0 (after request 0) (refl, refl))

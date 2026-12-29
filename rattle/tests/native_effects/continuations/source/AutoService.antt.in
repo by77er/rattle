@@ -1,0 +1,65 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Search reads the linked bodies. None of the candidate calls, replies
+-- or loads are trusted. The thread and memory proofs replay them.
+use TreeBudget.Auto as A
+use TreeBudget.AutoWorld as Memory
+use TreeBudget.TurnsLinked as TL
+use TreeBudget.Search as Search
+from RattleMachine.Thread use at_node, calls as enter_call, returns
+from RattleTrees.Tree use ret, pure
+from RattleTrees.Proofs.Tree use root-node
+
+-- BEGIN search
+abbrev initial : A.Cursor
+initial = record { world = begin; next = 65536; log = λ x. x }
+
+abbrev path : Option (Value × A.Cursor)
+path = Search.run linked 4 32 (T.main linked) initial
+
+abbrev status : Value
+status = elim path [ none ↦ byte 0 | some out ↦ out.0 ]
+
+abbrev plan : A.Plan
+plan = elim path [ none ↦ A.end | some out ↦ out.1.log A.end ]
+
+pub found : elim path [ none ↦ ⊥ | some out ↦ out.0 ≡ status ]
+found = refl
+
+abbrev events : List Event
+events = T.one (T.main linked) status (Z.log (A.cues plan)) []
+
+pub valid : TL.valid linked 4 (T.main linked) status plan
+valid = refl
+
+abbrev main_thread : Type 0
+main_thread = Z.thread_for linked (A.cues plan) status
+
+pub thread : main_thread
+thread =
+    let ran = TL.expand linked 4 (T.main linked) status plan valid in
+    let halt = at_node (ret status) [] in
+    let end : Method.Trace linked (at_node (ret status) [ pure ]) halt [ Method.reply status ] =
+        Method.step (returns status pure []) tt (rw (root-node (ret status)) (Method.done halt)) in
+    Method.step (enter_call (T.main linked) pure []) tt (ran [ pure ] halt [ Method.reply status ] end)
+
+pub reads : Memory.matches linked.declarations.target {w = begin} (W.accesses events)
+    (Memory.compute linked.declarations.target (W.accesses events) begin)
+reads = refl
+
+abbrev physical : (w : World) × W.replay linked.declarations.target (W.accesses events) begin w
+physical =
+    elim (Memory.compute linked.declarations.target (W.accesses events) begin)
+      as (λ r. Memory.matches linked.declarations.target {w = begin} (W.accesses events) r →
+        (w : World) × W.replay linked.declarations.target (W.accesses events) begin w) [
+        none ↦ λ bad. absurd bad
+      | some r ↦ λ eq. (r.1, subst (λ xs. W.replay linked.declarations.target xs begin r.1) eq r.2)
+      ] reads
+
+abbrev final : World
+final = physical.0
+
+pub memory : W.replay linked.declarations.target (W.accesses events) begin final
+memory = physical.1
+
+pub execution : MayEnd linked (T.main linked) (returned status) []
+execution = E.placed linked (T.main linked) status events begin final start refl refl thread memory

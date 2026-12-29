@@ -124,6 +124,9 @@ checked all legal starts of the reply-41 client on both kernels.
 The [arithmetic reader](rattle/tests/native_effects/continuations/source/arithmetic.rt)
 checks intermediate byte bounds even for discarded results. Both native
 clients returned 41. Three overflow mutations failed.
+[Automatic call-tree recovery](rattle/tests/native_effects/continuations/source/Service.md#recovering-the-call-tree)
+checks clients with eight and twelve reads at one placement. The larger
+client adds an installation and two quotes without changing the result.
 
 ## Next acceptance work
 

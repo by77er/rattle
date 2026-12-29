@@ -795,6 +795,10 @@ changing a resume target without changing the final output.
   7,183 items and 42 axiom-free statements. Both executables returned
   41. Three overflowing expressions failed, including one multiplied
   by zero. Method calls in a constant expression remain outside scope.
+- [x] [Direct call-tree recovery](../../rattle/tests/native_effects/continuations/source/Service.md#recovering-the-call-tree)
+  passed native checks on eight and twelve reads with the same final
+  answer. The proof recovers the quota and actual calls separately.
+  Both kernels checked the extended source on 7,257 items.
 - [x] `9958173a1` checks transformed exits on four reader clients. Both
   kernels passed 6,063 items with 12 axiom-free statements. All 12
   mutations failed. At `5ba42adbb` the inventory covers 33 families,

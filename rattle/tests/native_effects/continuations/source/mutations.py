@@ -195,6 +195,8 @@ trace = refl
 
 
     (src / 'Witness.antt').write_text(check.witness(ast, observed))
+    example = src / 'Example.antt'
+    example.write_text('from std.Option use some\nfrom direct.Grammar use octet\n' + example.read_text())
     with (src / 'Example.antt').open('a') as proof:
         proof.write("""
 pub undercharge : (summary (P.lower price (λ _. 1) (plan (source checked)))).0 ≡ 7

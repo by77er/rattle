@@ -14,10 +14,10 @@ import placement
 from tap import AUDIT
 
 
-def companion(work, bundle):
+def companion(work, bundle, source_path=None):
     src = work / 'src'
     src.mkdir(parents=True)
-    source = (HERE / 'nested.rt').read_text()
+    source = (source_path or HERE / 'nested.rt').read_text()
     program = check.lower.Program(source)
     observed = check.inventory(program)
     check.check_bundle(bundle, program, observed)
@@ -26,6 +26,15 @@ def companion(work, bundle):
         'Call': (HERE.parent / 'erasure/poll/Call.antt').read_text(),
         'Coverage': (HERE / 'DirectThread.antt.in').read_text(),
     }
+    if source_path:
+        before, rest = files['Coverage'].split('-- BEGIN manual path')
+        _, after = rest.split('-- END manual path')
+        imports, search = (HERE / 'AutoService.antt.in').read_text().split('-- BEGIN search')
+        files['Coverage'] = imports + before + search + after
+        for folder, names in [(HERE.parent / 'erasure/ownership', 'Reach Turn Search TurnsLinked'),
+                              (HERE, 'Auto Closure AutoWorld')]:
+            for name in names.split():
+                files[name] = (folder / (name + '.antt')).read_text()
     for folder, names in [
             (HERE, 'Grammar Projection DirectRun Service Example Return Install Callback Parse Replay CallTree World StaticRun Protocol ScopedFold OneShot Ledger DirectAction DirectSteps ActionMixed'),
             (HERE.parent / 'local', 'Steps Trace Execution Forced Meter Publication Reply Boundary Bindings Walk'),
@@ -42,7 +51,7 @@ def companion(work, bundle):
 def reject(work, src, theorem):
     proof = src / 'Coverage.antt'
     original = proof.read_text()
-    proof.write_text(original + '''
+    manual = '''
 -- These changes all preserve the last price of zero.
 pub wrong_clock : checked linked clock [ ptr (pointer a) ] B.byte (byte 0) (load_bit a)
 wrong_clock = ((refl, refl, refl), (refl, refl, refl))
@@ -53,6 +62,26 @@ wrong_price = ((refl, refl, refl), (refl, refl, refl))
 pub swapped : checked linked quote (args a c) B.byte (byte 0) (quoting c a 1 0)
 swapped = ((refl, refl, refl), (refl, refl, refl))
 
+'''
+    automatic = '''
+-- Keep the source and the actual result. Erase the machine plan or
+-- change what a completed method reports.
+pub erased : TL.valid linked 4 (T.main linked) status A.end
+erased = refl
+
+pub wrong_result : decode status ≡ none
+wrong_result = refl
+
+pub wrong_replies : Protocol.scan ReadEvent entering (λ _ _. []) [] (F.visible events) ≡ expected_reads
+wrong_replies = refl
+
+pub short : length (W.accesses events) ≡ 0
+short = refl
+
+pub undercharge : Caller.quota + 1 ≡ allowance
+undercharge = refl
+'''
+    manual += '''
 pub short : length (W.accesses events) ≡ 11
 short = refl
 
@@ -61,6 +90,9 @@ pub undercharge : (Direct.charge (Direct.label Service.ByteResult Service.ByteRe
     (L.lower Service.ByteResult Service.ByteResult (Service.body (Service.target witness)) (λ _. none)) 0) ≡ 7
 undercharge = refl
 
+'''
+    auto = 'pub found :' in original
+    proof.write_text(original + (automatic if auto else manual) + '''
 -- Keep every returned value. Only the publication labels change.
 abbrev mislabeled : Invocation → List ReadEvent
 mislabeled (call k _ _) = record_read k (λ _. issued "price")
@@ -74,10 +106,14 @@ silent_entries = refl
     try:
         result = placement.verdict(work, src, 'wrong', [theorem])
         log = result.stdout
-        need(result.returncode and not (work / 'wrong').exists() and log.count('error:') == 7,
+        need(result.returncode and not (work / 'wrong').exists() and log.count('error:') == 7
+             and not any(text in log for text in ('not in scope', 'broke off', "can't infer", 'Parse:')),
              'expected seven rejected claims\n' + log)
     finally:
         proof.write_text(original)
+    if auto:
+        print('PASS rejected empty plan, wrong result, missing replies, missing accesses, wrong quota and two publication errors')
+        return
     print('PASS rejected wrong clock, wrong price, swapped pointers, missing access, undercharge and two publication errors')
 
 
@@ -88,8 +124,8 @@ def kernels(work, src, theorem):
     placement.kernels(work, goals=(), coverage_goals=goals, caches=[theorem.with_suffix('.theorem.cache')])
 
 
-def run(work, bundle, replay, mutations):
-    src = companion(work, bundle)
+def run(work, bundle, replay, mutations, source=None):
+    src = companion(work, bundle, source)
     theorem = bundle / 'app/app.theorem'
     result = placement.verdict(work, src, 'checked', [theorem])
     need(result.returncode == 0 and AUDIT in result.stdout.splitlines()
@@ -107,7 +143,8 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('bundle', type=Path)
     parser.add_argument('--work', type=Path, required=True)
+    parser.add_argument('--source', type=Path, help='recover a clock/price execution from linked functions')
     parser.add_argument('--kernels', action='store_true')
     parser.add_argument('--mutations', action='store_true')
     args = parser.parse_args()
-    run(args.work, args.bundle, args.kernels, args.mutations)
+    run(args.work, args.bundle, args.kernels, args.mutations, args.source)

@@ -212,3 +212,35 @@ can prevent this continuation from actually running.
 axiom dependencies. For `cursor_meter`, 14,471 of 29,097 supporting
 items used native answers. This replay covers prefix recovery, metering
 and the normal return, before the later continuation and byte changes.
+
+### Recovering the call tree
+
+For [values.rt](values.rt) the source requires eight reads and returns
+41. [extended.rt](extended.rt) adds a helper, two more quote calls and a
+fifth installation. It returns 41 after twelve reads. The modeled caller
+derives its reservation and postcondition from the source before row
+inference. No trace edits are needed for the second program.
+
+```sh
+dir=tests/native_effects/continuations/source
+out=$(mktemp -d)
+for name in values extended; do
+  python3 -B compiler/cli/scoped/check.py --core --native -o "$out/$name" "app=$dir/$name.rt" || exit 1
+  python3 -B "$dir/check.py" "$dir/$name.rt" --bundle "$out/$name" --kernels || exit 1
+  python3 -B "$dir/direct_link.py" "$out/$name" --source "$dir/$name.rt" \
+    --work "$out/replay-$name" --mutations || exit 1
+done
+```
+
+[AutoService](AutoService.antt.in) searches the linked bodies up to
+depth 32 and four loop turns. The verifier replays the proposed calls
+and memory operations and checks the result against the original
+source. These search limits affect which witnesses can be constructed.
+The prefix theorem then covers every machine schedule at the chosen
+placement. Cleanup checks every memory block. The observer identifies
+clock and price through the specific quote helper and checks their
+callee IDs. The all-path proof requires read-only accesses.
+
+[Both kernels](extended-kernels.txt) checked the extended source on
+7,257 items with 55 axiom-free claims. The native checks passed on both
+clients with unchanged binaries. Linked kernel replay is separate.

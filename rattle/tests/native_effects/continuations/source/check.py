@@ -214,22 +214,22 @@ def run(root, source, kernels=False, bundle=None):
         check_bundle(bundle, program, observed)
     target = project(root)
     target.write_text(witness(ast, observed))
-    values = any(source == (HERE / name).read_text() for name in ('values.rt', 'arithmetic.rt'))
+    extended = source == (HERE / 'extended.rt').read_text()
+    values = extended or any(source == (HERE / name).read_text() for name in ('values.rt', 'arithmetic.rt'))
     if values:
+        expected = [('clock', 255), ('price', 41), ('clock', 0), ('price', 41),
+                    ('clock', 0), ('price', 128), ('clock', 0), ('price', 41)]
+        if extended:
+            expected = [('clock', 0), ('price', 72)] * 2 + expected
+        trace = seq(f'("{key}", some (octet {value} refl))' for key, value in expected)
         with target.open('a') as proof:
-            proof.write("""
-pub bytes : Run.trace checked true ≡ (some (octet 41 refl), [
-    ("clock", some (octet 255 refl)), ("price", some (octet 41 refl)),
-    ("clock", some (octet 0 refl)), ("price", some (octet 41 refl)),
-    ("clock", some (octet 0 refl)), ("price", some (octet 128 refl)),
-    ("clock", some (octet 0 refl)), ("price", some (octet 41 refl)) ])
+            proof.write(f"""
+pub bytes : Run.trace checked true ≡ (some (octet 41 refl), {trace})
 bytes = refl
 """)
-    example = source == (HERE / 'nested.rt').read_bytes().decode('ascii')
-    if example:
-        shutil.copyfile(HERE / 'Example.antt', target.parent / 'Example.antt')
-        with (target.parent / 'Lib.antt').open('a') as lib:
-            lib.write('pub mod Example\n')
+    shutil.copyfile(HERE / 'Example.antt', target.parent / 'Example.antt')
+    with (target.parent / 'Lib.antt').open('a') as lib:
+        lib.write('pub mod Example\n')
     cache = root / 'cache'
     cmd = [os.environ.get('ANTT', ROOT / 'build/antt'), 'check', '-j', '1', target.parent]
     env = dict(os.environ, ANTT_CACHE_DIR=str(cache))
@@ -253,9 +253,8 @@ bytes = refl
                  'direct.Service.satisfies', 'direct.Service.resume']
         if values:
             names.append('direct.Witness.bytes')
-        if example:
-            names.extend('direct.Example.' + key
-                         for key in ('ready', 'budget', 'service', 'actual', 'cancel', 'dispatch', 'actions', 'charged', 'action_contract', 'polled', 'abandoned', 'recover', 'resume_cut'))
+        names.extend('direct.Example.' + key
+                     for key in ('ready', 'budget', 'service', 'actual', 'cancel', 'dispatch', 'actions', 'charged', 'action_contract', 'polled', 'abandoned', 'recover', 'resume_cut'))
         selected = [word for name in names for word in ('--show', name)]
         result = subprocess.run([checker, '--kernel', 'both', '--hashes', '--allow-native-ext',
                                  'nat,char,string', *selected, cache], check=True,
