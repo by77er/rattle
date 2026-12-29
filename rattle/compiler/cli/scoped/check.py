@@ -52,7 +52,7 @@ class CheckedSupport:
 
 
 def check(output, inputs, policy, core, suspend=False, native=False, infer_allowances=False, deps=(),
-          infer_branches=False, *, _support=None):
+          infer_branches=False, *, emit_mir=False, _support=None):
     # Internal hook for same-process repeated builds with fixed dependencies.
     # The CLI always builds support from source.
     if _support is not None and not (core and suspend and native and not policy):
@@ -149,14 +149,18 @@ def check(output, inputs, policy, core, suspend=False, native=False, infer_allow
             if suspend:
                 for name, _ in sources:
                     (folder/f'{name}.frames').replace(stage/f'{name}.frames')
+            if emit_mir:
+                for file in policy_files:
+                    file.replace(stage/file.name)
             shutil.rmtree(folder)
         elif native:
             verdict(stage,sources,libs,projections,bind_frames=suspend)
         if _support is not None and not _support.ready:
             # Populate only after a complete, audited native verdict.
             _support._keep(stage/'resumable')
-        for file in projections:
-            file.unlink()
+        if not emit_mir:
+            for file in projections:
+                file.unlink()
         stage.rename(output)
 
 
@@ -262,12 +266,13 @@ if __name__ == '__main__':
     p.add_argument('--core',action='store_true')
     p.add_argument('--suspend',action='store_true',help='lower typed single-shot requests via Rattle futures')
     p.add_argument('--native',action='store_true',help='require an unconditional executable verdict')
+    p.add_argument('--emit-mir',action='store_true',help='retain the audited MIR projections in the output')
     p.add_argument('--infer-allowances',action='store_true',help='check inferred direct handler limits')
     p.add_argument('--infer-branches',action='store_true',
                    help='infer shared or sequential access for branches! { infer let ... } with --suspend')
     args = p.parse_args()
     try:
         check(args.output,args.crates,args.policy,args.core,args.suspend,args.native,args.infer_allowances,args.dep,
-              args.infer_branches)
+              args.infer_branches, emit_mir=args.emit_mir)
     except (KeyError,ValueError,OSError,subprocess.CalledProcessError) as error:
         p.exit(1,f'error: {error}\n')
