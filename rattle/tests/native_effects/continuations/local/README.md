@@ -249,3 +249,17 @@ original. The compiler rejected five additional claims against the same
 program. These substitute 40 for 41 in the source, duplicate the entire
 event trace in both the call and budget checks, exchange the two pointer encodings, or identify two distinct
 addresses. The combined kernel replay is tracked separately.
+
+The linked `placement` theorem checks the seven calls, responses and
+source charge for any three pointers satisfying the address bounds.
+The `replayed` theorem also requires that the memory operations succeed
+with those pointers. It derives the absence of sleepers and external
+events and constructs a terminating run. The concrete example above
+discharges the memory premise for one placement. A successful replay
+does not exclude different executions.
+
+The [scheduler](Execution.antt) computes the external trace for any
+finite thread proof using plain memory operations. A refused page
+mapping is visible. Allocating, reading, writing and freeing a stack
+object are silent. The [focused check](../source/world-evidence.txt)
+covers the scheduler and memory replay independently of the client.

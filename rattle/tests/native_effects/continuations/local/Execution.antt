@@ -1,4 +1,12 @@
 -- SPDX-License-Identifier: Apache-2.0
+use RattleMemory.Result as Result
+from RattleMemory.Memory use MemoryChoice, perform_memory
+from RattleMemory.Proofs.Memory use IfDone, if_done-bind
+from RattleMachine.World use perform_plain, refusals
+from RattleLanguage.MemoryOp use MemoryOp, MemoryAnswer
+from RattleDenotation.Platform use Event as Platform
+from Rattle.Install use Event as Entry
+from std.Path use ap, ◌∙◌
 from RattleDenotation.Program use Program
 from RattleDenotation.Operations use Invocation, plain
 from RattleLanguage.Target use Target
@@ -13,6 +21,29 @@ from Rattle.Steps use Trace, step, done, external, Event, observe
 from Rattle.World use accesses, replay, initial
 from std.List use List, [], ◌∷◌
 from std.Path use refl, ◌≡◌, subst
+
+abbrev pub outputs : List Entry → List Platform → List Platform
+outputs [] xs = xs
+outputs ((o, v) ∷ rest) xs = outputs rest (refusals o v xs)
+
+effect : (t : Target) (o : MemoryOp) (choice : MemoryChoice o) (w : World) →
+    IfDone (perform_plain t 0 o choice w) (λ result.
+       result.1.trace ≡ refusals o result.0 w.trace × result.1.sleepers ≡ w.sleepers)
+effect t o choice w =
+    let P = λ (result : MemoryAnswer o × World).
+        result.1.trace ≡ refusals o result.0 w.trace × result.1.sleepers ≡ w.sleepers in
+    if_done-bind P (perform_memory t o choice w.memory) _ λ r _.
+        if_done-bind P _ (λ h. Result.done (r.0, record w { memory = r.1; history = h; trace = refusals o r.0 w.trace })) λ h _. (refl, refl)
+
+pub visible : (t : Target) (xs : List Entry) (w end : World) →
+    replay t xs w end → end.trace ≡ outputs xs w.trace × end.sleepers ≡ w.sleepers
+visible t [] w end eq = rw (eq) (refl, refl)
+visible t ((o, answer) ∷ xs) w end log =
+    let P = λ (result : MemoryAnswer o × World).
+        result.1.trace ≡ refusals o result.0 w.trace × result.1.sleepers ≡ w.sleepers in
+    let one : P (answer, log.1) = subst (λ r. IfDone r P) log.2 (effect t o log.0 w) in
+    let rest = visible t xs log.1 end log.3 in
+    (rest.0 ∙ ap (outputs xs) one.0, rest.1 ∙ one.1)
 
 abbrev empty : (t : Target) → Placement t
 empty t = record {
@@ -39,24 +70,37 @@ mod _ (p : Program) where
         (schedule rest w end awake
           (subst (λ script. replay p.declarations.target script w end) (unchanged move xs) log))
   schedule (external m answer k stack rest) w end awake log =
+      let P = λ (result : MemoryAnswer m × World).
+          result.1.trace ≡ refusals m result.0 w.trace × result.1.sleepers ≡ w.sleepers in
+      let one : P (answer, log.1) = subst (λ r. IfDone r P) log.2 (effect p.declarations.target m log.0 w) in
       first_step (schedules [ _ ] w 0 _ refl (rw (awake) refl)
                    (performs (plain m) k stack log.0 answer log.1 log.2))
-        (schedule rest log.1 end log.3 log.4)
+        (schedule rest log.1 end (one.1 ∙ awake) log.3)
 
   append : {a b c : State} → Steps p a b → Steps p b c → Steps p a c
   append (no_steps _) more = more
   append (first_step s rest) more = first_step s (append rest more)
 
-  pub execution : (target : Invocation) (value : Value) (xs : List Event) (end : World) →
-      p.statics ≡ [] → end.sleepers ≡ [] → end.trace ≡ [] →
+  pub scheduled : (target : Invocation) (value : Value) (xs : List Event) (end : World) →
+      p.statics ≡ [] → end.sleepers ≡ [] →
       Trace p (new_thread target) (at_node (ret value) []) xs →
       replay p.declarations.target (accesses xs) initial end →
-      MayEnd p target (returned value) []
-  execution target value xs end statics awake clean trace log =
+      MayEnd p target (returned value) end.trace
+  scheduled target value xs end statics awake trace log =
       let first = running [ new_thread target ] initial in
       let last = at_node (ret value) [] in
       (first, (empty p.declarations.target, rw (statics) refl),
        append (schedule trace initial end refl log)
            (first_step (schedules [ last ] end 0 last refl (rw (awake) refl)
                (halts last (returned value) refl))
-             (rw (clean) (no_steps (halted (returned value) [])))))
+             (no_steps (halted (returned value) end.trace))))
+
+pub execution : (p : Program) (target : Invocation) (value : Value) (xs : List Event) (end : World) →
+    p.statics ≡ [] →
+    Trace p (new_thread target) (at_node (ret value) []) xs →
+    replay p.declarations.target (accesses xs) initial end →
+    MayEnd p target (returned value) (outputs (accesses xs) [])
+execution p target value xs end statics trace log =
+    let seen = visible p.declarations.target (accesses xs) initial end log in
+    subst (MayEnd p target (returned value)) seen.0
+        (scheduled p target value xs end statics seen.1 trace log)

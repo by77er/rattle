@@ -1,10 +1,14 @@
 kernel: new
 kernel: proved
-checked: 7722 items
+checked: 7949 items
 -- content hash of the statement of "Rattle.World.verified": 556875fe5f99fb31d0b7431a5458cba3a29dc78b626ba94ed5fd766bdf0f69fc; 0 level parameters
 -- it rests on 340 other items; items that took an answer from native code: 97; axioms: none
 -- content hash of the statement of "Rattle.World.released": 239eccd3e7838a803636801c2d24f68151a9f2b0a01c974d72255c141cdf50ac; 0 level parameters
 -- it rests on 105 other items; items that took an answer from native code: 53; axioms: none
+-- content hash of the statement of "Rattle.Execution.visible": 8128006fa3ea7a5a69c90db4a4ca54f94dcae9c9be52a15c5a4df1572729b673; 0 level parameters
+-- it rests on 161 other items; items that took an answer from native code: 66; axioms: none
+-- content hash of the statement of "Rattle.Execution.execution": 6350c1e11945a4a6c05a8f0cb16c4ce06f9b2d4467b70ff4f77d1a0a0f19acea; 0 level parameters
+-- it rests on 1029 other items; items that took an answer from native code: 477; axioms: none
 passed
 rejected aliased allocation
 rejected stale action read

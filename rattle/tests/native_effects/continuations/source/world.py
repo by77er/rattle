@@ -21,7 +21,8 @@ def prepare(root):
         'name': 'Rattle', 'mounts': mounts, 'native-extensions': ['nat', 'char', 'string']
     }))
     modules = [HERE.parent / 'erasure/poll/Call.antt', HERE.parent / 'local/Steps.antt',
-               HERE / 'Callback.antt', HERE / 'Install.antt', HERE / 'World.antt']
+               HERE / 'Callback.antt', HERE / 'Install.antt', HERE / 'World.antt',
+               HERE.parent / 'local/Execution.antt']
     for path in modules:
         (src / path.name).write_bytes(path.read_bytes())
     (src / 'Lib.antt').write_text(''.join(f'pub mod {p.stem}\n' for p in modules))
@@ -45,7 +46,7 @@ def mutations(root):
         if label == 'missing zero-size free':
             # Remove the witness for the omitted step too. The remaining
             # steps must still establish the same final world.
-            altered = altered.replace('(tt, final, refl, refl, refl)', 'refl')
+            altered = altered.replace('(tt, final, refl, refl)', 'refl')
         source.write_text(altered)
         result = elaborate(root, capture_output=True, text=True)
         log = result.stdout + result.stderr
@@ -65,6 +66,7 @@ if __name__ == '__main__':
         prepare(root)
         elaborate(root, check=True)
         if args.kernels:
-            kernels(root, ['Rattle.World.' + name for name in ('verified', 'released')])
+            kernels(root, ['Rattle.World.verified', 'Rattle.World.released',
+                           'Rattle.Execution.visible', 'Rattle.Execution.execution'])
         if args.mutations:
             mutations(root)

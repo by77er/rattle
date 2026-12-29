@@ -525,8 +525,11 @@ open until these results compose across the accepted language.
 The [cross-crate execution](rattle/tests/native_effects/continuations/local/README.md#a-complete-execution-of-the-cross-crate-read)
 now has one checked Rattle machine run. The seven calls and eleven memory
 operations use the same event trace. All three allocations are released.
-Four false claims fail verification. This establishes `MayEnd` for a
-single placement. Universal preservation and the final release are open.
+Five false claims fail verification. The source replies and request count
+agree for arbitrary frame addresses within the pointer bounds. The proof
+constructs a terminating run for each successful replay of that script.
+It discharges the replay premise for one placement. Universal preservation
+and the final release are open.
 
 Current evidence includes the [translation audit](rattle/compiler/cli/scoped/suspendcheck.py),
 [linked channels](rattle/compiler/cli/requests/Channels.antt.in),

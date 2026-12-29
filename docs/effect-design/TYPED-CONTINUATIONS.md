@@ -561,6 +561,12 @@ changing a resume target without changing the final output.
   to the first poll for six guarded paths under valid layout and allocation
   assumptions. Both kernels checked 13,120 items for the latter, with
   128 axiom-free statements and 36 rejected mutations.
+- [x] The [scheduler](../../rattle/tests/native_effects/continuations/local/Execution.antt)
+  derives external events and sleeper preservation from plain memory
+  operations. Both kernels passed 7,949 items and four axiom-free
+  statements. All five memory mutations failed. The linked verdict
+  also checks source accounting at arbitrary in-bounds addresses,
+  conditional on successful replay for machine termination.
 - [ ] Discharge the C3 input assumptions for each reachable arm. Relate
   the compiler's move analysis to dynamic initialization, prove untouched
   flags survive intervening instructions, and derive the storage premises

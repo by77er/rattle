@@ -190,6 +190,7 @@ def linked(work, source, theorem, binary, deps=(), *, kernels=False, providers=(
                  'use TreeBudget.World as World\n'
                  'use TreeBudget.Execution as E\n'
                  'from RattleMachine.Machine use MayEnd, returned\n'
+                 'from RattleMachine.World use World as FinalState\n'
                  'from RattleMemory.Memory use pointer_into, Block\n'
                  'from native.List use length\n'
                  'from RattleLanguage.Bytes use Bytes, from_offset\n'

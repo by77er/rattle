@@ -28,7 +28,7 @@ abbrev pub replay : Target → List I.Event → World → World → Type 0
 replay t [] first last = first ≡ last
 replay t ((o, a) ∷ xs) first last =
     (choice : MemoryChoice o) × (next : World) ×
-    perform_plain t 0 o choice first ≡ done (a, next) × next.sleepers ≡ [] × replay t xs next last
+    perform_plain t 0 o choice first ≡ done (a, next) × replay t xs next last
 
 abbrev pub initial : World
 initial = record { memory = []; history = empty_history; sleepers = []; trace = [] }
@@ -131,17 +131,17 @@ mod _ (inner outer : Bytes) where
 
   pub run : (t : Target) → t.pointer_size ≡ bits64 → replay t (script inner outer) initial final
   run t size =
-      (4096, a, rw (size) refl, refl,
-       (8192, b, rw (size) refl, refl,
-       (tt, c, refl, refl,
-       (tt, d, refl, refl,
-       (12288, e, rw (size) refl, refl,
-       (tt, f, refl, refl,
-       (tt, g, ap (λ bs. done (bs, g)) (back 12288 outer), refl,
-       (tt, h, ap (λ bs. done (bs, h)) (back 8192 inner), refl,
-       (tt, i, refl, refl,
-       (tt, j, refl, refl,
-       (tt, final, refl, refl, refl)))))))))))
+      (4096, a, rw (size) refl,
+       (8192, b, rw (size) refl,
+       (tt, c, refl,
+       (tt, d, refl,
+       (12288, e, rw (size) refl,
+       (tt, f, refl,
+       (tt, g, ap (λ bs. done (bs, g)) (back 12288 outer),
+       (tt, h, ap (λ bs. done (bs, h)) (back 8192 inner),
+       (tt, i, refl,
+       (tt, j, refl,
+       (tt, final, refl, refl)))))))))))
 
 pub verified : (t : Target) → t.pointer_size ≡ bits64 → (inner outer : Bytes) →
     replay t (script inner outer) initial (final inner outer)

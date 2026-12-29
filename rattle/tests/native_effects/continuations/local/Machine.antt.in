@@ -50,7 +50,7 @@ pub execution : MayEnd linked (T.main linked) (returned R.status) []
 execution =
     let memory = World.verified linked.declarations.target refl action_bytes wrapper_bytes in
     E.execution linked (T.main linked) R.status events (World.final action_bytes wrapper_bytes)
-       statics_empty refl refl (thread block base caller block_ok base_ok caller_ok)
+       statics_empty (thread block base caller block_ok base_ok caller_ok)
        (subst⁻¹ (λ xs. World.replay linked.declarations.target xs World.initial
           (World.final action_bytes wrapper_bytes)) script memory)
 
@@ -72,3 +72,37 @@ correspondence =
        (World.verified linked.declarations.target refl action_bytes wrapper_bytes),
      (World.released action_bytes wrapper_bytes).0, (World.released action_bytes wrapper_bytes).1,
      execution)
+
+-- The source comparison does not depend on the machine choosing the
+-- three concrete addresses used by the existence proof.
+abbrev log_at : I.Frame linked.declarations → List Steps.Event
+log_at s = T.one (T.main linked) R.status
+    (T.main_trace linked s (T.callback_trace linked (state s) (valid s))) []
+
+pub placement : (p q r : Pointer) →
+    (a : I.Address linked.declarations.target p) →
+    (b : I.Address linked.declarations.target q) →
+    (c : I.Address linked.declarations.target r) →
+    let s = F.frame linked.declarations captures p q r a b c in
+    T.completed linked s (T.callback_trace linked (state s) (valid s)) ×
+    O.matches checked s (log_at s) × O.refines checked (log_at s)
+placement p q r a b c =
+    let s = F.frame linked.declarations captures p q r a b c in
+    let same : O.matches checked s (log_at s) = refl in
+    (thread p q r a b c, same, O.correspondence checked s (log_at s) same)
+
+pub replayed : (p q r : Pointer) →
+    (a : I.Address linked.declarations.target p) →
+    (b : I.Address linked.declarations.target q) →
+    (c : I.Address linked.declarations.target r) →
+    let s = F.frame linked.declarations captures p q r a b c in
+    (end : FinalState) →
+    World.replay linked.declarations.target (World.accesses (log_at s)) World.initial end →
+    O.refines checked (log_at s) × end.trace ≡ [] × end.sleepers ≡ [] ×
+    MayEnd linked (T.main linked) (returned R.status) []
+replayed p q r a b c end log =
+    let s = F.frame linked.declarations captures p q r a b c in
+    let paths = placement p q r a b c in
+    let seen = E.visible linked.declarations.target (World.accesses (log_at s)) World.initial end log in
+    (paths.2, seen.0, seen.1,
+     E.execution linked (T.main linked) R.status (log_at s) end statics_empty paths.0 log)
