@@ -41,8 +41,16 @@ to include the admission comparison, library rewrites, independent permission cl
 The runner withholds `complete` if the revision changes.
 Run `python3 tests/native_effects/receipt.py /tmp/effects-results` to summarize a clean run. Log digests identify that invocation and can change with temporary paths and timing. Use a clean tree
 for a reproducible result. These checks use prebuilt inputs and leave the
-clean bootstrap and kernel checks in E24 outstanding. See the
+clean bootstrap and compiler-wide kernel checks in E24 outstanding. See the
 [verification boundaries and release procedure](docs/effect-design/COMPOSABLE-VERIFICATION.md).
+
+## Verification status
+
+| Scope | Evidence | Remaining work |
+|---|---|---|
+| Model and three applications | [Both kernels on one revision](docs/effect-design/evidence/composable/kernels-f730c3ca8.txt) | Generalize the proof beyond the selected programs. |
+| Project and pinned libraries | [27 local suites](docs/effect-design/evidence/composable/run-f730c3ca8.json) on that revision and [27 hosted suites](docs/effect-design/evidence/composable/ci-f67f4d26f.json) on an earlier revision | Run the project suites and kernel rechecks together in CI. |
+| Compiler release | [Clean build and validation procedure](rattle/bootstrap/check-composable.sh) | The compiler-wide recheck needs about 41 GB of RAM. Allow 100 GB of disk for the regression and proof builds. |
 
 ## Next acceptance work
 
@@ -121,6 +129,7 @@ E22 distinguishes model results from executable policies. Input-dependent repeti
 | `35a5d1e07` | [Reservation across two awaits](rattle/tests/native_effects/protocol/README.md) | The journal distinguishes refusal from an unknown outcome after approval. Native poll-boundary checks cover nine transitions. Loan, token, order, cleanup and cancellation mutations fail. |
 | `541652017`, `d401b85ba` | [Callback captures](rattle/tests/native_effects/scoped/aliases.rt) and [library permissions](docs/effect-design/evidence/composable/permissions.json) | Open positions and closed rows combine across generic calls. Binding a function before shadowing a handler preserves its original receiver. The independent service and async caller passed both checks and nine negative controls. |
 | `f67f4d26f` | [CI run 52418322916](https://github.com/by77er/rattle/actions/runs/52418322916) and [receipt](docs/effect-design/evidence/composable/ci-f67f4d26f.json) | All 27 suites passed. The downloaded artifact matched the GitHub digest. Recreating the receipt from the retained logs produced identical bytes. The separate kernel recheck was added later. |
+| `a7300bde3` | [CI retry](https://github.com/by77er/rattle/actions/runs/52436883117) and local recheck | The [earlier run](https://github.com/by77er/rattle/actions/runs/52427770587) passed 27 suites but attempted to execute the toolchain directory. The recheck now pins the compiler path. All four local summaries matched `f730c3ca8` byte for byte, including the checkout check resumed after a workspace restart. |
 | `f730c3ca8` | [27 project suites](docs/effect-design/evidence/composable/run-f730c3ca8.json) and [five raw library reports](docs/effect-design/evidence/composable/f730c3ca8) | All suites passed on the same revision as the kernel rechecks, including the payment reply controls. The five reports match the receipt hashes. The standard library and development compiler were prebuilt. |
 | `f730c3ca8` | [Combined kernel recheck](docs/effect-design/evidence/composable/kernels-f730c3ca8.txt) | Both kernels accepted the model, nested coroutine, reservation and checkout on one revision. Sixteen statements report no axioms, including three executable verdicts and four checkout quotas. Rebuilding the checkout under the policy gave identical bytes. |
 | `72bae75f8` | [Authorization decisions](rattle/tests/native_effects/protocol/README.md) | Nine native checkout paths passed. An altered reply failed its postcondition. Reusing the payment continuation and spending the approval twice failed separately. |
