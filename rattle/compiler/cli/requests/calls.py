@@ -121,6 +121,8 @@ sites_{owner} = refl
     if routes:
         output.append(routeproof.checks(routes))
         output.append(routeproof.links(routes, rows, events))
+        import captures
+        output.append(captures.checks(routes, rows, events))
     return '\n'.join(output)
 
 

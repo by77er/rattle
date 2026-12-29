@@ -104,6 +104,9 @@ example recurse "${native[@]}" recur="$dir/recur.rt" app="$dir/recur_client.rt"
 example substitute "${native[@]}" "${substitute[@]}"
 example callbacks "${native[@]}" "${callbacks[@]}"
 example aliases "${native[@]}" pair="$dir/pair.rt" app="$dir/aliases.rt"
+if [[ ${1:-} == --native ]]; then
+    python3 -B "$dir/reject_capture.py" "$out/aliases"
+fi
 example generic "${native[@]}" app="$dir/generic.rt"
 example install "${native[@]}" app="$dir/install.rt"
 example mixed "${native[@]}" --suspend app="$dir/mixed.rt"

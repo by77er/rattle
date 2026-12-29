@@ -90,6 +90,9 @@ def check(output, inputs, policy, core, suspend=False, native=False, infer_allow
         if not policy or infer_branches:
             projections = prove(stage,sources,libs,programs,suspend,infer_branches)
         routes = [r for p in programs for r in (p.direct if suspend else p).routes]
+        if suspend:
+            import ports
+            routes.extend(r for p in programs for r in ports.validate(p.suspended, p.code))
         (stage/'routes.json').write_text(json.dumps(routes, indent=2)+'\n')
         if policy:
             if json.loads(policy.read_text())['root'] != sources[-1][0]+'::main':
