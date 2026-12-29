@@ -101,42 +101,16 @@ a lost mutation and an extra charge fail focused checks. The reference
 path remains the default. See the [C5 checklist](docs/effect-design/TYPED-CONTINUATIONS.md#c5-implement-native-one-shot-effect-dispatch)
 for outstanding work. These results leave the E24-P count unchanged.
 
-The [machine history proof](rattle/tests/native_effects/continuations/local/Recorded.antt)
-now constructs an execution recording each call, reply and memory access.
-Both kernels checked it. The [nested client](rattle/tests/native_effects/continuations/source/shadow-protocol-kernels.txt)
-also passed both kernels for ordered prefixes at `bcdbe6bd8`. Later
-native checks extend the shared read theorem to both nested clients.
-These checks cover specific source grammars. P1–P6 remain open.
+### C6 evidence by scope
 
-The [cache](rattle/tests/native_effects/continuations/source/forward/README.md)
-and [freight](rattle/tests/native_effects/continuations/source/freight.md)
-examples now check specific linked executions. The first distinguishes
-cancellation in the inner handler from refusal by its parent. The second
-checks recovery of a borrowed receiver across suspension and completion
-of the refused request's destructor before release. The cache check rejected
-eight incorrect histories or totals. The freight check rejected nine.
-Both now account for every cut of the recorded execution. Independent replay is pending.
+| Scope | Checked result | Remaining boundary |
+| --- | --- | --- |
+| Every C1 source term | [Tagged returns](rattle/tests/native_effects/continuations/source/OneShot.md) preserve the answer, final state and ordered events. The [ledger](rattle/tests/native_effects/continuations/source/Ledger.md) bounds charges per operation. [Abandonment](rattle/tests/native_effects/continuations/source/clause/README.md) closes interrupted requests without extra drops. | C1 terms are the formal input. Full Rattle source coverage is open. |
+| Machine paths | [Recorded](rattle/tests/native_effects/continuations/local/Recorded.antt) constructs a run with its history. [Monitor](rattle/tests/native_effects/continuations/source/Monitor.antt) and [Cut](rattle/tests/native_effects/continuations/source/Cut.antt) account for partial executions. [ActionPath](rattle/tests/native_effects/continuations/source/ActionPath.antt) transfers observed results back to the source. | Each application must supply a checked history and a decoding of its calls and memory events. |
+| Cross-crate readers | Both kernels checked [nested prefixes](rattle/tests/native_effects/continuations/source/shadow-protocol-kernels.txt) and [charged preservation](rattle/tests/native_effects/continuations/source/charged-kernels.txt). [Typed bodies](rattle/tests/native_effects/continuations/source/TypedSites.md) independently predict the sequence of replies. | These proofs cover the reader grammar and documented clients. |
+| [Cache](rattle/tests/native_effects/continuations/source/forward/README.md) and [freight](rattle/tests/native_effects/continuations/source/freight.md) | The cache distinguishes two cancellation scopes. Freight recovers a borrowed receiver and finishes dropping the refused request before release. The native checks rejected eight and nine false claims respectively. | Every cut of one execution per client. Independent linked replay is pending. |
 
-[Partial executions](rattle/tests/native_effects/continuations/source/Monitor.antt)
-can stop inside an operation. Both kernels checked that the observed
-prefix and remaining events account for the complete cost at every
-price, given a matching execution. This includes observers that inspect
-stores as well as calls and replies. The cache client instantiates the
-[cut theorem](rattle/tests/native_effects/continuations/source/Cut.antt)
-at every step of its recorded execution.
-
-The [source ledger](rattle/tests/native_effects/continuations/source/Ledger.md)
-covers arbitrary nested C1 programs. A reply, refusal or relay requires
-an outstanding charge. The proof works for every price by operation
-identity. To apply it to a compiled program we still need to check the
-projection of its machine events. P5 remains open for the full language.
-
-Both kernels checked [one-shot action preservation](rattle/tests/native_effects/continuations/source/OneShot.md)
-for every C1 source term. A reply resumes the caller once and an escape
-skips it. The result, state and complete event history agree with the
-reference semantics. The [interrupted clause proof](rattle/tests/native_effects/continuations/source/clause/README.md)
-accounts for abandonment without repeating cleanup. Source coverage
-and correspondence with actual MIR remain separate obligations.
+P1–P6 remain open across the accepted language.
 
 ## Next acceptance work
 

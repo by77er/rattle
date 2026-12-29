@@ -27,7 +27,7 @@ def prepare(root):
                HERE / 'Limit.antt', HERE.parent / 'local/Meter.antt', HERE / 'AutoWorld.antt',
                HERE / 'Counter.antt', HERE / 'Protocol.antt', HERE / 'Monitor.antt', HERE / 'Cut.antt',
                HERE / 'Ledger.antt', HERE / 'MachineLedger.antt', HERE / 'ScopedFold.antt', HERE / 'OneShot.antt',
-               HERE / 'OneShotRead.antt',
+               HERE / 'OneShotRead.antt', HERE / 'ActionPath.antt',
                HERE / 'ReadProtocol.antt', HERE / 'Preservation.antt',
                HERE / 'Grammar.antt', HERE / 'Projection.antt', HERE / 'StackSource.antt',
                HERE / 'Parse.antt', HERE.parents[1] / 'semantics/src/Continuations.antt',
@@ -74,6 +74,7 @@ def mutations(root):
     source.write_text(original)
 
     for module, label, before, after, claim in [
+            ('ActionPath', 'ignore recorded observation', '≡ xs → observe xs ≡ some action →', '≡ xs → observe [] ≡ some action →', 'recorded'),
             ('OneShot', 'suppress publication', 'next (op i gs (push (E.publish i) q))', 'next (op i gs q)', 'correct'),
             ('OneShot', 'insert a wake before resuming', 'next (inl a, q) k = k a q',
              'next (inl a, q) k = k a (push (E.wake 0) q)', 'resumes'),
@@ -152,6 +153,7 @@ if __name__ == '__main__':
                            'Rattle.Protocol.remaining', 'Rattle.Protocol.within',
                            'Rattle.ReadProtocol.lexical', 'Rattle.ReadProtocol.receipt', 'Rattle.ReadProtocol.counted',
                            'Rattle.ReadProtocol.conserved', 'Rattle.SourceRun.charged',
+                           'Rattle.ActionPath.recorded', 'Rattle.ActionPath.returns',
                            'Rattle.OneShotRead.exact', 'Rattle.OneShotRead.checked',
                            'Rattle.OneShot.correct', 'Rattle.OneShot.preserves',
                            'Rattle.ScopedFold.through', 'Rattle.ScopedFold.installed',

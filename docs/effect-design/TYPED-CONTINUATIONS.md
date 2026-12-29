@@ -619,8 +619,8 @@ changing a resume target without changing the final output.
   items with 22 axiom-free statements.
 - [x] The cross-crate read now follows the actual allocation choices
   on every machine path. [Both kernels](../../rattle/tests/native_effects/continuations/source/world-evidence.txt)
-  checked the allocation and path arguments on 9,206 items with 64
-  axiom-free statements. All 46 controls failed as expected. The
+  checked the allocation and path arguments on 9,216 items with 66
+  axiom-free statements. All 47 controls failed as expected. The
   compiler accepted `safety` and `every_return` on eight linked bodies
   with an unchanged executable. Independent linked replay is pending.
   The native verdict also checks a uniform non-pause step bound for
@@ -721,6 +721,14 @@ changing a resume target without changing the final output.
   at `0f600581a` distinguishes abandonment from a fallback that resumes
   its caller. Both kernels checked 3,901 items and 13 axiom-free claims.
   The observer erases to the original C1 trace without additional drops.
+- [x] [ActionPath](../../rattle/tests/native_effects/continuations/source/ActionPath.antt)
+  transfers a decoded result on a recorded path or a family indexed by
+  allocator choices to the C1 source result. Both kernels checked both
+  forms. Ignoring the actual recorded history failed the focused check.
+  At `d70e2196c`, the cache verdict instantiates the recorded form.
+  At `1561d924b`, both kernels checked the typed reader prediction
+  against one-shot dispatch on five clients, 7,274 items and 20 selected
+  statements. The six-scope linked check has 67 claims.
 - [ ] Discharge the C3 input assumptions for each reachable arm. Relate
   the compiler's move analysis to dynamic initialization, prove untouched
   flags survive intervening instructions, and derive the storage premises
