@@ -122,3 +122,12 @@ observed =
     let seen = E.visible linked.declarations.target (W.accesses script) image physical.0 physical.1 in
     let h = Recorded.run linked R.status thread image physical.0 refl physical.1 in
     (physical.0.trace, seen.0, h.0, ap (O.read [] none) h.1 ∙ correspondence)
+
+-- Validate the offsets used to observe writes against Bin's linked
+-- representation. Relays describe dispatch boundaries, not extra fees.
+pub inventory_layout : O.layout linked.declarations
+inventory_layout = refl
+
+pub inventory : O.relays (O.read [] none script) ≡ 4 × O.stores (O.read [] none script) ≡ 10
+inventory = (ap O.relays correspondence ∙ O.inventory.0,
+             ap O.stores correspondence ∙ O.inventory.1)

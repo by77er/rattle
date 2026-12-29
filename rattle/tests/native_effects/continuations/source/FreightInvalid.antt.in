@@ -14,3 +14,9 @@ lost_quote = refl
 
 pub refusal_replied : O.replies (O.read [] none script) ≡ 7
 refusal_replied = refl
+
+pub missing_relay : O.relays (O.read [] none script) ≡ 3
+missing_relay = refl
+
+pub missing_write : O.stores (O.read [] none script) ≡ 9
+missing_write = refl
