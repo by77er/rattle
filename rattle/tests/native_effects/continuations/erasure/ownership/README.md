@@ -535,6 +535,14 @@ also fail this check. These facts apply to the eight isolated schedules.
 They do not establish the borrow checker's abstract loan environment
 for arbitrary programs or placements.
 
+[Both kernels](driver-evidence.txt) checked 801,832 items at `ae645a000`.
+All 91 selected statements reported no axioms. This combined check
+includes the 24 boot claims, the complete driver, the source schedule,
+the C1 comparison and the frame cuts. It supersedes the separate boot
+replay because the combined project checks those same claims against
+the same program. The later `--derivation` and `--visits` additions
+have separate evidence below.
+
 ## Inspecting the checker's loan state
 
 ```sh
