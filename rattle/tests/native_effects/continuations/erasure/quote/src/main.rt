@@ -3,6 +3,7 @@
 //! points and cancellation subtrees are still available to the compiler.
 //! The Python renderer normalizes the type table and emits AnTT syntax.
 #![targets("x86_64-linux")]
+use base::ItemId;
 use cli::arguments::{Arguments, Step};
 use pool::Pool;
 use std::process::ExitCode;
@@ -10,7 +11,7 @@ use body::{
     BinaryOp, Body, Callee, Note, Operand, Place, Point, Ranged, RangedCoroutine, Rvalue, Site,
     Statement, Step as Projection, Variable,
 };
-use types::{Head, Implementation, ItemKind, Items, LangItem, Lifetime, Outlives, Ty};
+use types::{Head, Implementation, Item, ItemKind, Items, LangItem, Lifetime, Outlives, Ty};
 
 #[unconfined]
 fn main() -> ExitCode {
@@ -36,7 +37,7 @@ fn run(words: &[String]) -> Result<(), String> {
                 let Some(frame) = RangedCoroutine::over(body.ranged(), c) else {
                     return Err(String::from("invalid frame"));
                 };
-                emit(id.to_bits(), session.items(), frame, &mut out)?;
+                emit(id.to_bits(), session.items(), typed.items(), frame, &mut out)?;
             }
         }
     }
@@ -77,11 +78,26 @@ fn lifetimes(xs: &[Lifetime]) -> Result<String, String> {
     Ok(format!("[{s}]"))
 }
 
-fn statement(items: &Items, f: Ranged<'_>, s: Statement) -> Result<String, String> {
+fn find<'a>(items: &'a Items, local: &'a [Item], id: ItemId) -> Option<&'a Item> {
+    for item in local {
+        if item.id() == id { return Some(item); }
+    }
+    items.find(id)
+}
+
+fn statement(items: &Items, local: &[Item], f: Ranged<'_>, s: Statement) -> Result<String, String> {
     Ok(match s {
         Statement::Scope(v, b) => format!("scope {}{}", extent(b), variables(f.variables(v))),
         Statement::Return(o) => format!("return {}", operand(o)),
         Statement::Assign(v, Rvalue::Borrow(a, p)) => format!("borrow {} {:?} {}", v.index(), a, p.index()),
+        Statement::Assign(v, Rvalue::Read(p)) => format!("read {} {}", v.index(), p.index()),
+        Statement::Assign(v, Rvalue::Take(p)) => format!("take {} {}", v.index(), p.index()),
+        Statement::Assign(v, Rvalue::Operand(o)) => format!("operand {} {}", v.index(), operand(o)),
+        Statement::Assign(v, Rvalue::Construct(variant, fields)) => {
+            let mut s = format!("construct {} {variant}", v.index());
+            for &arg in f.operands(fields) { s.push_str(&format!(" {}", operand(arg))); }
+            s
+        }
         Statement::Assign(v, Rvalue::Cast(o)) => format!("cast {} {}", v.index(), operand(o)),
         Statement::Assign(v, Rvalue::Binary(BinaryOp::Add, left, right)) => {
             format!("add {} {} {}", v.index(), operand(left), operand(right))
@@ -89,23 +105,28 @@ fn statement(items: &Items, f: Ranged<'_>, s: Statement) -> Result<String, Strin
         Statement::Write(p, o) => format!("write {} {}", p.index(), operand(o)),
         Statement::Call(v, id, args) => {
             let Callee::Function(target, terms) = f.callee(id) else { return Err(String::from("expected direct call")) };
-            if !f.terms(terms).is_empty() {
-                return Err(String::from("unsupported call type arguments"));
-            }
             // Quoted LangItems has no intrinsic expansion. Restrict the
             // supported calls to ordinary functions with written bodies.
-            let Some(item) = items.find(target) else { return Err(String::from("unknown function")) };
+            let Some(item) = find(items, local, target) else { return Err(String::from("unknown function")) };
             let ItemKind::Function(sig) = item.kind() else { return Err(String::from("not a function")) };
             if !matches!(sig.implementation(), Implementation::Written) {
                 return Err(String::from("expected a written function"));
             }
             let mut call = format!("call {} {} {}", v.index(), target.to_bits(), lifetimes(f.lifetimes(terms))?);
+            if !f.terms(terms).is_empty() {
+                call.push_str(" [");
+                for &ty in f.terms(terms) { call.push_str(&format!("{},", ty.index())); }
+                call.push_str("]");
+            }
             for &arg in f.operands(args) {
                 call.push_str(&format!(" {}", operand(arg)));
             }
             call
         }
         Statement::Branch(o, yes, no) => format!("branch {} {} {}", extent(yes), extent(no), operand(o)),
+        Statement::Note(Note::Reserve(v, p)) => format!("reserve {} {}", v.index(), p.index()),
+        Statement::Note(Note::Mention(p)) => format!("mention {}", p.index()),
+        Statement::Note(Note::Find(v)) => format!("find {}", v.index()),
         Statement::Note(Note::Ends(v)) => format!("ends {}", v.index()),
         Statement::Await(a, b) => format!("await {} {} {} {} {} {}{}", a.destination.index(),
             a.future.index(), a.polled.index(), a.witness.index(), a.state, extent(b), variables(f.variables(a.kept))),
@@ -114,7 +135,7 @@ fn statement(items: &Items, f: Ranged<'_>, s: Statement) -> Result<String, Strin
     })
 }
 
-fn emit(id: u64, items: &Items, frame: RangedCoroutine<'_>, out: &mut String) -> Result<(), String> {
+fn emit(id: u64, items: &Items, local: &[Item], frame: RangedCoroutine<'_>, out: &mut String) -> Result<(), String> {
     let f = frame.function();
     if !f.has_names() || !f.generics().parameters().is_empty() {
         return Err(String::from("expected named monomorphic body"));
@@ -158,15 +179,23 @@ fn emit(id: u64, items: &Items, frame: RangedCoroutine<'_>, out: &mut String) ->
     for n in 0..table.len() {
         let t = Ty::from_index(n);
         let kind = match table.head_at(t) {
+            Head::Tuple => {
+                let mut id = ItemId::root("{tuple}");
+                for _ in table.children_at(t) { id = id.child("_"); }
+                format!("tuple {}", id.to_bits())
+            }
             Head::Named(x) => format!("named {}", x.to_bits()),
             Head::Reference(a) => format!("reference {:?}", a),
             Head::Function { binds, is_unsafe: false } => format!("function {binds}"),
             Head::Scalar(s) => format!("scalar {:?}", s),
-            Head::BuiltIn(x) if items.lang(LangItem::Copy) == Some(x) => {
+            Head::BuiltIn(x) => {
+                let Some(item) = items.find(x) else { return Err(String::from("missing builtin")) };
+                let ItemKind::Trait(info) = item.kind() else { return Err(String::from("expected builtin trait")) };
+                if !info.is_marker() { return Err(format!("unsupported builtin {}", item.name())); }
                 format!("marker {}", x.to_bits())
             }
             Head::Impl(x) => {
-                let Some(item) = items.find(x) else { return Err(String::from("missing impl")) };
+                let Some(item) = find(items, local, x) else { return Err(String::from("missing impl")) };
                 let ItemKind::Impl(def) = item.kind() else { return Err(String::from("expected impl")) };
                 let Some(bound) = def.implements() else { return Err(String::from("missing bound")) };
                 let Head::Bound { trait_id, .. } = item.table().head_at(bound) else { return Err(String::from("invalid bound")) };
@@ -190,7 +219,7 @@ fn emit(id: u64, items: &Items, frame: RangedCoroutine<'_>, out: &mut String) ->
     }
     for n in 0..f.on_cancel().end().index() {
         let p = Point::from_index(n);
-        out.push_str(&format!("stmt {} {} {}\n", f.end_of(p).index(), site(f, f.site(p)), statement(items, f, *f.statement(p))?));
+        out.push_str(&format!("stmt {} {} {}\n", f.end_of(p).index(), site(f, f.site(p)), statement(items, local, f, *f.statement(p))?));
     }
     Ok(())
 }

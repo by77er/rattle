@@ -56,14 +56,14 @@ def quote(rows):
         methods = f'(cond (eqb x {impl} && eqb i {index}) (some {member}) {methods})'
 
     # Order.antt lists distinct source terms, including those that erase alike.
-    # A Copy marker stays in the typed table but needs no MIR term.
+    # A built-in marker stays in the typed table but needs no MIR term.
     # It also contributes no edges to the traversal.
     used = []
     def visit(t):
         if t in used or table[int(t)][0] == 'marker':
             return
         head, ident, _, *children = table[int(t)]
-        if head in ('impl', 'named') and ident not in bare:
+        if head in ('impl', 'tuple') or (head == 'named' and ident not in bare):
             for child in children:
                 visit(child)
         used.append(t)
@@ -72,12 +72,22 @@ def quote(rows):
         if table[int(t)][0] not in ('reference', 'scalar'):
             visit(t)
 
+    def call_args(args):
+        target, params, *args = args
+        terms = []
+        if args and args[0].startswith('['):
+            terms = args.pop(0)[1:-1].split(',')[:-1]
+        return target, params, terms, args
+
     value(result)
     for t, *_ in rows['place']:
         value(t)
     for _, _, _, _, op, *args in rows['stmt']:
         if op == 'await':
             visit(args[3])
+        elif op == 'call':
+            for t in call_args(args[1:])[2]:
+                visit(t)
         elif op == 'drop':
             visit(args[1])
     visit(frame)
@@ -102,6 +112,8 @@ def quote(rows):
         if head == 'reference':
             [life], [child] = lives, children
             return f'(T.reference {life} T.{name.lower()} {num(child)})'
+        if head == 'tuple':
+            head = 'named'
         if head not in ('named', 'impl'):
             raise ValueError(head)
         return f'(T.{head} {name} (record {{ lifetimes = {seq(lives)}; terms = {seq(map(num, children))} }}))'
@@ -142,6 +154,12 @@ def quote(rows):
             return f'S.assign {x} (S.borrow T.{access.lower()} {places[p]})'
         if op == 'return':
             return f'S.return {operand(x,*a)}'
+        if op in ('read', 'take'):
+            return f'S.assign {x} (S.{op} {places[a[0]]})'
+        if op == 'operand':
+            return f'S.assign {x} (S.operand {operand(*a)})'
+        if op == 'construct':
+            return f'S.assign {x} (S.construct {a[0]} {seq(operands(a[1:]))})'
         if op == 'cast':
             return f'S.assign {x} (S.cast {operand(*a)})'
         if op == 'add':
@@ -150,10 +168,10 @@ def quote(rows):
         if op == 'write':
             return f'S.write {places[x]} {operand(*a)}'
         if op == 'call':
-            target, params, *args = a
+            target, params, terms, args = call_args(a)
             lives = lifetimes(params)
             return (f'S.call {x} (S.function {target} (record {{ lifetimes = {seq(lives) if lives else "[]"}; '
-                    f'terms = [] }})) {seq(operands(args)) if args else "[]"}')
+                    f'terms = {seq(map(num, terms)) if terms else "[]"} }})) {seq(operands(args)) if args else "[]"}')
         if op == 'branch':
             return f'S.branch {operand(*a[3:])} {body(x,a[0])} {body(*a[1:3])}'
         if op == 'await':
@@ -161,6 +179,12 @@ def quote(rows):
             return f'S.await {x} {future} {polled} {num(witness)} {state} {seq(kept)} {body(first,last)}'
         if op == 'drop':
             return f'S.drop {places[x]} {num(a[0])}'
+        if op == 'find':
+            return f'S.note (S.finds {x})'
+        if op == 'reserve':
+            return f'S.note (S.reserves {x} {places[a[0]]})'
+        if op == 'mention':
+            return f'S.note (S.mention {places[x]})'
         if op == 'ends':
             return f'S.note (S.ends {x})'
         raise ValueError(op)

@@ -72,6 +72,8 @@ def type_table(entries):
             scalar = {'Unit':'Scalar.Unit', 'Bool':'Scalar.Bool',
                       'Int(U8)':'(Scalar.Int IntTy.U8)', 'Int(U16)':'(Scalar.Int IntTy.U16)'}[value]
             head = f'Head.Scalar {scalar}'
+        elif kind == 'tuple':
+            head = 'Head.Tuple'
         elif kind == 'function':
             head = f'Head.Function {value} false'
         elif kind == 'reference':
@@ -111,7 +113,7 @@ def places(rows):
 
 
 def body_tables(rows):
-    variables, names, lives, callees, operands = [], [], [], [], []
+    variables, names, lives, callees, operands, types = [], [], [], [], [], []
 
     def site(start, size, label):
         name = push(names, text(label))
@@ -119,6 +121,12 @@ def body_tables(rows):
 
     def vars_of(xs):
         return 'record { field-0 = ' + push(variables, ('var ' + x for x in xs)) + ' }'
+
+    def operands_of(args):
+        words = []
+        while args:
+            words.append(operand(args))
+        return 'record { field-0 = ' + push(operands, words) + ' }'
 
     def statement(op, x, *args):
         args = list(args)
@@ -130,6 +138,12 @@ def body_tables(rows):
         if op == 'borrow':
             access, p = args
             return f'Assign (var {x}) (Rvalue.Borrow Access.{access} (place {p}))'
+        if op in ('read', 'take'):
+            return f'Assign (var {x}) (Rvalue.{op.title()} (place {args[0]}))'
+        if op == 'operand':
+            return f'Assign (var {x}) (Rvalue.Operand ({operand(args)}))'
+        if op == 'construct':
+            return f'Assign (var {x}) (Rvalue.Construct {args[0]} ({operands_of(args[1:])}))'
         if op == 'cast':
             return f'Assign (var {x}) (Rvalue.Cast ({operand(args)}))'
         if op == 'add':
@@ -139,18 +153,24 @@ def body_tables(rows):
             target, lifetimes_arg, *rest = args
             caller = push(lives, lifetimes(lifetimes_arg))
             callee = len(callees)
-            callees.append(f'Callee.Function {target} (record {{ lifetimes = {caller}; terms = extent 0 0 }})')
-            words = []
-            while rest:
-                words.append(operand(rest))
-            return (f'Call (var {x}) (record {{ field-0 = {callee} }}) '
-                    f'(record {{ field-0 = {push(operands, words)} }})')
+            terms = []
+            if rest and rest[0].startswith('['):
+                terms = rest.pop(0)[1:-1].split(',')[:-1]
+            term_slice = push(types, ('ty ' + t for t in terms))
+            callees.append(f'Callee.Function {target} (record {{ lifetimes = {caller}; terms = {term_slice} }})')
+            return f'Call (var {x}) (record {{ field-0 = {callee} }}) ({operands_of(rest)})'
         if op == 'return':
             return f'Return ({operand([x, *args])})'
         if op == 'write':
             return f'Write (place {x}) ({operand(args)})'
         if op == 'drop':
             return f'Drop (place {x}) (ty {args[0]})'
+        if op == 'reserve':
+            return f'Note (Note.Reserve (var {x}) (place {args[0]}))'
+        if op == 'mention':
+            return f'Note (Note.Mention (place {x}))'
+        if op == 'find':
+            return f'Note (Note.Find (var {x}))'
         if op == 'ends':
             return f'Note (Note.Ends (var {x}))'
         if op == 'await':
@@ -167,7 +187,7 @@ def body_tables(rows):
     return f'''record {{
   nodes = {nodes}; sites = {sites}; declarations = {declarations};
   places = {places(rows)}; arms = []; keys = [];
-  operands = {listing(operands)}; variables = {listing(variables)}; types = [];
+  operands = {listing(operands)}; variables = {listing(variables)}; types = {listing(types)};
   lifetimes = {listing(lives)}; callees = {listing(callees)}; written_levels = no_levels;
   names = {listing(names)}; flagged = {listing('place ' + p for p, in rows['flag'])};
   must_move = {listing('place ' + p for p, in rows['linear'])}; has_freezes = false
@@ -221,6 +241,6 @@ raw_{id} = record {{
 }}
 
 pub link_{id} : typed_coroutine_with known_{id} raw_{id} [] ≡ Q.typed_{id}
-unfolding listing reads visit number shows is_marker term_of node_at body_at place_of raw_{id} function_{id}
+unfolding listing reads visit number shows is_marker term_of node_at body_at place_of raw_{id} function_{id} Rattle.base.specs.Item.child_id
 link_{id} = refl
 '''

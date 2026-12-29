@@ -24,14 +24,16 @@ terms needed for erasure first and unused terms in their original order.
 The result contains `Syntax.Coroutine` and `Erasure.LangItems` definitions
 which the companion can lower and compare to the linked program.
 
-The supported functions can take lifetime arguments and call written
-functions across crate boundaries. The reader handles simple named types,
-references, a few scalars, direct impl witnesses and built-in `Copy` markers.
+The quoted functions can take lifetime arguments and call written
+functions with concrete type arguments across crate boundaries. The reader
+also looks up generated closure and coroutine items local to the function.
+It handles named types, references, tuples, safe function types, a few
+scalars, direct impl witnesses and built-in markers.
 For `parse`, the quotation retains the outlives bound between the mutable
 borrow and the channel lifetime. Marker witnesses stay in the source type
 table even though they need no MIR term. The method table only covers the
 quoted witnesses. There is no intrinsic expansion. Unsupported forms such
-as indirect calls and type parameters are rejected.
+as indirect calls and type parameters on the quoted function are rejected.
 
 ## Checking how the compiler reads the body
 
@@ -45,7 +47,11 @@ python3 -B tests/native_effects/continuations/erasure/quote/compiler_link.py --n
 
 The fixtures include `tick`, `choose`, the generated `input::parse` and
 the async block in its `handled.rt` caller. The caller captures the channel
-borrow in a closure field and awaits the imported provider.
+borrow in a closure field and awaits the imported provider. The nested
+handler fixture adds three coroutines. The two async blocks await one child
+each. The body of `combine` awaits three requests that share storage. Its
+quote retains the distinct cancellation paths and which variables each
+suspension keeps.
 
 This checks one temporary crate against the compiler's body, types, limits
 and base contracts. It takes the definitions of `listing`, `numbering` and

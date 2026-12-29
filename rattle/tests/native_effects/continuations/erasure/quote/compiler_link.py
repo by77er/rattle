@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import sys
 import tempfile
 
 from render import ROOT, bodies, collect, render
@@ -85,11 +86,20 @@ def check(work, negative):
     facts += collect(client, dependencies=[runtime, provider])
     if len(bodies(facts)) != 4:
         raise ValueError('expected tick, choose, parse and its handler client')
+    nested = work / 'nested.rt'
+    subprocess.run([sys.executable, '-B', ROOT / 'compiler/cli/scoped/suspend.py',
+                    '--crate', 'app', ROOT / 'tests/native_effects/resumable/nested.rt',
+                    '-o', nested], check=True)
+    nested_facts = collect(nested, dependencies=[runtime])
+    if sorted(len([row for row in group['stmt'] if row[4] == 'await'])
+              for group in bodies(nested_facts)) != [1, 1, 3]:
+        raise ValueError('expected two handler blocks and three combine suspensions')
+    facts += nested_facts
     write_modules(work, facts)
     subprocess.run(command(work), cwd=ROOT, check=True)
     if not (work / 'link.contracts.cache/Rattle-typed_link-specs.Raw.oantt').is_file():
         raise ValueError('the raw storage proofs were not checked')
-    print('PASS compiler storage and typed_coroutine_with for tick, choose, parse and handled')
+    print('PASS compiler storage and typed_coroutine_with for tick, choose, parse, handled and nested')
     if negative:
         write_modules(work, facts, mutate=True)
         result = subprocess.run(command(work), cwd=ROOT, capture_output=True, text=True)
