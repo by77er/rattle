@@ -1,0 +1,233 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Reconstruct the sites of the closure bodies and their call arguments,
+-- including the return literal inside each same-signature arm.
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌-◌
+from Prim.Native.String use String, len, ◌++◌
+from native.Bool use eqb
+from native.List use length
+from std.Bool use Bool, cond, true, false, ◌&&◌
+from std.List use List, [], ◌∷◌, ◌++◌ as append, reverse
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+from TreeBudget.base.specs.Item use item_id
+from TreeBudget.Codes use codes
+from TreeBudget.Grammar use same
+from TreeBudget.Projection use digits, display
+from TreeBudget.Spans use Units, reader, parser
+use TreeBudget.body.specs.Syntax as S
+use TreeBudget.body.specs.Types as T
+use TreeBudget.StackSource as X
+use TreeBudget.Receivers as R
+use RattleLanguage.Syntax as M
+
+pub data Kind : Type 0 where
+  borrow write call : Kind
+
+abbrev Line : Type 0
+Line = List (Kind × S.Site)
+
+-- Order within a body is the compiler's statement order. No site is
+-- discarded on account of its callee, scope, branch or span.
+abbrev mutual
+  entries : S.Body → Line
+  entries S.skip = []
+  entries (S.seq pos first rest) = append (inside pos first) (entries rest)
+
+  inside : S.Site → S.Statement → Line
+  inside pos (S.assign _ (S.borrow _ _)) = [ (borrow, pos) ]
+  inside pos (S.write _ _) = [ (write, pos) ]
+  inside pos (S.call _ _ _) = [ (call, pos) ]
+  inside _ (S.scope _ body) = entries body
+  inside _ (S.branch _ a b) = append (entries a) (entries b)
+  inside _ (S.switch _ branches) = arms branches
+  inside _ (S.block body) = entries body
+  inside _ (S.loop body) = entries body
+  inside _ (S.await _ _ _ _ _ _ cancel) = entries cancel
+  inside _ _ = []
+
+  arms : S.Arms → Line
+  arms (S.otherwise body) = entries body
+  arms (S.arm _ body more) = append (entries body) (arms more)
+
+abbrev pos : ℕ → ℕ → S.Site
+pos a b = record { start = a; length = b; name = "" }
+
+abbrev extent : ℕ → String → S.Site
+extent a text = pos a (len text)
+
+abbrev named : ℕ → String → S.Site
+named a name = record { start = a; length = len name; name = name }
+
+abbrev equal : S.Site → S.Site → Bool
+equal a b = eqb a.start b.start && eqb a.length b.length && same a.name b.name
+
+abbrev kind : Kind → Kind → Bool
+kind borrow borrow = true
+kind write write = true
+kind call call = true
+kind _ _ = false
+
+abbrev agrees : Line → Line → Bool
+agrees [] [] = true
+agrees ((k, a) ∷ xs) ((l, b) ∷ ys) = kind k l && equal a b && agrees xs ys
+agrees _ _ = false
+
+-- A name and an arm value are not identities. Locate each nominal
+-- method by its computed item path and its two parameter ranges.
+abbrev absent : Units → ℕ → Bool
+absent [] _ = true
+absent ((n, _) ∷ xs) key = cond (eqb n key) false (absent xs key)
+
+abbrev lookup : Units → ℕ → Option S.Function
+lookup [] _ = none
+lookup ((n, f) ∷ xs) id = cond (eqb n id) (cond (absent xs id) (some f) none) (lookup xs id)
+
+abbrev closure : List S.Declaration → S.Site → Bool
+closure (a ∷ b ∷ _) loc = equal a.site loc && equal b.site loc
+closure _ _ = false
+
+abbrev declared : List S.Declaration → S.Site → Bool
+declared [] _ = false
+declared (x ∷ xs) loc = cond (same x.site.name loc.name) (equal x.site loc) (declared xs loc)
+
+abbrev byte : Option T.Term → Bool
+byte (some (T.scalar (M.int M.u8))) = true
+byte _ = false
+
+abbrev optional : Option T.Term → ℕ → Bool
+optional (some (T.named id args)) ty = eqb id (item_id [ codes "core", codes "option", codes "Option" ]) &&
+    elim args.lifetimes [ [] ↦ elim args.terms [ x ∷ [] ↦ eqb x ty | _ ↦ false ] | _ ↦ false ]
+optional _ _ = false
+
+-- Some(n) must be the sole returned expression, with the constructor
+-- and value at the offsets of this particular arm in the emitted file.
+abbrev returns : S.Function → S.Site → S.Site → ℕ → S.Body → Bool
+returns f loc value n
+    (S.seq head (S.scope (x ∷ [])
+      (S.seq at (S.assign y (S.construct (suc zero) (S.constant ty actual ∷ [])))
+        (S.seq back (S.return (S.move z)) S.skip))) S.skip) =
+    equal head loc && equal at value && equal back loc && eqb x y && eqb y z &&
+    eqb n actual && byte (T.term_at f.table ty) && optional (T.term_at f.table f.result) ty
+returns _ _ _ _ _ = false
+
+-- Offsets are UTF-8 byte offsets. The wrapper's end is obtained from
+-- the last invocation, so a child of arbitrary depth can precede it.
+abbrev header : String
+header = "{ let rattle_scope_result = { let mut "
+
+abbrev arm : String
+arm = "|_: ()| -> ::core::option::Option<u8> { "
+
+abbrev adapter : String
+adapter = "|_: ::input::RattleScopeOp5_Input_read, rattle_scope_arg: ()| -> ::core::result::Result<u8, ()> "
+
+abbrev adapt : String → String
+adapt name =
+    "{ match " ++ name ++ "_arm(rattle_scope_arg) { ::core::option::Option::Some(v) => ::core::result::Result::Ok(v), " ++
+    "::core::option::Option::None => ::core::result::Result::Err(()) } }"
+
+abbrev after : Bool → String
+after c = "? }) })(" ++ X.counter c ++ ") }; let rattle_scope_answer = match rattle_scope_result { " ++
+    "::core::result::Result::Ok(rattle_scope_value) => { ::core::option::Option::Some(rattle_scope_value) }, " ++
+    "::core::result::Result::Err(()) => { ::core::option::Option::None } }; rattle_scope_answer }"
+
+abbrev invoke : Bool → ℕ → ℕ → String → Line
+invoke c start end name =
+    let arg = extent (end - len (name ++ ")")) name in
+    let site = pos start (end - start) in
+    (borrow, arg) ∷ cond c [ (borrow, site), (call, site) ] [ (call, site) ]
+
+abbrev id : Bool → ℕ → Bool → ℕ
+id c n mut = R.method (R.closure_id c n) mut
+
+abbrev layer : Units → Bool → ℕ → ℕ → ℕ → ℕ → ℕ → Line → S.Function → Bool
+layer fs c n v p hi nested rest owner =
+    let name = X.action n in
+    let ref = name ++ "_ref" in
+    let text = "Some(" ++ display (digits v) ++ ")" in
+    let a = p + len header in
+    let b = a + len (name ++ "_arm = ") in
+    let arm_pos = extent b (arm ++ text ++ " }") in
+    let d = b + arm_pos.length + len "; let mut " in
+    let e = d + len (name ++ " = ") in
+    let bridge = extent e (adapter ++ adapt name) in
+    let shared = extent (e + len adapter) (adapt name) in
+    let g = e + bridge.length + len "; let " in
+    let r = g + len (ref ++ " = ") in
+    let reborrow : S.Site = record { start = r; length = len ("&mut " ++ name); name = ref } in
+    let k = r + len ("&mut " ++ name ++ "; (") in
+    let caller = pos k (hi + len "? }) }" - k) in
+    let launch = pos (k - 1) (caller.length + len ("()(" ++ X.counter c ++ ")")) in
+    let arg = shared.start + len "{ match " in
+    let mid = [ (borrow, extent arg (name ++ "_arm")), (call, extent arg (name ++ "_arm(rattle_scope_arg)")) ] in
+    let shim = [ (borrow, shared), (call, shared) ] in
+    let account = cond c [ (borrow, extent (k + caller.length + len ")(") "calls") ] [] in
+    let before = [ (write, arm_pos), (borrow, bridge), (write, bridge), (borrow, reborrow),
+                   (borrow, caller), (write, caller) ] in
+    let install = append before (append account ((borrow, launch) ∷ (call, launch) ∷ rest)) in
+    elim (lookup fs (id c (n + n - 1) false)) [ none ↦ false | some f ↦
+    elim (lookup fs (id c (n + n) false)) [ none ↦ false | some action ↦
+    elim (lookup fs (id c (n + n) true)) [ none ↦ false | some mutable ↦
+    elim (lookup fs (id c (n + n + nested + nested + nested + 1) true)) [ none ↦ false | some body ↦
+        declared owner.variables (named a (name ++ "_arm")) &&
+        declared owner.variables (named d name) && declared owner.variables (named g ref) &&
+        agrees (entries owner.body) install &&
+        closure f.variables arm_pos && returns f arm_pos (extent (b + len arm) text) v f.body &&
+        closure action.variables bridge && agrees (entries action.body) mid &&
+        closure mutable.variables shared && agrees (entries mutable.body) shim &&
+        closure body.variables caller ] ] ] ]
+
+abbrev value : X.Scopes → ℕ
+value (X.one n) = n
+value (X.around n _) = n
+
+-- Each source scope ends at its parser call followed by the delimiter
+-- epilogue. Recover the beginning from the size of the generated body.
+-- Both are supplied by the closed source grammar, never by the quotation.
+abbrev walk : Units → Bool → S.Function → Line → X.Scopes → List X.Site → Bool
+walk fs c owner rest h (X.site _ _ _ receiver (n ∷ _) _ _ lo hi _ ∷ more) =
+    let below = length more in
+    let code = (X.scan c true n 0 0 [] h).code in
+    let p = hi + len (after c) - len code in
+    let tail = invoke c lo hi receiver in
+    layer fs c n (value h) p hi below rest owner &&
+    elim (lookup fs (id c (n + n + below + below + below + 1) true)) [
+      none ↦ false | some body ↦
+      elim h [ X.one _ ↦ agrees (entries body.body) tail &&
+                   elim more [ [] ↦ true | _ ↦ false ]
+             | X.around _ child ↦ walk fs c body tail child more ] ]
+walk _ _ _ _ _ _ = false
+
+abbrev parameters : S.Function → Bool → ℕ → String → Bool
+parameters f c base fn =
+    let p = base + len ("fn " ++ fn ++
+        "<RattleScopeCancel, RattleScopeAction0: ::core::ops::FnMut(RattleScopeOp5_Input_read, " ++
+        "()) -> ::core::result::Result<u8, RattleScopeCancel> + ::core::marker::Unconditional + ::core::ops::Drop>(") in
+    let a = p + len (cond c "calls: &mut u8, " "") in
+    cond c (declared f.variables (named p "calls")) true &&
+    declared f.variables (named a "rattle_scope_arg0")
+
+abbrev provider : Bool → Units → X.Unit → Bool
+provider c (_ ∷ (r, f) ∷ (p, g) ∷ [])
+    (X.unit _ _ _ _ _ _ (X.site _ _ _ _ _ _ _ a b _ ∷ X.site _ _ _ ref _ _ _ d e _ ∷ [])) =
+    let extra = cond c [ (write, extent (a - len "*calls += 1; ") "*calls += 1") ] [] in
+    let payload = a - len ("rattle_scope_payload = (()); " ++ cond c "*calls += 1; " "") in
+    let request = [ (borrow, extent a "rattle_scope_arg0"), (call, pos a (b - a)) ] in
+    eqb r reader && eqb p parser &&
+    parameters f c (len "// SPDX-License-Identifier: Apache-2.0\n\n\n") "read" &&
+    parameters g c (b + len " })?\n}) }\n\npub ") "parse" &&
+    declared f.variables (named payload "rattle_scope_payload") &&
+    agrees (entries f.body) (append extra request) && agrees (entries g.body) (invoke c d e ref)
+provider _ _ _ = false
+
+abbrev program : Bool → X.Scopes → Units → Units → X.Unit → Bool
+program c h input ((_, root) ∷ fs) (X.unit _ _ _ _ _ _ sites) =
+    provider c input (X.input_inventory c) && walk fs c root [] h (reverse sites)
+program _ _ _ _ _ = false
+
+-- Pair's two source and two emitted strings index the *same* syntax.
+-- Preserve the existing nominal identity, move and reborrow proofs.
+abbrev pub verified : {a b x y : String} {p q : X.Unit} →
+    X.Pair a b x y p q → Units → Units → Type 0
+verified (X.derived c h ok) input app =
+    R.paths (X.derived c h ok) input app × program c h input app (X.app_inventory c h) ≡ true

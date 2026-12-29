@@ -1,0 +1,45 @@
+# Which typed operation belongs to this handler?
+
+Two nested arms can have the same argument type, answer type and literal.
+Even the same bytes can occur at both declarations. The check has to
+distinguish their owners after lowering.
+
+Run `python3 -B typed_sites.py --kernels --mutations` in this directory
+with the typed quotation tool and compiler configured as for
+[the receiver check](README.md#following-the-typed-receiver).
+To check a single supported pair, use
+`python3 -B typed_sites.py --provider ../../resumable/input.rt --client shadow.rt`.
+
+[TypedSites](TypedSites.antt) takes the [source witness](StackSource.antt)
+as an index. That witness reconstructs the entire source and both emitted
+files, the lexical action at each call and the byte ranges of those calls.
+It supplies the syntax and the two inventories. The typed quotation supplies
+every function in both files.
+
+The checker keeps the existing [receiver proof](Receivers.antt) and checks
+three additional properties.
+
+* The provider and parser declare and borrow the expected action. A charged
+  reader writes the counter at the increment before the request.
+* Each installation, shared adapter, mutable shim and caller has the expected
+  byte ranges. For each scope the checker works back from the final parser
+  call and the emitted body's length. This works when the earlier child
+  contains more handlers and when the contracts include multibyte text.
+  It compares every borrow, write and call in the relevant bodies in
+  statement order, including nested control flow.
+* Each arm constructs the exact `Some(u8)` literal and returns that local.
+  The nominal method path and both closure parameter ranges must match
+  the owner of the arm.
+
+The [independent replay](typed-sites.txt) covers uncharged depths 1, 2,
+3 and 6, plus the charged depth 1. The six layers include replies of
+different widths and three copies of `Some(41)`. Both kernels checked
+6,852 items. All five selected statements reported no axiom dependencies.
+Twelve controls retain the original receiver proof and fail the stronger
+one. They include a changed reply, moving the charge site by one byte
+and moving one identical arm's locations onto another arm.
+
+The recursive check handles the closed reader grammar, with a single
+scope in the charged variant. These are static checks over a typed
+quotation. They do not establish execution order, prove the frontend
+parser correct or prove preservation for arbitrary Rattle programs.

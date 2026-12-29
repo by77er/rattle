@@ -1,0 +1,27 @@
+PASS original and emitted files, typed sites, receivers and arm results: Handled, Shadow, Counted, Triple, Six
+kernel: new
+kernel: proved
+checked: 6852 items
+-- content hash of the statement of "TreeBudget.Handled.verified": 9fa4550903565f6d11f937b332b6db07169eb7d84434c45db1a3b92ae79bbc19; 0 level parameters
+-- it rests on 310 other items; items that took an answer from native code: 192; axioms: none
+-- content hash of the statement of "TreeBudget.Shadow.verified": 4222a1adc8ef8ab25981cb5d3de1f8dd34ee1d7489ada65133abad0946e940db; 0 level parameters
+-- it rests on 314 other items; items that took an answer from native code: 196; axioms: none
+-- content hash of the statement of "TreeBudget.Counted.verified": 1af4be7fa195e102c52777bdaa48f0259cff589e9feede9c195bc5688eb3577c; 0 level parameters
+-- it rests on 311 other items; items that took an answer from native code: 193; axioms: none
+-- content hash of the statement of "TreeBudget.Triple.verified": 29cb086cf1e22d941374f1284cac0815667af2550156ff06b28b175bf61bed30; 0 level parameters
+-- it rests on 318 other items; items that took an answer from native code: 200; axioms: none
+-- content hash of the statement of "TreeBudget.Six.verified": 49477c7c50a80f71ee37c373dd919454c5587b0937fa5d5b0e4d6a9ad1305fab; 0 level parameters
+-- it rests on 330 other items; items that took an answer from native code: 212; axioms: none
+passed
+PASS retained receiver path, rejected stale reply
+PASS retained receiver path, rejected wrong constructor
+PASS retained receiver path, rejected wrong literal type
+PASS retained receiver path, rejected literal span
+PASS retained receiver path, rejected restored receiver
+PASS retained receiver path, rejected inner capture
+PASS retained receiver path, rejected middle bridge
+PASS retained receiver path, rejected publication borrow
+PASS retained receiver path, rejected helper borrow
+PASS retained receiver path, rejected charged write
+PASS retained receiver path, rejected counter argument
+PASS retained receiver path, rejected same reply, other owner
