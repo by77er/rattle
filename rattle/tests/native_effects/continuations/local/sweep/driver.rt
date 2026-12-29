@@ -1,0 +1,141 @@
+// SPDX-License-Identifier: Apache-2.0
+use core::future::Future;
+use core::sync::atomic::{AtomicBool, Ordering};
+use core::task::{Context, Poll, Task, Waker};
+use std::sync::{Barrier, Mutex};
+use std::thread;
+
+fn once(depth: u32, count: u32, mode: u32) -> bool {
+    let result = match depth {
+        1 => root1(count, mode),
+        4 => root4(count, mode),
+        16 => root16(count, mode),
+        _ => return false,
+    };
+    result == (mode != 1)
+}
+
+// The synchronous batch between waits uses the selected handler backend.
+// Suspension and delivery from the peer always use ordinary Rattle futures.
+static SIGNAL: AtomicBool = AtomicBool::new(false);
+
+#[derive(Clone, Copy)]
+struct Receiver(usize);
+
+impl Task for Receiver {
+    fn wake_by_ref(&self) {
+        /*external_wake*/
+        SIGNAL.store(true, Ordering::SeqCst);
+    }
+
+    fn waker(&self) -> Waker {
+        Waker::new(*self)
+    }
+}
+
+#[derive(Drop)]
+struct AwaitPeer<'a> {
+    slot: &'a Mutex<Option<Waker>>,
+    registered: bool,
+}
+
+impl Future for AwaitPeer<'_> {
+    type Output = ();
+
+    #[partial]
+    #[unconfined]
+    fn poll(&pin mut self, cx: &mut Context<'_>) -> Poll<()> {
+        /*peer_poll*/
+        if self.registered { return Poll::Ready(()); }
+        self.registered = true;
+        *self.slot.lock() = Some(cx.waker().clone());
+        Poll::Pending
+    }
+
+    #[partial]
+    #[unconfined]
+    fn finish(pin self) {}
+}
+
+#[partial]
+#[unconfined]
+async fn external(slot: &Mutex<Option<Waker>>, depth: u32, count: u32, repeats: u32) -> bool {
+    let mut correct = true;
+    for _ in 0..repeats {
+        AwaitPeer { slot, registered: false }.await;
+        correct = once(depth, count, 2) && correct;
+    }
+    correct
+}
+
+#[partial]
+#[unconfined]
+fn drive<F: Future<Output = bool> + Drop>(mut task: F, gate: &Barrier) -> bool {
+    let waker = Waker::new(Receiver(1));
+    let mut cx = Context::from_waker(&waker);
+    loop {
+        /*external_poll*/
+        if let Poll::Ready(answer) = F::poll(&pin mut task, &mut cx) {
+            return answer;
+        }
+        gate.wait();
+        gate.wait();
+        assert!(SIGNAL.swap(false, Ordering::SeqCst));
+    }
+}
+
+#[partial]
+#[unconfined]
+fn peer(depth: u32, count: u32, repeats: u32) -> bool {
+    let slot = Mutex::new(None);
+    let gate = Barrier::new(2);
+    let (good, ()) = thread::join(
+        || drive(external(&slot, depth, count, repeats), &gate),
+        || {
+            for _ in 0..repeats {
+                gate.wait();
+                let waker = slot.lock().take().unwrap();
+                waker.wake();
+                gate.wait();
+            }
+        },
+    );
+    good
+}
+
+#[partial]
+#[unconfined]
+fn argument(i: usize) -> u32 {
+    std::env::args().nth(i).and_then(|s| s.parse::<u32>().ok()).unwrap_or(0)
+}
+
+#[partial]
+#[unconfined]
+fn group(mode: u32, depth: u32, count: u32, repeats: u32) -> bool {
+    if mode == 3 { return peer(depth, count, repeats); }
+    for _ in 0..repeats {
+        if !std::hint::black_box(once(depth, std::hint::black_box(count), mode)) { return false; }
+    }
+    true
+}
+
+#[partial]
+#[unconfined]
+fn main() -> u8 {
+    let mode = argument(1);
+    let depth = argument(2);
+    let count = argument(3);
+    let repeats = argument(4);
+    if mode > 3 || repeats == 0 { return 2; }
+    /*begin*/
+    if count == 0 {
+        // Equal request weight for each burst length.
+        if !group(mode, depth, 1, repeats * 1000) { return 3; }
+        if !group(mode, depth, 10, repeats * 100) { return 4; }
+        if !group(mode, depth, 1000, repeats) { return 5; }
+    } else if !group(mode, depth, count, repeats) {
+        return 6;
+    }
+    /*end*/
+    0
+}

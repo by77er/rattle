@@ -1,0 +1,41 @@
+// SPDX-License-Identifier: Apache-2.0
+use resumable::Route;
+
+suspend effect Lookup {
+    fn previous(n: u32) -> u32;
+}
+
+fn layer0(mut n: u32, _mode: u32) -> bool {
+    let mut valid = true;
+    while n != 0 {
+        /*publication*/
+        let answer = perform Lookup.previous(n);
+        n -= 1;
+        valid = valid && answer == n;
+        /*resume*/
+    }
+    valid
+}
+
+fn route(n: u32, mode: u32) -> Route<u32, u32> {
+    if mode == 2 {
+        /*forward*/
+        Route::Forward(n)
+    } else if mode == 1 && n == 1 {
+        /*refusal*/
+        Route::Cancel
+    } else {
+        /*reply*/
+        Route::Reply(n.saturating_sub(1))
+    }
+}
+
+fn decide(n: u32, mode: u32) -> Option<u32> {
+    if mode == 1 && n == 1 {
+        /*refusal*/
+        None
+    } else {
+        /*reply*/
+        Some(n.saturating_sub(1))
+    }
+}

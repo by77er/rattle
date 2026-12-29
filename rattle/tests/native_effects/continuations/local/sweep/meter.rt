@@ -1,0 +1,34 @@
+// SPDX-License-Identifier: Apache-2.0
+// Fixed storage keeps the protocol log off the measured heap.
+use core::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+
+const ZERO: AtomicUsize = AtomicUsize::new(0);
+static COUNTS: [AtomicUsize; 16] = [ZERO; 16];
+static LENGTH: AtomicUsize = AtomicUsize::new(0);
+static TRACE: [AtomicUsize; 20000] = [ZERO; 20000];
+
+pub fn add(id: usize) {
+    COUNTS[id].fetch_add(1, Relaxed);
+    if id < 8 {
+        let position = LENGTH.fetch_add(1, Relaxed);
+        if position < 20000 { TRACE[position].store(id, Relaxed); }
+    }
+}
+
+#[partial]
+#[unconfined]
+pub fn dump() {
+    for index in 0..16 {
+        std::println!("count {}", COUNTS[index].load(Relaxed));
+    }
+    let length = LENGTH.load(Relaxed);
+    if length > 20000 {
+        std::println!("overflow");
+        return;
+    }
+    let mut trace = std::string::String::new();
+    for index in 0..length {
+        trace.push((48 + TRACE[index].load(Relaxed) as u8) as char);
+    }
+    std::println!("trace {}", trace);
+}
