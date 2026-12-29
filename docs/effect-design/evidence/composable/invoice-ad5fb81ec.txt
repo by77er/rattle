@@ -1,0 +1,21 @@
+ad5fb81ec3866bf62dc3afd8084aeb6af854791a
+7dc6c5ac38c66ef2ab1375c87dc6c7b1833734944ae881728f1d9ea022078783  build/effects
+d0c5009a2caf3a12c0257a93821281ee17e197efe77560d6b2658cbfbcccb6fe  build/antt
+0ae92391deefc6d2c1a9ef719a825d0b54dfcbcf16ba4d785839886ffd4ad2ca  bazel-bin/compiler/cli/requests/requests
+python3 -B compiler/cli/scoped/check.py --core --native -o OUT/callback app=tests/native_effects/readme/callback.rt
+app: theorem and typing passed
+native verdict passed
+exit=0
+78968 bytes
+afdea6deb14e9207c0dbd8ae61e5f25bb4d1ef146f7fe2eed2629cd8d02ea002  callback/checked/app
+   text	   data	    bss	    dec	    hex	filename
+  45841	      0	268439760	268485601	1000c3e1	callback/checked/app
+python3 -B compiler/cli/scoped/check.py --core --native --suspend -o OUT/scoped app=tests/native_effects/readme/scoped.rt
+resumable: theorem and typing passed
+app: theorem and typing passed
+native verdict passed
+exit=0
+93280 bytes
+8eafeedf4d9afd2d465b698097053db746df9e9ef33a61f9c7e2569465136639  scoped/checked/app
+   text	   data	    bss	    dec	    hex	filename
+  56009	    144	268439792	268495945	1000ec49	scoped/checked/app
