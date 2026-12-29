@@ -27,7 +27,7 @@ def check_poll(work, kernels, fixture):
             (src/file).write_text((HERE/file).read_text())
         for module in ('Call', 'Poll', 'Eligible', 'Nested', 'Clear', 'Scope', 'Align', 'Coverage',
                        'FrameWorld', 'Cells', 'Replay', 'Physical', 'WorldTest',
-                       'Placement', 'Geometry', 'Slots'):
+                       'Placement', 'Geometry', 'Slots', 'Allocated'):
             lib.write(f'pub mod {module}\n')
             file = f'{module}.antt'
             (src/file).write_text((HERE/'poll'/file).read_text())
@@ -66,7 +66,8 @@ def check_poll(work, kernels, fixture):
         goals += ['Rattle.Slots.' + name for name in
                   ('nonzero', 'locate', 'disjoint', 'legal', 'shaped_slots', 'physical')]
         goals += ['Rattle.WorldTest.' + name for name in
-                  ('owned', 'preserved', 'overlap', 'wrong_block', 'misaligned', 'past_end')]
+                  ('owned', 'preserved', 'overlap', 'wrong_block', 'misaligned', 'past_end', 'narrow')]
+        goals += ['Rattle.Allocated.' + name for name in ('select', 'layout', 'cycle')]
         if fixture:
             goals += ['Rattle.Sites.' + name for name in
                       ('checked', 'matched', 'ordinals', 'site1', 'site2', 'site3', 'eligible', 'covered')]
@@ -103,6 +104,10 @@ def check_poll(work, kernels, fixture):
         (src/'Geometry.antt', '→ eqb i j ≡ false → F.apart', '→ eqb i j ≡ true → F.apart', 'apart'),
         (src/'Slots.antt', 'result.0 + 1 ≡ i', 'result.0 + 0 ≡ i', 'nonzero'),
         (src/'Slots.antt', 'layout.size ≡ shape.size', 'layout.size ≡ shape.align', 'physical'),
+        (src/'Allocated.antt', 'range base.address l.size', 'range base.address l.align', 'cycle'),
+        (src/'Allocated.antt', 'known x.future xs cells keeper.0', 'known x.dest xs cells keeper.0', 'cycle'),
+        (src/'WorldTest.antt', 'G.At tag (record', 'G.At value (record', 'narrow'),
+        (src/'WorldTest.antt', 'target.int_max_align ≡ 8', 'target.int_max_align ≡ 2', 'narrow'),
         (src/'Coverage.antt', 'x.state ≡ suc i', 'x.state ≡ i', 'poll'),
         (src/'Coverage.antt', 'N.row lang c (suc i)', 'N.row lang c i', 'checked'),
         (src/'Align.antt', 'some (M.loop b ⨾ M.skip)', 'some (M.block b ⨾ M.skip)', 'loop'),

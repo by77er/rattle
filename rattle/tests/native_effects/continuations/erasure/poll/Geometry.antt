@@ -1,6 +1,6 @@
 -- SPDX-License-Identifier: Apache-2.0
 -- Lift the language layout's per-byte separation to physical access keys.
-from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌%◌, ◌<◌
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌%◌, ◌<◌, ◌≤◌
 use Rattle.FrameWorld as W
 use Rattle.Cells as F
 from Rattle.Eligible use both
@@ -61,8 +61,8 @@ pub record At (base : Pointer) (fs : List Field) (index : ℕ) (a : F.Cell) : Ty
   pub field : Field
   pub found : get_elem? fs index ≡ some field
   pub located : offset_by base field.offset ≡ a.p
-  pub sized : a.size ≡ field.layout.size
-  pub aligned : a.align ≡ field.layout.align
+  pub sized : a.size ≤ field.layout.size
+  pub aligned : field.layout.align % a.align ≡ 0
   pub nonempty : 0 < a.size
 
 pub valid : (block : ℕ) (shape : Shape) (fs : List Field) (base : Pointer)
@@ -78,11 +78,13 @@ valid block shape fs base own align ok index a h =
     let subdivides : shape.align % step ≡ 0 = grind_qf only fit in
     let start = dvd_trans step (dvd_of_mod-eq-zero step subdivides)
         (dvd_of_mod-eq-zero shape.align align) in
-    let aligned = mod-eq-zero_of_dvd step (dvd-add step start (dvd_of_mod-eq-zero step gap)) in
+    let at_field = dvd-add step start (dvd_of_mod-eq-zero step gap) in
+    let aligned = mod-eq-zero_of_dvd a.align
+        (dvd_trans a.align (dvd_of_mod-eq-zero a.align h.aligned) at_field) in
     let here : block_id a.p ≡ some block = rw (← h.located) own in
     let address : a.p.address ≡ base.address + f.offset = rw (← h.located) refl in
-    rw (here, address, h.sized, h.aligned)
-        (grind_qf only (fit, aligned))
+    rw (here, address)
+        (grind_qf only (fit, aligned, h.sized))
 
 pub apart : (target : Target) (fs : List Field) (base : Pointer) (i j : ℕ) (a b : F.Cell)
     → Apart target fs → At base fs i a → At base fs j b → eqb i j ≡ false → F.apart a b

@@ -1,6 +1,6 @@
 kernel: new
 kernel: proved
-checked: 12268 items
+checked: 12287 items
 -- content hash of the statement of "Rattle.Call.accept": 1806118b3289b60ae88aa62332f1d3bdb5e202e3c479877e1a4d2c7936050f42; 0 level parameters
 -- it rests on 973 other items; items that took an answer from native code: 405; axioms: none
 -- content hash of the statement of "Rattle.Call.invoke": 8ee3671186466328bba4d071944dab858f3a1c8ae9b512b00db7d6a73d2b3db8; 0 level parameters
@@ -119,8 +119,8 @@ checked: 12268 items
 -- it rests on 475 other items; items that took an answer from native code: 128; axioms: none
 -- content hash of the statement of "Rattle.Physical.decode": 72ffa5e6036dd7d7a86d6020b3d7df38252322fa5ec2a54c5c23bb5f6aa9d890; 0 level parameters
 -- it rests on 1358 other items; items that took an answer from native code: 136; axioms: none
--- content hash of the statement of "Rattle.Physical.cycle": f6f5bcea9eb79bf763b833bb8afbfb2f42c4f09842680a0535f622ab9021215b; 0 level parameters
--- it rests on 4557 other items; items that took an answer from native code: 1990; axioms: none
+-- content hash of the statement of "Rattle.Physical.cycle": 7b7da529cd8d2c1c68214f7a4afc9057a758948e889d31a4ac5b83151184eb50; 0 level parameters
+-- it rests on 4558 other items; items that took an answer from native code: 1991; axioms: none
 -- content hash of the statement of "Rattle.Placement.representation": 0e3fe8c76b1bcb8aaff9153e9dcb32ffcddc97670b137e7fd810b01be0eb95cc; 0 level parameters
 -- it rests on 496 other items; items that took an answer from native code: 167; axioms: none
 -- content hash of the statement of "Rattle.Placement.hidden": e46bdec2f3b218a680082591198e44fd107bcbdb40cb5f6a9fc88ddc1b7d64cc; 0 level parameters
@@ -140,10 +140,10 @@ checked: 12268 items
 -- content hash of the statement of "Rattle.Geometry.valid": 34834f785abc9df79f8f3aebce9e09892f9bf564fecb884c3f053ee2937588cf; 0 level parameters
 -- it rests on 1316 other items; items that took an answer from native code: 104; axioms: none
 -- content hash of the statement of "Rattle.Geometry.apart": 8d53e5efb67a07baa238d8e4734bc29e7728522b890d19cdf4eb802221036f7e; 0 level parameters
--- it rests on 233 other items; items that took an answer from native code: 43; axioms: none
+-- it rests on 237 other items; items that took an answer from native code: 43; axioms: none
 -- content hash of the statement of "Rattle.Slots.nonzero": cf10b8c5e2818a6413c1be9b0df21d4a15a85c93a0128a1e577a745e10edfa37; 0 level parameters
 -- it rests on 333 other items; items that took an answer from native code: 91; axioms: none
--- content hash of the statement of "Rattle.Slots.locate": 2f96dc18314bbf643702ee3d9faec7c521eaefdd10c2cfbeb7e3c6dad4e56215; 0 level parameters
+-- content hash of the statement of "Rattle.Slots.locate": 6444d73c4149a13922504d15032d7771124309a6dc11704092bab7b223425f73; 0 level parameters
 -- it rests on 501 other items; items that took an answer from native code: 218; axioms: none
 -- content hash of the statement of "Rattle.Slots.disjoint": 99ff9866db65ba782ec7ca492aa41885ac07da0b100e73af6660625284821370; 0 level parameters
 -- it rests on 676 other items; items that took an answer from native code: 309; axioms: none
@@ -165,6 +165,14 @@ checked: 12268 items
 -- it rests on 44 other items; items that took an answer from native code: 19; axioms: none
 -- content hash of the statement of "Rattle.WorldTest.past_end": 7fee83c16624824074530e5c2c9262ba4154e7c8be7d966cb8e48e0be553cc1d; 0 level parameters
 -- it rests on 44 other items; items that took an answer from native code: 19; axioms: none
+-- content hash of the statement of "Rattle.WorldTest.narrow": 140b682bc9c2eab377c347a509e18ef297d10cc4fc4880ed38deb9af93182ffc; 0 level parameters
+-- it rests on 1362 other items; items that took an answer from native code: 134; axioms: none
+-- content hash of the statement of "Rattle.Allocated.select": efa945614e79bf1ac9aba9aaee54068ccb8cc491d3e0fde4a7334e24498fe8d2; 0 level parameters
+-- it rests on 540 other items; items that took an answer from native code: 253; axioms: none
+-- content hash of the statement of "Rattle.Allocated.layout": a5abeb071a3fb2f0fd898ba7cd0635bb6b0313ea3c24a727e8d3d8c3bf1c42d6; 0 level parameters
+-- it rests on 561 other items; items that took an answer from native code: 255; axioms: none
+-- content hash of the statement of "Rattle.Allocated.cycle": 123f3c59b592552ce74f996094aed8d530e9a6ff53b877db9fad5fdc687ae466; 0 level parameters
+-- it rests on 4652 other items; items that took an answer from native code: 2055; axioms: none
 -- content hash of the statement of "Rattle.Sites.checked": 4b439351971b2126cd06d7509ed79e46af786cab1f7e63a6b821c87451e504f8; 0 level parameters
 -- it rests on 146 other items; items that took an answer from native code: 57; axioms: none
 -- content hash of the statement of "Rattle.Sites.matched": 27a0f61236f9b42942c7a672a2af3e562bfc4ae5681e11d0911e043192ee1846; 0 level parameters
@@ -194,6 +202,10 @@ PASS rejected mutation in Placement.hidden
 PASS rejected mutation in Geometry.apart
 PASS rejected mutation in Slots.nonzero
 PASS rejected mutation in Slots.physical
+PASS rejected mutation in Allocated.cycle
+PASS rejected mutation in Allocated.cycle
+PASS rejected mutation in WorldTest.narrow
+PASS rejected mutation in WorldTest.narrow
 PASS rejected mutation in Coverage.poll
 PASS rejected mutation in Coverage.checked
 PASS rejected mutation in Align.loop

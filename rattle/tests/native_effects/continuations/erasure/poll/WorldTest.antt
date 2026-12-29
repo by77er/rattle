@@ -1,6 +1,11 @@
 -- SPDX-License-Identifier: Apache-2.0
 from RattleLanguage.Bytes use Range, Bytes, range, number_bytes
 from RattleLanguage.Target use Target
+from RattleLanguage.Layout.Scalars use int_layout
+from RattleLanguage.Layout.Shapes use Field, array_shape
+from RattleLanguage.Syntax use u64
+use Rattle.Geometry as G
+use Rattle.Cells as F
 from RattleLanguage.Value use Pointer, uninit, no_provenance
 from RattleLanguage.MemoryOp use store, load
 from RattleMemory.Memory use pointer_into, new_block, stack
@@ -63,3 +68,23 @@ misaligned = refl
 
 pub past_end : W.valid 0 region (pointer_into 0 80) 4 4 ≡ false
 past_end = refl
+
+-- Use the first four bytes of an eight-byte shared slot. The two
+-- occupied sizes differ and the payload only needs four-byte alignment.
+pub narrow : (target : Target) → target.int_max_align ≡ 8
+    → let large = int_layout target u64 in
+      let cell : F.Cell = record { p = pointer_into 0 72; size = 4; align = 4; payload = none } in
+      G.At tag (record { offset = 0; layout = large } ∷ [ record { offset = 8; layout = large } ]) 1 cell
+      × F.valid 0 region cell
+narrow target aligned =
+    let large = int_layout target u64 in
+    let cell : F.Cell = record { p = pointer_into 0 72; size = 4; align = 4; payload = none } in
+    let shape = array_shape large 2 in
+    let first : Field = record { offset = 0; layout = large } in
+    let second : Field = record { offset = 8; layout = large } in
+    let fs = first ∷ [ second ] in
+    let here : G.At tag fs 1 cell = record {
+        field = second; found = refl; located = refl;
+        sized = grind_qf; aligned = rw (aligned) refl; nonempty = grind_qf
+    } in
+    (here, G.valid 0 shape fs tag refl (rw (aligned) refl) (rw (aligned) refl) 1 cell here)

@@ -89,6 +89,22 @@ mod _ (lang : LangItems) (c : Coroutine) (m : C.StateMachine)
     abbrev pub steps : ℕ
     steps = suc (R.reads lang c ctx types final base expected xs)
 
+    abbrev pub outcome : Locals → Concrete → Concrete → World → Type 0
+    outcome env child_type own before =
+        (published : World) × (park : W.Owns me id region published final) ×
+           (Run.run target me steps before (resume env (aggregate child_type 0 (to_values [])))
+                ≡ some (published, pure (returning (aggregate own 0 (to_values []))))
+            × published.trace ≡ before.trace
+            × ((later : World) (fresh : Locals) → fresh 0 ≡ some (ptr base)
+                → get_elem? later.memory id ≡ some park.block → W.safe me id region later.history
+                → (after : World) × (next : Locals) ×
+                   (Run.run target me steps later (run_body ctx types m.poll.body fresh)
+                       ≡ some (after, child next)
+                    × after.trace ≡ later.trace × W.Owns me id region after final
+                    × next 0 ≡ some (ptr base) × next source ≡ env source
+                    × ((y : ℕ) → R.member y xs →
+                         next (C.local_of lang c y) ≡ saved env child_type (C.local_of lang c y)))))
+
     pub cycle : (env : Locals) (child_type own : Concrete) (scope : List ℕ) (depth : ℕ) (before : World)
         → W.Owns me id region before W.empty
         → is_statement lang c.function true scope depth
@@ -102,19 +118,7 @@ mod _ (lang : LangItems) (c : Coroutine) (m : C.StateMachine)
         → F.fields lang c ctx types base expected xs cells
         → F.legal id region cells (F.tag ctx p x.state)
         → ((y : ℕ) → R.member y xs → saved env child_type (C.local_of lang c y) ≡ some (expected y))
-        → (published : World) × (park : W.Owns me id region published final) ×
-           (Run.run target me steps before (resume env (aggregate child_type 0 (to_values [])))
-                ≡ some (published, pure (returning (aggregate own 0 (to_values []))))
-            × published.trace ≡ before.trace
-            × ((later : World) (fresh : Locals) → fresh 0 ≡ some (ptr base)
-                → get_elem? later.memory id ≡ some park.block → W.safe me id region later.history
-                → (after : World) × (next : Locals) ×
-                   (Run.run target me steps later (run_body ctx types m.poll.body fresh)
-                       ≡ some (after, child next)
-                    × after.trace ≡ later.trace × W.Owns me id region after final
-                    × next 0 ≡ some (ptr base) × next source ≡ env source
-                    × ((y : ℕ) → R.member y xs →
-                         next (C.local_of lang c y) ≡ saved env child_type (C.local_of lang c y)))))
+        → outcome env child_type own before
     cycle env child_type own scope depth before owner eligible slot small frame child_fit zero_fit state_fit
         known result_fit fields legal available =
         let keeper = retained lang c scope x.future x.dest x.polled x.witness x.state x.kept x.cleanup

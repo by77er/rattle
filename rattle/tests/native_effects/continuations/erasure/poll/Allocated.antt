@@ -1,0 +1,98 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- The checked child is retained, so its field lookup already supplies
+-- a frame layout. Recover it before asking for an allocation of that size.
+from Prim.Native.Nat use ℕ, ◌%◌
+from Rattle.body.specs.Erasure use LangItems
+from Rattle.body.specs.Checking use is_statement, is_well_formed_coroutine
+from Rattle.body.specs.Syntax use Coroutine, await
+use Rattle.body.specs.Coroutines as C
+use Rattle.Coverage as V
+use Rattle.Poll as P
+use Rattle.Restore as R
+use Rattle.Tag as T
+use Rattle.FrameWorld as W
+use Rattle.Cells as F
+use Rattle.Physical as D
+use Rattle.Slots as S
+from Rattle.FrameTypes use read
+from Rattle.Scope use Site
+from Rattle.Eligible use retained
+from RattleDenotation.Context use Context, concrete
+from RattleDenotation.Expressions use Locals
+from RattleLanguage.Bytes use range
+from RattleLanguage.Layout use Layout, layout_of
+use RattleLanguage.Syntax as M
+from RattleLanguage.Types use Concrete, GenericArgs, instance_of
+from RattleLanguage.Value use Value, Pointer, ptr, aggregate, to_values
+from RattleMachine.World use World
+from RattleMemory.Memory use block_id
+from native.List use length
+from std.Bool use true
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr
+from std.Option use some, some-injective
+from std.Path use ◌≡◌, ap, sym, ◌∙◌
+
+mod _ (lang : LangItems) (c : Coroutine) (ctx : Context) (types : List M.Ty)
+    (base : Pointer) (expected : ℕ → Value) where
+  abbrev fields : List ℕ → List F.Cell → Type 0
+  fields = F.fields lang c ctx types base expected
+
+  pub select : (x : ℕ) (xs : List ℕ) (cells : List F.Cell)
+      → R.member x xs → fields xs cells → (a : F.Cell) × F.Field lang c ctx types base expected x a
+  select x [] _ impossible _ = absurd impossible
+  select x (_ ∷ _) [] _ impossible = absurd impossible
+  select x (_ ∷ _) (a ∷ _) (inl same) h = (a, rw (same) h.0)
+  select x (_ ∷ xs) (_ ∷ cells) (inr tail) h = select x xs cells tail h.1
+
+  pub layout : (own : Concrete) → concrete ctx (C.mir_ty lang c c.frame) ≡ some own
+      → (x : ℕ) (xs : List ℕ) (cells : List F.Cell) → R.member x xs → fields xs cells
+      → (l : Layout) × layout_of ctx.declarations own ≡ some l
+  layout own known x xs cells has cert =
+      let loc = (select x xs cells has cert).1.location in
+      let eq = some-injective _ _ (sym known ∙ loc.concrete_frame) in
+      (loc.frame_layout, ap (layout_of ctx.declarations) eq ∙ loc.sized)
+
+  mod _ (m : C.StateMachine) (lowered : C.lower_coroutine lang c ≡ some m)
+      (checked : is_well_formed_coroutine lang c ≡ true)
+      (i : ℕ) (x : Site) (at : read (V.sites lang c) i ≡ some x)
+      (me block : ℕ) (cells : List F.Cell) where
+    abbrev xs : List ℕ
+    xs = C.with_flags lang c x.kept
+
+    abbrev saved : Locals → Concrete → Locals
+    saved env own = P.tagged ctx types env (C.local_of lang c x.polled) (C.tag lang c)
+                      (aggregate own 0 (to_values [])) 0
+
+    pub cycle : (id : ℕ) (args : GenericArgs) → ctx.declarations.types id ≡ some m.frame
+        → concrete ctx (C.mir_ty lang c c.frame) ≡ some (instance_of id args)
+        → (scope : List ℕ) (depth : ℕ) → is_statement lang c.function true scope depth
+             (await x.dest x.future x.polled x.witness x.state x.kept x.cleanup) ≡ true
+        → (cert : fields xs cells) → S.compatible lang c ctx base types expected xs cells cert
+        → (l : Layout) × (layout_of ctx.declarations (instance_of id args) ≡ some l ×
+           (let region = range base.address l.size in
+            block_id base ≡ some block → base.address % l.align ≡ 0
+            → (env : Locals) (child_type own : Concrete) (before : World)
+            → W.Owns me block region before W.empty
+            → T.valid x.state → env 0 ≡ some (ptr base)
+            → R.fits ctx types (C.local_of lang c x.polled) (aggregate child_type 0 (to_values []))
+            → R.fits ctx types (C.tag lang c) (T.value 0)
+            → R.fits ctx types (C.tag lang c) (T.value x.state)
+            → concrete ctx (C.mir_ty lang c c.poll) ≡ some own
+            → R.fits ctx types (C.local_of lang c (length (C.locals lang c))) (aggregate own 0 (to_values []))
+            → ((y : ℕ) → R.member y xs → saved env child_type (C.local_of lang c y) ≡ some (expected y))
+            → (p : Pointer) × (T.TagAt lang c ctx base p × D.outcome lang c m lowered checked ctx
+                  types i x at base p expected me block region cells env child_type own before)))
+    cycle id args definition known scope depth eligible cert compatible =
+        let keeper = retained lang c scope x.future x.dest x.polled x.witness x.state x.kept x.cleanup
+                         depth eligible in
+        let found = layout (instance_of id args) known x.future xs cells keeper.0 cert in
+        let region = range base.address found.0.size in
+        (found.0, (found.1, λ provenance aligned env child_type own before owner small frame child_fit
+            zero_fit state_fit result result_fit available.
+          let placed = S.physical lang c ctx base types expected m lowered id args definition known
+              found.0 found.1 block provenance aligned xs cells cert compatible x.state in
+          (placed.0, (placed.1.0,
+            D.cycle lang c m lowered checked ctx types i x at base placed.0 expected me block region
+              cells env child_type own scope depth before owner eligible placed.1.0 small frame
+              child_fit zero_fit state_fit result result_fit cert placed.1.1 available))))

@@ -120,6 +120,14 @@ requested byte range.
 
 ## Where the poll stores its state
 
+`Allocated.cycle` connects the layout proof to the running poll.
+The checked await keeps the child, so `Allocated.layout` can recover
+the concrete frame layout from that child's typed location. Given a
+suitably aligned allocation for that layout, the proof constructs the
+tag address and invokes `Physical.cycle` for the exact frame region.
+It reaches the same child on the next poll without an independent
+layout witness, tag location or disjointness proof from the caller.
+
 `Slots.physical` supplies two inputs of `Physical.cycle`. It constructs
 the tag address and proves every scheduled access is valid and separate
 from all later accesses, including the final store to that tag.
@@ -140,15 +148,21 @@ from all later accesses, including the final store to that tag.
 
 The structural proof starts at a well-formed typed coroutine and
 successful lowering. The physical proof still needs an allocated frame,
-the concrete frame definition and layout, a tag representable in 32
-bits, an eligible await, and available well-typed locals. Spill values
-must encode successfully without a NaN choice. `Cells.fields` supplies
-each retained local's typed location. `Slots.compatible` requires each
-active cell to match its field's size and alignment, have positive size
-and use a distinct field index. Shared slots can appear in different
-suspensions. Two simultaneous occupants are excluded. The geometry
-argument does not cover zero-sized fields, which can share an address.
-Resident slots retain addresses without inspecting their payloads.
+a base pointer with the right block provenance and alignment, and a
+concrete frame type resolving to the emitted definition. The selected
+await must pass the statement check in its scope. The state must fit
+in 32 bits. The child reply, scratch tag and parent result must fit
+the MIR local types. The concrete parent poll type must resolve.
+
+`Cells.fields` supplies each retained local's typed location and value.
+The values must be available after the child reply. Spills must encode
+successfully without a NaN choice. `Slots.compatible` requires each
+active access to fit within its field, require alignment dividing that
+field's alignment, have positive size and use a distinct field index.
+Shared slots can appear in different suspensions. Two simultaneous
+occupants are excluded. The geometry argument does not cover zero-sized
+fields, which can share an address. Resident slots retain addresses
+without inspecting their payloads.
 
 While parked, the **entire containing allocation** must remain identical.
 Other blocks and event history may change. The polling thread must
@@ -169,11 +183,13 @@ The fixture uses the typed body quotation tool and the core interfaces.
 Omit `--fixture` to check just the general proofs and MIR controls.
 
 The script uses the parent erasure project's compiler specification
-slice, an empty temporary cache and both independent kernels. Twenty-nine
+slice, an empty temporary cache and both independent kernels. Thirty-three
 negative controls include dropping reloads, passing the frame as
 context, losing an enclosing continuation, omitting loop reinstatement,
 forgetting the initial label, hiding a stack local, accepting a duplicate
 label, substituting a different child and dropping a physical reload.
 The layout controls change the tag type, expose the niche, reuse a
 field index, remove the reserved slot or substitute alignment for size.
+The allocation controls select the destination instead of the retained
+child, shrink the frame region, move the base or weaken slot alignment.
 Each must fail in the named theorem.

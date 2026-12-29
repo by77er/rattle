@@ -1,5 +1,5 @@
 -- SPDX-License-Identifier: Apache-2.0
-from Prim.Native.Nat use ℕ, ◌+◌, ◌%◌, ◌<◌
+from Prim.Native.Nat use ℕ, ◌+◌, ◌%◌, ◌<◌, ◌≤◌
 from Rattle.body.specs.Erasure use LangItems
 from Rattle.body.specs.Syntax use Coroutine
 use Rattle.body.specs.Coroutines as C
@@ -23,6 +23,7 @@ from RattleMemory.Memory use block_id
 use RattleLanguage.Syntax as M
 from native.Bool use eqb
 from native.List use get_elem?
+from native.Nat use mod-eq-zero_of_dvd, dvd_refl
 from std.List use List, [], ◌∷◌
 from std.Bool use true, false
 from std.Option use some, some-injective
@@ -46,7 +47,7 @@ mod _ (lang : LangItems) (c : Coroutine) (ctx : Context) (base : Pointer) where
       (fs : List Field) (found : get_elem? shape.variants 0 ≡ some fs) where
     pub locate : (index : ℕ) (a : F.Cell)
         (h : R.FieldAt ctx base (C.mir_ty lang c c.frame) index a.p)
-        → a.size ≡ h.field.layout.size → a.align ≡ h.field.layout.align → 0 < a.size
+        → a.size ≤ h.field.layout.size → h.field.layout.align % a.align ≡ 0 → 0 < a.size
         → G.At base fs index a
     locate index a h size align nonempty =
         let ty = some-injective _ _ (sym h.concrete_frame ∙ known) in
@@ -71,7 +72,7 @@ mod _ (lang : LangItems) (c : Coroutine) (ctx : Context) (base : Pointer) where
     abbrev pub compatible : (xs : List ℕ) (cells : List F.Cell) → fields xs cells → Type 0
     compatible [] [] _ = Unit
     compatible (_ ∷ xs) (a ∷ cells) cert =
-        a.size ≡ cert.0.location.field.layout.size × a.align ≡ cert.0.location.field.layout.align
+        a.size ≤ cert.0.location.field.layout.size × cert.0.location.field.layout.align % a.align ≡ 0
         × 0 < a.size × unused cert.0.index xs cells cert.1 × compatible xs cells cert.1
     compatible _ _ _ = ⊥
 
@@ -131,7 +132,7 @@ mod _ (lang : LangItems) (c : Coroutine) (ctx : Context) (base : Pointer) where
         let slot = dispatch.1.slot in
         let tag = F.tag ctx dispatch.0 state in
         let at_tag = locate (instance_of id args) known shape shaped fs row 0 tag slot
-            (ap (λ l. l.size) (sym dispatch.2)) (ap (λ l. l.align) (sym dispatch.2)) (grind_qf) in
+            (rw (dispatch.2) (grind_qf)) (rw (dispatch.2) (mod-eq-zero_of_dvd _ (dvd_refl _))) (grind_qf) in
         (dispatch.0, (dispatch.1,
             legal (instance_of id args) known shape shaped fs row usable tag at_tag block owns align
                       xs cells cert ok))
