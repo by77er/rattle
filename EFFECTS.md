@@ -580,6 +580,8 @@ cut. [Both kernels](rattle/tests/native_effects/continuations/source/cursor-kern
 The continuation from each cut completes the modeled handler under the
 original reservation. The eight-read verdict connects this remaining
 work to the machine entry count.
+[Both kernels](rattle/tests/native_effects/continuations/source/cursor-continuation-kernels.txt)
+checked the eight-read continuation at `7cbc37438`.
 
 The [direct service proof](rattle/tests/native_effects/continuations/source/Service.md)
 connects inferred helper arguments to a parked caller in the C1 semantics.

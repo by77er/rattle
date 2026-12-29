@@ -244,3 +244,9 @@ callee IDs. The all-path proof requires read-only accesses.
 [Both kernels](extended-kernels.txt) checked the extended source on
 7,257 items with 55 axiom-free claims. The native checks passed on both
 clients with unchanged binaries. Linked kernel replay is separate.
+
+The [continuation replay](cursor-continuation-kernels.txt) at `7cbc37438`
+covers the original eight-read client's continuation from any prefix.
+Both kernels checked 800,391 items. The 36 selected statements reported
+no axiom dependencies. For `cursor_continuation`, 14,522 of 29,201
+supporting items used native answers.

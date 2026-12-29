@@ -803,6 +803,15 @@ changing a resume target without changing the final output.
   kernels passed 6,063 items with 12 axiom-free statements. All 12
   mutations failed. At `5ba42adbb` the inventory covers 33 families,
   74 MIR passes and four expected local restrictions.
+- [x] At `807cd7544` four linked reader exits pass. Swapping reply
+  and cancellation witnesses fails despite equal executable bytes.
+- [x] At `8666d95ed` poll and drop use the checked entry context of
+  `partial.rt`. Both kernels checked 272,968 items with 53 axiom-free
+  claims. All 14 mutations failed. The scheduler must still satisfy its
+  own contract and argument pointers must be valid.
+- [x] At `7cbc37438` [both kernels](../../rattle/tests/native_effects/continuations/source/cursor-continuation-kernels.txt)
+  checked the continuation proof over 800,391 items. All 36 selected
+  statements reported no axiom dependencies.
 - [ ] Discharge the C3 input assumptions for each reachable arm. Relate
   the compiler's move analysis to dynamic initialization, prove untouched
   flags survive intervening instructions, and derive the storage premises
