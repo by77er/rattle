@@ -156,8 +156,12 @@ types. The first must use debit and the second credit. The driver
 selects calls in evaluation order. Each `port_operand_N` equation
 follows a call operand back through the initial poll's field loads to
 the constructor argument. An elided forwarder uses its argument directly.
-These equations cover the function body outside nested handler blocks
-and clauses. They do not establish the contents of fields on later polls.
+Inside a handler, `channel_pair_N` follows the port through the
+captured fields of its async blocks. It checks that the call argument
+and the handler come from the same channel split. `channel_input_N`
+checks a port borrowed from an enclosing function, including a relay's
+parent. These are static checks on the initial poll body. They do not
+establish the contents of fields on later polls.
 
 `--native` asks for a linked executable and rejects conditional verdicts.
 `--policy` additionally checks request costs. It always requires a native

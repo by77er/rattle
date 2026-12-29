@@ -58,8 +58,10 @@ Plain copies, loads and reborrows expose a common local edge. A load
 does not establish that two memory locations have the same contents.
 
 Python still identifies the source sites, argument names, call matching
-and projections. Equal candidate calls can be matched in a different
-order. The extractor assumes ordinary variable numbering for unexpanded
+and projections. Direct calls are matched in evaluation order, with the hidden
+arguments of one call kept together. Disjoint Boolean alternatives
+can exchange order as complete arms. The correspondence between the
+source condition and the MIR branch predicate remains trusted. The extractor assumes ordinary variable numbering for unexpanded
 bodies. Only variables held in locals qualify. In mixed code the driver
 relocates unchanged ordinary arguments through the recorded text edits.
 For generated single-call adapters in direct code the [capture check](../../rattle/compiler/cli/requests/Captures.antt.in)
@@ -73,16 +75,29 @@ each request, forwarding port and handler connection before coroutine
 conversion. For incoming parameters used outside nested handlers,
 [linked equations](../../rattle/compiler/cli/requests/Ports.antt.in)
 follow the operand through the initial poll's restore sequence and the
-constructor's field list. An elided forwarder has no frame. The driver
-selects the next matching target by evaluation order before examining
-the operands and groups all arguments at one site. The choice of site,
-the names and the initial ABI mapping are trusted. The equations do
-not cover handler-local captures, subsequent state transitions or
-the values stored behind references.
+constructor's field list. An elided forwarder has no frame. The driver groups
+the operands at each site before matching the call.
+
+For a handler installed by `handle`, the [channel equations](../../rattle/compiler/cli/requests/Channels.antt.in)
+identify a split by its enclosing function and result local. A request
+or forwarded argument must use the sending endpoint. The corresponding
+handler must consume the other endpoint from that split. The traversal
+tracks copies, local stores, closure construction and extraction through
+nested async blocks. A relay can also borrow an incoming port. Its
+receiver, child and parent occupy three different argument slots.
+[Two negative tests](../../rattle/tests/native_effects/scoped/reject_port.py)
+exchange same-typed operands at the producer and a nested caller.
+
+These equations describe a static projection. They rely on the driver's
+association of source sites with split and handler calls, the compiler's
+numbering of locals and correspondence of named constructors with polls.
+They do not establish alias freedom, prove a store reaches a load on every
+execution path or identify values behind references on later polls.
+Rattle checks the borrow, pinning and lifetime obligations independently.
 
 ## Changes to trusted components
 
-The audit through `acc44aa21` compares against `49d9e3b59`. The kernels,
+The audit through `7751f9863` compares against `49d9e3b59`. The kernels,
 program logic, standard library and core compiler sources are unchanged.
 The native request tooling has the following changes.
 
@@ -198,7 +213,9 @@ python3 -B bootstrap/hosted.py "$report" "$revision" --local "$out"
 The command regenerates the project receipt, checks all suite commands,
 validates the five library reports and checks both kernel listings for
 each of the four groups. It requires the generic endpoint theorem and
-both client statements, so earlier reports with just one client fail.
+both client statements, plus one port and one channel equation each for
+the nested coroutine and reservation. Use the validator at the dispatched
+revision for historical reports with a different set of statements.
 The local comparison checks the full summaries, including the statement
 hashes and axiom reports. Omit `--local` to check only the downloaded
 report. This verifies consistency of retained evidence. A clean compiler
