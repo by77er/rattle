@@ -1,7 +1,6 @@
 -- SPDX-License-Identifier: Apache-2.0
-from Prim.Native.Nat use ℕ, zero, suc, ◌+◌
+from Prim.Native.Nat use ℕ, suc, ◌+◌
 from Prim.Native.String use String, len, ◌++◌
-from native.Bool use eqb
 from native.List use length
 from std.Bool use Bool, true, false, cond, false≢true, ◌&&◌
 from std.List use List, [], ◌∷◌, ◌++◌ as append
@@ -10,21 +9,13 @@ from direct.Grammar use
     Expr, ask, invoke, literal, install, seq, Keys, Table, Helpers,
     key, helper, digit, handler, expr, header, decl, prefix, inputs, row, same, accepted, source
 
--- Decimal variable names for the frontend's two independent counters.
-abbrev inc : List ℕ → List ℕ
-inc [] = 1 ∷ []
-inc (d ∷ ds) = cond (eqb d 9) (0 ∷ inc ds) (suc d ∷ ds)
+use direct.Grammar as Text
 
 abbrev pub digits : ℕ → List ℕ
-digits zero = 0 ∷ []
-digits (suc n) = inc (digits n)
+digits = Text.digits
 
 abbrev pub display : List ℕ → String
-display [] = ""
-display (d ∷ ds) = display ds ++
-    cond (eqb d 0) "0" (cond (eqb d 1) "1" (cond (eqb d 2) "2" (cond (eqb d 3) "3"
-    (cond (eqb d 4) "4" (cond (eqb d 5) "5" (cond (eqb d 6) "6" (cond (eqb d 7) "7"
-    (cond (eqb d 8) "8" "9"))))))))
+display = Text.display
 
 abbrev param : ℕ → String
 param n = "rattle_scope_arg" ++ display (digits n)
@@ -126,7 +117,7 @@ at_site f g m p e text v n routes =
 abbrev binding : ℕ → String
 binding v = "rattle_scope_" ++ display (digits (suc v))
 
-abbrev opening : ℕ → Bool → String
+abbrev opening : ℕ → Text.Octet → String
 opening v b = "{ let " ++ binding v ++ " = &(" ++ handler b ++ "); { "
 
 -- Positions p and t refer to the original and emitted bytes respectively.

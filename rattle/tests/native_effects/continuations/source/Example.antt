@@ -1,9 +1,10 @@
 -- SPDX-License-Identifier: Apache-2.0
 -- One parked caller holds a reservation. Successful service runs all
 -- eight direct reads before resuming. Cancellation releases it instead.
+from direct.Grammar use Octet, octet
 from Prim.Native.String use String
 from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌
-from std.Bool use Bool, false, true
+from std.Bool use Bool, true
 from std.Option use Option, some, none
 from std.List use List, [], ◌∷◌, ◌++◌
 from std.Logic use inl, ◌⊎◌
@@ -16,7 +17,7 @@ use direct.DirectSteps as DS
 use direct.Ledger as Ledger
 from std.Path use refl, ◌≡◌
 from direct.Witness use checked
-from direct.Service use Bit, source, target, body, plan, aligned, satisfies, post, resume
+from direct.Service use ByteResult, source, target, body, plan, aligned, satisfies, post, resume
 use effects.Lower as L
 use effects.Direct as C
 use effects.Suspension as S
@@ -24,28 +25,28 @@ use effects.Source as P
 from effects.Budget use summary
 from effects.Trees use stateful, done, Tree
 
-abbrev pub request : S.Op Bit Bit Bool
+abbrev pub request : S.Op ByteResult ByteResult Bool
 request = ("quote", none)
 
-abbrev pub step : L.Op Bit Bit → ℕ → Option Bool × ℕ
+abbrev pub step : L.Op ByteResult ByteResult → ℕ → Option Octet × ℕ
 step op h = (op.1, h + 1)
 
 abbrev pub price : String → ℕ
 price _ = 1
 
-abbrev pub reserve : S.Op Bit Bit Bool → ℕ
+abbrev pub reserve : S.Op ByteResult ByteResult Bool → ℕ
 reserve _ = 8
 
 abbrev pub drop : Bool → ℕ → ℕ × ℕ
 drop _ h = (h + 1, 1)
 
-abbrev pub before : S.Op Bit Bit Bool → ℕ → Type 0
+abbrev pub before : S.Op ByteResult ByteResult Bool → ℕ → Type 0
 before _ h = h ≡ 0
 
-abbrev pub after : S.Op Bit Bit Bool → ℕ → Option Bool → ℕ → Type 0
-after _ _ v h = v ≡ some false × h ≡ 8
+abbrev pub after : S.Op ByteResult ByteResult Bool → ℕ → Option Octet → ℕ → Type 0
+after _ _ v h = v ≡ some (octet 0 refl) × h ≡ 8
 
-abbrev pub result : Option Bool → ℕ → ℕ → Type 0
+abbrev pub result : Option Octet → ℕ → ℕ → Type 0
 result v h n = after request 0 v h × n ≡ 8
 
 abbrev pub canceled : ℕ → ℕ → Type 0
@@ -58,13 +59,13 @@ abbrev pub released : Bool → ℕ → ℕ → Type 0
 released token h t = token ≡ true × t ≡ h + 1
 
 abbrev pub Point : Type 0
-Point = S.Phase Bit Bit Bool reserve drop before after owns released 9 result canceled
+Point = S.Phase ByteResult ByteResult Bool reserve drop before after owns released 9 result canceled
 
 abbrev pub safe : Point → ℕ → ℕ → Type 0
-safe = S.safe Bit Bit Bool reserve drop before after owns released 9 result canceled
+safe = S.safe ByteResult ByteResult Bool reserve drop before after owns released 9 result canceled
 
 abbrev pub move : Point → ℕ → ℕ → Point → ℕ → ℕ → Type 0
-move = S.Step Bit Bit Bool reserve drop before after owns released 9 result canceled
+move = S.Step ByteResult ByteResult Bool reserve drop before after owns released 9 result canceled
 
 abbrev pub held : Point
 held = S.parked request [ true ] done
@@ -73,27 +74,27 @@ pub ready : safe held 0 8
 ready = (refl, (omega, (((refl, refl), ((refl, refl), (omega, (refl, refl)))),
                         λ v h ok. (omega, (ok, refl)))))
 
-abbrev tree : Tree (L.Op Bit Bit) (L.Answer Bit Bit) (Option Bool)
-tree = L.lower Bit Bit (body (target checked)) (λ _. none)
+abbrev tree : Tree (L.Op ByteResult ByteResult) (L.Answer ByteResult ByteResult) (Option Octet)
+tree = L.lower ByteResult ByteResult (body (target checked)) (λ _. none)
 
 pub budget : (summary (P.lower price (λ _. 1) (plan (source checked)))).0 ≤ reserve request
 budget = omega
 
 pub service :
     let out = stateful step tree 0 in
-    out ≡ L.run Bit Bit step (body (source checked)) (λ _. none) 0 ×
-    (0 + C.charge (C.label Bit Bit) price step (λ _ _. 0) tree 0 ≤ 9 ×
+    out ≡ L.run ByteResult ByteResult step (body (source checked)) (λ _. none) 0 ×
+    (0 + C.charge (C.label ByteResult ByteResult) price step (λ _ _. 0) tree 0 ≤ 9 ×
      (move held 0 8 (S.running (done out.0)) out.1 8 ×
       safe (S.running (done out.0)) out.1 8))
 service =
-    resume checked Bit step price (λ _ _. Unit) (post step) reserve drop before after
+    resume checked ByteResult step price (λ _ _. Unit) (post step) reserve drop before after
         owns released 9 result canceled request [ true ] done 0 0 budget
         (λ _ _ _. refl)
         (λ _. satisfies step (source checked) (λ _. none) 0 (after request 0) (refl, refl)) ready
 
 pub actual :
-    stateful step tree 0 ≡ (some false, 8) ×
-    C.charge (C.label Bit Bit) price step (λ _ _. 0) tree 0 ≡ 8
+    stateful step tree 0 ≡ (some (octet 0 refl), 8) ×
+    C.charge (C.label ByteResult ByteResult) price step (λ _ _. 0) tree 0 ≡ 8
 actual = (refl, refl)
 
 pub cancel :
@@ -103,21 +104,21 @@ pub cancel :
 cancel =
     let first : move held 0 8 (S.dropping [ true ]) 0 8 = S.cancel request [ true ] done 0 8 in
     let last : move (S.dropping [ true ]) 0 8 (S.dropping []) 1 9 = S.release true [] 0 8 in
-    (first, last, S.preserve Bit Bit Bool reserve drop before after owns released 9 result canceled last
-       (S.preserve Bit Bit Bool reserve drop before after owns released 9 result canceled first ready))
+    (first, last, S.preserve ByteResult ByteResult Bool reserve drop before after owns released 9 result canceled last
+       (S.preserve ByteResult ByteResult Bool reserve drop before after owns released 9 result canceled first ready))
 
 -- The caller stores the reply and advances the counter once per entry.
 -- The counter is ghost state, recovered from the service execution.
-abbrev pub delivered : Option Bool → ℕ → Type 0
+abbrev pub delivered : Option Octet → ℕ → Type 0
 delivered answer count =
     move held 0 8 (S.running (done answer)) count 8 ×
     safe (S.running (done answer)) count 8
 
-pub dispatch : delivered (some false) 8
+pub dispatch : delivered (some (octet 0 refl)) 8
 dispatch = service.1.1
 
-abbrev pub Response : (L.Op Bit Bit ⊎ S.Op Bit Bit Bool) → Type 0
-Response = Obs.response {G = Bool} {S = ℕ} Bit Bit Bit Bit
+abbrev pub Response : (L.Op ByteResult ByteResult ⊎ S.Op ByteResult ByteResult Bool) → Type 0
+Response = Obs.response {G = Bool} {S = ℕ} ByteResult ByteResult ByteResult ByteResult
 
 abbrev pub Events : Type 0
 Events = List (E.Event Response Bool ℕ)
@@ -129,46 +130,46 @@ abbrev State : Type 0
 State = Action.World Response Bool ℕ release
 
 abbrev pub Wait : Type 0
-Wait = (q : S.Op Bit Bit Bool) → List Bool → State →
-    Action.Out Response Bool ℕ release (S.Reply Bit Bit Bool q) Bool
+Wait = (q : S.Op ByteResult ByteResult Bool) → List Bool → State →
+    Action.Out Response Bool ℕ release (S.Reply ByteResult ByteResult Bool q) Bool
 
-abbrev pub drive : Wait → Action.Out Response Bool ℕ release (Option Bool) Bool
+abbrev pub drive : Wait → Action.Out Response Bool ℕ release (Option Octet) Bool
 drive wait =
     Action.eval Response Bool ℕ release
-      (DA.embed {B = Bool} Bit Bit Bit Bit step release tree)
-      (DA.table Bit Bit Bit Bit step release wait) (0, λ xs. xs)
+      (DA.embed {B = Bool} ByteResult ByteResult ByteResult ByteResult step release tree)
+      (DA.table ByteResult ByteResult ByteResult ByteResult step release wait) (0, λ xs. xs)
 
 abbrev pub events : Events
-events = Obs.direct {G = Bool} Bit Bit Bit Bit step tree 0 []
+events = Obs.direct {G = Bool} ByteResult ByteResult ByteResult ByteResult step tree 0 []
 
 pub actions : (wait : Wait) →
-    drive wait ≡ (inl (some false), (8, λ xs. Obs.direct {G = Bool} Bit Bit Bit Bit step tree 0 xs))
-actions wait = DA.tree Bit Bit Bit Bit step release wait tree 0 (λ xs. xs)
+    drive wait ≡ (inl (some (octet 0 refl)), (8, λ xs. Obs.direct {G = Bool} ByteResult ByteResult ByteResult ByteResult step tree 0 xs))
+actions wait = DA.tree ByteResult ByteResult ByteResult ByteResult step release wait tree 0 (λ xs. xs)
 
 pub charged : E.charge Response Bool ℕ events ≡ reserve request
 charged = refl
 
 pub action_contract : (wait : Wait) →
-    DA.holds Bit Bit Bit Bit step release price reserve (after request 0) (reserve request) (drive wait)
+    DA.holds ByteResult ByteResult ByteResult ByteResult step release price reserve (after request 0) (reserve request) (drive wait)
 action_contract wait =
-    DA.checked Bit Bit Bit Bit step release price reserve wait (λ _ _. Unit) (post step)
+    DA.checked ByteResult ByteResult ByteResult ByteResult step release price reserve wait (λ _ _. Unit) (post step)
       (body (target checked)) (λ _. none) 0 (after request 0) (plan (source checked))
       (reserve request) (aligned checked) budget (λ _ _ _. refl)
       (satisfies step (target checked) (λ _. none) 0 (after request 0) (refl, refl))
 
 abbrev pub prefix : Wait → Point → ℕ → ℕ → ℕ → Type 1
-prefix wait = AM.Path Bit Bit Bit Bit step price (λ _ _. Unit) (post step)
+prefix wait = AM.Path ByteResult ByteResult ByteResult ByteResult step price (λ _ _. Unit) (post step)
     reserve drop before after owns released 9 result canceled wait held 0 8 0
 
 -- Waiting spends nothing. Service consumes the eight reserved units.
-pub polled : (wait : Wait) → prefix wait (S.running (done (some false))) 8 8 8
+pub polled : (wait : Wait) → prefix wait (S.running (done (some (octet 0 refl)))) 8 8 8
 polled wait =
     AM.next (AM.poll request [ true ] done 0 8 0)
-      (AM.next (AM.execute Bit Bit Bit Bit step price (λ _ _. Unit) (post step)
+      (AM.next (AM.execute ByteResult ByteResult ByteResult ByteResult step price (λ _ _. Unit) (post step)
         reserve drop before after owns released 9 result canceled wait request [ true ] done 0 0 0
         (body (target checked)) (λ _. none) (plan (source checked)) (aligned checked) budget
         (λ _. satisfies step (target checked) (λ _. none) 0 (after request 0) (refl, refl))
-        _ _ _ (DS.finish Bit Bit Bit Bit step tree 0))
+        _ _ _ (DS.finish ByteResult ByteResult ByteResult ByteResult step tree 0))
         (AM.here _ _ _ _))
 
 -- Cancellation keeps the reservation, charging just one disposal.
@@ -179,57 +180,57 @@ abandoned wait =
         (AM.next (AM.dispose true [] 0 8 0) (AM.here _ _ _ _)))
 
 abbrev pub Cursor : Type 0
-Cursor = DS.Cursor {G = Bool} {A = Option Bool} Bit Bit Bit Bit step
+Cursor = DS.Cursor {G = Bool} {A = Option Octet} ByteResult ByteResult ByteResult ByteResult step
 
 abbrev pub start : Cursor
 start = DS.ready tree 0
 
 abbrev pub amount : Events → ℕ
-amount = Ledger.issued Response Bool ℕ (DA.price {B = Bool} Bit Bit Bit Bit step release price reserve)
+amount = Ledger.issued Response Bool ℕ (DA.price {B = Bool} ByteResult ByteResult ByteResult ByteResult step release price reserve)
 
 abbrev pub settled : Events → ℕ
-settled = Ledger.resolved Response Bool ℕ (DA.price {B = Bool} Bit Bit Bit Bit step release price reserve)
+settled = Ledger.resolved Response Bool ℕ (DA.price {B = Bool} ByteResult ByteResult ByteResult ByteResult step release price reserve)
 
 abbrev pub covered : Cursor → Events → Type 0
 covered q es =
-    let out = DS.outcome Bit Bit Bit Bit step q in
+    let out = DS.outcome ByteResult ByteResult ByteResult ByteResult step q in
     after request 0 out.0 out.1 ×
-    amount es + DS.future Bit Bit Bit Bit step price reserve release q ≤ 8 ×
-    settled es + DS.outstanding Bit Bit Bit Bit step price reserve release q ≡ amount es
+    amount es + DS.future ByteResult ByteResult ByteResult ByteResult step price reserve release q ≤ 8 ×
+    settled es + DS.outstanding ByteResult ByteResult ByteResult ByteResult step price reserve release q ≡ amount es
 
 mod _ (X : Type 0) (view : E.Event Response Bool ℕ → Option X) where
   abbrev pub expose : Events → List X
-  expose = DS.observe {A = Option Bool} Bit Bit Bit Bit step X view
+  expose = DS.observe {A = Option Octet} ByteResult ByteResult ByteResult ByteResult step X view
 
   pub recover : (xs ys : List X) → xs ++ ys ≡ expose events →
-      (q : Cursor) × (es : Events) × DS.Path Bit Bit Bit Bit step start es q ×
+      (q : Cursor) × (es : Events) × DS.Path ByteResult ByteResult ByteResult ByteResult step start es q ×
       expose es ≡ xs × covered q es
   recover xs ys eq =
-      let cut = DS.recover Bit Bit Bit Bit step X view (DS.finish Bit Bit Bit Bit step tree 0) xs ys eq in
+      let cut = DS.recover ByteResult ByteResult ByteResult ByteResult step X view (DS.finish ByteResult ByteResult ByteResult ByteResult step tree 0) xs ys eq in
       (cut.0, cut.1, cut.2, cut.3,
-        DS.checked Bit Bit Bit Bit step price reserve release (λ _ _. Unit) (post step)
+        DS.checked ByteResult ByteResult ByteResult ByteResult step price reserve release (λ _ _. Unit) (post step)
           (body (target checked)) (λ _. none) 0 (after request 0) (plan (source checked))
           (reserve request) (aligned checked) budget (λ _ _ _. refl)
           (satisfies step (target checked) (λ _. none) 0 (after request 0) (refl, refl)) cut.2)
 
 abbrev pub continues : Cursor → Events → Type 0
 continues p xs =
-    let out = DS.outcome Bit Bit Bit Bit step p in
-    let tail = DS.remaining Bit Bit Bit Bit step p in
-    DS.Path Bit Bit Bit Bit step p tail (DS.ready (done out.0) out.1) ×
-    amount xs + DS.future Bit Bit Bit Bit step price reserve release p ≡ 8 ×
+    let out = DS.outcome ByteResult ByteResult ByteResult ByteResult step p in
+    let tail = DS.remaining ByteResult ByteResult ByteResult ByteResult step p in
+    DS.Path ByteResult ByteResult ByteResult ByteResult step p tail (DS.ready (done out.0) out.1) ×
+    amount xs + DS.future ByteResult ByteResult ByteResult ByteResult step price reserve release p ≡ 8 ×
     amount (xs ++ tail) ≡ 8 × delivered out.0 out.1
 
 pub resume_cut : (wait : Wait) (p : Cursor) (xs : Events) →
-    DS.Path Bit Bit Bit Bit step start xs p → continues p xs
+    DS.Path ByteResult ByteResult ByteResult ByteResult step start xs p → continues p xs
 resume_cut wait p xs path =
-    let h = AM.interrupted Bit Bit Bit Bit step price (λ _ _. Unit) (post step)
+    let h = AM.interrupted ByteResult ByteResult ByteResult ByteResult step price (λ _ _. Unit) (post step)
         reserve drop before after owns released 9 result canceled wait (λ _ _ _. refl)
         request [ true ] done 0 0 0 (body (target checked)) (λ _. none)
         (plan (source checked)) (aligned checked) budget
         (λ _. satisfies step (target checked) (λ _. none) 0 (after request 0) (refl, refl))
         ready omega xs p path in
-    let balance = DS.balance Bit Bit Bit Bit step price reserve release path in
-    let full = DS.balance Bit Bit Bit Bit step price reserve release
-                 (DS.append Bit Bit Bit Bit step path h.0) in
+    let balance = DS.balance ByteResult ByteResult ByteResult ByteResult step price reserve release path in
+    let full = DS.balance ByteResult ByteResult ByteResult ByteResult step price reserve release
+                 (DS.append ByteResult ByteResult ByteResult ByteResult step path h.0) in
     (h.0, balance.0, omega (full.0), (h.3, h.4))

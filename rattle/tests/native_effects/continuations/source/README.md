@@ -53,11 +53,18 @@ Effect names use `E` followed by lowercase letters in strictly increasing
 declaration order. Each effect provides one shared `read() -> u8` and
 uses the fixed record implementation. Zero-argument helpers named
 `get_` followed by lowercase letters may call earlier helpers. The last
-function is a closed `main`. Expressions are 0, 1, requests, calls,
+function is a closed `main`. Expressions are decimal `u8` literals, requests, calls,
 semicolon sequences and nested single installations. There is no fixed
 handler depth or helper count in the grammar. The certificate does not
 cover arbitrary Rattle syntax, imports, recursive rows, explicit
 forwarding, mutable receivers or suspension.
+
+[The byte example](values.rt) discards a helper result of 2 and overrides
+two handlers with 255 and 128. The final reply is 41. The checked
+syntax carries a bound on every literal and reconstructs its decimal
+spelling in both files. [Both kernels](values-kernels.txt) checked
+7,164 items with 42 axiom-free claims, including all eight replies.
+This grammar does not yet evaluate arithmetic expressions.
 
 ## Reproduction
 
@@ -71,6 +78,7 @@ out=$(mktemp -d)/nested
 python3 -B compiler/cli/scoped/check.py --core --native -o "$out" "app=$dir/nested.rt"
 "$out/checked/app"
 python3 -B "$dir/check.py" --bundle "$out" --kernels
+python3 -B "$dir/check.py" "$dir/values.rt" --kernels
 python3 -B "$dir/mutations.py"
 ```
 

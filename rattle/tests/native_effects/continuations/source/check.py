@@ -54,11 +54,11 @@ class Parse:
         self.pos = match.end()
         return match[0]
 
-    def bit(self):
-        if self.eat('0'):
-            return 'false'
-        self.take('1')
-        return 'true'
+    def byte(self):
+        match = re.compile(r'(?:0|[1-9][0-9]{0,2})(?![0-9])').match(self.text, self.pos)
+        need(match and int(match[0]) <= 255, f'expected a u8 literal at byte {self.pos}')
+        self.pos = match.end()
+        return f'(octet {match[0]} refl)'
 
     def expr(self):
         if self.eat('perform E'):
@@ -72,10 +72,10 @@ class Parse:
             self.take(' } with { E')
             key = self.word()
             self.take(' => Fixed { value: ')
-            x = f'(install {Q(key)} {self.bit()} {body})'
+            x = f'(install {Q(key)} {self.byte()} {body})'
             self.take(' } }')
         else:
-            x = f'(literal {self.bit()})'
+            x = f'(literal {self.byte()})'
         return f'(seq {x} {self.expr()})' if self.eat('; ') else x
 
     def program(self):
@@ -135,11 +135,12 @@ def witness(ast, observed):
                 for f, g, m, a, b in observed['sites'])
     routes = seq(render_route(route, observed['code']) for route in observed['routes'])
     return f'''from std.Bool use true, false
+from std.Option use some
 from std.List use [], ◌∷◌
 from std.Path use refl
 use direct.DirectRun as Run
 from std.Path use ◌≡◌
-from direct.Grammar use literal, ask, install, invoke, seq
+from direct.Grammar use octet, literal, ask, install, invoke, seq
 from direct.Projection use Complete, derived, site, bind, route
 
 abbrev pub checked : Complete
@@ -198,6 +199,17 @@ def run(root, source, kernels=False, bundle=None):
         check_bundle(bundle, program, observed)
     target = project(root)
     target.write_text(witness(ast, observed))
+    values = source == (HERE / 'values.rt').read_bytes().decode('ascii')
+    if values:
+        with target.open('a') as proof:
+            proof.write("""
+pub bytes : Run.trace checked true ≡ (some (octet 41 refl), [
+    ("clock", some (octet 255 refl)), ("price", some (octet 41 refl)),
+    ("clock", some (octet 0 refl)), ("price", some (octet 41 refl)),
+    ("clock", some (octet 0 refl)), ("price", some (octet 128 refl)),
+    ("clock", some (octet 0 refl)), ("price", some (octet 41 refl)) ])
+bytes = refl
+""")
     example = source == (HERE / 'nested.rt').read_bytes().decode('ascii')
     if example:
         shutil.copyfile(HERE / 'Example.antt', target.parent / 'Example.antt')
@@ -224,6 +236,8 @@ def run(root, source, kernels=False, bundle=None):
                  'direct.ActionMixed.reflect_path', 'direct.ActionMixed.verified',
                  'direct.Service.outline', 'direct.Service.resolved', 'direct.Service.aligned',
                  'direct.Service.satisfies', 'direct.Service.resume']
+        if values:
+            names.append('direct.Witness.bytes')
         if example:
             names.extend('direct.Example.' + key
                          for key in ('ready', 'budget', 'service', 'actual', 'cancel', 'dispatch', 'actions', 'charged', 'action_contract', 'polled', 'abandoned', 'recover', 'resume_cut'))

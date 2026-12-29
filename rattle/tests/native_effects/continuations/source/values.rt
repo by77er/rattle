@@ -1,0 +1,11 @@
+effect Eclock { fn read() -> u8; }
+effect Eprice { fn read() -> u8; }
+#[derive(Clone, Copy)]
+struct Fixed { value: u8 }
+handler Eclock for Fixed { fn read(&self) -> u8 { self.value } }
+handler Eprice for Fixed { fn read(&self) -> u8 { self.value } }
+fn get_zero() -> u8 { 2 }
+fn get_price() -> u8 { perform Eprice.read() }
+fn get_quote() -> u8 { perform Eclock.read(); get_price() }
+fn get_sample() -> u8 { handle { get_quote() } with { Eclock => Fixed { value: 255 } }; get_quote() }
+fn main() -> u8 { get_zero(); handle { handle { get_sample(); handle { get_quote() } with { Eprice => Fixed { value: 128 } }; get_quote() } with { Eprice => Fixed { value: 41 } } } with { Eclock => Fixed { value: 0 } } }

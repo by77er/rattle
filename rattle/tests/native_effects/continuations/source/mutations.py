@@ -133,6 +133,22 @@ def exercise(root):
         print('rejected', label)
         mixed.write_text(original)
 
+    # Even a dishonest reader cannot forge a u8 or silently truncate
+    # a receiver whose reply the program later discards.
+    wide = (check.HERE / 'values.rt').read_text()
+    wide_data = check.inventory(check.lower.Program(wide))
+    valid = check.witness(check.Parse(wide).program(), wide_data)
+    for label, before, after, claim in [
+            ('out of range byte', 'octet 255 refl', 'octet 256 refl', 'checked'),
+            ('truncate ignored reply', 'value: 128', 'value: 127', 'checked'),
+            ('alter discarded literal', 'u8 { 2 }', 'u8 { 3 }', 'checked')]:
+        check.need(before in valid, f'stale edit {label}')
+        (src / 'Witness.antt').write_text(valid.replace(before, after, 1))
+        result, log = elaborate()
+        check.need(result.returncode and f'in `{claim}`' in log,
+                   f'expected a byte witness failure for {label}\n{log[-1500:]}')
+        print('rejected', label)
+
     for name, data in variants(observed):
         check.need(data != observed, f'stale edit {name}')
         (src / 'Witness.antt').write_text(check.witness(ast, data))
@@ -150,13 +166,12 @@ def exercise(root):
             ('escaped shadow', expected[:-1] + [('price', True)]),
             ('reordered operations', [expected[1], expected[0], *expected[2:]]),
             ('duplicate price', expected + [expected[-1]])]:
-        values = check.seq(f'("{k}", some {str(v).lower()})' for k, v in events)
+        values = check.seq(f'("{k}", some (octet {int(v)} refl))' for k, v in events)
         claim = f"""
-pub trace : Run.trace checked true ≡ (some false, {values})
+pub trace : Run.trace checked true ≡ (some (octet 0 refl), {values})
 trace = refl
 """
-        (src / 'Witness.antt').write_text('from std.Option use some\n' +
-                                           check.witness(ast, observed) + claim)
+        (src / 'Witness.antt').write_text(check.witness(ast, observed) + claim)
         result, log = elaborate()
         if label == 'baseline':
             check.need(result.returncode == 0, f'expected eight replies\n{log[:1200]}')
@@ -179,13 +194,13 @@ skipped = S.cancel request [ true ] done 0 8
 pub unpaid : move (S.dropping [ true ]) 0 8 (S.dropping []) 1 8
 unpaid = S.release true [] 0 8
 
-pub lost_state : stateful step tree 0 ≡ (some false, 0)
+pub lost_state : stateful step tree 0 ≡ (some (octet 0 refl), 0)
 lost_state = refl
 
-pub lost_read : delivered (some false) 7
+pub lost_read : delivered (some (octet 0 refl)) 7
 lost_read = (dispatch.0, dispatch.1)
 
-pub wrong_reply : delivered (some true) 8
+pub wrong_reply : delivered (some (octet 1 refl)) 8
 wrong_reply = (dispatch.0, dispatch.1)
 """)
     result, log = elaborate()

@@ -1,6 +1,7 @@
 -- SPDX-License-Identifier: Apache-2.0
 -- Interpret the same acyclic definitions with dynamic lookup and with
 -- calls passing exactly the inferred receiver arguments.
+from direct.Grammar use Octet, octet
 from Prim.Native.Nat use Ordering
 from Prim.Native.String use String, compare
 from native.Compare use is_eq
@@ -15,15 +16,15 @@ from direct.Grammar use Expr, literal, ask, invoke, seq, install, Keys, Helpers,
     helper, same, has, inputs, needs, row, declared, valid, closed, ordered, accepted
 
 abbrev pub Env : Type 0
-Env = String → Option Bool
+Env = String → Option Octet
 abbrev pub Result : Type 0
-Result = Option Bool × List (String × Option Bool)
+Result = Option Octet × List (String × Option Octet)
 
 abbrev pub pass : Keys → Env → Env
 pass [] env k = none
 pass (q ∷ ks) env k = cond (same k q) (env q) (pass ks env k)
 
-abbrev override : Env → String → Bool → Env
+abbrev override : Env → String → Octet → Env
 override env k b q = cond (same q k) (some b) (env q)
 
 both : (a b : Bool) → (a && b) ≡ true → a ≡ true × b ≡ true
@@ -81,8 +82,8 @@ right false b eq = eq
 
 
 pub record Algebra (A : Type 0) : Type 0 where
-  pub literal_value : Bool → A
-  pub request : String → Option Bool → A
+  pub literal_value : Octet → A
+  pub request : String → Option Octet → A
   pub combine : A → A → A
   pub missing : A
 
@@ -215,18 +216,18 @@ pub same_trace : {s t : String} {rows : Table} {sites : List Site} {routes : Lis
 same_trace w = preserved Result recorded w
 
 -- A missing receiver is observable, even if its reply is discarded.
-abbrev present : Option Bool → Bool
+abbrev present : Option Octet → Bool
 present none = false
 present (some _) = true
 
-abbrev replies : List (String × Option Bool) → Bool
+abbrev replies : List (String × Option Octet) → Bool
 replies [] = true
 replies ((_, v) ∷ rest) = present v && replies rest
 
 abbrev pub safe : Result → Bool
 safe r = present r.0 && replies r.1
 
-append : (xs ys : List (String × Option Bool)) →
+append : (xs ys : List (String × Option Octet)) →
     replies xs ≡ true → replies ys ≡ true → replies (xs ++ ys) ≡ true
 append [] ys _ b = b
 append ((_, v) ∷ xs) ys a b =
@@ -249,7 +250,7 @@ mod _ (keys : Keys) (rows : Table) (fs : Functions Result recorded) (ready : Saf
       defined e (override a k b) (both _ (valid keys rows e) ok).1
          (λ q. cover (same q k) (a q) (total q))
     where
-      cover : (hit : Bool) (v : Option Bool) → present v ≡ true →
+      cover : (hit : Bool) (v : Option Octet) → present v ≡ true →
           present (cond hit (some b) v) ≡ true
       cover true _ _ = refl
       cover false _ h = h
@@ -285,7 +286,7 @@ all_defined keys rows fs ((h, x) ∷ rest) e a total ready ok =
 pub answered : {s t : String} {rows : Table} {sites : List Site} {routes : List Route}
     (w : Complete s t rows sites routes) → safe (trace w true) ≡ true
 answered (derived keys fs e ok _) =
-    let total : Env = λ _. some false in
+    let total : Env = λ _. some (octet 0 refl) in
     let earlier = all_defined keys [] (λ _ _. (none, [])) fs e total (λ _. refl)
         (λ _ bad. absurd (false≢true bad)) (both _ (ordered keys [] fs e) ok).1 in
     sym (ap safe (independent Result recorded keys fs e ok total (λ _. none))) ∙ earlier

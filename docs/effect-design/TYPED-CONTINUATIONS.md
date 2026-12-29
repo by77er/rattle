@@ -776,6 +776,10 @@ changing a resume target without changing the final output.
   emitter. A nested call previously failed borrow checking. Both backends
   now receive the two payloads in order. All 124 scoped tests passed.
   The MIR projection matched both request spans and the enclosing call.
+- [x] [Direct literals](../../rattle/tests/native_effects/continuations/source/values-kernels.txt)
+  cover 0 through 255 in helper results and installations. Both kernels
+  checked all eight replies. An attempted 256 and two altered, discarded
+  values failed the witness check.
 - [ ] Discharge the C3 input assumptions for each reachable arm. Relate
   the compiler's move analysis to dynamic initialization, prove untouched
   flags survive intervening instructions, and derive the storage premises

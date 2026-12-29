@@ -4,7 +4,9 @@
 from Prim.Native.Char use code
 from Prim.Native.String use String, compare, [] as nil, ◌∷◌ as cons, ◌++◌
 from native.Compare use is_eq, is_lt
-from native.Bool use leb
+from native.Bool use leb, eqb
+from Prim.Native.Nat use ℕ, zero, suc
+from std.Path use ◌≡◌
 from std.Bool use Bool, true, false, cond, ◌&&◌, ◌||◌, not
 from std.List use List, [], ◌∷◌
 
@@ -18,10 +20,29 @@ letters (cons c cs) = leb 97 (code c) && leb (code c) 122 && letters cs
 abbrev word : String → Bool
 word s = not (same s "") && letters s
 
+-- The parser proposes a numeral. The type itself enforces the u8 bound.
+pub data Octet : Type 0 where
+  octet : (n : ℕ) → leb n 255 ≡ true → Octet
+
+abbrev inc : List ℕ → List ℕ
+inc [] = 1 ∷ []
+inc (d ∷ ds) = cond (eqb d 9) (0 ∷ inc ds) (suc d ∷ ds)
+
+abbrev pub digits : ℕ → List ℕ
+digits zero = 0 ∷ []
+digits (suc n) = inc (digits n)
+
+abbrev pub display : List ℕ → String
+display [] = ""
+display (d ∷ ds) = display ds ++
+    cond (eqb d 0) "0" (cond (eqb d 1) "1" (cond (eqb d 2) "2" (cond (eqb d 3) "3"
+    (cond (eqb d 4) "4" (cond (eqb d 5) "5" (cond (eqb d 6) "6" (cond (eqb d 7) "7"
+    (cond (eqb d 8) "8" "9"))))))))
+
 pub data Expr : Type 0 where
-  literal : Bool → Expr
+  literal : Octet → Expr
   ask invoke : String → Expr
-  install : String → Bool → Expr → Expr
+  install : String → Octet → Expr → Expr
   seq : Expr → Expr → Expr
 
 abbrev pub Keys : Type 0
@@ -39,10 +60,10 @@ key k = "E" ++ k
 abbrev pub helper : String → String
 helper f = "get_" ++ f
 
-abbrev pub digit : Bool → String
-digit b = cond b "1" "0"
+abbrev pub digit : Octet → String
+digit (octet n _) = display (digits n)
 
-abbrev pub handler : Bool → String
+abbrev pub handler : Octet → String
 handler v = "Fixed { value: " ++ digit v ++ " }"
 
 abbrev pub expr : Expr → String

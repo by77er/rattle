@@ -115,6 +115,9 @@ The coroutine emitter evaluates suspending payloads before borrowing the
 outer port. The nested `Fee.add` regression exercises the same port twice.
 Both backends received 1 then 2. The coroutine projection binds the inner
 request to label 1 and the outer request to label 2.
+The [direct reader](rattle/tests/native_effects/continuations/source/values.rt)
+now checks the entire decimal `u8` range. Both kernels validated the
+ordered replies, including the temporary values 255 and 128.
 
 ## Next acceptance work
 

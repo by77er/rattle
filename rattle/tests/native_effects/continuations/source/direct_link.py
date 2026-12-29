@@ -56,9 +56,9 @@ swapped = ((refl, refl, refl), (refl, refl, refl))
 pub short : length (W.accesses events) ≡ 11
 short = refl
 
-pub undercharge : (Direct.charge (Direct.label Service.Bit Service.Bit) (λ _. 1)
+pub undercharge : (Direct.charge (Direct.label Service.ByteResult Service.ByteResult) (λ _. 1)
     (λ op n. (op.1, n + 1)) (λ _ _. 0)
-    (L.lower Service.Bit Service.Bit (Service.body (Service.target witness)) (λ _. none)) 0) ≡ 7
+    (L.lower Service.ByteResult Service.ByteResult (Service.body (Service.target witness)) (λ _. none)) 0) ≡ 7
 undercharge = refl
 
 -- Keep every returned value. Only the publication labels change.
