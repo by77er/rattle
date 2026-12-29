@@ -94,7 +94,9 @@ PYTHON
         --show Rattle-refinement-crate-proofs.admission-returns \
         --show Rattle-refinement-crate-proofs.transaction-returns \
         --show TreeBudget.port_operand_0 \
-        --show TreeBudget.channel_pair_1
+        --show TreeBudget.channel_pair_1 \
+        --show TreeBudget.charge_operand_0 \
+        --show Rattle-refinement-crate-proofs.mandatory-returns
 fi
 if [[ ${2:-} == --checkout || ${2:-} == --all ]]; then
     # Recompile the exact checked input to retain the application and

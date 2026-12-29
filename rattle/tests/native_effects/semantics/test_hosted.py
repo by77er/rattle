@@ -28,7 +28,8 @@ class HostedEvidence(unittest.TestCase):
                 hosted.kernels(root, 'b' * 40)
             path = root/'reservation.summary'
             good = path.read_text()
-            for missing in ['kernel: proved', 'admission-returns', 'channel_pair_1', 'port_operand_0', 'axioms: none', 'passed']:
+            for missing in ['kernel: proved', 'admission-returns', 'channel_pair_1', 'port_operand_0',
+                            'charge_operand_0', 'mandatory-returns', 'axioms: none', 'passed']:
                 with self.subTest(missing=missing), self.assertRaises(ValueError):
                     path.write_text(good.replace(missing, 'missing', 1))
                     hosted.kernels(root, revision)

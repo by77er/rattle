@@ -18,7 +18,8 @@ STATEMENTS = {
     'reservation': ['Program.theorem', 'Rattle-refinement-crate-proofs.Endpoint.refine',
                     'Rattle-refinement-crate-proofs.admission-returns',
                     'Rattle-refinement-crate-proofs.transaction-returns',
-                    'TreeBudget.port_operand_0', 'TreeBudget.channel_pair_1'],
+                    'TreeBudget.port_operand_0', 'TreeBudget.channel_pair_1',
+                    'TreeBudget.charge_operand_0', 'Rattle-refinement-crate-proofs.mandatory-returns'],
     'checkout': ['Program.theorem', *(f'TreeBudget.linux{i}' for i in range(4))],
 }
 

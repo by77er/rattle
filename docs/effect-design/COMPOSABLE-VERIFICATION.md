@@ -75,6 +75,13 @@ then compares the field read at the target call with the captured
 receiver. It distinguishes borrowed closure environments from consuming
 `FnOnce` adapters. This does not establish which calls a higher-order client makes.
 
+The [suspension translation check](../../rattle/compiler/cli/scoped/suspendcheck.py)
+walks the source token trees independently of the emitter's text edits.
+It checks the complete output, including payloads, declarations, body
+contracts, mandatory reply guarantees and the return and cancel arms.
+It shares the lexer, resolved operations, inferred rows and frame decisions.
+Its evidence is a token comparison, with no proof of the resolver.
+
 The [port audit](../../rattle/compiler/cli/scoped/ports.py) reconstructs
 each request, forwarding port and handler connection before coroutine
 conversion. For incoming parameters used outside nested handlers,
@@ -102,7 +109,7 @@ Rattle checks the borrow, pinning and lifetime obligations independently.
 
 ## Changes to trusted components
 
-The audit through `7751f9863` compares against `49d9e3b59`. The kernels,
+The audit through `e46f41c6a` compares against `49d9e3b59`. The kernels,
 program logic, standard library and core compiler sources are unchanged.
 The native request tooling has the following changes.
 
@@ -218,8 +225,9 @@ python3 -B bootstrap/hosted.py "$report" "$revision" --local "$out"
 The command regenerates the project receipt, checks all suite commands,
 validates the five library reports and checks both kernel listings for
 each of the four groups. It requires the generic endpoint theorem and
-both client statements, plus one port and one channel equation each for
-the nested coroutine and reservation. Use the validator at the dispatched
+the reservation and admission statements, the proof excluding refusal
+for the mandatory handler, the publication counter operand, and one port
+and channel equation each for the nested coroutine and reservation. Use the validator at the dispatched
 revision for historical reports with a different set of statements.
 The local comparison checks the full summaries, including the statement
 hashes and axiom reports. Omit `--local` to check only the downloaded
