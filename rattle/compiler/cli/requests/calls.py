@@ -182,7 +182,7 @@ sites_{owner} = refl
         import captures
         output.append(captures.checks(routes, rows, events))
         import channelproof
-        channels = channelproof.checks(rows, routes, events, owners)
+        channels = channelproof.checks(rows, routes, events, owners, typed)
         if channels or suspended.uses:
             output.append(Path(__file__).with_name("Ports.antt.in").read_text())
             output.append(suspended.checks(events, plans))

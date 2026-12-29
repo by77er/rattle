@@ -2,6 +2,7 @@
 """Join the suspension pass to native typed await sites by exact UTF-8 spans."""
 from lower import CLOSE, Diagnostic, lex
 import suspendcheck
+import moved
 
 
 def positions(nodes):
@@ -31,6 +32,8 @@ def contexts(program):
     result = {}
 
     def visit(name, plan, stack):
+        for start, _ in plan.invocations:
+            result[start.start] = name, stack
         for site, _, target in plan.calls:
             if program.needs(target):
                 result[site.start] = name, stack
@@ -51,11 +54,15 @@ def contexts(program):
 def moved_blocks(nodes, emitted):
     """Exact byte intervals for user-authored by-value async closure bodies."""
     for i, node in enumerate(nodes):
-        if node.text == '{' and i >= 5 and [n.text for n in nodes[i-5:i]] == [
-                'move', '|', '|', 'async', 'move']:
-            yield dict(closure=emitted[nodes[i-5].start], start=emitted[nodes[i-2].start],
-                       end=emitted[node.end])
-        if node.kids:
+        end = moved.block(nodes, i)
+        if end is not None:
+            yield dict(closure=emitted[node.start], start=emitted[nodes[i+3].start],
+                       end=emitted[nodes[end].end])
+        if moved.invocation(nodes, i):
+            expression = node.kids
+            yield dict(closure=emitted[expression[0].start], start=emitted[expression[3].start],
+                       end=emitted[expression[-1].end], invoke=[emitted[node.start], emitted[nodes[i+3].end]])
+        elif node.kids:
             yield from moved_blocks(node.kids, emitted)
 
 
@@ -108,6 +115,8 @@ def generated(program):
         raise Diagnostic('incomplete generated await mapping')
     # A nested await can precede the closing brace of its enclosing handler.
     blocks = list(moved_blocks(nodes, emitted))
+    invocations = {(s['emitted_start'], s['emitted_end']):s for s in sites if s['kind'] == 'invoke'}
+    supported = set()
     for site in sites:
         matches = [b for b in blocks if b['start'] < site['emitted_start'] < site['emitted_end'] < b['end']]
         if matches:
@@ -115,7 +124,15 @@ def generated(program):
                     site['handlers'][0]['emitted_start'] >= matches[0]['start']):
                 raise Diagnostic('a moved async closure needs one direct enclosing handler chain')
             site['moved'] = matches[0]
+            if 'invoke' in matches[0]:
+                key = tuple(matches[0]['invoke'])
+                parent = invocations.get(key)
+                if not parent or parent['function'] != site['function'] or parent['handlers'] != site['handlers']:
+                    raise Diagnostic('moved invocation and child disagree on active handlers')
+                supported.add(key)
         yield site
+    if supported != invocations.keys():
+        raise Diagnostic('expected a suspending operation inside a directly awaited moved closure')
 
 
 def bind(program, records, names=None):

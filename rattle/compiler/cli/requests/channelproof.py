@@ -75,12 +75,19 @@ def moved_calls(routes, names, functions, events, typed_owners):
         parent, invocation = calls[method][0]
         if not names[parent].endswith(POLL):
             raise ValueError('moved port requires a parent poll')
+        # A route cannot relabel an awaited child as an unpolled one to
+        # suppress its linked poll/finish obligation.
+        finish = functions[names[child].removesuffix('::poll') + '::finish']
+        expected = [parent] if 'invoke' in route['moved'] else []
+        for target in (child, finish):
+            if [caller for caller, _ in calls[target]] != expected:
+                raise ValueError('moved future polling disagrees with source invocation')
         owners[index] = parent
         moved[index] = child, method, ctor, invocation, build
     return owners, moved
 
 
-def checks(rows, routes, events, typed_owners=None):
+def checks(rows, routes, events, typed_owners=None, typed=None):
     # Each generated async block corresponds to one nonempty handler
     # frame. A use nested inside it also supplies all its ancestors.
     functions = {row[2]: row[1] for row in rows if row[0] == 'fn'}
@@ -130,6 +137,9 @@ def checks(rows, routes, events, typed_owners=None):
     relay = runtime('Handler', 'relay')
     proof = [Path(__file__).with_name('Channels.antt.in').read_text()]
 
+    if any('invoke' in route.get('moved', {}) for route in routes):
+        proof.append(Path(__file__).with_name('Moved.antt.in').read_text())
+
     def trace(owner, expression):
         proof.append(f'abbrev pub wiring_{owner} : List (List ChannelValue)\nwiring_{owner} = {expression}\n')
 
@@ -176,6 +186,14 @@ def checks(rows, routes, events, typed_owners=None):
                                       f'{call(owner, invocation, 1)}')
                         trace(body, f'channel_child {body} {split} (executable_program.functions {ctor}) '
                                     f'(executable_program.functions {body}) {call(method, build, 1)}')
+                        if 'invoke' in route['moved']:
+                            span = route['moved']['invoke']
+                            labels = [s.label for s in typed[int(owner)].sites if list(s.span) == span]
+                            if len(labels) != 1:
+                                raise ValueError('no unique moved invocation label in the parent poll')
+                            finish = typed[int(body)].finish
+                            proof.append(f'pub moved_{body} : moved_labels (executable_program.functions {owner}) '
+                                         f'{method} {body} {finish} ≡ ({labels[0]} ∷ [])\nmoved_{body} = refl\n')
                         traced.add(body)
                     body_targets = [(n, k) for n, (kind, k, _) in enumerate(events[body]) if kind == 'call']
                 slot = route['slot']

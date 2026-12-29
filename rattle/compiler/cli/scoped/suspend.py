@@ -12,6 +12,7 @@ from copy import deepcopy
 from dataclasses import dataclass, field
 import hashlib
 import json
+import moved
 from pathlib import Path
 import sys
 
@@ -21,6 +22,7 @@ from lower import CONTRACT, Diagnostic, NAME, Node, PRIMITIVES, checked_imports,
 @dataclass
 class Body:
     # Each edge either requests an operation or calls a function's entire row.
+    invocations: list[tuple[Node, Node]] = field(default_factory=list)
     calls: list[tuple[Node, Node, str]] = field(default_factory=list)
     scopes: list[Scope] = field(default_factory=list)
     row: set[str] = field(default_factory=set)
@@ -153,7 +155,15 @@ class Program:
             self.fail(body, "use distinct counters for simultaneous operations")
         if counters:
             def check(nodes):
-                for node in nodes:
+                # Only ghost clauses on the moved future may mention a
+                # reserved counter. Its executable body remains checked.
+                i = 0
+                while i < len(nodes):
+                    end = moved.block(nodes, i)
+                    if end is not None:
+                        i = end
+                    node = nodes[i]
+                    i += 1
                     if node.text in counters:
                         self.fail(node, f"reserved request counter {node.text} in computation")
                     check(node.kids)
@@ -425,7 +435,9 @@ class Program:
                     self.fail(n, "boxed expects a local suspending call")
                 self.boxed[nodes[i+1].start] = n
             if n.text == "await":
-                self.fail(n, "external waits need an explicit asynchronous driver")
+                if not in_scope or i < 3 or not moved.invocation(nodes, i-3):
+                    self.fail(n, "external waits need an explicit asynchronous driver")
+                body.invocations.append((nodes[i-3], n))
             if in_scope and n.text in ("return", "break", "continue", "?"):
                 self.fail(n, "control flow across a suspension boundary is unsupported")
             if n.text == "perform":

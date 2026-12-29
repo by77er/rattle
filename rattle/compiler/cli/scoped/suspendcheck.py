@@ -11,6 +11,7 @@ from itertools import count, zip_longest
 
 from lower import CLOSE, CONTRACT, NAME, Diagnostic, lex, path, signature, word
 from receivers import flatten
+import moved
 
 
 def tokens(text):
@@ -133,6 +134,7 @@ def validate_plan(program):
         require(key not in bodies, 'aliased body plans')
         bodies[key] = plan
         calls = []
+        invocations = []
         scopes = iter(plan.scopes)
 
         def visit(items):
@@ -175,6 +177,9 @@ def validate_plan(program):
                         consumers[id(arm.plan)].append((key, set()))
                     i = j + 3
                     continue
+                if token.text == 'await':
+                    require(i >= 3 and moved.invocation(items, i-3), 'external await')
+                    invocations.append((items[i-3], token))
                 if token.text == 'perform':
                     owner, dot = path(items, i+1)
                     op = owner + '.' + word(items, dot+1)
@@ -199,6 +204,7 @@ def validate_plan(program):
         visit(nodes)
         require(next(scopes, None) is None, 'extra handler')
         require(calls == plan.calls, 'operation or function target')
+        require(invocations == plan.invocations, 'moved await')
 
     nodes = lex(program.source)
     found = set()
@@ -380,7 +386,11 @@ def expected(program, *, annotate=False):
                             yield ()
                     i = j + 1
                     continue
+                if annotate and moved.invocation(items, i):
+                    yield 'invoke', node.start, items[i+3].end, None
                 yield node.text
+                if annotate and node.text == 'await':
+                    yield ()
                 if node.text in CLOSE:
                     yield from visit(node.kids)
                     yield CLOSE[node.text]

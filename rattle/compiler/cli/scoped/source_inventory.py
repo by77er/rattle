@@ -150,7 +150,7 @@ def inventory(programs):
             if 'moved' in site:
                 route['moved'] = site['moved']
             used.add(key)
-        if any(s['kind'] != 'scope' and key not in used for key,s in spans.items()):
+        if any(s['kind'] not in ('scope', 'invoke') and key not in used for key,s in spans.items()):
             raise Diagnostic(f'{crate}: await without a suspension operand')
         records[crate] = dict(source_sha256=digest(program.direct.source),
                               suspension_input_sha256=digest(stage.source),

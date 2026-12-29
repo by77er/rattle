@@ -1,0 +1,48 @@
+// SPDX-License-Identifier: Apache-2.0
+suspend effect E { fn get() -> u8 charges count; }
+fn run(count: &mut u8) -> Option<u8>
+    requires { count.old ≡ 0 }
+    ensures { count.new ≡ 1 × elim result [ None ↦ ⊥ | Some _ ↦ ⊤ ] }
+{
+    handle
+        requires { count.old ≡ 0 }
+        ensures { count.new ≡ 1 }
+        canceled { count.new ≤ 1 }
+    {
+        (move || async move
+            requires { count.old ≡ 0 }
+            ensures { count.new ≡ 1 }
+            canceled { count.new ≤ 1 }
+        { perform E.get() })().await
+    } with { E.get() once k => k.resume(42) }
+}
+fn cancel(count: &mut u8) -> Option<u8>
+    requires { count.old ≡ 0 }
+    ensures { count.new ≤ 1 }
+{
+    handle
+        requires { count.old ≡ 0 }
+        ensures { count.new ≤ 1 }
+        canceled { count.new ≤ 1 }
+    {
+        let f = move || async move
+            requires { count.old ≡ 0 }
+            ensures { count.new ≡ 1 }
+            canceled { count.new ≤ 1 }
+        { perform E.get() };
+        let _ = f();
+        0u8
+    } with { E.get() => Some(42) }
+}
+fn main() -> u8 {
+    let mut zero = 0u8;
+    match cancel(&mut zero) {
+        Some(0) if zero == 0 => (),
+        _ => return 2,
+    }
+    let mut n = 0u8;
+    match run(&mut n) {
+        Some(42) if n == 1 => 0,
+        _ => 1,
+    }
+}

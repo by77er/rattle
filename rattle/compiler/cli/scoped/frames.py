@@ -201,6 +201,16 @@ def check_delimiters(sites, records, calls, names):
         if kind == 'call':
             parents[target].append(caller)
 
+    # A closure boundary ends the dynamic call chain. Lexical membership
+    # remains independently checkable from typed constructor intervals,
+    # including outer handlers shadowed by a closure-local installation.
+    intervals = defaultdict(list)
+    for rows in records.values():
+        for _, _, lo, hi in rows.get('creation', []):
+            intervals[rows['frame'][0][0]].append((int(lo), int(hi)))
+    invoked = {(site['emitted_start'], site['emitted_end']):site
+               for site in sites if site['kind'] == 'invoke'}
+    witnessed = set()
     blocks, scopes, closures, creations = {}, {}, {}, {}
     points = set()
     for site in sites:
@@ -223,7 +233,15 @@ def check_delimiters(sites, records, calls, names):
                     or (owner['native_start'], owner['native_end']) != (moved['closure'], hi)
                     or len(parents[method]) != 1 or parents[method][0] not in polls):
                 raise ValueError('expected an exact moved FnOnce block called directly by its parent poll')
-            ctor = polls[parents[method][0]]
+            caller, = parents[method]
+            if 'invoke' in moved:
+                span = tuple(moved['invoke'])
+                outer = invoked.get(span)
+                if (not outer or outer['handlers'] != active or outer['root'] != site['root']
+                        or str(outer['poll']) != caller or not span[0] < moved['closure'] < hi < span[1]):
+                    raise ValueError('wrong handler frame for moved invocation')
+                witnessed.add(span)
+            ctor = polls[caller]
         for handler in active:
             offset = handler['offset']
             if (ctor == root or len(parents[ctor]) != 1
@@ -252,7 +270,17 @@ def check_delimiters(sites, records, calls, names):
             if ctor != root:
                 raise ValueError(f'wrong delimiter ancestry at {site["function"]}:{site["offset"]}')
 
+    if witnessed != invoked.keys():
+        raise ValueError('moved invocation without a typed child')
     for site in sites:
+        lexical = sorted(((lo, hi) for lo, hi in intervals[str(site['root'])]
+                          if lo < site['emitted_start'] and site['emitted_end'] < hi), reverse=True)
+        handlers = site['handlers'][1:] if site['kind'] == 'scope' else site['handlers']
+        expected = [(h['emitted_start'], h['emitted_end']) for h in handlers]
+        if 'moved' in site:
+            expected.insert(0, (site['moved']['start'], site['moved']['end']))
+        if lexical != expected:
+            raise ValueError('wrong lexical handler frame ancestry')
         if site['kind'] == 'scope':
             child = blocks.get(site['offset'])
             if child is None or parents[child] != [str(site['poll'])]:

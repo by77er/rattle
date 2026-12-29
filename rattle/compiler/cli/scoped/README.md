@@ -193,10 +193,22 @@ into the closure, the resulting fields into the future constructor,
 and the send operand back to the original channel split. An indirect
 call or an untraceable capture fails certification.
 
-[The closure tests](../../../tests/native_effects/correspondence/ordinary_closures.py)
-drop that future before its first poll. The operand proof describes
-where a request would go if polled. Constructing the future alone
-doesn't publish a request.
+[The polling example](../../../tests/native_effects/correspondence/moved_poll.rt)
+compares dropping the future with awaiting it immediately inside a handler.
+
+```rust
+(move || async move { perform E.get() })().await
+```
+
+The outer await drives the child. The native proof checks the closure
+result goes into the same slot that the parent polls and finishes at the
+typed resume label. The example adds a request counter and a mandatory
+reply. It proves the result is `Some` and the counter is exactly one.
+Dropping the future before polling it gives a verified upper bound of one.
+The executable checks the exact reply of 42 and observes zero requests
+when the future is dropped. Other user-written waits remain unsupported.
+[Run the test](../../../tests/native_effects/correspondence/moved_poll.py)
+to check that a zero budget or the wrong child poll fails verification.
 
 In `routes.json`, `suspension: true` marks a port use. Its source offset
 refers to the input of the suspension pass. Before checking routes, the

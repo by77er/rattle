@@ -1,0 +1,38 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- A direct moved closure is invoked once syntactically. The returned
+-- future must be stored at the address passed to poll and finish. The
+-- linked resume inventory checks the same label's saved state and result.
+abbrev mutual
+  pub moved_chain : ℕ → ℕ → ℕ → Body → List ℕ
+  moved_chain _ _ _ skip = []
+  moved_chain maker_id poll finish
+      (call value (function callee _) _
+       ⨾ store (deref (copy slot) _) (copy result)
+       ⨾ Statement.cond (constant bool_ty zero) (label n ⨾ _) skip
+       ⨾ call _ (function p _) (copy child ∷ copy (suc zero) ∷ [])
+       ⨾ assign _ (variant_of _)
+       ⨾ switch _ (arm (zero ∷ []) _ (otherwise skip))
+       ⨾ assign _ (extract _ (suc zero) zero)
+       ⨾ call _ (function f _) (copy consumed ∷ []) ⨾ more) =
+      cond (eqb callee maker_id && eqb value result && eqb slot child && eqb child consumed &&
+            eqb poll p && eqb finish f)
+        (n ∷ moved_chain maker_id poll finish more)
+        (moved_chain maker_id poll finish more)
+  moved_chain m p f (Statement.cond _ a b ⨾ rest) =
+      moved_chain m p f a ++ (moved_chain m p f b ++ moved_chain m p f rest)
+  moved_chain m p f (switch _ arms ⨾ rest) = moved_arms m p f arms ++ moved_chain m p f rest
+  moved_chain m p f (block b ⨾ rest) = moved_chain m p f b ++ moved_chain m p f rest
+  moved_chain m p f (loop b ⨾ rest) = moved_chain m p f b ++ moved_chain m p f rest
+  moved_chain m p f (with_storage _ _ b ⨾ rest) = moved_chain m p f b ++ moved_chain m p f rest
+  moved_chain m p f (with_witness _ _ _ _ b ⨾ rest) = moved_chain m p f b ++ moved_chain m p f rest
+  moved_chain m p f (_ ⨾ rest) = moved_chain m p f rest
+
+  pub moved_arms : ℕ → ℕ → ℕ → Arms → List ℕ
+  moved_arms m p f (otherwise b) = moved_chain m p f b
+  moved_arms m p f (arm _ b rest) = moved_chain m p f b ++ moved_arms m p f rest
+
+abbrev pub moved_labels : Option Function → ℕ → ℕ → ℕ → List ℕ
+moved_labels none _ _ _ = []
+moved_labels (some parent) maker_id poll finish = elim (resume_dispatch parent.body) [
+    none ↦ []
+  | some arms ↦ moved_chain maker_id poll finish (initial_body arms) ]

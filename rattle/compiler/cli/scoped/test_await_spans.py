@@ -147,6 +147,12 @@ class AwaitSpans(unittest.TestCase):
         self.assertTrue(all(d['closure_boundary'] for d in blocks))
         self.assertEqual([d['closure_owner']['native_start'] for d in blocks], [39, 505])
 
+        # Reusing an unrelated enclosing handler used to pass because
+        # traversal stopped at the ordinary closure's dynamic boundary.
+        forged = dict(sites[0], handlers=sites[0]['handlers'] + sites[1]['handlers'])
+        with self.assertRaisesRegex(ValueError, 'lexical handler frame ancestry'):
+            check_delimiters([forged, sites[1]], rows, calls, names)
+
         # Change both the typed caller and MIR edge. The function, method
         # kind and all generated spans still match, but the owners don't.
         f[0], g[0] = g[0], f[0]
