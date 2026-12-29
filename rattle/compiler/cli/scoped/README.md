@@ -46,11 +46,12 @@ of the same value still identify different installations.
 and checks that it precedes the use in traversal order. Rattle checks
 initialization and ownership along actual paths.
 
-For a borrowed callback adapter, `captured_receiver_N` checks the named
+For a direct callback adapter, `captured_receiver_N` checks the named
 closure constructor in the parent and follows the corresponding field
-through the adapter to its target argument. This applies to direct
-`Fn` and `FnMut` adapters. A callback that consumes its environment or
-moves into a coroutine still has separate lexical and linked checks.
+through the adapter to its target argument. This covers generated single-call
+`Fn`, `FnMut` and `FnOnce` adapters. For `FnOnce` the adapter takes
+the closure by value. A callback moved into a coroutine still has
+separate lexical and linked checks.
 The frontend still identifies sites, spells their keys and collects frames.
 
 The [body check](bodycheck.py) walks the original free functions and their
@@ -146,8 +147,17 @@ In `routes.json`, `suspension: true` marks a port use. Its source offset
 refers to the input of the suspension pass. The driver checks the channel
 split, borrowed port, handler clause and forwarding destination. For a
 relay the lookup starts outside the forwarding scope. AnTT checks each
-projected lookup. This does not track every port through the fields of
-a suspended task.
+projected lookup.
+
+For a use marked `parameter_use`, the native proof also checks which
+incoming argument supplied the port. For example, the first two
+requests in `collect` in the resumable instances example have identical
+types. The first must use debit and the second credit. The driver
+selects calls in evaluation order. Each `port_operand_N` equation
+follows a call operand back through the initial poll's field loads to
+the constructor argument. An elided forwarder uses its argument directly.
+These equations cover the function body outside nested handler blocks
+and clauses. They do not establish the contents of fields on later polls.
 
 `--native` asks for a linked executable and rejects conditional verdicts.
 `--policy` additionally checks request costs. It always requires a native

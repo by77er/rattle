@@ -57,20 +57,27 @@ and projections. Equal candidate calls can be matched in a different
 order. The extractor assumes ordinary variable numbering for unexpanded
 bodies. Only variables held in locals qualify. In mixed code the driver
 relocates unchanged ordinary arguments through the recorded text edits.
-For direct borrowed adapters the [capture check](../../rattle/compiler/cli/requests/Captures.antt.in)
+For generated single-call adapters in direct code the [capture check](../../rattle/compiler/cli/requests/Captures.antt.in)
 resolves the named closure type at its constructor and in the adapter,
 then compares the field read at the target call with the captured
-receiver. This does not establish which calls a higher-order client makes.
+receiver. It distinguishes borrowed closure environments from consuming
+`FnOnce` adapters. This does not establish which calls a higher-order client makes.
 
-Consuming adapters and uses inside suspended code still have separate
-lexical and linked checks. The [port audit](../../rattle/compiler/cli/scoped/ports.py)
-reconstructs each request, forwarding port and handler connection before
-coroutine conversion. A correspondence proof for all resulting captures
-and control flow remains open.
+The [port audit](../../rattle/compiler/cli/scoped/ports.py) reconstructs
+each request, forwarding port and handler connection before coroutine
+conversion. For incoming parameters used outside nested handlers,
+[linked equations](../../rattle/compiler/cli/requests/Ports.antt.in)
+follow the operand through the initial poll's restore sequence and the
+constructor's field list. An elided forwarder has no frame. The driver
+selects the next matching target by evaluation order before examining
+the operands and groups all arguments at one site. The choice of site,
+the names and the initial ABI mapping are trusted. The equations do
+not cover handler-local captures, subsequent state transitions or
+the values stored behind references.
 
 ## Changes to trusted components
 
-The audit through `cc0b5e709` compares against `49d9e3b59`. The kernels,
+The audit through `acc44aa21` compares against `49d9e3b59`. The kernels,
 program logic, standard library and core compiler sources are unchanged.
 The native request tooling has the following changes.
 
