@@ -1,0 +1,119 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
+"""Check the full state machines and their placement in the loans.rt verdict.
+
+Run from rattle/ with the checked core, build/effects and typed_body_quote.
+Pass --kernels to recheck the application and its dependencies. The empty
+main permits linking. No execution of choose is needed for these equations.
+The typed quotation and its language-item map remain source-side inputs.
+"""
+import argparse
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+from check import HERE, ROOT, project
+from quote.render import extract
+
+sys.path.insert(0, str(ROOT/'compiler/cli/requests'))
+from enforce import linux_logic
+
+
+def modules(work, quote):
+    src = project(work)
+    # A companion is one library. Keep the spec definitions in their
+    # original modules relative to its new root.
+    for path in src.rglob('*.antt'):
+        path.write_text(path.read_text().replace('Rattle.', 'TreeBudget.')
+                        .replace('RattleLemmas.Text', 'TreeBudget.Codes'))
+    text = (ROOT/'compiler/lemmas/src/Text.antt').read_text()
+    (src/'Codes.antt').write_text("""from Prim.Native.Char use code
+from Prim.Native.Nat use ℕ
+from Prim.Native.String use String, [] as empty, ◌∷◌ as cons
+from std.List use List, [], ◌∷◌
+""" + text[text.index('abbrev pub codes :'):text.index('char_of :')])
+    lib = src/'Lib.antt'
+    lib.write_text(lib.read_text() + "pub mod Codes\npub mod Source\npub mod Placement\n")
+    (src/"Source.antt").write_text(quote.replace("Rattle.", "TreeBudget."))
+    (src/'Placement.antt').write_text((HERE/'Placement.antt').read_text())
+    return src
+
+
+def verdict(work, src, name):
+    args = [a for path in sorted(src.rglob('*.antt'))
+            for a in ('--antt', f'{path.relative_to(src)}={path}')]
+    return subprocess.run(['build/effects', 'verdict', '--output', work/name, *args,
+                           '--threads', '1', '--crate-name', 'app', *linux_logic(),
+                           'bazel-bin/library/core/core.theorem', work/'app.theorem'],
+                          text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+
+
+def kernels(work):
+    statements = ['Program.theorem', *['TreeBudget.Placement.' + key for key in
+                  ('same_verdict', 'placement', 'lowered_tick', 'lowered_choose',
+                   'linked_tick', 'linked_choose')]]
+    cmd = [os.environ.get('ANTT_CORE', 'build/cargo/release/antt-core'),
+           '--kernel', 'both', '--hashes', '-j', '1', '--process-memory', '6GiB',
+           '--step-limit', '400000000000', '--memory-limit', '256GiB',
+           '--arena-nodes', '4000000000', '--allow-native-ext', 'nat,char,string',
+           '--allow-axioms', 'Prim.Axiom.lem,Prim.Axiom.ac',
+           *(a for name in statements for a in ('--show', name)),
+           'bazel-bin/bazel/checked_linux_logic', 'bazel-bin/library/core/core.contracts.cache',
+           'bazel-bin/library/core/core.theorem.cache', work/'app.theorem.cache',
+           work/'checked.cache']
+    lines = []
+    with subprocess.Popen(cmd, stdout=subprocess.PIPE, text=True) as child:
+        for line in child.stdout:
+            if line.startswith(('kernel:', 'checked:', '-- content hash of the statement of ',
+                                '-- it rests on ', 'passed')) or 'not checked:' in line:
+                lines.append(line.rstrip())
+                print(line.rstrip(), flush=True)
+    if (child.returncode or not {'kernel: new', 'kernel: proved', 'passed'} <= set(lines)
+            or any('not checked:' in s and 'not checked: 0 ' not in s for s in lines)
+            or sum(s.endswith('; axioms: none') for s in lines) != len(statements)):
+        raise ValueError('incomplete or axiomatic kernel evidence')
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--kernels', action='store_true')
+    options = parser.parse_args()
+    with tempfile.TemporaryDirectory() as directory:
+        work = Path(directory)
+        source = work/'app.rt'
+        source.write_text((HERE.parents[1]/'correspondence/loans.rt').read_text()
+                          + '\nfn main() {}\n')
+        quote = extract(source)
+        src = modules(work, quote)
+        subprocess.run(['build/effects', 'theorem', '--crate-name', 'app', '--threads', '1',
+                        '--library-crates', 'core', '--interface', 'bazel-bin/library/core/core.rti',
+                        '--codegen-interface', 'bazel-bin/library/core/core.rtc', '--untracked',
+                        *(ROOT/'compiler/cli/requests/tests/logic.args').read_text().splitlines(),
+                        '--contracts', 'bazel-bin/library/core/core.contracts',
+                        '--output', work/'app.theorem', source], check=True)
+        result = verdict(work, src, 'checked')
+        if result.returncode or not (work/'checked.cache/TreeBudget.Placement.oantt').is_file():
+            raise ValueError('missing placement verdict\n' + result.stdout)
+        subprocess.run([work/'checked'], check=True, timeout=10)
+        print('PASS typed tick and choose lower to the full linked state machines', flush=True)
+        if options.kernels:
+            kernels(work)
+
+        # Keep the accepted Rattle program and verdict inputs, except for
+        # the second resume label in the separately generated typed term.
+        path = src/'Source.antt'
+        before = path.read_text()
+        label = 'S.await 9 11 12 3 2 '
+        if before.count(label) != 1:
+            raise ValueError('stale resume-label control')
+        path.write_text(before.replace(label, 'S.await 9 11 12 3 1 '))
+        bad = verdict(work, src, 'changed')
+        if not bad.returncode or 'lower_coroutine' not in bad.stdout or 'some choose' not in bad.stdout:
+            raise ValueError('unexpected mutation result\n' + bad.stdout)
+        print('PASS rejected a changed typed recovery label at the lowering equation')
+
+
+if __name__ == '__main__':
+    main()

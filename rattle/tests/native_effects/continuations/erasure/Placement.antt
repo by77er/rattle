@@ -1,0 +1,93 @@
+-- SPDX-License-Identifier: Apache-2.0
+from Prim.Native.Nat use ℕ
+from RattleGuarantees.Crates use CrateCode, all_code
+from RattleGuarantees.Typed use ProgramIsTyped
+from RattleLanguage.Target use Target
+from RattleLanguage.Limits use CompilationConfig
+from RattleLanguage.Syntax use Function
+from RequestInput use crates
+from RattleDenotation.Program use Program
+from RattleGuarantees.Guarantee use Claim
+from RattleGuarantees.Verified use IsCorrectForAllInputs
+from RattleLinuxInputs.Inputs use Inputs, linux_loader
+from package.Program use theorem as compiled_program
+use Quoted.app as App
+use TreeBudget.body.specs.Coroutines as C
+from TreeBudget.FrameMethods use functions_of
+from TreeBudget.Published use verified_local, local, poll_id
+from TreeBudget.FrameTypes use read, effective
+from TreeBudget.body.specs.Syntax use Declaration
+from TreeBudget.Source use lang_14003134637310787309, typed_14003134637310787309
+from TreeBudget.Source use lang_11267602125207509289, typed_11267602125207509289
+from std.List use List, [], ◌∷◌, ◌++◌
+from std.Path use ◌≡◌, refl
+from std.Option use Option, some
+
+abbrev pub listed : {target : Target} {limits : CompilationConfig}
+    {exports : List ℕ} {cs : List CrateCode} → ProgramIsTyped target limits exports cs → List CrateCode
+listed {cs = cs} _ = cs
+
+pub same_verdict : listed (compiled_program {0}).typed ≡ crates
+same_verdict = refl
+
+-- The quoted crate contains MIR after erasure. Take every field of
+-- each machine from the verdict, never from the typed-body extractor.
+abbrev pub tick : C.StateMachine
+tick = record {
+  frame = App.declaration-4; create = App.function-3; poll = App.function-0;
+  finish = App.function-1; drop = some App.function-2;
+}
+
+abbrev pub choose : C.StateMachine
+choose = record {
+  frame = App.declaration-5; create = App.function-7; poll = App.function-4;
+  finish = App.function-5; drop = some App.function-6;
+}
+
+pub lowered_tick : C.lower_coroutine lang_14003134637310787309 typed_14003134637310787309 ≡ some tick
+lowered_tick = refl
+
+pub lowered_choose : C.lower_coroutine lang_11267602125207509289 typed_11267602125207509289 ≡ some choose
+lowered_choose = refl
+
+abbrev pub later : List CrateCode → List (ℕ × Function)
+later [] = []
+later (_ ∷ rest) = (all_code rest).functions
+
+abbrev pub old : List (ℕ × Function)
+old = functions_of 14003134637310787309 tick
+
+abbrev pub new : List (ℕ × Function)
+new = old ++ functions_of 11267602125207509289 choose
+
+abbrev pub suffix : List (ℕ × Function)
+suffix = (12930405624297993497, App.function-8) ∷ later crates
+
+-- The two consecutive groups cover all application functions except
+-- main. Core and any later crates keep the order in the verdict.
+pub placement : (all_code crates).functions ≡ new ++ suffix
+unfolding TreeBudget.base.specs.Item.child_id
+placement = refl
+
+abbrev checked_program {κ μ} : {p : Program} {entry : ℕ} {claim : Inputs → Claim {κ, μ}}
+    → IsCorrectForAllInputs linux_loader p entry claim → Program
+checked_program {p = p} _ = p
+
+abbrev poll : ℕ → Option Function
+poll creator = (checked_program (compiled_program {0}).correct).functions (poll_id creator)
+
+pub linked_choose : poll 11267602125207509289 ≡ some App.function-4 ×
+    ((x : ℕ) (d : Declaration) → read typed_11267602125207509289.function.variables x ≡ some d
+      → local (poll 11267602125207509289) (C.local_of lang_11267602125207509289 typed_11267602125207509289 x)
+          ≡ some (effective lang_11267602125207509289 typed_11267602125207509289 d))
+linked_choose =
+    verified_local _ _ _ crates (compiled_program {0}) 11267602125207509289
+      lang_11267602125207509289 typed_11267602125207509289 choose
+      [] old new suffix lowered_choose refl placement
+
+pub linked_tick : poll 14003134637310787309 ≡ some App.function-0
+linked_tick =
+    (verified_local _ _ _ crates (compiled_program {0}) 14003134637310787309
+      lang_14003134637310787309 typed_14003134637310787309 tick
+      [] [] old (functions_of 11267602125207509289 choose ++ suffix)
+      lowered_tick refl placement).0
