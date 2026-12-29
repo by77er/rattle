@@ -142,6 +142,12 @@ preserves outer lookup across simultaneous bindings. Both kernels checked
 23 receiver operands. Extracting the operands from source remains trusted.
 [Slot recovery](rattle/tests/native_effects/continuations/erasure/ownership/README.md)
 covers eight parent slots and four child slots on normal drop return.
+[Mutable forwarding](rattle/tests/native_effects/continuations/source/Swap.md)
+checks two clients from exact texts to linked method calls. Five equal
+replies in the saturated client still require the right receiver and write.
+The [nested reader](rattle/tests/native_effects/continuations/source/TypedSites.md)
+now checks arbitrary-depth allocation and retirement on the six-layer
+client, with a bound on active steps over all starts.
 
 ## Next acceptance work
 

@@ -1,0 +1,26 @@
+kernel: new
+kernel: proved
+checked: 5554 items
+-- content hash of the statement of "effects.Routes.agreement": 04db8890b0081b8fda7a653a46c00a12028c747b4cb0fc9cfb683a8625f8ce2d; 0 level parameters
+-- it rests on 22 other items; items that took an answer from native code: 15; axioms: none
+-- content hash of the statement of "direct.Swap.arguments": 991c195d076285c5f02d1ed63d6081df0d74d9c5a5285c6e2e0321023bb7c37b; 0 level parameters
+-- it rests on 22 other items; items that took an answer from native code: 13; axioms: none
+-- content hash of the statement of "direct.Swap.preserves": 2de440f45335d66a64ab21cef35a34a71ec34ea4d100ce140e078e9cf661ca22; 0 level parameters
+-- it rests on 58 other items; items that took an answer from native code: 35; axioms: none
+-- content hash of the statement of "direct.Normal.installed": bb178c44a06a9ce0f8b46614654e66a24af4ee521ba62825c1ab88fd646c685c; 0 level parameters
+-- it rests on 37 other items; items that took an answer from native code: 24; axioms: none
+-- content hash of the statement of "direct.Normal.syntax": b202f79e9f57cc9a4d7774676fe5cdee3270156f36210d8585d3468d75b7baab; 0 level parameters
+-- it rests on 66 other items; items that took an answer from native code: 42; axioms: none
+-- content hash of the statement of "direct.High.installed": 6c3bd6cf992fc3b12d67c6ad8068d9a8458c3ec1742200852762995577c3e678; 0 level parameters
+-- it rests on 37 other items; items that took an answer from native code: 24; axioms: none
+-- content hash of the statement of "direct.High.syntax": 3c322a99db957db0b3fefdcbc48cb8ea6f7e7f59e6333cc784aa21aa3d84e1db; 0 level parameters
+-- it rests on 66 other items; items that took an answer from native code: 42; axioms: none
+passed
+rejected Left => forward Left
+rejected pair(rattle_scope_arg0, rattle_scope_arg1)
+rejected perform Right.advance(3)
+rejected (255, 254)
+rejected Counter::advance(rattle_scope_arg0, 2)
+rejected wrapping_add
+rejected if relayed != 254
+rejected (0, outer 0)

@@ -1,0 +1,75 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Concrete source and output grammar for two saturating counters.
+from Prim.Native.String use String, ◌++◌
+from Prim.Native.Nat use ℕ
+from std.List use List, [], ◌∷◌
+from std.Path use ◌≡◌
+from std.Bool use Bool, true, false, cond
+from std.Option use some
+from direct.Grammar use Octet, octet, display, digits
+from effects.Routes use Scope, Edge, parallel, slot, outer, empty, pass
+use direct.Swap as S
+
+abbrev params : Scope
+params = parallel [ (0, slot 0), (1, slot 1) ] empty
+abbrev reverse : Scope
+reverse = parallel [ (0, outer 1), (1, outer 0) ] params
+abbrev delegate : Scope
+delegate = parallel [ (0, outer 1) ] (parallel [ (1, slot 0) ] empty)
+abbrev early : Scope
+early = parallel [ (1, outer 0) ] (parallel [ (0, slot 0) ] empty)
+abbrev main : Scope
+main = parallel [ (0, slot 0), (1, slot 1) ] (parallel [] empty)
+
+abbrev pub edges : List Edge
+edges =
+    [ pass params 0 0, pass params 1 1, pass reverse 0 1, pass reverse 1 0,
+      pass delegate 0 0, pass early 1 0, pass main 0 0, pass main 1 1,
+      pass main 0 0, pass main 0 0, pass main 1 1, pass (parallel [ (1, outer 0) ] main) 1 0 ]
+
+abbrev show : ℕ → String
+show n = display (digits n)
+
+abbrev pub initial : Octet → ℕ
+initial (octet n _) = n
+
+abbrev pub render : Bool → ℕ → ℕ → List S.Reply → String
+render target a b [ (_, _, r1), (_, _, r2), (_, _, r3), (_, _, r4), (_, _, r5), (_, _, r6) ] =
+    let choose = cond {A = String} target in
+    let two = choose "<RattleScope0: Counter, RattleScope1: Counter>(rattle_scope_arg0: &mut RattleScope0, rattle_scope_arg1: &mut RattleScope1)" "()" in
+    let one = choose "<RattleScope0: Counter>(rattle_scope_arg0: &mut RattleScope0)" "()" in
+    let args = choose "(rattle_scope_1, rattle_scope_2)" "()" in
+    "// SPDX-License-Identifier: Apache-2.0\neffect Counter {\n    fn advance(&mut self, by: u8) -> u8;\n}\n" ++
+    choose "\n\n" "instance Left: Counter;\ninstance Right: Counter;\n" ++
+    "\n#[derive(Drop)]\nstruct Count { value: u8 }\nhandler Counter for Count {\n    fn advance(&mut self, by: u8) -> u8 {\n        self.value = self.value.saturating_add(by);\n        self.value\n    }\n}\n\nfn pair" ++
+    two ++ " -> (u8, u8) {\n    let first = " ++
+    choose "Counter::advance(rattle_scope_arg0, 1)" "perform Left.advance(1)" ++ ";\n    let second = " ++
+    choose "Counter::advance(rattle_scope_arg1, 2)" "perform Right.advance(2)" ++
+    ";\n    (first, second)\n}\n\nfn reverse" ++ two ++ " -> (u8, u8) {\n    " ++
+    choose "{ { pair(rattle_scope_arg1, rattle_scope_arg0) } }"
+      "handle { pair() } with { Left => forward Right, Right => forward Left }" ++
+    "\n}\n\nfn delegate" ++ one ++ " -> u8 {\n    " ++
+    choose "{ { Counter::advance(rattle_scope_arg0, 3) } }"
+      "handle { perform Left.advance(3) } with { Left => forward Right }" ++
+    "\n}\n\nfn early" ++ one ++ " -> u8 {\n    " ++
+    choose "{ {\n        if delegate(rattle_scope_arg0)" "handle {\n        if delegate()" ++
+    " == " ++ show r3 ++ " { return 0; }\n        1\n    } " ++
+    choose "}" "with { Right => forward Left }" ++
+    "\n}\n\nfn main() -> u8 {\n    let mut a = Count { value: " ++ show a ++
+    " };\n    let mut b = Count { value: " ++ show b ++ " };\n    " ++
+    choose "{ let rattle_scope_1 = &mut a; let rattle_scope_2 = &mut b; {" "handle {" ++
+    "\n        match reverse" ++ args ++ " {\n            (" ++ show r1 ++ ", " ++ show r2 ++
+    ") => (),\n            _ => return 1,\n        }\n        if early" ++ choose "(rattle_scope_1)" "()" ++
+    " != 0 { return 2; }\n        match pair" ++ args ++ " {\n            (" ++ show r4 ++ ", " ++ show r5 ++
+    ") => (),\n            _ => return 3,\n        }\n        let relayed = " ++
+    choose "{ { delegate(rattle_scope_1) } }" "handle { delegate() } with { Right => forward Left }" ++
+    ";\n        if relayed != " ++ show r6 ++ " { return 4; }\n    } " ++
+    choose "}" "with { Left => &mut a, Right => &mut b }" ++
+    ";\n    if a.value == " ++ show r6 ++ " && b.value == " ++ show r5 ++ " { 0 } else { 5 }\n}\n"
+render _ _ _ _ = ""
+
+pub data Checked : String → String → List Edge → S.State → List S.Reply → S.State → Type 0 where
+  checked : (a b : Octet) (rs : List S.Reply) (end : S.State) →
+      S.run (S.declared edges) (initial a, initial b) ≡ some (rs, end) →
+      Checked (render false (initial a) (initial b) rs) (render true (initial a) (initial b) rs)
+          edges (initial a, initial b) rs end

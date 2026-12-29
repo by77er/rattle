@@ -820,6 +820,15 @@ changing a resume target without changing the final output.
   rules out retaining child storage on normal return from a checked drop.
   Both checker kernels passed 273,056 items and 76 axiom-free statements.
   All 17 controls failed. Destructor counts remain separate trace checks.
+- [x] [Mutable forwarding](../../rattle/tests/native_effects/continuations/source/Swap.md)
+  checked two source clients on both kernels with 5,554 items. The native
+  verdicts match calls, replies and writes including five equal answers.
+  The schedule result requires matching allocations so far.
+- [x] `90b5236a7` checked the six-layer reader over all legal starting
+  placements and finite prefixes. Its native verdict covers 66 accesses,
+  retirement of 18 blocks and a uniform bound on active steps.
+- [x] `a6c413a4d` checked [the arithmetic reader](../../rattle/tests/native_effects/continuations/source/ArithmeticTape.md)
+  across all stack choices including address reuse. Seven mutations failed.
 - [x] `9958173a1` checks transformed exits on four reader clients. Both
   kernels passed 6,063 items with 12 axiom-free statements. All 12
   mutations failed. At `5ba42adbb` the inventory covers 33 families,

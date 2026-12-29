@@ -11,18 +11,24 @@ from direct_link import stage, placement, AUDIT
 
 
 def companion(work, bundle, source):
+    return stage_store(work, 'NamedThread.antt.in', {
+        'Witness': propose(source.read_text(), bundle),
+        'Named': (HERE / 'Named.antt').read_text(),
+    })
+
+
+def stage_store(work, template, inputs):
     src = work / 'src'
     src.mkdir(parents=True)
     direct = (HERE / 'DirectThread.antt.in').read_text()
     head = direct.split('abbrev bytes :')[0]
     head = re.sub(r'^(from|use) TreeBudget\.(Witness|DirectRun|Service|Example) .*\n', '', head, flags=re.M)
     auto, search = (HERE / 'AutoService.antt.in').read_text().split('-- BEGIN search')
-    imports, store = (HERE / 'NamedThread.antt.in').read_text().split('-- BEGIN store')
+    imports, store = (HERE / template).read_text().split('-- BEGIN store')
     decode = direct[direct.index('abbrev decode :'):direct.index('abbrev receipts :')]
     clean = direct[direct.index('abbrev quiet :'):direct.index('abbrev cost :')]
     files = {
-        'Witness': propose(source.read_text(), bundle),
-        'Named': (HERE / 'Named.antt').read_text(),
+        **inputs,
         'ReplayTape': (HERE / 'ReplayTape.antt').read_text(),
         'Call': (HERE.parent / 'erasure/poll/Call.antt').read_text(),
         'Coverage': auto + imports + head + search + decode + clean + store,

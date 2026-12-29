@@ -78,6 +78,13 @@ witness for `nested.rt` and recovers the calls automatically for
 `values.rt` and `extended.rt`. The arithmetic client also needs a
 [record of stack allocations](Service.md#stack-allocations).
 
+## Forwarding two mutable handlers
+
+[The counter example](Swap.md) swaps two handlers in a helper and
+forwards a later request twice. A second client returns the same byte
+five times in a row. Checking receiver pointers and writes makes those
+calls distinguishable even when their replies are all 255.
+
 ## Copying between named instances
 
 [instances.rt](../../scoped/instances.rt) copies one byte from a shared

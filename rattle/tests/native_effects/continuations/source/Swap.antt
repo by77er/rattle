@@ -1,0 +1,67 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Compose the operands at all calls, including calls where the receiver is
+-- forwarded twice, before running a stateful handler. Slots are one-based.
+from Prim.Native.Nat use ℕ, suc, zero, ◌+◌
+from native.Bool use leb
+from native.List use get_elem?
+from std.Bool use cond
+from std.List use List, [], ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌, ap, refl, ◌∙◌
+from effects.Routes use Edge, pass, Installed, stop, next, dictionary, Routed, routed
+
+abbrev pub declared : List Edge → List ℕ
+declared [] = []
+declared (pass s k _ ∷ xs) = dictionary s k ∷ declared xs
+
+abbrev pub actual : List Edge → List ℕ
+actual [] = []
+actual (pass _ _ n ∷ xs) = suc n ∷ actual xs
+
+pub arguments : {xs : List Edge} → Installed xs → declared xs ≡ actual xs
+arguments stop = refl
+arguments (next {x = x} {rest = rest} same more) =
+    ap (λ k. k ∷ declared rest) same ∙ ap (λ ys. suc x ∷ ys) (arguments more)
+
+-- A zero route stays missing through every enclosing call.
+abbrev fetch : List ℕ → ℕ → ℕ
+fetch env zero = zero
+fetch env (suc n) = elim (get_elem? env n) [ none ↦ zero | some v ↦ v ]
+
+-- Twelve operands, in source function order. Inside reverse, both
+-- parameters of pair are installed against the same incoming pair.
+abbrev pub path : List ℕ → List ℕ
+path [ p, q, r, s, d, e, a, b, early, x, y, last ] =
+    let reversed = [ fetch [ a, b ] r, fetch [ a, b ] s ] in
+    let delegate = fetch [ early ] e in
+    [ fetch reversed p, fetch reversed q, fetch [ delegate ] d,
+      fetch [ x, y ] p, fetch [ x, y ] q, fetch [ last ] d ]
+path _ = []
+
+abbrev pub State : Type 0
+State = ℕ × ℕ
+
+abbrev pub Reply : Type 0
+Reply = ℕ × ℕ × ℕ
+
+abbrev add : ℕ → ℕ → ℕ
+add x n = cond (leb (x + n) 255) (x + n) 255
+
+abbrev prepend : ℕ → ℕ → ℕ → Option (List Reply × State) → Option (List Reply × State)
+prepend _ _ _ none = none
+prepend who n v (some (rs, end)) = some ((who, n, v) ∷ rs, end)
+
+abbrev pub execute : List ℕ → List ℕ → State → Option (List Reply × State)
+execute [] [] st = some ([], st)
+execute (suc zero ∷ rest) (n ∷ ns) st =
+    let v = add st.0 n in prepend 1 n v (execute rest ns (v, st.1))
+execute (suc (suc zero) ∷ rest) (n ∷ ns) st =
+    let v = add st.1 n in prepend 2 n v (execute rest ns (st.0, v))
+execute _ _ _ = none
+
+abbrev pub run : List ℕ → State → Option (List Reply × State)
+run args = execute (path args) [ 1, 2, 3, 1, 2, 3 ]
+
+pub preserves : {xs : List Edge} → Routed xs → (st : State) →
+    run (declared xs) st ≡ run (actual xs) st
+preserves h st = ap (λ args. run args st) (arguments (routed h))

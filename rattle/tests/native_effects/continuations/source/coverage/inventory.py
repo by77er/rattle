@@ -37,6 +37,7 @@ def cases():
         yield files[-1].stem, 'D', files
     yield 'opaque', 'D', [HERE / 'opaque.rt']
     yield 'shared', 'D', [C / 'nested.rt']
+    yield 'saturated', 'D', [C / 'saturated/forward.rt']
     yield 'allowances', 'I', [S / 'log.rt']
     for name in 'answers capture cleanup forward gates generator hygiene instances nested recursive search transfer'.split():
         yield 's-' + name, 'AL', [R / (name + '.rt')]
@@ -260,7 +261,7 @@ FAMILIES = {
     'Mutable handler initializer': ('mutable temporary', 'install/D', 'Open'),
     'Specialized generic and borrowed result': ('specialization', 'generic/D', 'Open'),
     'Qualified import and module': ('module|import|direct dependency', 'modules_client/D', 'Open'),
-    'Direct outer forwarding': ('direct forward', 'forward/D', 'Open'),
+    'Direct outer forwarding': ('direct forward', 'forward/D saturated/D', 'Swap'),
     'Recursive and mutually recursive rows': ('recursive row', 'recur_client/D', 'Open'),
     'Adapter for named function': ('Fn|callback function', 'higher/D', 'Open'),
     'Exclusive callback': ('FnMut', 'exclusive/D', 'Open'),
@@ -294,6 +295,7 @@ FAMILIES = {
 ANCHORS = {
     'Direct': [('Projection.antt', 'data Complete'), ('DirectRun.antt', 'same_trace')],
     'Named': [('Named.antt', 'data Checked'), ('Named.antt', 'copied_byte')],
+    'Swap': [('SwapText.antt', 'data Checked'), ('Swap.antt', 'preserves'), ('CounterThread.antt.in', 'finished')],
     'Reader': [('StackSource.antt', 'data Pair'), ('OneShotRead.antt', 'checked')],
     'Exit': [('ExitSource.antt', 'data Pair'), ('ExitRun.antt', 'checked')],
     'Cache': [('forward/SourceText.antt', 'data Pair'), ('forward/Run.antt.in', 'source_output')],
@@ -324,6 +326,13 @@ def language():
 
 
 def boundary(case, mode, sources):
+    if mode == 'D' and case in ('forward', 'saturated'):
+        sys.path.insert(0, str(C))
+        try:
+            from swap import propose
+            propose(*sources)
+        finally:
+            sys.path.remove(str(C))
     if mode == 'D' and case == 'instances':
         sys.path.insert(0, str(C))
         try:

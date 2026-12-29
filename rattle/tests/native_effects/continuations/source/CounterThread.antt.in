@@ -1,0 +1,148 @@
+-- SPDX-License-Identifier: Apache-2.0
+use TreeBudget.Swap as Swap
+use TreeBudget.Counter as Counter
+from RattleLanguage.Value use byte as raw, no_provenance, Byte
+use TreeBudget.Witness as Input
+use TreeBudget.ReplayTape as Tape
+
+-- BEGIN store
+abbrev lookup : Calls → Callee
+lookup [] = callee 0
+lookup ((call k _ _, _) ∷ more) = cond (eqb k.id 6676854455493743070) k (lookup more)
+
+abbrev transcript : Calls
+transcript = elim (completed [] events) [ none ↦ [] | some cs ↦ cs ]
+
+abbrev pair : Callee
+pair = lookup transcript
+
+pub pair_id : pair.id ≡ 6676854455493743070
+pair_id = refl
+
+abbrev advance : Callee
+advance = child pair 0
+
+pub same_method : (child pair 1).id ≡ advance.id
+same_method = refl
+
+-- The first pair invocation has the reversed arguments. Retain both
+-- original pointer values (including provenance), not just the replies.
+abbrev initial_pair : Calls → List Value
+initial_pair [] = []
+initial_pair ((call k args _, _) ∷ more) =
+    cond (eqb k.id pair.id) args (initial_pair more)
+
+abbrev right : Value
+right = elim (get_elem? (initial_pair transcript) 0) [ none ↦ byte 0 | some v ↦ v ]
+
+abbrev left : Value
+left = elim (get_elem? (initial_pair transcript) 1) [ none ↦ byte 0 | some v ↦ v ]
+
+abbrev same_address : Value → Value → Bool
+same_address (ptr a) (ptr b) = eqb a.address b.address
+same_address _ _ = true
+
+pub separate : same_address left right ≡ false
+separate = refl
+
+abbrev receipts : Calls → List (List Value × Value)
+receipts [] = []
+receipts ((call k args _, v) ∷ xs) =
+    let rest = receipts xs in
+    cond (eqb k.id advance.id) ((args, v) ∷ rest) rest
+
+abbrev expected : List Swap.Reply
+expected = Input.output.0
+
+pub result : Swap.run (Swap.declared Input.operands) Input.seed ≡ some (expected, Input.output.1)
+result = refl
+
+pub preserve : (st : Swap.State) →
+    Swap.run (Swap.declared Input.operands) st ≡ Swap.run (Swap.actual Input.operands) st
+preserve = Swap.preserves Input.checked
+
+abbrev receiver : ℕ → Value
+receiver n = cond (eqb n 1) left right
+
+abbrev render : List Swap.Reply → List (List Value × Value)
+render [] = []
+render ((n, by, v) ∷ xs) = ([ receiver n, byte by ], byte v) ∷ render xs
+
+pub transfer : receipts transcript ≡ render expected
+transfer = refl
+
+abbrev written : List Counter.Action → List (Value × Byte)
+written [] = []
+written (Counter.write p b ∷ xs) = (ptr p, b) ∷ written xs
+written (_ ∷ xs) = written xs
+
+abbrev updates : List Swap.Reply → List (Value × Byte)
+updates [] = []
+updates ((n, _, v) ∷ xs) = (receiver n, raw v no_provenance) ∷ updates xs
+
+pub mutations : written (Counter.timeline advance.id events) ≡
+    (left, raw Input.seed.0 no_provenance) ∷ (right, raw Input.seed.1 no_provenance) ∷ updates expected
+mutations = refl
+
+pub returned_ok : status ≡ byte 0
+returned_ok = refl
+
+abbrev addresses : F.Tape
+addresses = Tape.addresses linked status (W.accesses events) {w = begin} {end = final} memory
+
+pub recorded :
+    (path : Steps linked (running [ new_thread (T.main linked) ] begin) (halted (returned status) final.trace)) ×
+      F.history linked status path [] ≡ events × F.choices linked status path ≡ addresses
+recorded = Tape.realize linked status thread begin final refl memory
+
+pub scheduled : (b : State) (run : Steps linked (running [ new_thread (T.main linked) ] begin) b) →
+    Tape.prefix (F.choices linked status run) addresses →
+    F.active linked status run ≤ F.span linked status thread ×
+      ((suffix : List Event) × F.events linked status run suffix ≡ F.visible events)
+scheduled = Tape.scheduled linked status thread begin final refl refl memory tt clean
+
+pub returned_path : (u : Value) (tr : List Platform)
+    (run : Steps linked (running [ new_thread (T.main linked) ] begin) (halted (returned u) tr)) →
+    Tape.prefix (F.choices linked status run) addresses →
+    u ≡ status × tr ≡ [] × F.events linked status run [] ≡ F.visible events
+returned_path = Tape.returned_path linked status thread begin final refl refl memory tt clean
+
+pub data Signal : Type 0 where
+  publish : List Value → Signal
+  resume : Value → Signal
+  unmatched : Signal
+
+abbrev entering : Invocation → List Signal
+entering (call k args _) = cond (eqb k.id advance.id) [ publish args ] []
+
+abbrev leaving : Option Invocation → Value → List Signal
+leaving none _ = [ unmatched ]
+leaving (some (call k _ _)) v = cond (eqb k.id advance.id) [ resume v ] []
+
+abbrev observe : List Event → List Signal
+observe = Protocol.scan Signal entering leaving []
+
+abbrev signals : List (List Value × Value) → List Signal
+signals [] = []
+signals ((args, v) ∷ xs) = publish args ∷ resume v ∷ signals xs
+
+pub protocol : observe (F.visible events) ≡ signals (render expected)
+protocol = refl
+
+pub prefix : (b : State) (run : Steps linked (running [ new_thread (T.main linked) ] begin) b) →
+    Tape.prefix (F.choices linked status run) addresses →
+    (suffix : List Signal) × observe (F.events linked status run []) ++ suffix ≡ signals (render expected)
+prefix b run agrees =
+    let xs = F.events linked status run [] in
+    let cut = (scheduled b run agrees).1 in
+    let part = Protocol.split Signal entering leaving [] xs cut.0 in
+    let whole = F.extends_visible linked status run cut.0 ∙ cut.1 in
+    (part.0, part.1 ∙ ap observe whole ∙ protocol)
+
+pub finished : (u : Value) (tr : List Platform)
+    (run : Steps linked (running [ new_thread (T.main linked) ] begin) (halted (returned u) tr)) →
+    Tape.prefix (F.choices linked status run) addresses →
+    u ≡ byte 0 × tr ≡ [] × observe (F.events linked status run []) ≡ signals (render expected)
+finished u tr run agrees =
+    let h = returned_path u tr run agrees in
+    (h.0 ∙ returned_ok, h.1, ap observe h.2 ∙ protocol)

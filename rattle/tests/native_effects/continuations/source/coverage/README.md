@@ -2,7 +2,7 @@
 
 **The frontend accepts more programs than the checked source grammars
 can express.** The [matrix](MATRIX.md) records 33 syntax families.
-Of 80 tested combinations of clients and lowering modes, 76 reached
+Of 81 tested combinations of clients and lowering modes, 77 reached
 MIR and four met a documented local-backend restriction. These are
 coverage witnesses for prioritizing P1, not a percentage of language
 constructs proved sound.
@@ -40,6 +40,9 @@ Each row identifies the closest evidence for **that example**.
 * **Named** checks [the two named slots](../Named.antt), including
   parameter permissions, receiver order and the read followed by a write.
   See [the copy example](../README.md#copying-between-named-instances).
+* **Swap** checks [simultaneous forwarding](../Swap.md) and all twelve
+  receiver operands against both texts. Two starting states exercise
+  distinct and repeated replies.
 * **Reader** uses [StackSource.Pair](../StackSource.antt) and
   [OneShotRead.checked](../OneShotRead.antt) for the specific local
   reader ABI, including nested overrides and a counted variant.

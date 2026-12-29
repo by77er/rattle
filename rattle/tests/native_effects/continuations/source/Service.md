@@ -260,6 +260,8 @@ extracts the allocation sequence from the checked memory operations.
 history. For another schedule, only the allocations made so far must
 match. A pause before the first allocation therefore needs no address
 assumption. A different address at an allocation falls outside this proof.
+[The arithmetic extension](ArithmeticTape.md) handles arbitrary legal
+choices and includes reuse of a freed byte.
 
 [RecordedService](RecordedService.antt.in) bounds active steps under
 that condition. At any cut the caller can continue from the observed
