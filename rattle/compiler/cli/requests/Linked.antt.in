@@ -3,6 +3,9 @@
 mod TreeBudget where
 from RattleDenotation.Coroutine use entries as resume_entries
 from RattleLanguage.Syntax use label, assign, load
+from RattleLanguage.Syntax use constant, bool as bool_ty, int as int_ty, u32, store, deref, field_of, address_of, construct, variant_of, extract, return, loop
+from std.Bool use Bool, true, false, cond, ◌&&◌
+from native.Bool use eqb
 from Prim.Native.Nat use suc, zero
 from Prim.Native.Nat use ℕ
 from std.Path use ◌≡◌, refl

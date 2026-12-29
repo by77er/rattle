@@ -3,7 +3,7 @@
 from RattleGenerated.Prelude use ThisTarget, ⊤
 mod TreeBudget ⦃this_target : ThisTarget⦄ where
 from RattleDenotation.Coroutine use entries as resume_entries
-from RattleLanguage.Syntax use label
+from RattleLanguage.Syntax use label, int as int_ty
 use Rattle.CRATENAME.crate.src
 from RattleGuarantees.Crates use CrateCode, with_id, link
 from RattleLanguage.Target use Target
@@ -23,7 +23,7 @@ from native.Nat use le-max_left, le-max_right
 from native.List use get_elem?
 from RattleDenotation.Operations use for_tables, for_frame
 from std.List use append-nil, List, [], ◌∷◌, ◌++◌
-from std.Bool use false≢true, Bool, true, false, cond
+from std.Bool use false≢true, Bool, true, false, cond, ◌&&◌
 from RattleLanguage.Value use Callee, Value, bool as bool_val, ptr, unit, has_nan
 from RattleLanguage.Operators use binary_value
 from RattleLanguage.Syntax use copy, constant, bool as bool_ty, Rvalue, loop, exit, block, binary, eq, construct, extract, static_pointer

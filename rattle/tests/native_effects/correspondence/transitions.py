@@ -1,0 +1,86 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
+"""Reject damaged resume sites using the linked theorem of nested.rt."""
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(ROOT / 'compiler/cli/requests'))
+from tap import HERE, linux_logic
+
+# Recompute every suffix from a damaged first arm. Thus the suffix and
+# call-trace equations still hold and cannot mask a weak transition check.
+CONTROLS = """
+abbrev pub change : (ℕ → ℕ) → (ℕ → ℕ) → (ℕ → ℕ) → Body → Body
+change tag field local
+    (Statement.cond bit
+       (label n ⨾ assign a (address_of (field_of frame zero f))
+        ⨾ assign x (load place) ⨾ rest) skip ⨾ more) =
+    Statement.cond bit
+       (label (tag n) ⨾ assign a (address_of (field_of frame zero (field f)))
+        ⨾ assign (local x) (load place) ⨾ rest) skip ⨾ more
+change tag field local (s ⨾ b) = s ⨾ change tag field local b
+change _ _ _ skip = skip
+
+abbrev pub recompute : Option Function → (Body → Body) → Type 0
+recompute (some f) edit =
+    elim f.body [
+      assign d value ⨾ switch v arms ⨾ skip ↦
+        let start = initial_body arms in
+        let revised = resume_entries (label 0 ⨾ edit start) (arm_count arms) in
+        checked_poll (assign d value ⨾ switch v revised ⨾ skip) (call_sites start)
+      | _ ↦ ⊥
+    ]
+recompute _ _ = ⊥
+
+abbrev pub same_index : ℕ → ℕ
+same_index i = i
+"""
+COMBINE = '8531378633731166868'
+PROOF = '(refl, (refl, (refl, refl)))'
+
+
+def test(bundle, work):
+    module = work/'Lib.antt'
+    proof = (bundle/'checked/Lib.antt').read_text()
+    assert f'linked_poll (executable_program.functions {COMBINE})' in proof
+    proof += CONTROLS
+    for name, edit in [('baseline', 'same_index same_index same_index'),
+                       ('bad_tag', 'suc same_index same_index'),
+                       ('bad_field', 'same_index suc same_index'),
+                       ('bad_local', 'same_index same_index suc')]:
+        proof += f"""
+pub {name} : recompute (executable_program.functions {COMBINE}) (change {edit})
+{name} = {PROOF}
+"""
+    proof += """
+pub duplicate : valid_labels 4 (1 ∷ 1 ∷ 3 ∷ []) ≡ true
+duplicate = refl
+pub missing : valid_labels 4 (1 ∷ 2 ∷ []) ≡ true
+missing = refl
+"""
+    module.write_text(proof)
+    output = work/'rejected'
+    result = subprocess.run(['bash', HERE/'verdict.sh', output, module,
+                             '--threads', '1', '--crate-name', 'app', *linux_logic(),
+                             'bazel-bin/library/core/core.theorem', bundle/'resumable/resumable.theorem',
+                             bundle/'app/app.theorem'], cwd=ROOT, stderr=subprocess.PIPE, text=True)
+    errors = result.stderr
+    # Standalone verdicts print normalized types without source locations.
+    expected = ['change (λ x. suc x) same_index same_index',
+                'change same_index (λ x. suc x) same_index',
+                'change same_index same_index (λ x. suc x)',
+                'valid_labels 4 (1 ∷ 1 ∷ 3 ∷ [])',
+                'valid_labels 4 (1 ∷ 2 ∷ [])']
+    if (not result.returncode or output.exists() or 'found 5 errors' not in errors or
+            errors.count('expected type `◌≡◌ {0} {A = Bool} (valid_labels') != 3 or
+            any(fragment not in errors for fragment in expected)):
+        raise RuntimeError('expected transition proof failures: ' + errors[:2000])
+    print('PASS linked poll rejected mismatched tag, home, local and duplicate or missing labels')
+
+
+if __name__ == '__main__':
+    with tempfile.TemporaryDirectory() as tmp:
+        test(Path(sys.argv[1]).resolve(), Path(tmp))

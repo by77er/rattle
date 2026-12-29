@@ -78,6 +78,30 @@ packed functions match. Four further controls damage the printed loans,
 child location, restored storage or cleanup target. Together with the
 original nine controls, the suite covers sixteen changes.
 
+## Checking generated polls at link time
+
+The scoped native verdict and the scoped request policy both check the
+[linked poll bodies](../../../compiler/cli/requests/Calls.antt.in).
+For each projected poll they reconstruct the dispatch from its initial
+arm. The proof checks every suffix against Rattle's coroutine denotation.
+It also walks the initial body, including alternatives, and requires
+exactly one await for every label from 1 up to the last resumable state.
+Entry zero is reserved. The completion tag selects no resume arm.
+
+At each await the poll result must supply the discriminant and the ready
+payload, and finish must consume the polled child. On pending, each spilled
+local must move to the field from which resumption restores it. Values
+already resident in the frame need only their addresses restored. The
+pending tag must select that await's label.
+
+[The negative test](transitions.py) edits a linked poll inside AnTT and
+rebuilds the entire switch from the altered initial arm. That preserves
+call sites and keeps the suffixes consistent. The transition proof must
+still reject a changed label, source field or local. Two more controls
+check duplicate and absent labels. These checks depend on the emitter's
+await shape. They do not infer which locals should be live, or check that
+a resident address identifies the intended source variable.
+
 ## Checking the request tree with AnTT
 
 [Bridge.antt](proofs/Bridge.antt) runs inside the application theorem used

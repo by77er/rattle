@@ -49,11 +49,84 @@ initial_body (arm (zero ∷ []) first _) = first
 initial_body (arm _ _ rest) = initial_body rest
 initial_body (otherwise _) = skip
 
+-- frame.rt emits one resume-only branch immediately before each poll.
+-- In restore order each live value either stays in the frame (just
+-- reborrow its address) or moves back to the same local that was saved
+-- on Pending. The state field itself is never a spill location.
+abbrev pub transfers_match : ℕ → Body → Body → Bool
+transfers_match n
+    (assign a (address_of (field_of (deref (copy zero) _) zero (suc f)))
+     ⨾ assign x (load (deref (copy b) _)) ⨾ more)
+    (assign p (address_of (field_of (deref (copy zero) _) zero (suc g)))
+     ⨾ store (deref (copy q) _) (copy y) ⨾ rest) =
+    eqb a b && eqb p q && eqb x y && eqb f g && transfers_match n more rest
+transfers_match n
+    (assign _ (address_of (field_of (deref (copy zero) _) zero (suc _))) ⨾ more) saved =
+    transfers_match n more saved
+transfers_match n skip
+    (store (field_of (deref (copy zero) _) zero zero) (constant (int_ty u32) tag)
+     ⨾ assign d (construct _ zero []) ⨾ return (copy r) ⨾ skip) =
+    eqb n tag && eqb d r
+transfers_match _ _ _ = false
+
+-- A zero in this list signals a malformed transition. Entry zero is
+-- supplied by the outer dispatch and may never be a resumption target.
+abbrev mutual
+  pub transitions : ℕ → Body → List ℕ
+  transitions _ skip = []
+  transitions end
+      (Statement.cond (constant bool_ty zero) (label n ⨾ restored) skip
+       ⨾ call d _ (copy child ∷ copy (suc zero) ∷ [])
+       ⨾ assign v (variant_of (copy u))
+       ⨾ switch (copy w) (arm (zero ∷ []) pending (otherwise skip))
+       ⨾ assign _ (extract (copy x) (suc zero) zero)
+       ⨾ call _ _ (copy consumed ∷ []) ⨾ more) =
+      cond (eqb d u && eqb v w && eqb d x && eqb child consumed
+            && transfers_match n restored pending)
+        (n ∷ transitions end more) (0 ∷ [])
+  transitions end
+      (store (field_of (deref (copy zero) _) zero zero) (constant (int_ty u32) tag)
+       ⨾ assign d (construct _ (suc zero) (_ ∷ [])) ⨾ return (copy r) ⨾ more) =
+      cond (eqb tag end && eqb d r) (transitions end more) (0 ∷ [])
+  transitions _ (store (field_of (deref (copy zero) _) zero zero) _ ⨾ _) = 0 ∷ []
+  transitions _ (return _ ⨾ _) = 0 ∷ []
+  transitions _ (label _ ⨾ _) = 0 ∷ []
+  transitions end (Statement.cond _ a b ⨾ more) =
+      transitions end a ++ (transitions end b ++ transitions end more)
+  transitions end (switch _ arms ⨾ more) =
+      arm_transitions end arms ++ transitions end more
+  transitions end (block b ⨾ more) = transitions end b ++ transitions end more
+  transitions end (loop b ⨾ more) = transitions end b ++ transitions end more
+  -- Coroutine.from_label cannot resume within with_storage.
+  transitions end (with_storage _ _ b ⨾ more) =
+      elim (transitions end b) [ [] ↦ transitions end more | _ ↦ 0 ∷ [] ]
+  transitions end (_ ⨾ more) = transitions end more
+
+  pub arm_transitions : ℕ → Arms → List ℕ
+  arm_transitions end (otherwise b) = transitions end b
+  arm_transitions end (arm _ b rest) = transitions end b ++ arm_transitions end rest
+
+-- Check the whole interval without assuming source-order numbering.
+-- A missing element inserts the invalid label zero.
+abbrev pub remove_label : ℕ → List ℕ → List ℕ
+remove_label _ [] = 0 ∷ []
+remove_label n (x ∷ xs) = cond (eqb n x) xs (x ∷ remove_label n xs)
+
+abbrev pub valid_labels : ℕ → List ℕ → Bool
+valid_labels zero _ = false
+valid_labels (suc zero) [] = true
+valid_labels (suc zero) (_ ∷ _) = false
+valid_labels (suc (suc n)) xs = valid_labels (suc n) (remove_label (suc n) xs)
+
 abbrev pub checked_poll : Body → List CallMark → Type 0
-checked_poll (assign d (load _) ⨾ switch (copy v) (arm keys body rest) ⨾ skip) trace =
+checked_poll (assign d (load (field_of (deref (copy zero) _) zero zero))
+              ⨾ switch (copy v) (arm keys body rest) ⨾ skip) trace =
     let arms = arm keys body rest in
-    (d ≡ v) × ((arms ≡ resume_entries (label 0 ⨾ initial_body arms) (arm_count arms))
-                × (call_sites (initial_body arms) ≡ trace))
+    let count = arm_count arms in
+    let start = initial_body arms in
+    (d ≡ v) × ((arms ≡ resume_entries (label 0 ⨾ start) count)
+                × ((valid_labels count (transitions count start) ≡ true)
+                   × (call_sites start ≡ trace)))
 checked_poll _ _ = ⊥
 
 abbrev pub linked_poll : Option Function → List CallMark → Type 0

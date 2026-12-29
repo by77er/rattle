@@ -78,7 +78,7 @@ def checks(rows):
         if owner in polls:
             output.append(f'''pub sites_{owner} :
     linked_poll (executable_program.functions {owner}) {trace}
-sites_{owner} = (refl, (refl, refl))
+sites_{owner} = (refl, (refl, (refl, refl)))
 ''')
             continue
         output.append(f'''pub sites_{owner} :
