@@ -1,0 +1,80 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Generic term indices are local to a function. Match the named closure
+-- type independently at its constructor and inside the adapter method.
+abbrev pub capture_term : List Term → ℕ → ℕ → ℕ → Bool
+capture_term [] _ _ _ = false
+capture_term (named_term id _ ∷ rest) base t key =
+  cond (eqb base t) (eqb id key) (capture_term rest (suc base) t key)
+capture_term (_ ∷ rest) base t key = capture_term rest (suc base) t key
+
+abbrev pub capture_type : Generics → ℕ → ℕ → Bool
+capture_type g t key = capture_term g.terms g.parameter_count t key
+
+abbrev pub capture_operands : List Operand → (ℕ → ℕ) → List (Option ℕ)
+capture_operands [] _ = []
+capture_operands (copy i ∷ rest) env = some (env i) ∷ capture_operands rest env
+capture_operands (_ ∷ rest) env = none ∷ capture_operands rest env
+
+-- Require one constructor for the adapter type in the enclosing body.
+-- Follow reborrows only within straight-line code. A named installation
+-- remains distinct from the expression that initialized it.
+abbrev mutual
+  pub capture_sites : Generics → ℕ → List ℕ → Body → (ℕ → ℕ) → List (List (Option ℕ))
+  capture_sites _ _ _ skip _ = []
+  capture_sites g key stops (assign d (address_of (deref (copy i) _)) ⨾ rest) env =
+    capture_sites g key stops rest (update_origin env d (binding_origin stops d (env i)))
+  capture_sites g key stops (assign d (construct (generic t) zero args) ⨾ rest) env =
+    let more = capture_sites g key stops rest (update_origin env d d) in
+    cond (capture_type g t key) (capture_operands args env ∷ more) more
+  capture_sites g key stops (assign d _ ⨾ rest) env =
+    capture_sites g key stops rest (update_origin env d d)
+  capture_sites g key stops (block inner ⨾ rest) _ =
+    capture_sites g key stops inner local_id ++ capture_sites g key stops rest local_id
+  capture_sites g key stops (loop inner ⨾ rest) _ =
+    capture_sites g key stops inner local_id ++ capture_sites g key stops rest local_id
+  capture_sites g key stops (with_storage _ _ inner ⨾ rest) _ =
+    capture_sites g key stops inner local_id ++ capture_sites g key stops rest local_id
+  capture_sites g key stops (Statement.cond _ a b ⨾ rest) _ =
+    capture_sites g key stops a local_id ++
+      (capture_sites g key stops b local_id ++ capture_sites g key stops rest local_id)
+  capture_sites g key stops (switch _ arms ⨾ rest) _ =
+    capture_arms g key stops arms ++ capture_sites g key stops rest local_id
+  capture_sites g key stops (_ ⨾ rest) _ = capture_sites g key stops rest local_id
+
+  pub capture_arms : Generics → ℕ → List ℕ → Arms → List (List (Option ℕ))
+  capture_arms g key stops (otherwise b) = capture_sites g key stops b local_id
+  capture_arms g key stops (arm _ b more) =
+    capture_sites g key stops b local_id ++ capture_arms g key stops more
+
+abbrev pub from_capture : List Operand → (ℕ → Option ℕ) → ℕ → Option ℕ
+from_capture [] _ _ = none
+from_capture (copy i ∷ _) env zero = env i
+from_capture (_ ∷ _) _ zero = none
+from_capture (_ ∷ args) env (suc slot) = from_capture args env slot
+
+-- Track loads and reborrows from self through a straight-line adapter.
+-- Other assignments invalidate the corresponding temporary. No second
+-- call or control-flow join is accepted.
+abbrev pub adapter_call : Generics → ℕ → List (Option ℕ) → ℕ → ℕ →
+    Body → (ℕ → Option ℕ) → Option ℕ
+adapter_call _ _ _ _ _ (assign zero _ ⨾ _) _ = none
+adapter_call g key fields target slot
+    (assign d (address_of (deref (copy i) _)) ⨾ rest) env =
+  adapter_call g key fields target slot rest (λ x. cond (eqb d x) (env i) (env x))
+adapter_call g key fields target slot
+    (assign d (load (field_of (deref (copy zero) (generic t)) zero i)) ⨾ rest) env =
+  let src = cond (capture_type g t key) (input_origin fields local_id i) none in
+  adapter_call g key fields target slot rest (λ x. cond (eqb d x) src (env x))
+adapter_call g key fields target slot (assign d _ ⨾ rest) env =
+  adapter_call g key fields target slot rest (λ x. cond (eqb d x) none (env x))
+adapter_call _ _ _ target slot (call d (function id _) args ⨾ return (copy r) ⨾ skip) env =
+  cond (eqb id target && eqb d r) (from_capture args env slot) none
+adapter_call _ _ _ _ _ _ _ = none
+
+abbrev pub linked_capture : List ℕ → Option Function → Option Function → ℕ → ℕ → ℕ → Option ℕ
+linked_capture stops (some f) (some child) key target slot =
+  elim (capture_sites f.generics key stops f.body local_id) [
+    (fields ∷ []) ↦ adapter_call child.generics key fields target slot child.body (λ _. none)
+  | _ ↦ none
+  ]
+linked_capture _ _ _ _ _ _ = none
