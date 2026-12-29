@@ -1,0 +1,84 @@
+aacf47e0b45186a53e2eb057b1b644590afb615a
+d0c5009a2caf3a12c0257a93821281ee17e197efe77560d6b2658cbfbcccb6fe  antt
+eeaae7dcb2a071323c1d20c9e89b950165b7c3408f8baf635ec1a1262f391253  antt-core
+kernel: new
+kernel: proved
+checked: 10374 items
+-- content hash of the statement of "Rattle.Restore.locate": 6f4612083db7514702dcb1c57443f555ddfdeba11d6716b4e90ca611bf689bdb; 0 level parameters
+-- it rests on 653 other items; items that took an answer from native code: 318; axioms: none
+-- content hash of the statement of "Rattle.Restore.load_from": 5b6eef0df6f3b047a5ae77ec57a0c54d6d033a0824002538cbc11e4b2277e572; 0 level parameters
+-- it rests on 987 other items; items that took an answer from native code: 410; axioms: none
+-- content hash of the statement of "Rattle.Restore.restore": ec411bdbcf1a598f3a3998e92cddb95b071bd19e1bc22c564a6ed2af3ff30bf4; 0 level parameters
+-- it rests on 1148 other items; items that took an answer from native code: 506; axioms: none
+-- content hash of the statement of "Rattle.Restore.resume": 1c56ed00c8a847d1a505898a6c827187b981c0e3047b51de33a6f5bd4f9e4679; 0 level parameters
+-- it rests on 1182 other items; items that took an answer from native code: 513; axioms: none
+-- content hash of the statement of "Rattle.Restore.initial": 406762b2eb610d2cbc2db3fb893b50297af02dd1317accdf3293d6b45409beb6; 0 level parameters
+-- it rests on 1376 other items; items that took an answer from native code: 614; axioms: none
+-- content hash of the statement of "Rattle.Pin.resolve": 4991459da4f773c3cb450f8492f79c4d6819778bab5ecc1f7d896ca3b0ea40e2; 0 level parameters
+-- it rests on 508 other items; items that took an answer from native code: 237; axioms: none
+-- content hash of the statement of "Rattle.Pin.stable": 7cefcaab84673c9d7b0e90eb04d2703142bd1f42964006135ecfe149d4fe7c91; 0 level parameters
+-- it rests on 557 other items; items that took an answer from native code: 256; axioms: none
+-- content hash of the statement of "Rattle.Pin.pinned": 1f2c024d3cb503a39717fbd399a117c275e7eca38447c7eab8c044b0bda65f0e; 0 level parameters
+-- it rests on 1164 other items; items that took an answer from native code: 518; axioms: none
+-- content hash of the statement of "Rattle.Pin.across": b5993ba3bc9b43a87511d79e585145f7ea61cfe458936111c83faf56af2ba08c; 0 level parameters
+-- it rests on 986 other items; items that took an answer from native code: 481; axioms: none
+-- content hash of the statement of "Rattle.Save.send": 47c40d4a1659e45d158b944a466892be95243fa3a762415c859844652eff1eda; 0 level parameters
+-- it rests on 983 other items; items that took an answer from native code: 409; axioms: none
+-- content hash of the statement of "Rattle.Save.readable": 7b51d89b5ee03ad12a6810f19343f1f91d5ba7aab4d916cdfbc43cd9347920e6; 0 level parameters
+-- it rests on 551 other items; items that took an answer from native code: 263; axioms: none
+-- content hash of the statement of "Rattle.Save.save": c5ba3906fc68a92ee236a480ad8ccf30e163e69ba1889052a99a202e5096a13e; 0 level parameters
+-- it rests on 1140 other items; items that took an answer from native code: 507; axioms: none
+-- content hash of the statement of "Rattle.Save.roundtrip": d365dc8d2072259deecb61d4003337e750d41006ddd76334219adb893e118f12; 0 level parameters
+-- it rests on 1240 other items; items that took an answer from native code: 556; axioms: none
+-- content hash of the statement of "Rattle.Tag.encode": 33967f2e9d36f0a3d5a3f7a3911347468f67f5ac8cd3d438c970cd090a1db0e9; 0 level parameters
+-- it rests on 294 other items; items that took an answer from native code: 79; axioms: none
+-- content hash of the statement of "Rattle.Tag.decode": 8dd8dbbe2427aa19b16781f569d912519465a3e91cbabd56004ab09256e6990e; 0 level parameters
+-- it rests on 1340 other items; items that took an answer from native code: 128; axioms: none
+-- content hash of the statement of "Rattle.Tag.publish": 064885e4235694b90e65312348e3b3bf22aa964790760e10ac43d1462036844a; 0 level parameters
+-- it rests on 1118 other items; items that took an answer from native code: 477; axioms: none
+-- content hash of the statement of "Rattle.Tag.inspect": 9445497817f6066e125ca61dd580915b401aade3f5d4661eb72a2428035d5f66; 0 level parameters
+-- it rests on 2227 other items; items that took an answer from native code: 553; axioms: none
+-- content hash of the statement of "Rattle.Tag.route": b66d0d0329e8265aac419d9048c7b452164aacb6eed71faf8aa6580433a10cf1; 0 level parameters
+-- it rests on 2403 other items; items that took an answer from native code: 646; axioms: none
+-- content hash of the statement of "Rattle.Tag.complete": 5c3158ca729f8d1a071be52a9b91155795ed04bab5ff1fcb30cfe334028cdc3a; 0 level parameters
+-- it rests on 1184 other items; items that took an answer from native code: 516; axioms: none
+-- content hash of the statement of "Rattle.Tag.consumed": 78b2a40beeba9be62f3813c26c2a756be6d0631915584af50b2aac709cd52dde; 0 level parameters
+-- it rests on 2444 other items; items that took an answer from native code: 674; axioms: none
+-- content hash of the statement of "Rattle.Tag.pending": e44ccaf9e544acaccc9272eca2d9fe764c1b2fc9e1ee6962903fb9620f09cc00; 0 level parameters
+-- it rests on 1224 other items; items that took an answer from native code: 553; axioms: none
+-- content hash of the statement of "Rattle.Cancel.select": 57244d46ecf08e5646d24ffed9e108ed0a7028c63627ad7e737b68b6f9d1c19e; 0 level parameters
+-- it rests on 508 other items; items that took an answer from native code: 176; axioms: none
+-- content hash of the statement of "Rattle.Cancel.drop": 0be285899f180992bb2960b75e65ef7c2085b9c7f8b02397c6b9f2164d5dcd5d; 0 level parameters
+-- it rests on 2517 other items; items that took an answer from native code: 727; axioms: none
+-- content hash of the statement of "Rattle.Guard.retained": 3ad50fdaa9e179ac8ac0ae4be51060143960aee19b1a7e6a3255aaf48afb2c12; 0 level parameters
+-- it rests on 365 other items; items that took an answer from native code: 113; axioms: none
+-- content hash of the statement of "Rattle.Guard.agrees": 48d29eb1979f7a71886cff6242fcc1ba5a8c9a54be3a0ccf920b259085104ebe; 0 level parameters
+-- it rests on 382 other items; items that took an answer from native code: 126; axioms: none
+-- content hash of the statement of "Rattle.Guard.split": f76f3194fc4b930d40474147d11e8b8d89c125ed7f419790b21570e44d65b910; 0 level parameters
+-- it rests on 461 other items; items that took an answer from native code: 149; axioms: none
+-- content hash of the statement of "Rattle.Guard.execute": 5d39e505bd3394139d8d2e2df30ce2d8e62236719a66f71318c1816c38a7aa33; 0 level parameters
+-- it rests on 2560 other items; items that took an answer from native code: 754; axioms: none
+passed
+PASS rejected mutation in retained
+PASS rejected mutation in split
+PASS rejected mutation in execute
+PASS rejected mutation in drop
+PASS rejected mutation in drop
+PASS rejected mutation in drop
+PASS rejected mutation in publish
+PASS rejected mutation in consumed
+PASS rejected mutation in complete
+PASS rejected mutation in pending
+PASS rejected mutation in roundtrip
+PASS rejected mutation in emit
+PASS rejected mutation in access
+PASS rejected mutation in start
+PASS rejected mutation in save
+PASS rejected mutation in resolve
+PASS rejected mutation in across
+PASS rejected mutation in locate
+PASS rejected mutation in load_from
+PASS rejected mutation in unit
+PASS rejected mutation in restore
+PASS rejected mutation in resume
+PASS rejected mutation in initial

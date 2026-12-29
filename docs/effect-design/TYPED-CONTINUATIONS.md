@@ -18,7 +18,7 @@ is no general handler-facing continuation primitive there today.
 
 ## Progress
 
-**3 of 9 deliverables accepted.** Implementation and focused checks proceed
+**4 of 9 deliverables accepted.** Implementation and focused checks proceed
 together. Full compiler verification, the clean bootstrap, optimized byte
 comparison and release-wide kernel checks run once the implementation is
 ready at C8. Existing release criteria still apply. The [E24 tracker](../../EFFECTS.md)
@@ -29,9 +29,9 @@ records the separate source preservation obligations.
 | C0 Reference | — | [Accepted](../../rattle/tests/native_effects/continuations/README.md) | Pinned inputs, equivalent request traces, ordinary control yielding on each attempt and reproducible timing |
 | C1 Semantics | C0 | [Accepted](evidence/composable/model-d025c77fe.txt) | Checked rules and distinguishing traces |
 | C2 Frame plan | C1 | [Accepted](#c2-extract-the-shared-frame-representation) | Complete site inventory and binding relation |
-| C3 Ownership | C2 | In progress | Consumption, loans, pinning, cleanup and negative controls |
-| C4 Async | C3 | Pending | Existing future semantics and library compatibility |
-| C5 Effects | C3 | Pending | Local one-shot transfer and protocol cost checks |
+| C3 Ownership | C2 | [Accepted](#c3-verify-one-shot-ownership-and-disposal) | Consumption, loans, pinning, cleanup and negative controls |
+| C4 Async | C3 | In progress | Existing future semantics and library compatibility |
+| C5 Effects | C3 | In progress | Local one-shot transfer and protocol cost checks |
 | C6 Preservation | C4, C5 | Pending | Composed proof over linked code and P1–P6 evidence |
 | C7 Resume | C6 | Pending | Typed answer return, cancellation and scoped borrowing |
 | C8 Release | C6, C7 | Deferred until implementation | Verified optimization, performance gates and full release evidence |
@@ -268,6 +268,12 @@ certification. These are the source and binding obligations of P1 and P2.
   items. The executable matched byte for byte. These inputs predate the
   additional receiver and packing claims.
 
+- [x] The [nested](evidence/composable/nested-d0543a43d.txt) and
+  [reservation](evidence/composable/reservation-cb1eaee52.txt) applications
+  passed both kernels on 802,802 and 803,529 items. Both executables were
+  byte-identical to their respective inputs. These staged bundles predate
+  constructor evaluation and the C3 change to the terminal state.
+
 C2 accepts the frame representation at the explicit certification boundary.
 The compiler supplies nominal type resolution. Elided calls and helper
 routes rely on the linked receiver and method proofs. The reader rejects
@@ -342,9 +348,27 @@ cannot establish that the concrete saved stack is right.
   across seven native scenarios and verifies the waiting destructor's
   linked reset. Rejecting a stale reply relies on a client serial. The
   contract of the underlying cell hides its contents.
-- [ ] Connect the compiler's live inventory to cleanup order and compose
-  the restored flag with its guard in the selected cancellation arm.
-  Keep the storage validity and executed path hypotheses explicit.
+- [x] [Guard execution](evidence/composable/guard-aacf47e0b.txt)
+  uses the restored flag for the first drop of a selected arm.
+  [Planner comparison](evidence/composable/planned-ceaee472b.txt) matches
+  the elaborator's live releases against the typed cleanup. Seven cases
+  passed both kernels on 9,467 items. Ten mutations failed.
+- [x] [Repeated visits](evidence/composable/visits-b165f7c70.txt) prove
+  balance, fresh logical numbers and consumption under arbitrary relay
+  depth. Both kernels checked 6,242 items. All 65 selected statements
+  reported no axioms.
+- [x] `483c8659d` prevents re-entry after either Ready result. Both
+  Scope and Relay check a private terminal bit before polling the child.
+  The four repeat-poll cases passed. Mutations omitting the refusal write
+  failed. The added bit can change the layout of either adapter.
+
+C3 establishes the transition obligations under the ownership checker's
+valid-state assumptions. The proofs take a pinned allocation, valid stores,
+the executed branch and the live inventory as inputs. The diagnostic
+reader that exports release decisions is outside the kernel. The two
+fixture inventories and client serial are examples. The general link from
+the source program to each live inventory, flag history and physical
+execution must be established in C6.
 
 ### C4. Route existing async through the shared representation
 
@@ -357,6 +381,11 @@ drop. Preserve the caller's `Future.reaches` and cancellation proofs.
 fields, frame sizes, allocations, wakeups and observable traces. Explain
 every change. Prove refinement of the existing future semantics and verify
 the compiler changes before enabling this path by default.
+
+- [x] `d37a27ad7` records [complete MIR and frame inventories](../../rattle/tests/native_effects/continuations/LIBRARIES.md#compare-compiler-revisions)
+  on nine pinned crates and clients. Two runs of the same compiler
+  matched exactly on 49 frames, 62 suspensions and 117 loan origins.
+  The comparison with a changed emitter is pending.
 
 ### C5. Implement native one-shot effect dispatch
 
@@ -390,6 +419,11 @@ its use on nested and cross-crate programs. No new axioms or assumed
 frontend correctness. Keep P1–P6 open until their actual statements are
 met. Test losing a reservation, swapping two same-typed responses and
 changing a resume target without changing the final output.
+
+- [ ] Discharge the C3 input assumptions for each reachable arm. Relate
+  the compiler's move analysis to dynamic initialization, prove untouched
+  flags survive intervening instructions, and derive the storage premises
+  and logical visit numbering from the linked machine.
 
 ### C7. Add answer-returning resume as a language feature
 

@@ -89,7 +89,7 @@ clean bootstrap and compiler-wide kernel checks in E24 outstanding. See the
 The [dependency-ordered implementation plan](docs/effect-design/TYPED-CONTINUATIONS.md)
 defines C0–C8, including separate async and effect adapters, proof obligations
 and rollout measurements. [Progress](docs/effect-design/TYPED-CONTINUATIONS.md#progress)
-is tracked separately from E24. C0 through C2 passed. C3 is active. Run focused checks during
+is tracked separately from E24. C0 through C3 passed. C4 and C5 are active. Run focused checks during
 implementation and defer the full release verification to C8.
 
 ## Next acceptance work
@@ -194,6 +194,11 @@ E22 distinguishes model results from executable policies. Input-dependent repeti
 | `cd07261f6` | [Hosted run](https://github.com/by77er/rattle/actions/runs/52493518124), [receipt](docs/effect-design/evidence/composable/ci-cd07261f6.json) and [kernel summaries](docs/effect-design/evidence/composable/ci-kernels-cd07261f6.txt) | Validated artifact `18136944422` against SHA-256 `85237366af5db32dae86e17e4a8ed67dbb5915acabbadd7577ad636ad6411678`. The revision's checker matched 27 commands, the library pins and five reports. All four kernel summaries matched the local recheck. The tool binaries differ between hosts. |
 | `cd07261f6` | [Local recheck](rattle/tests/native_effects/semantics/recheck.sh) | Both kernels passed on the pinned disposal fix. Seven model, six application, eight reservation and five checkout statements reported no axioms. These runs use prebuilt inputs. |
 | `c7bc68de4` | [Warehouse importer](rattle/tests/native_effects/importer/check.sh) | Rebuilding from a clean worktree with matching compiler inputs reproduced both executable hashes and all 500 cases per implementation. |
+| `ceaee472b` | [Planner inventory](docs/effect-design/evidence/composable/planned-ceaee472b.txt) | Both kernels checked seven cases. General agreement with every execution remains open in C6. |
+| `d37a27ad7` | [Compiler comparison](rattle/tests/native_effects/continuations/LIBRARIES.md#compare-compiler-revisions) | Two independent baseline runs matched on the complete MIR and frames of nine inputs. |
+| `483c8659d` | [Terminal guards](rattle/tests/native_effects/continuations/freshness/) | Both adapters are inert after Ready. Each gains one private Boolean. |
+| `b165f7c70` | [Visit numbers](docs/effect-design/evidence/composable/visits-b165f7c70.txt) | Every delivery or revocation retires a distinct publication in the port model. |
+| `aacf47e0b` | [Guarded drop](docs/effect-design/evidence/composable/guard-aacf47e0b.txt) | The first drop consumes the restored flag in the selected cancellation arm. |
 | `bb113546e` | [Loan retention and consumption](docs/effect-design/evidence/composable/loans-bb113546e.txt) | Both kernels checked 34,711 items. The checker rejects a second drop or reborrow of the spent pinned value. |
 | `f961499da` | [Channel reuse](rattle/tests/native_effects/continuations/freshness/) | Seven native scenarios passed. Stale-reply detection requires a client serial. |
 | `c897a856e` | [Cleanup entry](docs/effect-design/evidence/composable/cancel-c897a856e.txt) | The physical tag selects the arm and restoration reaches its code. Both kernels checked 10,305 items. |

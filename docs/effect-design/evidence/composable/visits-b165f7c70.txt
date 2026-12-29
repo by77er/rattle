@@ -1,0 +1,137 @@
+b165f7c70729f9a9bf286d3cad979e084cbaba51
+d0c5009a2caf3a12c0257a93821281ee17e197efe77560d6b2658cbfbcccb6fe  antt
+eeaae7dcb2a071323c1d20c9e89b950165b7c3408f8baf635ec1a1262f391253  antt-core
+kernel: new
+kernel: proved
+checked: 6242 items
+-- content hash of the statement of "effects.Lower.correct": 908b3196c0a3914cc6600019e4d9bc96777f6e5ffecc3db01c1f2341ebdd7c0c; 0 level parameters
+-- it rests on 18 other items; items that took an answer from native code: 0; axioms: none
+-- content hash of the statement of "effects.Suspension.exact": 7c9467575b574106e04f0f8cab13a7ae50449951a823f3c933657b56de5ddb62; 0 level parameters
+-- it rests on 23 other items; items that took an answer from native code: 5; axioms: none
+-- content hash of the statement of "effects.Suspension.verified": 33d93424ccc6504d81dfadb2123e75aab9d12d9e47af19fe2c6b5c0bdd877fbb; 0 level parameters
+-- it rests on 163 other items; items that took an answer from native code: 19; axioms: none
+-- content hash of the statement of "effects.Suspension.cancel_all": c25013221202305793787fc53c113faad7e686f1902743273bda615428de35d6; 0 level parameters
+-- it rests on 29 other items; items that took an answer from native code: 15; axioms: none
+-- content hash of the statement of "effects.Direct.checked": da1dfc1bd4984f764653c5503a61e4f2828c679104ba19a620d875b598e025b7; 0 level parameters
+-- it rests on 1309 other items; items that took an answer from native code: 95; axioms: none
+-- content hash of the statement of "effects.Mixed.resume_checked": 8d5e777bc1b2e57573e75f23c97fa32f6dafedd90772e54d76bb0bfde449a20e; 0 level parameters
+-- it rests on 1323 other items; items that took an answer from native code: 102; axioms: none
+-- content hash of the statement of "effects.Mixed.verified": 7347c17eb084444aef7579c3686cbe98c68e962d9990b863e608b5f7991c99bb; 0 level parameters
+-- it rests on 1356 other items; items that took an answer from native code: 124; axioms: none
+-- content hash of the statement of "effects.Mixed.no_spin": cac572744aaa0d134740b2fddb938749cc7c35b4e9e8db56fafa9710dc05c543; 0 level parameters
+-- it rests on 79 other items; items that took an answer from native code: 29; axioms: none
+-- content hash of the statement of "effects.Mixed.cancel_trace": 17169920112215f3420862ea3e0fa73722972a000b380cf84e8127217ddd226c; 0 level parameters
+-- it rests on 1365 other items; items that took an answer from native code: 132; axioms: none
+-- content hash of the statement of "effects.Mixed.unpolled": 809f2d3eedbe562f7a87f8e3972e15d3033049abdbd3abf2cb4433d2ad074b62; 0 level parameters
+-- it rests on 82 other items; items that took an answer from native code: 34; axioms: none
+-- content hash of the statement of "effects.Continuations.fresh": a46aec206a928c8ee458d07b906873fc35e8ad395a0b2721af1cb9c57e949c3c; 0 level parameters
+-- it rests on 22 other items; items that took an answer from native code: 1; axioms: none
+-- content hash of the statement of "effects.Continuations.delimiter": 67aca0561d218b37cd944d60063b6e24af805acb10babe01f4f3501bf038dc26; 0 level parameters
+-- it rests on 17 other items; items that took an answer from native code: 1; axioms: none
+-- content hash of the statement of "effects.Continuations.transformed": f2387b7d94b59af0161708c8b4e70a01c33c9deee722f027079207661991a1e4; 0 level parameters
+-- it rests on 35 other items; items that took an answer from native code: 10; axioms: none
+-- content hash of the statement of "effects.Continuations.shadowed": f2e38be5c5de19e32be4bc030ba5e5c73c30e1734da137a2842f6cbc43f6db66; 0 level parameters
+-- it rests on 32 other items; items that took an answer from native code: 10; axioms: none
+-- content hash of the statement of "effects.Continuations.interrupted_clause": c45388e3d32c086cc771d7696c23e982b7650e8734456765301f0d01c3aefe9c; 0 level parameters
+-- it rests on 31 other items; items that took an answer from native code: 10; axioms: none
+-- content hash of the statement of "effects.Continuations.reversed_guards": 6d2a2bd59fc2a3de06995c257a43e015ed39a874ba5683b453c38e787d97ecf4; 0 level parameters
+-- it rests on 31 other items; items that took an answer from native code: 10; axioms: none
+-- content hash of the statement of "effects.Continuations.silent": ee916459fef330d51c0f69b35a8f3d50c502f817d01156fc1bc408aace8c0891; 0 level parameters
+-- it rests on 29 other items; items that took an answer from native code: 8; axioms: none
+-- content hash of the statement of "effects.Continuations.silent_cost": ecac9b96b3660778bcf2eeb536e61f024fa2958f5e79e637abb422f2dffb94ee; 0 level parameters
+-- it rests on 30 other items; items that took an answer from native code: 9; axioms: none
+-- content hash of the statement of "effects.Continuations.relayed": 91ba29771c3740cf8de01b4c602733dde24bfd4e72b9a95b33961ae6b89dbd3e; 0 level parameters
+-- it rests on 18 other items; items that took an answer from native code: 4; axioms: none
+-- content hash of the statement of "effects.Continuations.refusal": 44408c95ec42ab6521b9aca64293d50ca870dc26b0860689a898b3208826d363; 0 level parameters
+-- it rests on 18 other items; items that took an answer from native code: 1; axioms: none
+-- content hash of the statement of "effects.Delimiters.shadow": e4f4b45d8787eb8477c0880e06858dec5b654d356b821ca3e293c6086c858491; 0 level parameters
+-- it rests on 12 other items; items that took an answer from native code: 5; axioms: none
+-- content hash of the statement of "effects.Delimiters.fallback": 15a11373d98c36f81c2f71e14d7f30a9ec6b0478ece194a45f3e804ca837460c; 0 level parameters
+-- it rests on 12 other items; items that took an answer from native code: 5; axioms: none
+-- content hash of the statement of "effects.Delimiters.outside": 4107e64816ee9cc329c5e838051baadc41fc7ac84f6ce6b5c3a8ccbe0b2cee09; 0 level parameters
+-- it rests on 12 other items; items that took an answer from native code: 5; axioms: none
+-- content hash of the statement of "effects.Delimiters.reinstated": 160d93371658d7f649253d7eafe86f9d90ed7e5d05db1fc2420d973b66a76192; 0 level parameters
+-- it rests on 16 other items; items that took an answer from native code: 7; axioms: none
+-- content hash of the statement of "effects.Delimiters.single_publication": f03f9d7592c2ffde9df37077223cc07251b3eaa2c08e4d17f9bdafbd8cc2eed5; 0 level parameters
+-- it rests on 19 other items; items that took an answer from native code: 9; axioms: none
+-- content hash of the statement of "effects.Delimiters.resume_lookup": 29bb509a43bc75eaf972c14e8b8dd1e3f0f9e139c4a8efabcd5ee941fba478a7; 0 level parameters
+-- it rests on 20 other items; items that took an answer from native code: 10; axioms: none
+-- content hash of the statement of "effects.Delimiters.bypass_sibling": 775f89bca357c2fd22006643b4c7529a27a6ed6bee40417b7842926fdc3c98f3; 0 level parameters
+-- it rests on 17 other items; items that took an answer from native code: 9; axioms: none
+-- content hash of the statement of "effects.Delimiters.distinct_instances": 94ac2b0e55dcc74cbba1ab8698137fced47a05cc2279b487f86d94c78b09c745; 0 level parameters
+-- it rests on 17 other items; items that took an answer from native code: 9; axioms: none
+-- content hash of the statement of "effects.Delimiters.resumed_shadow": 42875f0a6ca1be37c43fecfec394fe9f93f5b1183520f97b55c14554f324c323; 0 level parameters
+-- it rests on 17 other items; items that took an answer from native code: 9; axioms: none
+-- content hash of the statement of "effects.Delimiters.served": a255a9fe30fc023b00950ba2cb0533bb9f974f45da4ebe068866a482183b5fb0; 0 level parameters
+-- it rests on 143 other items; items that took an answer from native code: 12; axioms: none
+-- content hash of the statement of "effects.Observations.cleanup_log": 4af46f46957064828d251d6592a2eca550676b73553efa04e5c4203fcadca052; 0 level parameters
+-- it rests on 72 other items; items that took an answer from native code: 24; axioms: none
+-- content hash of the statement of "effects.Observations.polls": 9ba6162719728bdbc74711c319356a1cb67750c8f1a556349e0b8ebd1a6d02e4; 0 level parameters
+-- it rests on 59 other items; items that took an answer from native code: 17; axioms: none
+-- content hash of the statement of "effects.Observations.silent": 309e4c33a98b537a92ec3d2837101750cd2bc8c79200427fb8bab0b520f1f8b2; 0 level parameters
+-- it rests on 22 other items; items that took an answer from native code: 4; axioms: none
+-- content hash of the statement of "effects.Observations.order": 333c3de499c14d8b2b62126afe5e0020666f4dc4dcad2df55cf76e3b70733c44; 0 level parameters
+-- it rests on 72 other items; items that took an answer from native code: 24; axioms: none
+-- content hash of the statement of "effects.Observations.project": 7186a56dba30059004bf8f33ad52bcd65e367632897d3a9e73d1d5f20022f721; 0 level parameters
+-- it rests on 63 other items; items that took an answer from native code: 17; axioms: none
+-- content hash of the statement of "effects.Observations.direct_releases": a095ec8a67358f3b2766680a80eb28ef4d567982b4a3293281580f6ec1e7c90e; 0 level parameters
+-- it rests on 20 other items; items that took an answer from native code: 1; axioms: none
+-- content hash of the statement of "effects.Visits.balance": c5684c929b80465c33742ff2babd582c1f305708a7993ac90166d46b68592b12; 0 level parameters
+-- it rests on 40 other items; items that took an answer from native code: 7; axioms: none
+-- content hash of the statement of "effects.Visits.ledger": 86a2020fcd54744ab2cfc3726999674e8db4c88e70e0fc09c95fd786ff52e6b5; 0 level parameters
+-- it rests on 174 other items; items that took an answer from native code: 14; axioms: none
+-- content hash of the statement of "effects.Visits.fresh": 890d54764414ca1b3ca809f5a2b167e5882d0ebbb72e5f3aa409d3f580538ee2; 0 level parameters
+-- it rests on 178 other items; items that took an answer from native code: 17; axioms: none
+-- content hash of the statement of "effects.Visits.issued": 04ca008c105c7f2ac11a5a72dd773f285a66aaf32ca5f0a30bd8ce9249ea05da; 0 level parameters
+-- it rests on 189 other items; items that took an answer from native code: 18; axioms: none
+-- content hash of the statement of "effects.Visits.newer": 5061af5cc92154db9a95ea96cec68a58067cc1b67e9dc2e365c19b16e58ebc8a; 0 level parameters
+-- it rests on 144 other items; items that took an answer from native code: 6; axioms: none
+-- content hash of the statement of "effects.Visits.current": 313a551027c69a73055743ed7cd2676e358e233415acba4733579433015f1ca1; 0 level parameters
+-- it rests on 34 other items; items that took an answer from native code: 4; axioms: none
+-- content hash of the statement of "effects.Visits.terminal": 266f8d184b2c0a68daad6dd513f80f20074e7eaf1ff55b80a528a72a44af922c; 0 level parameters
+-- it rests on 10 other items; items that took an answer from native code: 4; axioms: none
+-- content hash of the statement of "effects.Visits.required": 6ea74cfa25c533add581ba2528ab22666dff9318597bb5d6d02c3475ef5c2c85; 0 level parameters
+-- it rests on 10 other items; items that took an answer from native code: 4; axioms: none
+-- content hash of the statement of "effects.Visits.repeated": ad5f414434dc8969f14c4f135553cf8e3ac7aa0f44e7bbf66b508b032bffcf17; 0 level parameters
+-- it rests on 12 other items; items that took an answer from native code: 5; axioms: none
+-- content hash of the statement of "effects.Visits.stale": f735a5627281acba114c1db0a2235a1c4dd8fb9b552e46488d02d5b10d6a89a7; 0 level parameters
+-- it rests on 12 other items; items that took an answer from native code: 5; axioms: none
+-- content hash of the statement of "effects.Visits.repoll": 45cbab0bf125ee78af6ba3286ce306f3af2571f51e3c20890443950c508dc188; 0 level parameters
+-- it rests on 12 other items; items that took an answer from native code: 5; axioms: none
+-- content hash of the statement of "effects.Permit.terminal": 305d5d552c5087b9052294af3f3b14d8d2947d9f36ecb54abdf248183987a38a; 0 level parameters
+-- it rests on 22 other items; items that took an answer from native code: 4; axioms: none
+-- content hash of the statement of "effects.Permit.once": 215449e7f1121830b71a1dbfeefe36666f7d23baed3a6f1c378e005f7e0c82d1; 0 level parameters
+-- it rests on 184 other items; items that took an answer from native code: 10; axioms: none
+-- content hash of the statement of "effects.Permit.accepts": db6ae8d279d03f9bb0f70aca039cc227ad5b7c41c4e1c619ff87ea989355a2cd; 0 level parameters
+-- it rests on 163 other items; items that took an answer from native code: 7; axioms: none
+-- content hash of the statement of "effects.Permit.must_resume": 578df339a59c50302bf47ea7968f2b8d6410d16aae619f665156bc4d47fa35fa; 0 level parameters
+-- it rests on 197 other items; items that took an answer from native code: 14; axioms: none
+-- content hash of the statement of "effects.Permit.twice": a4c8aade9c9f080e9431c804dcf0a2d3792dc91bc0eb465932a34691e4da4a0b; 0 level parameters
+-- it rests on 20 other items; items that took an answer from native code: 4; axioms: none
+-- content hash of the statement of "effects.Permit.stale": 50f1593fb3834b600684e1ee9a91e2d6fa4369c070e5074df92c26f64815d5ce; 0 level parameters
+-- it rests on 20 other items; items that took an answer from native code: 4; axioms: none
+-- content hash of the statement of "effects.Permit.moved": 22c38628907416974ff1e50f568f1276c3ff46ccfa542b0fd47f8e030cd36e5a; 0 level parameters
+-- it rests on 20 other items; items that took an answer from native code: 4; axioms: none
+-- content hash of the statement of "effects.FramePlan.initial": 25597557bf0cf40291793f4020ead240bef2486941fd4b9400725b90d90d6b99; 0 level parameters
+-- it rests on 188 other items; items that took an answer from native code: 29; axioms: none
+-- content hash of the statement of "effects.FramePlan.example": 8a73e79a91a72814b264c48a64ff4f9c7366b769c92513a81d4de3a235f1abaa; 0 level parameters
+-- it rests on 28 other items; items that took an answer from native code: 14; axioms: none
+-- content hash of the statement of "effects.FrameCheck.sound": 4c17850ea476944099543c8e6001d4253cbb7e4d9ee777c64ff5654a1a722bd6; 0 level parameters
+-- it rests on 219 other items; items that took an answer from native code: 45; axioms: none
+-- content hash of the statement of "effects.FrameCheck.accepted": f0198f3cae0c62e3cda871244010bcda3054f8d039e15a8d312371096bb02d29; 0 level parameters
+-- it rests on 193 other items; items that took an answer from native code: 32; axioms: none
+-- content hash of the statement of "effects.FrameCheck.missing_site": b5b79964f0308bf3b4c2cde225ee8321bdc947223b1f1f57f0ec7d3d5174b7c7; 0 level parameters
+-- it rests on 192 other items; items that took an answer from native code: 31; axioms: none
+-- content hash of the statement of "effects.FrameCheck.unknown_local": 373022f1f95889d9f40c0b59d4e6a6cead1808e6fa5fd12e1d8799536aa005e7; 0 level parameters
+-- it rests on 193 other items; items that took an answer from native code: 32; axioms: none
+-- content hash of the statement of "effects.FrameCheck.aliased_home": 55dd1ef021e3eed3d1a1bbf2d0719eca2819ce5aa5d99e035c9f6660bfe47a77; 0 level parameters
+-- it rests on 191 other items; items that took an answer from native code: 30; axioms: none
+-- content hash of the statement of "effects.FrameCheck.overwritten_reply": 3841afea0a233f5a0bdfa6b445d31f1e597eb65eddd5f2c2dfaa0c2491edc337; 0 level parameters
+-- it rests on 191 other items; items that took an answer from native code: 30; axioms: none
+-- content hash of the statement of "effects.FrameCheck.bad_reply": e599d8cc2d746e8b7645dc500cdafe5fc4e8d06dc87cb307ed78f75c15cadeee; 0 level parameters
+-- it rests on 191 other items; items that took an answer from native code: 30; axioms: none
+-- content hash of the statement of "effects.FrameCheck.reused_label": 5e1221dcf4d0d04b29b2251328bfbe9887856857c58116522b4a54f808127049; 0 level parameters
+-- it rests on 192 other items; items that took an answer from native code: 31; axioms: none
+-- content hash of the statement of "effects.FrameCheck.changed_instance": 9adcaed087293fbca725e646270bb823b919c71820849e30d295f0fd22dd6c1a; 0 level parameters
+-- it rests on 192 other items; items that took an answer from native code: 31; axioms: none
+passed

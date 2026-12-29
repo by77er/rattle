@@ -1,0 +1,31 @@
+ceaee472b9d237af330cb9a9a7193d1381c6684e
+d0c5009a2caf3a12c0257a93821281ee17e197efe77560d6b2658cbfbcccb6fe  antt
+eeaae7dcb2a071323c1d20c9e89b950165b7c3408f8baf635ec1a1262f391253  antt-core
+PASS rejected lost conditionality
+PASS rejected resurrected moved part
+PASS rejected missing flag
+PASS rejected reordered releases
+PASS rejected lost conditionality
+PASS rejected missing flag
+PASS rejected reordered releases
+kernel: new
+kernel: proved
+checked: 9467 items
+-- content hash of the statement of "Rattle.Planned.order_9299471302419613807_0_0": 204748204e0ffcd419300f460b9ba5fe803ef012a4d7bf9cc1d99fb611e009a7; 0 level parameters
+-- it rests on 395 other items; items that took an answer from native code: 119; axioms: none
+-- content hash of the statement of "Rattle.Planned.order_778220812208187969_0_0": 5e3011b39ee2aa866dba62b869df3c1a04c752dd0531fefccfa6d81b863238d4; 0 level parameters
+-- it rests on 395 other items; items that took an answer from native code: 119; axioms: none
+-- content hash of the statement of "Rattle.Planned.order_778220812208187969_0_1": 8827938e41f322f90d892d61a0950e204293fcddc024b2c3a78687a66a09d9f5; 0 level parameters
+-- it rests on 395 other items; items that took an answer from native code: 119; axioms: none
+-- content hash of the statement of "Rattle.Planned.order_778220812208187969_1_0": dd7d0f9dc72072f0df0255d5f5fbce9e91537b0d8acf4a2b2dc4915ab0fb09fe; 0 level parameters
+-- it rests on 395 other items; items that took an answer from native code: 119; axioms: none
+-- content hash of the statement of "Rattle.Planned.order_778220812208187969_1_1": c64ca4ccb9f8ec713ae98c44b685272466d6d2a3726922e608c6460eb2b0f220; 0 level parameters
+-- it rests on 395 other items; items that took an answer from native code: 119; axioms: none
+-- content hash of the statement of "Rattle.Planned.order_12449399914614165320_0_0": 95898d64ebe27559d13954fdcc09cf63891236ee0788e73c38ee30b116a30b05; 0 level parameters
+-- it rests on 395 other items; items that took an answer from native code: 119; axioms: none
+-- content hash of the statement of "Rattle.Planned.order_12449399914614165320_0_1": fec35746380b005271fe69ad6e7556d297634c53d1178048203e53ff1d2558e3; 0 level parameters
+-- it rests on 395 other items; items that took an answer from native code: 119; axioms: none
+passed
+PASS rejected reorder in order_778220812208187969_0_1
+PASS rejected duplicate in order_778220812208187969_1_1
+PASS rejected omit in order_12449399914614165320_0_1
