@@ -1,0 +1,123 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Project the bytes for a single load from a whole aggregate store.
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌-◌, ◌^◌, ◌/◌
+from RattleLanguage.Target use Target
+from RattleLanguage.Bytes use Bytes, Range, from_offset, range, number_bytes
+from RattleLanguage.Layout.Shapes use Field, Shape, field_range, encode_fields, with_tag,
+    tag_of_variant, aggregate_layout
+from RattleLanguage.Proofs.Layout use Apart, Covered, covered_outside, usable_is_good, same_type_found
+from RattleLanguage.Proofs.Usable.Checks use is_recognized, is_usable
+from RattleLanguage.Proofs.Options use only_if_found
+from RattleLanguage.Proofs.Bytes use Agree, overwrite_inside, overwrite_outside
+from RattleLanguage.Types use Concrete
+from RattleLanguage.Value use Pointer, Value, to_values, bool, no_provenance, aggregate
+from Rattle.Cleanup use invert
+use Rattle.FrameWorld as W
+use Rattle.Restore as R
+from RattleMachine.World use World, perform_plain
+from RattleMemory.Result use done
+from RattleLanguage.MemoryOp use store
+from native.List use get_elem?
+from native.Nat use zero-div
+from std.Bool use Bool, true, false, cond
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr
+from std.Option use Option, none, some, none-ne-some, some-injective
+from std.Path use refl, ◌≡◌, ap, sym, ◌∙◌
+
+abbrev pub selected : List Value → ℕ → Value
+selected vs i = elim (get_elem? vs i) [ none ↦ bool false | some v ↦ v ]
+
+mod _ (target : Target) where
+  abbrev pub project : List Field → List Value → Bytes → Type 0
+  project fs vs bytes = (i : ℕ) (f : Field)
+      → get_elem? fs i ≡ some f
+      → (raw : Bytes) × (f.layout.encode 0 (selected vs i) ≡ some raw ×
+          Agree f.layout.size (from_offset f.offset bytes) raw)
+
+  fields : (fs : List Field) (vs : List Value) (plain bytes : Bytes)
+      → encode_fields 0 fs (to_values vs) ≡ some plain → Apart target fs
+      → ((j : ℕ) → Covered target fs j → bytes j ≡ plain j)
+      → project fs vs bytes
+  fields [] _ _ _ _ _ _ = λ _ _ found. absurd (none-ne-some _ found)
+  fields (_ ∷ _) [] _ _ enc _ _ = absurd (none-ne-some _ enc)
+  fields (f ∷ fs) (v ∷ vs) plain bytes enc free agree =
+      let head = invert (f.layout.encode (0 / 256 ^ f.offset) v) _ plain enc in
+      let tail = invert (encode_fields 0 fs (to_values vs)) _ plain head.1.1 in
+      let tag = field_range f in
+      let same = sym (some-injective _ _ tail.1.1) in
+      let first : f.layout.encode 0 v ≡ some head.0 =
+          rw (zero-div (256 ^ f.offset)) at head.1.0 in
+      let rest = fields fs vs tail.0 bytes tail.1.0 free.1 (λ j inside.
+          agree j (inr inside) ∙ ap (λ a. a j) same ∙ overwrite_outside tag head.0 tail.0 j (free.0 j inside)) in
+      elim [
+        | zero ↦ λ g at.
+            let head_bytes : Agree f.layout.size (from_offset f.offset bytes) head.0 =
+                 λ j inside. agree (f.offset + j) (inl (grind_qf only inside))
+                  ∙ ap (λ a. a (f.offset + j)) same ∙ overwrite_inside tag head.0 tail.0 j inside in
+            (head.0, rw (← some-injective _ _ at) (first, head_bytes))
+        | suc i ↦ rest i
+      ]
+
+  pub project_frame : (own : Concrete) (s : Shape) (fs : List Field) (vs : List Value) (bytes : Bytes)
+      → is_usable s ≡ true → get_elem? s.variants 0 ≡ some fs
+      → (aggregate_layout target own s).encode 0 (aggregate own 0 (to_values vs)) ≡ some bytes
+      → project fs vs bytes
+  project_frame own s fs vs bytes usable found enc =
+      let good = (usable_is_good target s usable).variant 0 fs found in
+      let packed = (same_type_found target own own _ bytes enc).1 in
+      let exact = rw (found) at packed in
+      let item = invert (encode_fields 0 fs (to_values vs)) _ bytes exact in
+      fields fs vs item.0 bytes item.1.0 good.apart
+              (clear item.0 (tag_of_variant s 0) good.recognized item.1.1)
+    where
+      clear : (plain : Bytes) (tag : Option ℕ)
+          → is_recognized s 0 fs tag ≡ true → with_tag target own s 0 plain tag ≡ some bytes
+          → (j : ℕ) → Covered target fs j → bytes j ≡ plain j
+      clear plain none _ finished j _ = ap (λ a. a j) (sym (only_if_found _ plain finished).1)
+      clear plain (some n) ok finished j inside =
+          let tag = number_bytes target.endianness s.tag.size n no_provenance in
+          ap (λ a. a j) (sym (some-injective _ _ finished)) ∙ overwrite_outside s.tag tag plain j
+               (covered_outside target s.tag fs j (grind_qf only ok) inside)
+
+mod _ (id : ℕ) (base : Pointer) (size : ℕ) (bytes : Bytes) where
+  abbrev region : Range
+  region = range base.address size
+
+  abbrev pub view : R.Snapshot
+  view p n a = cond (W.valid id region p n a) (some (from_offset (p.address - base.address) bytes)) none
+
+  pub read : (p : Pointer) (n a off : ℕ) (raw : Bytes)
+      → W.valid id region p n a ≡ true → p.address ≡ base.address + off
+      → Agree n (from_offset off bytes) raw
+      → W.physical view p n a ≡ some (W.padded n raw)
+  read p n a off raw ok at agree =
+      let move : p.address - base.address ≡ off = grind_qf only at in
+      rw (ok, move) (ap some (W.same_bytes n _ _ agree))
+
+  exact : (contents : Bytes) → Agree size (from_offset base.address contents) bytes
+      → W.accurate id region view contents
+  exact contents full p n a raw = check (W.valid id region p n a) refl
+    where
+      check : (v : Bool) → W.valid id region p n a ≡ v
+          → cond v (some (from_offset (p.address - base.address) bytes)) none ≡ some raw
+          → W.valid id region p n a ≡ true × Agree n (from_offset p.address contents) raw
+      check false _ h = absurd (none-ne-some _ h)
+      check true ok h =
+          (ok, λ j inside.
+            let i = p.address - base.address + j in
+            let at : p.address + j ≡ base.address + i = grind_qf only ok in
+            ap contents at ∙ full i (grind_qf only (ok, inside)) ∙ ap (λ a. a j) (some-injective _ _ h))
+
+  pub place : (target : Target) (me align : ℕ) (before : World)
+      → W.Owns me id region before W.empty → W.valid id region base size align ≡ true
+      → (after : World) × (perform_plain target me (store base size align bytes) tt before ≡ done (tt, after)
+         × W.Owns me id region after view × after.trace ≡ before.trace)
+  place target me align before h ok =
+      let written = W.write me id region target before W.empty base size align bytes h ok in
+      let saved = written.1.1 in
+      let full = saved.exact base size align bytes (W.visible id region W.empty base size align bytes ok) in
+      (written.0, (written.1.0,
+        record { block = saved.block; found = saved.found; live = saved.live; writable = saved.writable;
+                 contains = saved.contains; intact = saved.intact; ordered = saved.ordered;
+                 exact = exact saved.block.contents full.1 }, written.1.2))

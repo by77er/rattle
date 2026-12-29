@@ -1,0 +1,248 @@
+-- SPDX-License-Identifier: Apache-2.0
+from Prim.Native.Nat use ℕ, suc, ◌+◌, ◌%◌, ◌<◌
+from Rattle.body.specs.Erasure use LangItems
+from Rattle.body.specs.Syntax use Coroutine, Place, home_of, in_local
+from Rattle.body.specs.Types use Witness
+use Rattle.body.specs.Coroutines as C
+use Rattle.Placement as PlaceFrame
+use Rattle.Geometry as Geo
+from native.Nat use mod-eq-zero_of_dvd, dvd_refl
+use Rattle.Slice as S
+use Rattle.Cells as D
+use Rattle.FrameWorld as W
+use Rattle.Replay as Run
+use Rattle.Physical as F
+use Rattle.Upstream as U
+use Rattle.Route as Q
+use Rattle.Restore as R
+use Rattle.Tag as T
+from RattleDenotation.Context use Context, concrete, have_types, has_type
+from RattleDenotation.Denotation use run_body, run_function, and_then, Flow
+from RattleDenotation.Expressions use Locals, read
+from RattleDenotation.Operations use Op, Call
+from RattleLanguage.Bytes use range, Bytes
+from RattleLanguage.Layout use Layout, layout_within, layout_of, shape_of
+from RattleLanguage.Layout.Shapes use Field, Shape
+from RattleLanguage.Proofs.Layout use layout_sound
+from RattleLanguage.Proofs.Usable.Layouts use instance_is_usable, is_proper_within
+from RattleLanguage.Proofs.Usable.Checks use is_usable
+from RattleLanguage.Types use Concrete, GenericArgs, instance_of
+from RattleLanguage.Value use Pointer, Value, ptr, bool, aggregate, to_values
+from RattleLanguage.Options use traverse
+from RattleLanguage.MemoryOp use store
+use RattleLanguage.Syntax as M
+from RattleMemory.Memory use block_id
+from RattleMemory.Result use done
+from RattleMachine.World use World, perform_plain
+from RattleTrees.Tree use Tree, pure, ◌⊕◌, ◌>>=◌
+from native.List use length, get_elem?
+from std.List use List, [], ◌∷◌
+from std.Bool use Bool, true
+from std.Option use Option, none, some, some-injective
+from std.Path use refl, ◌≡◌, ap, sym, ◌∙◌
+
+abbrev Trace : Type 0
+Trace = Tree (Op ⊕ Call) Flow
+
+mod _ (lang : LangItems) (c : Coroutine) where
+  abbrev frame : M.Ty
+  frame = C.mir_ty lang c c.frame
+
+  -- This specialization checks all parameters are restored by value
+  -- from the constructor prefix, immediately after field zero.
+  abbrev pub positions : List ℕ → Type 0
+  positions [] = Unit
+  positions (x ∷ xs) = C.field_for lang c x ≡ some (C.frame_field lang c (suc x))
+          × home_of c.function x ≡ some in_local × positions xs
+
+  mod _ (ctx : Context) (types : List M.Ty) (base : Pointer) (vs : List Value) where
+    abbrev expected : ℕ → Value
+    expected x = S.selected vs (suc x)
+
+    pub record Parameter (x : ℕ) : Type 0 where
+      pub p : Pointer
+      pub location : R.FieldAt ctx base frame (suc x) p
+      pub ty : M.Ty
+      pub local_type : get_elem? (C.locals lang c) x ≡ some ty
+      pub within : x < length c.function.variables + length c.function.flagged
+      pub accepts : R.fits ctx types (C.local_of lang c x) (expected x)
+      pub scratch : R.fits ctx types (C.cursor lang c) (ptr p)
+      pub own : Concrete
+      pub known : concrete ctx ty ≡ some own
+      pub sized : layout_of ctx.declarations own ≡ some location.field.layout
+      pub nonempty : 0 < location.field.layout.size
+
+    abbrev pub parameters : List ℕ → Type 0
+    parameters [] = Unit
+    parameters (x ∷ xs) = Parameter x × parameters xs
+
+    mod _ (own : Concrete) (known : concrete ctx frame ≡ some own)
+        (shape : Shape) (shaped : shape_of ctx.declarations own ≡ some shape)
+        (fs : List Field) (found : get_elem? shape.variants 0 ≡ some fs)
+        (usable : is_usable shape ≡ true) (block : ℕ) (owns : block_id base ≡ some block)
+        (align : base.address % shape.align ≡ 0) (bytes : Bytes)
+        (packed : S.project ctx.declarations.target fs vs bytes) where
+      abbrev mem : R.Snapshot
+      mem = W.physical (S.view block base shape.size bytes)
+
+      pub fetch : (i : ℕ) (p : Pointer) (h : R.FieldAt ctx base frame i p)
+          → 0 < h.field.layout.size
+          → let layout = h.field.layout in
+            (raw : Bytes) × (layout.encode 0 (S.selected vs i) ≡ some raw ×
+                mem p layout.size layout.align ≡ some (W.padded layout.size raw))
+      fetch i p h nonempty =
+          let layout = h.field.layout in
+          let a : D.Cell = record { p = p; size = layout.size; align = layout.align; payload = none } in
+          let same = ap Pointer.address h.at in
+          let row : get_elem? fs i ≡ some h.field =
+              let ty = some-injective _ _ (sym h.concrete_frame ∙ known) in
+              let eq = some-injective _ _ (sym h.shaped ∙ ap (shape_of ctx.declarations) ty ∙ shaped) in
+              rw (eq, found) at h.found in
+          let loc : Geo.At base fs i a = record { field = h.field; found = row; located = h.at;
+              sized = grind_qf; aligned = mod-eq-zero_of_dvd _ (dvd_refl _); nonempty = nonempty } in
+          let ok = Geo.valid block shape fs base owns align (Geo.fitting shape fs usable found) i a loc in
+          let encoded = packed i h.field row in
+          (encoded.0, (encoded.1.0, S.read block base shape.size bytes p layout.size layout.align
+              h.field.offset encoded.0 ok (sym same) encoded.1.1))
+
+      pub ready : (xs : List ℕ) → positions xs → parameters xs
+          → R.ready lang c ctx types mem base expected xs
+      ready [] _ _ = tt
+      ready (x ∷ xs) pos inputs =
+          let h = inputs.0 in
+          let layout = h.location.field.layout in
+          let got = fetch (suc x) h.p h.location h.nonempty in
+          let raw = W.padded layout.size got.0 in
+          let sound = layout_sound ctx.declarations h.own layout h.sized in
+          let decode = sound.round_trip (expected x) 0 got.0 raw got.1.0 (W.padding layout.size got.0) in
+          let read_back : R.Readable ctx types mem h.ty h.p (expected x) = record {
+              own = h.own; known = h.known; layout = layout; sized = h.sized;
+              bytes = raw; valid = got.1.1; decoded = decode.0
+            } in
+          (record {
+            index = suc x; field = pos.0; p = h.p; location = h.location;
+            ty = h.ty; local_type = h.local_type; within = h.within; accepts = h.accepts;
+            source = rw (pos.1) (h.scratch, read_back)
+          }, ready xs pos.2 inputs.1)
+
+      tag_zero : (p : Pointer) (slot : T.TagAt lang c ctx base p)
+          → slot.slot.field.layout ≡ T.layout ctx
+          → get_elem? vs 0 ≡ some (T.value 0)
+          → mem p 4 (T.layout ctx).align ≡ some (W.padded 4 (T.bytes ctx 0))
+      tag_zero p slot ty initial =
+          let got = fetch 0 p slot.slot (rw (ty) (grind_qf)) in
+          let eq : (T.layout ctx).encode 0 (T.value 0) ≡ some got.0 =
+              rw (ty, initial) at got.1.0 in
+          let encoded = some-injective _ _ (sym eq ∙ T.encode ctx 0 (grind_qf)) in
+          rw (ty, encoded) at got.1.1
+
+    pub initialize : (m : C.StateMachine) → C.lower_coroutine lang c ≡ some m
+        → (id : ℕ) (args : GenericArgs) → ctx.declarations.types id ≡ some m.frame
+        → concrete ctx frame ≡ some (instance_of id args)
+        → (layout : Layout) → layout_of ctx.declarations (instance_of id args) ≡ some layout
+        → (block : ℕ) → block_id base ≡ some block → base.address % layout.align ≡ 0
+        → (bytes : Bytes) → layout.encode 0 (aggregate (instance_of id args) 0 (to_values vs)) ≡ some bytes
+        → get_elem? vs 0 ≡ some (T.value 0)
+        → (xs : List ℕ) → positions xs → parameters xs
+        → let mem = W.physical (S.view block base layout.size bytes) in
+          (loc : Pointer) × (T.TagAt lang c ctx base loc ×
+            mem loc 4 (T.layout ctx).align ≡ some (W.padded 4 (T.bytes ctx 0)) ×
+            R.ready lang c ctx types mem base expected xs)
+    initialize m lowered id args definition known layout sized block owns align bytes enc initial xs pos params =
+        let own = instance_of id args in
+        let dec = ctx.declarations in
+        let depth = dec.limits.max_type_depth in
+        let h = PlaceFrame.resolved lang c m lowered ctx id args definition layout sized in
+        let shape = h.0 in
+        let usable = instance_is_usable dec (layout_within dec depth) (is_proper_within dec depth)
+                       id args shape h.1.0 in
+        let placed = PlaceFrame.placed lang c m lowered ctx id args definition shape h.1.0 in
+        let fs : List Field = record { offset = placed.0; layout = T.layout ctx } ∷ placed.1 in
+        let found : get_elem? shape.variants 0 ≡ some fs = rw (placed.3.0) refl in
+        let aligned : base.address % shape.align ≡ 0 = rw (h.1.1) at align in
+        let size : layout.size ≡ shape.size = ap Layout.size h.1.1 in
+        let packed = S.project_frame dec.target own shape fs vs bytes usable found (rw (h.1.1) at enc) in
+        let tag = PlaceFrame.address lang c m lowered ctx id args definition base known layout sized shape h.1.0 in
+        let zero = tag_zero own known shape h.1.0 fs found usable block owns aligned bytes packed
+                    tag.0 tag.1 tag.2 initial in
+        let inputs = ready own known shape h.1.0 fs found usable block owns aligned bytes packed xs pos params in
+        (tag.0, (tag.1, rw (size) zero, rw (size) inputs))
+
+  abbrev init : List ℕ
+  init = F.fields lang c 0
+
+  mod _ (index arg : ℕ) (choice b : Bool) (p : Place) (w : Witness) where
+    abbrev pub enters : Option C.StateMachine → Option Q.Park → Type 0
+    enters (some m) (some r) =
+        let types = M.local_types m.poll in
+        let prefix = U.before lang c index arg choice b in
+        let switch = U.dispatch lang c index arg choice b in
+        F.launched lang c index arg choice b p w (some m) (some r) × positions init ×
+        ((make ctx : Context) (args vs : List Value) (id : ℕ) (inst : GenericArgs)
+          (layout : Layout) (bytes : Bytes) (base : Pointer) (block me : ℕ) (before : World)
+          (k : Context → Locals → Trace)
+          → let own = instance_of id inst in
+            let value = aggregate own 0 (to_values vs) in
+            let region = range base.address layout.size in
+            let target = ctx.declarations.target in
+            let view = S.view block base layout.size bytes in
+            let inputs = expected ctx types base vs in
+            let steps = suc (R.reads lang c ctx types (W.physical view) base inputs init) in
+            make.declarations ≡ ctx.declarations
+            → have_types make args m.create.parameters ≡ true
+            → concrete make frame ≡ some own
+            → traverse (read make (get_elem? args)) (F.operands m.create.body) ≡ some vs
+            → get_elem? args arg ≡ some (bool choice)
+            → ctx.declarations.types id ≡ some m.frame → concrete ctx frame ≡ some own
+            → layout_of ctx.declarations own ≡ some layout → layout.encode 0 value ≡ some bytes
+            → block_id base ≡ some block → base.address % layout.align ≡ 0
+            → W.Owns me block region before W.empty → parameters ctx types base vs init
+            → ((context : Context) (e : Locals) →
+                 U.carries lang c index arg choice b p w r context types e
+                 → run_body context types switch e ≡ k context e)
+            → run_function make m.create args ≡ pure value ×
+              ((stored : World) × (owner : W.Owns me block region stored view) ×
+               (perform_plain target me (store base layout.size layout.align bytes) tt before ≡ done (tt, stored)
+                × stored.trace ≡ before.trace
+                × ((later : World) (env : Locals) → env 0 ≡ some (ptr base)
+                    → get_elem? later.memory block ≡ some owner.block → W.safe me block region later.history
+                    → (next : Locals) ×
+                       (Run.sim target me block region later view
+                          (run_body ctx types prefix next >>= and_then (k ctx))
+                          (Run.run target me steps later (run_body ctx types m.poll.body env)) ×
+                        next 0 ≡ some (ptr base) × next (C.local_of lang c arg) ≡ some (bool choice))))))
+    enters _ _ = ⊥
+
+    pub launch : (model : Option C.StateMachine) (selected : Option Q.Park)
+        → F.launched lang c index arg choice b p w model selected → positions init → enters model selected
+    launch none _ impossible _ = absurd impossible
+    launch (some m) none impossible _ = absurd impossible
+    launch (some m) (some r) h pos =
+        let types = M.local_types m.poll in
+        (h, pos, λ make ctx args vs id inst layout bytes base block me before k same typed known evaluated
+                   input definition concrete_frame sized enc owns align owner params agrees.
+          let own = instance_of id inst in
+          let target = ctx.declarations.target in
+          let fits : has_type make (aggregate own 0 (to_values vs)) frame ≡ true =
+               rw (known, same, sized, enc) refl in
+          let made = h.1 make args own vs typed known evaluated fits in
+          let inputs = expected ctx types base vs in
+          let backing : get_elem? vs (suc arg) ≡ some (bool choice) = made.2 ∙ input in
+          let bit : inputs arg ≡ bool choice = rw (backing) refl in
+          let region = range base.address layout.size in
+          let valid : W.valid block region base layout.size layout.align ≡ true =
+              rw (owns) (grind_qf only align) in
+          let stored = S.place block base layout.size bytes target me layout.align before owner valid in
+          let view = S.view block base layout.size bytes in
+          let mem = W.physical view in
+          let steps = suc (R.reads lang c ctx types mem base inputs init) in
+          let placed = initialize ctx types base vs m h.2.0 id inst definition concrete_frame layout sized
+                       block owns align bytes enc made.1 init pos params in
+          (made.0, (stored.0, stored.1.1, (stored.1.0, stored.1.2, λ later env frame_ptr unchanged safe.
+             let held = W.parked me block region stored.0 later view stored.1.1 unchanged safe in
+             let first = h.2.2 k agrees ctx mem base placed.0 inputs env placed.1.0 frame_ptr
+                          placed.1.1 placed.1.2 bit in
+             let rest = run_body ctx types (U.before lang c index arg choice b) first.0 >>= and_then (k ctx) in
+             let poll = run_body ctx types m.poll.body env in
+             let ran = Run.loads target me block region steps later view poll rest held first.1.0 in
+             (first.0, (ran, first.1.1, first.1.2))))))

@@ -215,7 +215,7 @@ at_field ctx env (a ∷ rest) values h i =
     choose zero v vs hv hvs = sym hv
     choose (suc n) v vs hv hvs = hvs n
 
-abbrev operands : M.Body → List M.Operand
+abbrev pub operands : M.Body → List M.Operand
 operands (M.assign _ (M.construct _ _ items) ⨾ _) = items
 operands _ = []
 

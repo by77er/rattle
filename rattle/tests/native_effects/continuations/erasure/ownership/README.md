@@ -314,3 +314,36 @@ The result applies at the three guarded sites for both input values.
 [Both kernels](world-evidence.txt) checked 12,973 items. All 112 selected
 statements reported no axioms. The 34 rejected mutations include forcing
 the restored poll flag to true and skipping all destructor loads.
+
+## Placing the constructor result before the first poll
+
+`Install.launch` follows the value returned by the constructor into one
+aggregate store. It then runs the first poll's tag and parameter loads
+on the resulting world. A caller supplies the encoded aggregate. The
+proof checks the type against that encoding, derives the tag address
+from the emitted frame and proves that the restored Boolean is the
+original constructor argument. It requires no separate claim about
+the bytes at that address.
+
+`Slice.project_frame` extracts each field's encoding from the aggregate.
+It uses layout disjointness to show why writes to other fields and
+the representation tag preserve that encoding. `Slice.place` proves
+that the machine store justifies reads from aligned subranges of the
+frame. The first poll decodes those reads with padding outside each
+field. Its resulting tree retains the entire prefix through the
+guarded switch, including calls and possible faults.
+
+The proof assumes successful constructor operand reads, matching
+declarations, a concrete frame instance and encoding, and an aligned
+writable allocation. The input fields in these two fixtures have
+positive size and are restored by value. Each still requires the
+compiler's field and local typing facts. As with the parked case, the
+block must stay unchanged and the access history must be safe until the
+poll. This proves a store of the constructor result at the chosen base.
+Following a particular caller through allocation and movement to that
+base requires a separate proof.
+
+[Both kernels](launch-evidence.txt) checked 13,120 items with no axioms
+reported for any of the 128 selected statements. The 36 rejected
+mutations include a zero-byte store and forcing the first restored
+Boolean to true.

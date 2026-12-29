@@ -282,13 +282,14 @@ pub {resume} : U.resumed {args}
 {resume} = U.resume {args} fresh_{name} (refl, refl, refl, λ ctx types. refl)
 """
             goals.append(resume)
-        proof, names = physical(combined, creator, index, name)
+        proof, names = physical(combined, creator, index, name, arg + 1)
         text += proof
         goals.extend(names)
     return text, goals
 
 
-def physical(args, creator, index, name):
+def physical(args, creator, index, name, parameters):
+    positions = '(refl, refl, ' * parameters + 'tt' + ')' * parameters
     checked = '(refl, refl, refl, refl, refl, λ ctx env. refl)'
     model = f'(C.lower_coroutine lang_{creator} typed_{creator}) park_{name}'
     text = f"""
@@ -296,12 +297,15 @@ pub entry_{name} : F.started {args} {model}
 entry_{name} = F.start {args} {model} refl fresh_{name} {checked}
 pub launched_{name} : F.launched {args} {model}
 launched_{name} = F.launch {args} {model} entry_{name} (refl, refl, refl, refl, refl, refl, refl)
+pub install_{name} : Install.enters {args} {model}
+install_{name} = Install.launch {args} {model} launched_{name} {positions}
 pub cancel_at_{name} : F.cancellation {args} {model}
 cancel_at_{name} = F.cancel {args} {model} refl fresh_{name} (refl, refl, refl, refl, refl)
 pub world_{name} : Park.checked {args} {model}
 world_{name} = Park.certify {args} {model} cancel_at_{name} (refl, refl, refl, refl, refl, refl)
 """
-    goals = ['entry_' + name, 'launched_' + name, 'cancel_at_' + name, 'world_' + name]
+    goals = ['entry_' + name, 'launched_' + name, 'install_' + name,
+             'cancel_at_' + name, 'world_' + name]
     for i in range(index + 1):
         n = f'{name}_{i}'
         selected = f'{args} {i} {index - i} {model}'
@@ -320,7 +324,7 @@ from std.Bool use Bool
 use Rattle.Order as O
 """, PRELUDE]
     if histories:
-        definitions.append("use Rattle.Route as R\nuse Rattle.Guard as G\nuse Rattle.Upstream as U\nuse Rattle.Physical as F\nuse Rattle.Parked as Park\nfrom std.Option use Option\n")
+        definitions.append("use Rattle.Route as R\nuse Rattle.Guard as G\nuse Rattle.Upstream as U\nuse Rattle.Physical as F\nuse Rattle.Parked as Park\nuse Rattle.Install as Install\nfrom std.Option use Option\n")
     goals = []
     controls = []
     for source in [HERE / 'partial.rt', HERE.parents[2] / 'correspondence/layout.rt']:
@@ -451,10 +455,11 @@ def check(work, reader, kernels, histories=False):
                 include(HERE.parent, module)
             poll = HERE.parent / 'poll'
             for module in ('Call', 'Poll', 'Eligible', 'Nested', 'Clear', 'Scope', 'Align',
-                           'Coverage', 'FrameWorld', 'Cells', 'Replay'):
+                           'Coverage', 'FrameWorld', 'Cells', 'Replay', 'Geometry', 'Placement'):
                 include(poll, module)
             include(poll, 'WorldCycle', 'Physical')
-            for module in ('Flags', 'History', 'Route', 'Guard', 'Upstream', 'Physical', 'Parked'):
+            for module in ('Flags', 'History', 'Route', 'Guard', 'Upstream', 'Physical', 'Parked',
+                           'Slice', 'Install'):
                 include(HERE, module)
         lib.write('pub mod Planned\n')
     proof = src / 'Planned.antt'
@@ -477,6 +482,10 @@ def check(work, reader, kernels, histories=False):
                 'enter', 'run', 'start', 'resume', 'constructor', 'launch', 'cancel'))
             wanted.extend(('Rattle.Cancel.drop_as', 'Rattle.WorldCycle.decode',
                            'Rattle.WorldCycle.cycle', 'Rattle.Parked.cycle', 'Rattle.Parked.certify'))
+            wanted.extend(('Rattle.Placement.resolved', 'Rattle.Placement.address',
+                           'Rattle.Geometry.valid', 'Rattle.Slice.project_frame', 'Rattle.Slice.place',
+                           'Rattle.Slice.read', 'Rattle.Install.fetch', 'Rattle.Install.ready',
+                           'Rattle.Install.initialize', 'Rattle.Install.launch'))
         output = subprocess.check_output([core, '--kernel', 'both', '--hashes',
                     '--allow-native-ext', 'nat,char,string',
                     *(arg for key in wanted for arg in ('--show', key)), cache], text=True)
@@ -494,6 +503,11 @@ def check(work, reader, kernels, histories=False):
         first, second, guard = [name for name, _ in controls]
         upstream_mutations(proof, cmd, env, first, second, guard)
         guard_mutations(src, cmd, env)
+        mutations(src / 'Install.antt', cmd, env, [
+            ('store base layout.size layout.align bytes', 'store base 0 layout.align bytes', 'launch'),
+            ('next (C.local_of lang c arg) ≡ some (bool choice)',
+             'next (C.local_of lang c arg) ≡ some (bool true)', 'launch'),
+        ])
         mutations(src / 'Parked.antt', cmd, env, [
             ('next bit ≡ some (bool b) ×', 'next bit ≡ some (bool true) ×', 'cycle'),
             ('Run.run target me reads later', 'Run.run target me 0 later', 'cycle'),
