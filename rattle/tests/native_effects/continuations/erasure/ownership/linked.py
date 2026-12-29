@@ -119,8 +119,9 @@ def theorem_modules(work, derivation):
         return ['--antt', 'Lib.antt=effects/proofs/Lib.antt'], []
     lib = work / 'Lib.antt'
     lib.write_text((ROOT / 'effects/proofs/Lib.antt').read_text() +
-                   '\npub mod Loans\npub mod TransferRules\npub mod Derivation\n')
-    files = (lib, HERE.parent / 'Loans.antt', HERE / 'TransferRules.antt', HERE / 'Derivation.antt')
+                   '\npub mod Loans\npub mod TransferRules\npub mod ParkedCopies\npub mod Derivation\n')
+    files = (lib, HERE.parent / 'Loans.antt', HERE / 'TransferRules.antt',
+             HERE / 'ParkedCopies.antt', HERE / 'Derivation.antt')
     goals = [f'Rattle-app-crate-proofs.Derivation.{name}' for name in (
         'exchange', 'scratch', 'pair', 'extra', 'flag', 'future', 'release', 'slots',
         'awaits', 'held', 'cancellation', 'instances', 'checked', 'guard',
@@ -129,6 +130,10 @@ def theorem_modules(work, derivation):
     goals.extend(f'Rattle-app-crate-proofs.TransferRules.{name}' for name in (
         'tested', 'dispatch', 'locals', 'suspend', 'changed', 'sibling', 'sound', 'surviving',
         'known', 'eligible', 'same_cases', 'restored', 'parked', 'saving', 'loading',
+    ))
+    goals.extend(f'Rattle-app-crate-proofs.ParkedCopies.{name}' for name in (
+        'protect', 'publish', 'publish_frame', 'restore', 'wait', 'resume', 'cancel',
+        'enter', 'poll', 'drop',
     ))
     return [arg for p in files for arg in ('--antt', f'{p.name}={p}')], goals
 
@@ -169,10 +174,10 @@ def check(work, stdlib, replay, boot=False, driver=False, agreement=False, arms=
                     '--contracts', 'bazel-bin/library/core/core.contracts',
                     *proofs, '--output', work / 'app.theorem', SOURCE], cwd=ROOT, check=True)
     if claims:
-        for module in ('Derivation', 'TransferRules'):
+        for module in ('Derivation', 'TransferRules', 'ParkedCopies'):
             if not (work / f'app.theorem.cache/Rattle-app-crate-proofs.{module}.oantt').is_file():
                 raise ValueError(f'missing checker proof module {module}')
-        print('PASS checker suspension bindings, saved loans and cancellation rules')
+        print('PASS checker suspension bindings, saved loans, framed suspension and cancellation rules')
     if SOURCE.read_bytes() != original:
         raise ValueError('partial.rt changed during quotation or theorem generation')
     result = verdict(work, src, 'checked')

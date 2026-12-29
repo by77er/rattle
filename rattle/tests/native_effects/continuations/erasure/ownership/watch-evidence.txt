@@ -67,3 +67,29 @@ PASS parked frame ownership, saved loans and flag histories
 PASS logical visits on child requests, completions and cancellations
 PASS instruction-level local preservation and frame residency at all memory cuts
 Executable status 0
+
+python3 -B tests/native_effects/continuations/erasure/ownership/derivation.py
+PASS actual checker derivations
+PASS rejected scratch, pair, extra, slots, guard, owner
+PASS rejected sibling, known, loading
+PASS rejected publish_frame, resume, cancel
+python3 -B tests/native_effects/continuations/erasure/ownership/linked.py --watch --derivation --agreement --stdlib <bootstrap>
+PASS checker suspension bindings, saved loans, framed suspension and cancellation rules
+71a1c77ed1408e4169da0eaf9db17c20918f03c8c54cb36377ac62078054ebc3 reader
+67f57be415dc2df5d7a77968a4679334d30241fd8ea053d0760d91159d8d98fb Source.antt
+d6808ad4752673988a28b20bdba8142880604b99f74edaf4db922a02b68f0f8a app.theorem
+e1a48fb962f772d83ebb0b022d0cba048c7ea14630091dcc949670e599e52606 checked
+PASS caller lookup and all eight completion/cancellation traces
+e692d4a9a9ecee2d78384f53ff95a11852f9ee926d22336b654d395eb771e75c companion tree
+PASS driver cases and whole main execution
+PASS C1 release trace and application correspondence
+PASS parked frame ownership, saved loans and flag histories
+PASS logical visits on child requests, completions and cancellations
+PASS instruction-level local preservation and frame residency at all memory cuts
+Executable status 0
+The additional whole-entry poll and drop lemmas were checked by the compiler
+theorem separately and reproduced the same receipt consumed by this verdict.
+No independent dual-kernel replay of these compiler lemmas in this run.
+dc071a018927555b3b401d4703cf4d0d926f091d163f4954280cb2927cd01fc6  ParkedCopies.antt
+d6808ad4752673988a28b20bdba8142880604b99f74edaf4db922a02b68f0f8a  app.theorem
+bf7fcfe45f5e33fb98f06ace8405ce4858d904f46240d70e5c624adc4866b660  app.theorem.cache/Rattle-app-crate-proofs.ParkedCopies.oantt

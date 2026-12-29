@@ -550,7 +550,7 @@ python3 -B tests/native_effects/continuations/erasure/ownership/linked.py --arms
 python3 -B tests/native_effects/continuations/erasure/ownership/derivation.py
 ```
 
-`--derivation` loads three more modules while checking the application
+`--derivation` loads four more modules while checking the application
 theorem. This is where AnTT can inspect the proof generator's actual
 `AsyncDerivation` records. The later linked verdict uses that theorem.
 
@@ -589,11 +589,31 @@ locals of the MIR interpreter.
   for a guard immediately after restoration. `same_cases` proves agreement
   with the corresponding entry into cancellation.
 
-The generic rules still require the checker invariants at the starting
-point, a valid frame and resident addresses. A caller must preserve the
-copies assertion while parked and account for any code between restore
-and guard. These are conditional proofs. They do not establish those
-premises for arbitrary linked programs.
+What if another task runs while the future is parked?
+[ParkedCopies](ParkedCopies.antt) uses the separation logic frame rule.
+A scheduler that can run using only its own resources can also run while
+the future retains its saved values, state tag and rights to resident
+slots. It needn't prove separately that each byte survives.
+
+* `publish_frame` opens the checker's running frame, derives placement
+  and checks the saves and the write of the suspension tag.
+* `resume` carries these assertions through the scheduler's code. It
+  recovers slot placement and the frame address and checks the MIR reload
+  and an immediate guard. The caller supplies the proof for the suffix.
+* `cancel` starts from the checker's stopped state. It selects the arm
+  test from the accepted drop check using membership in the poll exits,
+  then applies the checker's proof to the entire cancellation arm.
+  Cleanup can intervene before the guard.
+* With a complete `PollCertificate` or `DropCertificate`, `poll` and
+  `drop` protect the whole entry context, then check the original MIR
+  function from its first instruction. The compiler's proof covers tag
+  dispatch, so the caller doesn't have to name a particular stopped state.
+
+These rules require a valid initial checker state and a separate proof
+of the scheduler's code. The new call must receive the expected arguments.
+The arm-level `cancel` proof also requires the call context, end-state
+agreement and the arm's semantic goals. The linked replay checks which
+states the example reaches. It doesn't supply a general scheduler proof.
 
 `Derivation.permitted` uses both actual await tests to derive permission
 to inspect flag 24, with slot 5 belonging to local 8. `Derivation.across`
@@ -606,6 +626,8 @@ describing a present value.
 The second command changes the loan key, moved field, tie, guard,
 shared slot and flag owner. It also challenges the generic proofs with
 an incorrect sibling, an unconditional drop and reversed MIR branches.
+Three further changes try to publish tag zero, resume from vacant slots
+and run the scheduler without its required resources.
 
 ## Numbering the visits
 

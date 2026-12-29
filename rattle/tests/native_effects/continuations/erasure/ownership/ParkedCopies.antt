@@ -1,0 +1,289 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- The parked frame is a separate resource from the scheduler's own
+-- working state. Keep its tag, copied values and resident slots together.
+mod ParkedCopies {𝓁} where
+from Prim.Native.Nat use ℕ
+from RattleAssertions.Assertion {𝓁} use Resources, Assertion, ◌∗◌
+from RattleChecker.Async.Function {𝓁} use CancelGoals, arm_code, check_cancel, check_drop, drop_tables, PollCertificate, DropCertificate
+from RattleChecker.Async.States {𝓁} use Stop, Suspension, suspensions
+from RattleChecker.Async.Hidden {𝓁} use AsyncDerivation, poll_outcome, AsyncFunction
+from RattleChecker.Proofs.Async.Function {𝓁} use by_polling, by_canceling
+from RattleChecker.Proofs.Async.Resting {𝓁} use idle
+from RattleChecker.Proofs.Async.States {𝓁} use TaskCall, stopped_at, canceling_there
+from RattleChecker.Proofs.Soundness.Loops {𝓁} use measured_in
+from RattleOwnership.Alive {𝓁} use alive
+from RattleChecker.Async.Frames {𝓁} use FrameMemory, state_at, fany_state, fvacant
+from RattleChecker.Async.Framing {𝓁} use Framing, memory_of
+from RattleChecker.Async.Lowering {𝓁} use save_code, restore_code, set_state, slot_use
+from RattleChecker.Async.Rules {𝓁} use await_rule, own_residents, taken_slots, saved_state, saved_locals
+from RattleChecker.Invariant {𝓁} use Around, Holds, World, FlagsIn
+from RattleChecker.Meaning {𝓁} use Scene, Laws
+from RattleChecker.Proofs.Async.Frames {𝓁} use others_with, frame_out, beside_frame
+from RattleSpecs.Proofs.SepObtaining use obtain
+from RattleChecker.Proofs.Async.Frames {𝓁} use
+    are_in_slots, HasFrame, HasArguments, deeds_of, setting_state, frame_pointer
+from RattleChecker.Proofs.Async.Locals {𝓁} use
+    saved_copies, DiffersInCursor, releasing_copies, are_kept, holds_saved
+from RattleChecker.Proofs.Paths.Ties {𝓁} use Describes
+from RattleChecker.Proofs.Tests {𝓁} use Listed, not_refused, for_listed
+from RattleChecker.Rules.Flags {𝓁} use found_as
+from RattleChecker.Steps {𝓁} use Resident, State, Await, copied
+from RattleChecker.Tables {𝓁} use a_flag
+from RattleChecker.Tests use Passes, refusal
+from RattleCoroutines.Proofs.Frames {𝓁} use frame_place
+from RattleCoroutines.Suspending {𝓁} use fin_state
+from RattleDenotation.Context use Context
+from RattleDenotation.Expressions use Locals
+from RattleDenotation.Denotation use run_statement, run_body
+use RattleLanguage.Syntax as M
+from RattleLanguage.Value use bool, ptr
+from RattleOwnership.Builtin {𝓁} use HasBuiltins
+from RattleOwnership.Values use non_null_type
+from RattleOwnership.Meaning {𝓁} use mean
+from RattleOwnership.Setting {𝓁} use
+    Setting, the_base, the_lifetimes, the_machine, the_notes, the_declarations
+from RattleSep.Obtaining use learn
+from RattleSep.Statements.Control {𝓁} use
+    Activation, in_function, Stack, before_body, Started, Knows, code_at, post_of, from_settled, to_go_on
+from RattleSep.Statements.Steps {𝓁} use After
+from RattleSep.Statements.Symbolic use Assigned
+from RattleSep.Triple {𝓁} use frame, bind_rule
+from RattleSpecs.Contract {𝓁} use the_logic
+from RattleSpecs.Proofs.SepAssertion {𝓁} use comm, first, itself, ◌⨾◌
+from RattleSpecs.Proofs.SepScript {𝓁} use Hypotheses, held, have, ◌>>=◌, ◌>>◌
+from RattleSpecs.Proofs.SepTriple {𝓁} use strengthen, weaken
+from RattleTrees.Tree use ◌>>=◌ as then
+from RattleTriples.Rule {𝓁} use Claim, Code
+from RattleTriples.Triple {𝓁} use Triple
+from RattleTyping.Context {𝓁} use activation, hypotheses
+from RattleTyping.Entry {𝓁} use Entry, Subject, first_context, first_locals, typing_of, Starts
+from RattleTyping.Loans {𝓁} use has_key
+from std.Bool use Bool, cond, true
+from std.List use List, [], ◌∷◌
+from std.Option use some, none
+from std.Path use refl, subst, ◌≡◌, ◌∙◌
+use Rattle.app.crate.proofs.TransferRules {𝓁} as T
+
+mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ ⦃B : HasBuiltins⦄ where
+  left : {A : Type 0} {claim : Claim} {P : Assertion} {Q : A → Assertion} {t : Code A}
+      (F : Assertion) → Triple claim P t Q → Triple claim (F ∗ P) t (λ x. F ∗ Q x)
+  left F action = strengthen (comm _ _) (weaken (frame F action) λ _. comm _ _)
+
+  mod _ {Z : Scene} (laws : Laws Z) (F : Framing Z) (s : State) (a : Await)
+      (around : Around) (W : World) where
+    abbrev own : List Resident
+    own = own_residents s
+    abbrev address : FrameMemory
+    address = memory_of F
+    abbrev tag : Assertion
+    tag = mean (fin_state (state_at address) a.state)
+    abbrev deeds : Assertion
+    deeds = deeds_of laws F around own
+    abbrev copies : Assertion
+    copies = saved_copies laws F W.assigned a.kept (taken_slots own)
+    abbrev X : Activation
+    X = activation Z.typing
+
+    abbrev pub parked : Hypotheses → Hypotheses
+    parked Δ = ("tag", tag) ∷ ("copies", copies) ∷ ("deeds", deeds) ∷ Δ
+
+    abbrev pub vacant : Hypotheses → Hypotheses
+    vacant Δ = ("copies", mean (fvacant address (taken_slots own))) ∷
+        ("tag", mean (fany_state address)) ∷ ("deeds", deeds) ∷ Δ
+
+    -- The assertions left over when the checker opens a running
+    -- frame. Neither belongs to the scheduler.
+    abbrev pub reserve : Hypotheses → Hypotheses
+    reserve Δ = ("lent", mean F.lent) ∷ ("others", beside_frame laws F around) ∷ Δ
+
+    pub protect : {A : Type 0} {claim : Claim} {Δ : Hypotheses} {Q : A → Hypotheses} {t : Code A}
+        → Triple claim (held Δ) t (λ x. held (Q x)) →
+        Triple claim (held (parked Δ)) t (λ x. held (parked (Q x)))
+    protect action = left tag (left copies (left deeds action))
+
+    mod _ (ok : Passes (await_rule Z.tables a s).test) (holds : Holds laws s around W) where
+      pub publish : {Δ : Hypotheses} (rest : M.Body) (stack : Stack)
+          → HasArguments laws F around →
+          ((final : Assigned) → DiffersInCursor laws F W.assigned final → HasFrame laws F final →
+              After X (parked Δ) final (before_body rest stack)) →
+          After X (vacant Δ) W.assigned
+              (before_body (save_code Z.tables a.kept (M.seq (set_state Z.tables a.state) rest)) stack)
+      publish rest stack args next = do
+        let ready = ok.0.1.0
+        let found = frame_pointer laws F s around W holds ready.0.0 args
+        housed ← learn [ "deeds" ] (are_in_slots address around.slots own)
+        T.saving laws F s a around W ok holds housed
+            (M.seq (set_state Z.tables a.state) rest) stack found λ after same. do
+          let still = same 0 F.frame_isn't_cursor ∙ found
+          setting_state laws F a.state still ready.1.1.0 itself
+          next after same still
+
+      pub publish_frame : {Δ : Hypotheses} (rest : M.Body) (stack : Stack) →
+          ((final : Assigned) → DiffersInCursor laws F W.assigned final → HasFrame laws F final →
+              After X (parked (reserve Δ)) final (before_body rest stack)) →
+          After X (("others", others_with laws F around Z.frame s.residents) ∷ Δ) W.assigned
+              (before_body (save_code Z.tables a.kept (M.seq (set_state Z.tables a.state) rest)) stack)
+      publish_frame rest stack next = do
+        args ← obtain "others" (frame_out laws F s around ok.0.1.0.0.0)
+        have [ "others" ] [ "frame", "others" ] itself
+        have [ "frame" ] [ "lent", "tag", "deeds", "copies" ] itself
+        have [ "copies", "tag", "deeds" ] [ "copies", "tag", "deeds" ] itself
+        publish rest stack args next
+
+      -- The first argument of the fresh poll or drop call points into
+      -- this same frame. The remaining local assignments may be fresh.
+      abbrev initial : Assigned → Assigned
+      initial args = (0, (non_null_type, ptr F.address)) ∷ args
+
+      mod _ (owner flag slot : ℕ)
+          (listed : Listed (copied flag slot) a.kept)
+          (use_of : slot_use Z.tables slot ≡ a_flag owner)
+          (live : has_key (saved_locals a) owner ≡ true)
+          (on_set on_clear rest : M.Body) (stack : Stack) where
+        abbrev branch : M.Statement
+        branch = M.Statement.cond (M.copy flag) on_set on_clear
+
+        abbrev body : M.Body
+        body = M.seq branch rest
+
+        abbrev load : Stack
+        load = before_body (restore_code Z.tables a.kept body) stack
+
+        abbrev saved : State
+        saved = saved_state Z.tables a s
+
+        -- Hand the consumer the checker invariant and an executed
+        -- branch. No IsRestored, HasFrame, IsPlace or AreInSlots premise.
+        abbrev pub Continue : Hypotheses → Type (𝓁 + 2)
+        Continue Δ =
+            let P = Z.tables in
+            let may = T.eligible P s a owner flag slot ok listed use_of in
+            (final : Assigned) (ready : Holds laws saved around (record W { assigned = final })) →
+            let active = ready owner may.0.0 in
+            ((ctx : Context) (types : List M.Ty) (env : Locals) → Knows final env →
+              (b : Bool) × env flag ≡ some (bool b) ×
+                Listed (found_as flag b active.seat.case) (T.cases (T.canceled P s a owner flag) owner flag b) ×
+                Describes (FlagsIn P final owner) active.loans (found_as flag b active.seat.case) ×
+                run_statement ctx types branch env ≡
+                  cond b (run_body ctx types on_set env) (run_body ctx types on_clear env)) →
+            After X (("copies", copies) ∷ ("tag", tag) ∷ ("deeds", deeds) ∷ Δ)
+                final (before_body body stack)
+
+        pub restore : {Δ : Hypotheses} (args : Assigned) → Continue Δ →
+            After X (parked Δ) (initial args) load
+        restore args next = do
+          housed ← learn [ "deeds" ] (are_in_slots address around.slots own)
+          let bound = holds_saved laws s around W holds a
+          let kept = are_kept laws F saved around W a.kept bound housed ok.0.0.0.0
+          here ← learn [ "copies" ] (
+              releasing_copies laws F W.assigned a.kept (taken_slots own) kept ⨾ frame_place F.type F.address _)
+          have [ "copies" ] [ "copies" ] itself
+          T.loading laws F s a around W ok holds housed (initial args) owner flag slot
+              on_set on_clear rest stack listed use_of live refl here next
+
+        -- The surrounding action can depend on its own memory and may
+        -- compute the fresh locals. The saved assertions never enter its
+        -- precondition. The bind runs the actual MIR reload and guard.
+        pub wait : {A : Type 0} (Δ : Hypotheses) (Q : A → Hypotheses) (t : Code A)
+            (args : A → Assigned) (env : A → Locals) →
+            Triple X.claim (held Δ) t (λ x. held (Q x)) →
+            Started X.frame → ((x : A) → Knows (initial (args x)) (env x)) →
+            ((x : A) → Continue (Q x)) →
+            Triple X.claim (held (parked Δ))
+                (then t (λ x. code_at X.frame (env x) to_go_on load)) (post_of X load)
+        wait Δ Q t args env action started locals next =
+            bind_rule (λ x. code_at X.frame (env x) to_go_on load)
+                (protect {Δ = Δ} {Q = Q} action)
+                λ x. (from_settled to_go_on load (restore (args x) (next x)).it).it
+                    started (env x) (locals x) tt
+
+        -- The complete post-save context is carried across the wait,
+        -- including the loan of the frame and the caller's other rights.
+        pub resume : {A : Type 0} (Δ : Hypotheses) (Q : A → Hypotheses) (t : Code A)
+            (args : A → Assigned) (env : A → Locals) →
+            Triple X.claim (held Δ) t (λ x. held (Q x)) →
+            Started X.frame → ((x : A) → Knows (initial (args x)) (env x)) →
+            ((x : A) → Continue (reserve (Q x))) →
+            Triple X.claim (held (parked (reserve Δ)))
+                (then t (λ x. code_at X.frame (env x) to_go_on load)) (post_of X load)
+        resume Δ Q t args env action =
+            wait (reserve Δ) (λ x. reserve (Q x)) t args env
+              (left (mean F.lent) (left (beside_frame laws F around) action))
+
+  -- For cancellation, keep the entire checker-owned suspension, including
+  -- the hidden slot assignments. This handles intervening cleanup code.
+  mod _ {Z : Scene} (call : TaskCall Z) (it : Suspension) (whole_arm : M.Body) where
+    open call use framing as F, laws, cuts
+
+    abbrev Y : Activation
+    Y = activation Z.typing
+
+    abbrev entry : Stack
+    entry = before_body
+        (arm_code Z.tables (restore_code Z.tables it.at.kept) it.on_cancel whole_arm) in_function
+
+    abbrev fresh : Assigned → Assigned
+    fresh args = (0, (non_null_type, ptr F.address)) ∷ args
+
+    abbrev pub suspended : Stop → Assertion
+    suspended z = mean (fin_state (state_at (memory_of F)) it.at.state)
+        ∗ mean (stopped_at call it z) ∗ alive Z.token ∗ idle Z ∗ mean F.lent ∗ held Z.others
+
+    abbrev measures : ℕ → List ℕ
+    measures = measured_in laws cuts
+
+    pub cancel : {A : Type 0} (P : Assertion) (Q : A → Assertion) (t : Code A)
+        (args : A → Assigned) (env : A → Locals) →
+        fany_state (memory_of F) ≡ F.at_end →
+        (d : AsyncDerivation) → drop_tables d ≡ Z.tables →
+        refusal 0 (check_drop d measures) ≡ none →
+        Listed it (suspensions (poll_outcome d measures).exits) →
+        CancelGoals Z.claims cuts it.at it.on_cancel →
+        Triple Y.claim P t Q →
+        Started Y.frame → ((x : A) → Knows (fresh (args x)) (env x)) →
+        (z : Stop) →
+        Triple Y.claim (suspended z ∗ P)
+            (then t (λ x. code_at Y.frame (env x) to_go_on entry)) (post_of Y entry)
+    cancel P Q t args env ends d same accepted listed goals action started locals z =
+        let all = (not_refused 0 (check_drop d measures) accepted).1 in
+        let arm = for_listed (check_cancel (drop_tables d) measures)
+            (suspensions (poll_outcome d measures).exits) it all listed in
+        let check = subst (λ tables. Passes (check_cancel tables measures it)) same arm in
+        bind_rule (λ x. code_at Y.frame (env x) to_go_on entry) (left (suspended z) action)
+          λ x. strengthen (first (Q x))
+            ((canceling_there call it whole_arm (fresh (args x))
+                ends ((ptr F.address, refl, refl), tt) check goals z).it started (env x) (locals x) tt)
+
+  -- With a full certificate we need neither a particular arm nor the
+  -- concrete hidden Stop. Protect the compiler's entry context, then
+  -- execute the original function including dispatch on the frame tag.
+  mod _ {subject : Subject} (e : Entry subject) (f : AsyncFunction) where
+    abbrev target : Activation
+    target = activation (typing_of e)
+
+    abbrev start : Stack
+    start = before_body subject.mir.body in_function
+
+    mod _ {A : Type 0} (P : Assertion) (Q : A → Assertion) (t : Code A)
+        (env : A → Locals) (ended : List ℕ) where
+      abbrev inputs : Assertion
+      inputs = held (hypotheses (typing_of e) (first_context e) ended)
+
+      abbrev pub Scheduled : Type (𝓁 + 2)
+      Scheduled =
+          Triple target.claim P t Q →
+          Started target.frame → ((x : A) → Knows (first_locals e) (env x)) →
+          Triple target.claim (inputs ∗ P)
+              (then t (λ x. code_at target.frame (env x) to_go_on start)) (post_of target start)
+
+      pub enter : Starts e → Scheduled
+      enter proof action begun locals =
+          bind_rule (λ x. code_at target.frame (env x) to_go_on start) (left inputs action)
+            λ x. strengthen (first (Q x))
+              ((from_settled to_go_on start (proof.it ended).it).it begun (env x) (locals x) tt)
+
+      pub poll : PollCertificate e f → Scheduled
+      poll cert = enter (by_polling e f cert)
+
+      pub drop : DropCertificate e f → Scheduled
+      drop cert = enter (by_canceling e f cert)

@@ -15,10 +15,11 @@ def check(work):
     text = control.read_text()
     local = work / control.name
     files[files.index(f'Derivation.antt={control}')] = f'Derivation.antt={local}'
-    transfer = HERE / 'TransferRules.antt'
-    rules = work / transfer.name
-    rules.write_text(transfer.read_text())
-    files[files.index(f'TransferRules.antt={transfer}')] = f'TransferRules.antt={rules}'
+    for module in ('TransferRules.antt', 'ParkedCopies.antt'):
+        source = HERE / module
+        scratch = work / module
+        scratch.write_text(source.read_text())
+        files[files.index(f'{module}={source}')] = f'{module}={scratch}'
     logic = (ROOT / 'compiler/cli/requests/tests/logic.args').read_text().splitlines()
 
     def theorem(body):
@@ -60,28 +61,39 @@ def check(work):
 
     # Change independent theorem conclusions. Require a diagnostic in
     # each proof's body. Rejection in a dependent application won't do.
-    original = transfer.read_text()
-    faults = {
+    def reject(module, faults):
+        source = HERE / f'{module}.antt'
+        original = source.read_text()
+        rules = work / source.name
+        ranges = {}
+        for name, (old, new) in faults.items():
+            begin = original.index(f'pub {name} ')
+            if original[begin:].count(old) != 1:
+                raise ValueError(f'stale mutation for {name}')
+            original = original[:begin] + original[begin:].replace(old, new)
+            lines = original.splitlines()
+            start = next(i for i, line in enumerate(lines, 1) if line.lstrip().startswith(name + ' '))
+            stop = next((i for i, line in enumerate(lines, 1)
+                         if i > start and line.lstrip().startswith('pub ')), len(lines) + 1)
+            ranges[name] = range(start, stop)
+        rules.write_text(original)
+        bad = theorem(control.read_text())
+        rules.write_text(source.read_text())
+        locations = set(map(int, re.findall(rf'{module}[.]antt:(\d+):', bad.stdout)))
+        if bad.returncode != 1 or any(not locations.intersection(span) for span in ranges.values()):
+            raise ValueError('unexpected proof mutation result\n' + bad.stdout[:4500])
+        print('PASS rejected', ', '.join(faults))
+
+    reject('TransferRules', {
         'sibling': ('≡ field k j L', '≡ field k i L'),
         'known': ('cond b (run_body ctx types (code step', 'cond true (run_body ctx types (code step'),
         'loading': ('run_statement ctx types branch env', 'run_statement ctx types (M.Statement.cond (M.copy flag) on_clear on_set) env'),
-    }
-    ranges = {}
-    for name, (old, new) in faults.items():
-        if original.count(old) != 1:
-            raise ValueError(f'stale mutation for {name}')
-        original = original.replace(old, new)
-        lines = original.splitlines()
-        start = next(i for i, line in enumerate(lines, 1) if line.lstrip().startswith(name + ' '))
-        stop = next((i for i, line in enumerate(lines, 1)
-                     if i > start and line.lstrip().startswith('pub ')), len(lines) + 1)
-        ranges[name] = range(start, stop)
-    rules.write_text(original)
-    bad = theorem(control.read_text())
-    locations = set(map(int, re.findall(r'TransferRules[.]antt:(\d+):', bad.stdout)))
-    if bad.returncode != 1 or any(not locations.intersection(span) for span in ranges.values()):
-        raise ValueError('unexpected transfer mutation result\n' + bad.stdout[:4500])
-    print('PASS rejected', ', '.join(faults))
+    })
+    reject('ParkedCopies', {
+        'publish_frame': ('set_state Z.tables a.state', 'set_state Z.tables 0'),
+        'resume': ('held (parked (reserve Δ))', 'held (vacant (reserve Δ))'),
+        'cancel': ('(suspended z ∗ P)', '(suspended z)'),
+    })
 
 
 if __name__ == '__main__':
