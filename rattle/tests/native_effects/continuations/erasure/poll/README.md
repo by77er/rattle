@@ -417,9 +417,22 @@ under this projection.
 the typed body of `main`, the initial `YieldOnce` bit from `release`
 and the updated bit from `YieldOnce::poll`. Stepping the resulting
 scheduler determines which operation can reply at each budget.
-[InputLink](InputLink.antt) checks all three lowerings against the linked
-functions and compares each derived C1 result, including its entire
+[InputLink](InputLink.antt) checks these lowerings, the bodies of
+`Mark::drop`, `YieldOnce::finish`, `run` and `drive` against the linked
+functions. It compares each derived C1 result, including its entire
 event list, with the result used by the driver proof.
+
+[InputBindings](InputBindings.antt) checks all eight user-defined
+bodies, including `exchange`. It walks both branches, all switch arms,
+loops and cancellation subtrees. It compares the source positions and
+arguments of 27 calls, three awaits and 14 drops. Each await's
+cancellation drops must appear inside its own subtree. The inventory
+also checks the source locations, type indices, pin bits and storage
+of 39 named variables or stack and frame slots. This catches changes
+that leave the executable alone, such as pointing the last launch at
+an earlier call with an equally long spelling. The walk checks this
+inventory in written order. Execution order comes from the linked
+thread and memory proofs.
 
 [InputGrammar](InputGrammar.antt) regenerates the source from the bits,
 arguments and predicted results. It uses fixed fragments for the rest
@@ -427,7 +440,8 @@ of the program and requires byte equality, so even a change to a comment
 requires updating the grammar. The schedule assumes the closed
 two-await grammar. This check leaves general frontend correctness and
 the mapping of arbitrary functions to C1 operations open.
-The driver immediately polls again when its budget permits. A refusal corresponds to an outstanding operation
+The driver immediately polls again when its budget permits. A refusal
+corresponds to an outstanding operation
 followed by unwinding without a reply. There is no separate cancellation
 instruction. The projection rejects external wakes and relays, which
 do not occur here. The machine proof covers one legal placement, finite
@@ -445,9 +459,10 @@ compiler and standard library artifacts as the linked driver test.
 For a quicker check of the schedule and exact source without linking, run
 `python3 -B tests/native_effects/continuations/erasure/ownership/source_schedule.py`
 with the typed quotation tool available. This rejects twelve source
-changes and three independent changes to the typed input. They include
-skipping a poll, releasing the wrong mark, starting with a ready child,
-repeating a request and changing an expected result. The final check
+changes and fourteen independent changes to the typed input. They
+include skipping a poll, releasing the wrong mark, starting with a
+ready child, reusing a stale call location and changing the receiver
+of a cancellation drop. The final check
 restores the original inputs.
 
 From this directory run `python3 -B check_poll.py --kernels --fixture`.

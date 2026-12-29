@@ -1,0 +1,229 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Check the complete call/await/drop inventory. An await's cancellation
+-- subtree is delimited so a normal drop cannot impersonate a cancel drop.
+use TreeBudget.Source as Q
+use TreeBudget.InputFile as F
+use TreeBudget.body.specs.Syntax as S
+use TreeBudget.body.specs.Types as T
+from TreeBudget.Codes use codes
+from Prim.Native.String use String, [] as empty
+from Prim.Native.Nat use ℕ, suc, zero
+from native.List use take, drop, length
+from std.List use List, [], ◌∷◌, ◌++◌
+from std.Bool use Bool, true, false
+from std.Path use ◌≡◌, refl
+
+-- Offsets count bytes. The input grammar admits only ASCII.
+abbrev pub Span : Type 0
+Span = ℕ × ℕ × List ℕ
+
+abbrev region : ℕ → ℕ → Span
+region start size = (start, size, take size (drop start (codes F.bytes)))
+
+abbrev at : ℕ → String → Span
+at start spelling = (start, length (codes spelling), codes spelling)
+
+abbrev span : S.Site → Span
+span pos = region pos.start pos.length
+
+pub data Item : Type 0 where
+  invoke : Span → String → ℕ → S.Callee → List S.Operand → Item
+  await : Span → ℕ → ℕ → ℕ → ℕ → ℕ → List ℕ → Item
+  release : Span → S.Place → ℕ → Item
+  close : Item
+
+abbrev mutual
+  scan : S.Body → List Item
+  scan S.skip = []
+  scan (S.seq pos stmt rest) = inside pos stmt ++ scan rest
+
+  inside : S.Site → S.Statement → List Item
+  inside pos (S.call dst k args) = [ invoke (span pos) pos.name dst k args ]
+  inside pos (S.drop place wit) = [ release (span pos) place wit ]
+  inside pos (S.await dst future polled wit state kept cancel) =
+      await (span pos) dst future polled wit state kept ∷ (scan cancel ++ [ close ])
+  inside _ (S.scope _ b) = scan b
+  inside _ (S.loop b) = scan b
+  inside _ (S.block b) = scan b
+  inside _ (S.branch _ x y) = scan x ++ scan y
+  inside _ (S.switch _ cases) = arms cases
+  inside _ _ = []
+
+  arms : S.Arms → List Item
+  arms (S.otherwise b) = scan b
+  arms (S.arm _ b rest) = scan b ++ arms rest
+
+-- Include every named binding, anonymous stack object and frame field.
+-- Positions are paired with the original local index, type and pin bit.
+abbrev Local : Type 0
+Local = ℕ × Span × String × ℕ × Bool × Bool × S.Home
+
+abbrev keep : S.Home → String → Bool
+keep S.in_local empty = false
+keep _ _ = true
+
+abbrev add : Bool → Local → List Local → List Local
+add true x tail = x ∷ tail
+add false _ tail = tail
+
+abbrev locals : ℕ → List S.Declaration → List Local
+locals _ [] = []
+locals i (v ∷ vs) =
+    add (keep v.home v.site.name)
+        (i, span v.site, v.site.name, v.ty, v.is_mutable, v.is_pinned, v.home)
+        (locals (suc i) vs)
+
+abbrev check : S.Function → List Local → List Item → Type 0
+check f bindings items = locals 0 f.variables ≡ bindings × scan f.body ≡ items
+
+abbrev named : ℕ → ℕ → String → ℕ → Bool → Bool → S.Home → Local
+named i pos name t mut pin home = (i, at pos name, name, t, mut, pin, home)
+
+abbrev temp : ℕ → Span → ℕ → S.Home → Local
+temp i pos t home = (i, pos, "", t, true, false, home)
+
+abbrev inferred : ℕ → List T.Lifetime
+inferred zero = []
+inferred (suc n) = T.inferred ∷ inferred n
+
+abbrev args : ℕ → List ℕ → T.Arguments
+args n ts = record { lifetimes = inferred n; terms = ts }
+
+abbrev function : ℕ → ℕ → List ℕ → S.Callee
+function id n ts = S.function id (args n ts)
+
+abbrev child : S.Coroutine
+child = Q.typed_9299471302419613807
+
+abbrev parent : S.Coroutine
+parent = Q.typed_778220812208187969
+
+abbrev yield_site : Span
+yield_site = at 820 "YieldOnce(false).await"
+
+pub child_body : check child.function
+    [ named 0 780 "mark" 0 false false S.in_local,
+      named 1 796 "scratch" 10 false false S.in_local,
+      named 2 780 "mark" 1 false false S.in_frame,
+      temp 5 yield_site 2 S.in_frame, temp 11 (region 814 100) 1 S.on_stack ]
+    [ await yield_site 3 5 6 5 1 [ 1, 2, 5 ], release yield_site (S.variable 2) 6, close,
+      invoke (at 859 "scratch.saturating_add(1)") "scratch" 7 (function 5551668265980239585 0 [])
+        [ S.move 8, S.constant 9 1 ],
+      invoke (at 890 "core::mem::drop(mark)") "" 9 (function 4268561650924189633 0 [ 1, 6 ]) [ S.move 10 ] ]
+child_body = (refl, refl)
+
+abbrev first : Span
+first = at 1106 "release(pair.0, &mut scratch).await"
+
+abbrev second : Span
+second = at 1186 "release(last, &mut scratch).await"
+
+abbrev cleanup : Span → ℕ → List Item
+cleanup site future =
+    [ release site (S.variable future) 8, release site (S.variable 6) 9,
+      release site (S.field (S.variable 3) 1 2) 9, close ]
+
+abbrev spawn : S.Callee
+spawn = function 9299471302419613807 2 []
+
+pub parent_body : check parent.function
+    [ named 0 938 "pair" 1 false false S.in_local,
+      named 1 966 "log" 17 false false S.in_local,
+      named 2 986 "install" 18 false false S.in_local,
+      named 3 938 "pair" 3 false false S.in_frame,
+      named 5 1021 "scratch" 12 true false S.in_frame,
+      named 6 1044 "extra" 2 false false S.in_frame,
+      temp 12 first 4 S.in_frame,
+      named 14 1151 "last" 2 false false S.in_local,
+      temp 19 second 4 S.in_frame, temp 21 (region 1007 227) 3 S.on_stack ]
+    ([ invoke (at 1106 "release(pair.0, &mut scratch)") "" 9 spawn [ S.move 10, S.move 11 ],
+       await first 8 12 13 7 1 [ 1, 3, 5, 6, 12 ] ] ++ cleanup first 12 ++
+     [ invoke (at 1186 "release(last, &mut scratch)") "" 16 spawn [ S.move 17, S.move 18 ],
+       await second 15 19 20 7 2 [ 3, 5, 6, 19 ] ] ++ cleanup second 19 ++
+     [ release (at 1233 "}") (S.variable 6) 9,
+       release (region 1007 227) (S.field (S.variable 3) 1 2) 9 ])
+parent_body = (refl, refl)
+
+pub frame :
+    child.fields ≡ [ 0, 1, 5 ] × child.shared ≡ [ (3, [ 0, 2 ]) ] ×
+    parent.fields ≡ [ 0, 1, 2, 5, 6 ] × parent.shared ≡ [ (5, [ 0, 3 ]), (4, [ 12, 19 ]) ] ×
+    parent.function.flagged ≡ [ S.variable 6 ] ×
+    scan child.on_cancel ≡ [ release (region 814 100) (S.variable 11) 6 ] ×
+    scan parent.on_cancel ≡ [ release (region 1007 227) (S.variable 21) 10 ]
+frame = (refl, refl, refl, refl, refl, refl, refl)
+
+pub destructor : check Q.typed_521110214662392824
+    [ named 1 231 "self" 7 false false S.in_local ]
+    [ invoke (at 283 "self.log.get()") "" 5 (function 3307330067152784311 1 [ 1, 10 ]) [ S.move 7 ],
+      invoke (at 283 "self.log.get().saturating_mul(10)") "" 4
+        (function 7452615276899768601 0 []) [ S.move 5, S.constant 1 10 ],
+      invoke (at 283 "self.log.get().saturating_mul(10).saturating_add(self.digit)") "" 3
+        (function 10859791371785502130 0 []) [ S.move 4, S.move 8 ],
+      invoke (at 270 "self.log.set(self.log.get().saturating_mul(10).saturating_add(self.digit))") "" 6
+        (function 5136462543255861942 1 [ 1, 2 ]) [ S.move 2, S.move 3 ] ]
+destructor = (refl, refl)
+
+pub yielding : check Q.typed_18400609334029284859
+    [ named 0 468 "self" 4 false false S.in_local,
+      named 1 474 "context" 6 false false S.in_local ]
+    [ invoke (at 592 "context.waker()") "" 5 (function 9267305918233759377 2 []) [ S.move 6 ],
+      invoke (at 592 "context.waker().wake_by_ref()") "" 7 (function 7331561802522609912 1 []) [ S.move 5 ] ]
+yielding = (refl, refl)
+
+pub finish : check Q.typed_8952101719042709381
+    [ named 0 670 "self" 3 false false S.in_local ] []
+finish = (refl, refl)
+
+abbrev get : S.Callee
+get = function 3307330067152784311 1 [ 5, 19 ]
+
+pub driver : check Q.typed_6996351594143522028
+    [ named 0 1272 "task" 0 true true S.in_local,
+      named 1 1285 "polls" 11 true false S.in_local,
+      named 2 1296 "log" 13 false false S.in_local,
+      named 3 1272 "task" 0 true true S.on_stack,
+      named 5 1357 "context" 7 true false S.on_stack,
+      named 12 1452 "value" 3 false false S.in_local ]
+    [ invoke (at 1387 "Waker::noop()") "" 6 (function 14505186541439797204 0 []) [],
+      invoke (at 1367 "Context::from_waker(Waker::noop())") "context" 7 (function 8054391545307867896 1 []) [ S.move 6 ],
+      invoke (at 1461 "F::poll(&pin mut task, &mut context)") "" 9
+          (S.method 1 5828525242193335279 0 (args 3 [])) [ S.move 10, S.move 11 ],
+      invoke (at 1533 "log.get()") "" 15 get [ S.copy 2 ],
+      release (at 1512 "return (Some(value), log.get())") (S.variable 3) 2,
+      invoke (at 1661 "log.get()") "" 17 get [ S.copy 2 ],
+      release (region 1343 330) (S.variable 3) 2 ]
+driver = (refl, refl)
+
+pub run : check Q.typed_17206952677255285355
+    [ named 0 1682 "install" 13 false false S.in_local,
+      named 1 1697 "polls" 0 false false S.in_local,
+      named 3 1744 "log" 4 false false S.on_stack,
+      named 4 1775 "pair" 6 false false S.in_local,
+      named 5 1853 "result" 1 false false S.in_local,
+      named 6 1861 "before" 2 false false S.in_local ]
+    [ invoke (at 1750 "Cell::new(0u32)") "log" 7 (function 1959107803692312664 0 [ 2 ]) [ S.constant 2 0 ],
+      invoke (at 1877 "exchange(pair, &log, install)") "" 13 (function 778220812208187969 1 [])
+        [ S.move 14, S.move 15, S.copy 0 ],
+      invoke (at 1871 "drive(exchange(pair, &log, install), polls, &log)") "result" 12
+        (function 6996351594143522028 1 [ 8, 9, 10 ]) [ S.move 13, S.copy 1, S.move 16 ],
+      invoke (at 1943 "log.get()") "" 18 (function 3307330067152784311 1 [ 2, 15 ]) [ S.move 19 ],
+      release (at 1954 "}") (S.variable 3) 12 ]
+run = (refl, refl)
+
+abbrev result : ℕ → ℕ → String → Local
+result i pos text = temp i (at pos text) 3 S.on_stack
+
+abbrev launch : ℕ → String → ℕ → ℕ → ℕ → Item
+launch pos text dst bit budget = invoke (at pos text) "" dst (function 17206952677255285355 0 [])
+    [ S.constant 4 bit, S.constant 0 budget ]
+
+pub main : check Q.typed_12930405624297993497
+    [ result 1 1985 "run(false, 0)", result 7 2048 "run(true, 0)",
+      result 13 2110 "run(false, 1)", result 19 2173 "run(true, 1)",
+      result 25 2236 "run(false, 2)", result 31 2300 "run(true, 2)",
+      result 37 2364 "run(false, 3)", result 45 2433 "run(true, 3)" ]
+    [ launch 1985 "run(false, 0)" 2 0 0, launch 2048 "run(true, 0)" 8 1 0,
+      launch 2110 "run(false, 1)" 14 0 1, launch 2173 "run(true, 1)" 20 1 1,
+      launch 2236 "run(false, 2)" 26 0 2, launch 2300 "run(true, 2)" 32 1 2,
+      launch 2364 "run(false, 3)" 38 0 3, launch 2433 "run(true, 3)" 46 1 3 ]
+main = (refl, refl)

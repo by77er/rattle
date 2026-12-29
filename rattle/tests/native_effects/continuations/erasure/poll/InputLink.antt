@@ -28,6 +28,17 @@ pub links :
 unfolding TreeBudget.base.specs.Item.child_id
 links = (refl, refl, (refl, refl))
 
+pub helpers :
+    (elim (lower_function Q.lang_521110214662392824 Q.typed_521110214662392824) [
+        none ↦ ⊥ | some f ↦ linked.functions 521110214662392824 ≡ some f ]) ×
+    (elim (lower_function Q.lang_8952101719042709381 Q.typed_8952101719042709381) [
+        none ↦ ⊥ | some f ↦ linked.functions 8952101719042709381 ≡ some f ]) ×
+    (elim (lower_function Q.lang_6996351594143522028 Q.typed_6996351594143522028) [
+        none ↦ ⊥ | some f ↦ linked.functions 6996351594143522028 ≡ some f ]) ×
+    (elim (lower_function Q.lang_17206952677255285355 Q.typed_17206952677255285355) [
+        none ↦ ⊥ | some f ↦ linked.functions 17206952677255285355 ≡ some f ])
+helpers = (refl, refl, refl, refl)
+
 abbrev agrees : List S.Input → Type 0
 agrees [] = Unit
 agrees (x ∷ rest) =

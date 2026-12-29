@@ -29,6 +29,11 @@ def seq(values):
     return '(' + ' ∷ '.join([*values, '[]']) + ')'
 
 
+def access_name(kind):
+    return {'Shared': 'shared', 'Unique': 'unique', 'Pinned': 'pinned',
+            'Owning': 'owning', 'OwningPinned': 'owning_pinned'}[kind]
+
+
 def site(start, length, name):
     if not re.fullmatch(r'"(?:\w*!?|\?)"', name):
         raise ValueError('unsupported site name')
@@ -172,7 +177,7 @@ def quote(rows, *, decoder=False):
             return f'(T.scalar {scalar})'
         if head == 'reference':
             [life], [child] = lives, children
-            return f'(T.reference {life} T.{name.lower()} {num(child)})'
+            return f'(T.reference {life} T.{access_name(name)} {num(child)})'
         if head == 'tuple':
             head = 'named'
         if head not in ('named', 'impl'):
@@ -237,7 +242,7 @@ def quote(rows, *, decoder=False):
             return f'S.scope {seq(a[1:])} {body(x,a[0])}'
         if op == 'borrow':
             access, p = a
-            return f'S.assign {x} (S.borrow T.{access.lower()} {places[p]})'
+            return f'S.assign {x} (S.borrow T.{access_name(access)} {places[p]})'
         if op == 'return':
             return f'S.return {operand(x,*a)}'
         if op in ('read', 'take'):
