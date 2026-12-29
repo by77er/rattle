@@ -1,0 +1,48 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- A proposed answer is never trusted. Replay reconstructs the event
+-- list from actual machine responses and demands equality at the end.
+use TreeBudget.Install as I
+use TreeBudget.World as W
+from RattleLanguage.MemoryOp use MemoryOp, MemoryAnswer, allocate_stack, load, find_static, store, free_stack
+from RattleLanguage.Target use Target
+from RattleLanguage.Options use bind
+from RattleMachine.World use World, perform_plain
+from RattleMemory.Memory use MemoryChoice
+from RattleMemory.Result use done
+from std.Option use Option, none, some
+from std.List use List, [], ◌∷◌
+from std.Path use ◌≡◌, refl, subst
+
+abbrev choice : (m : MemoryOp) → MemoryAnswer m → Option (MemoryChoice m)
+choice (allocate_stack _ _) p = some p.address
+choice (load _ _ _) _ = some tt
+choice (find_static _) _ = some tt
+choice (store _ _ _ _) _ = some tt
+choice (free_stack _ _) _ = some tt
+choice _ _ = none
+
+mod _ (t : Target) where
+  abbrev pub Result : World → Type 0
+  Result w = (xs : List I.Event) × (end : World) × W.replay t xs w end
+
+  abbrev pub compute : List I.Event → (w : World) → Option (Result w)
+  compute [] w = some ([], w, refl)
+  compute ((m, a) ∷ xs) w =
+      bind (choice m a) λ c.
+      elim (perform_plain t 0 m c w) as (λ r. perform_plain t 0 m c w ≡ r → Option (Result w)) [
+          done (actual, next) ↦ λ eq. bind (compute xs next) λ tail.
+              some ((m, actual) ∷ tail.0, tail.1, (c, next, eq, tail.2))
+        | _ ↦ λ _. none
+      ] refl
+
+  abbrev pub matches : {w : World} → List I.Event → Option (Result w) → Type 0
+  matches xs none = ⊥
+  matches xs (some r) = r.0 ≡ xs
+
+  pub verified : (xs : List I.Event) (w : World) →
+      matches xs (compute xs w) → (end : World) × W.replay t xs w end
+  verified xs w = finish (compute xs w)
+    where
+      finish : (out : Option (Result w)) → matches xs out → (end : World) × W.replay t xs w end
+      finish none bad = absurd bad
+      finish (some r) eq = (r.1, subst (λ events. W.replay t events w r.1) eq r.2)

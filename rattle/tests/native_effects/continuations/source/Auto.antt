@@ -32,10 +32,10 @@ pub record Cursor : Type 0 where
   pub next : ℕ
   pub log : Plan → Plan
 
-abbrev Answer : Type 0
+abbrev pub Answer : Type 0
 Answer = Value × Cursor
 
-abbrev Driver : Type 0
+abbrev pub Driver : Type 0
 Driver = Invocation → Cursor → Option Answer
 
 mod _ (p : Program) where
@@ -46,7 +46,7 @@ mod _ (p : Program) where
         })
     | _ ↦ none ]
 
-  abbrev supply : Driver → (o : R.OpCode) → Cursor → Option (R.Answer o × Cursor)
+  abbrev pub supply : Driver → (o : R.OpCode) → Cursor → Option (R.Answer o × Cursor)
   supply run (inr i) state = bind (run i (record state { log = λ rest. rest })) λ out.
       some (out.0, record out.1 { log = λ rest. state.log (invoke i out.0 (out.1.log end) rest) })
   supply _ (inl (on_world (plain (allocate_stack n a)))) s =

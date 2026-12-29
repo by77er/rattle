@@ -107,15 +107,8 @@ mod _ (State : Type 0) (supply : (o : OpCode) → State → Option (Answer o × 
     }
 
   abbrev rhs : (t : Target) (v : M.Rvalue) (a : Option Action) → Eval (run_rvalue t v a)
-  rhs _ (M.operand _) a = act a
-  rhs _ (M.binary _ _ _ _) a = act a
-  rhs _ (M.construct _ _ _) a = act a
-  rhs _ (M.extract _ _ _) a = act a
-  rhs _ (M.variant_of _) a = act a
-  rhs _ (M.address_of _) a = act a
-  rhs _ (M.static_pointer _) a = act a
-  rhs _ (M.load _) a = act a
-  rhs _ _ _ = λ _. none
+  rhs _ (M.intrinsic _ _) _ = λ _. none
+  rhs _ _ a = act a
 
   abbrev nan : (x : Option Value) → Eval (choose_nans x)
   nan x = choice (holds_of x has_nan) (λ _. none) (ready 0)
