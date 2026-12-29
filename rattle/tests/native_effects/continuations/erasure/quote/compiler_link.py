@@ -97,7 +97,20 @@ def fixtures(work):
     if sorted(len([row for row in group['stmt'] if row[4] == 'await'])
               for group in bodies(nested_facts)) != [1, 1, 3]:
         raise ValueError('expected two handler blocks and three combine suspensions')
-    return facts + nested_facts
+    reservation = work / 'reservation.rt'
+    subprocess.run([sys.executable, '-B', ROOT / 'compiler/cli/scoped/suspend.py',
+                    '--crate', 'refinement', ROOT / 'tests/native_effects/refinement/main.rt',
+                    '-o', reservation], check=True)
+    service = collect(reservation, crate='refinement', dependencies=[runtime])
+    sites = [sum(stmt[4] == 'await' for stmt in body['stmt']) for body in bodies(service)]
+    if sites != [1] * 5:
+        raise ValueError('expected reserve, classify and their three handler blocks')
+    requests = collect(ROOT / 'effects/resumable/src/lib.rt', crate='resumable')
+    generic = bodies(requests)
+    if len(generic) != 2 or any(len(body['parameter']) != 4 or body['frame'][0][-2] == body['frame'][0][-1]
+                                for body in generic):
+        raise ValueError('expected both generic request methods and their initial cancellation paths')
+    return facts + nested_facts + service + requests
 
 
 def check(work, negative):
@@ -106,7 +119,7 @@ def check(work, negative):
     subprocess.run(command(work), cwd=ROOT, check=True)
     if not (work / 'link.contracts.cache/Rattle-typed_link-specs.Raw.oantt').is_file():
         raise ValueError('the raw storage proofs were not checked')
-    print('PASS compiler storage and typed_coroutine_with for tick, choose, parse, handled and nested')
+    print('PASS compiler storage and typed_coroutine_with for tick, choose, parse, handled, nested, reservation and resumable')
     if negative:
         write_modules(work, facts, mutate=True)
         result = subprocess.run(command(work), cwd=ROOT, capture_output=True, text=True)

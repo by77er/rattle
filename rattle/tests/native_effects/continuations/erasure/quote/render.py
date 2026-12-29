@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Quote a small monomorphic fragment of the typed body, before erasure."""
+"""Quote a small fragment of the typed body, before erasure."""
 from collections import defaultdict
 import os
 from pathlib import Path
@@ -60,7 +60,7 @@ def quote(rows):
     # It also contributes no edges to the traversal.
     used = []
     def visit(t):
-        if t in used or table[int(t)][0] == 'marker':
+        if t in used or table[int(t)][0] in ('marker', 'parameter'):
             return
         head, ident, _, *children = table[int(t)]
         if head in ('impl', 'tuple') or (head == 'named' and ident not in bare):
@@ -79,6 +79,15 @@ def quote(rows):
             terms = args.pop(0)[1:-1].split(',')[:-1]
         return target, params, terms, args
 
+    # Bounds on the generated frame contribute their argument types before
+    # any use in the ordinary function. Only direct Drop bounds are supported.
+    params = rows['parameter']
+    for kind, index in params:
+        if kind == 'witness':
+            head, trait, lives, *children = table[int(index)]
+            if head != 'bound' or trait != lang['Drop'] or lives != '[]' or len(children) != 1:
+                raise ValueError('expected direct Drop witness')
+            visit(children[0])
     value(result)
     for t, *_ in rows['place']:
         value(t)
@@ -94,12 +103,29 @@ def quote(rows):
     visit(poll)
     for t, *_ in rows['shared']:
         value(t)
-    order = used + [str(i) for i in range(len(table)) if str(i) not in used]
-    num = {t:str(i) for i, t in enumerate(order)}.__getitem__
+    # Parameter handles name the parameter directly, with no table entry.
+    parameter_ids = {str(i): x for i, (head, x, *_) in enumerate(table) if head == 'parameter'}
+    if any(int(x) >= len(params) for x in parameter_ids.values()):
+        raise ValueError('parameter index outside generics')
+    order = used + [str(i) for i in range(len(table)) if str(i) not in used and str(i) not in parameter_ids]
+    num = {**parameter_ids, **{t:str(i) for i, t in enumerate(order, len(params))}}.__getitem__
+
+    def parameter(kind, x):
+        if kind == 'type':
+            return f'(T.type_parameter {x})'
+        if kind == 'witness':
+            _, trait, _, arg = table[int(x)]
+            return (f'(T.witness_parameter (record {{ binds = 0; trait = {trait}; lifetimes = []; '
+                    f'arguments = ({num(arg)} ∷ []); bindings = [] }}))')
+        raise ValueError(kind)
 
     def term(t):
         head, name, lifetime, *children = table[int(t)]
         lives = lifetimes(lifetime)
+        if head == 'bound':
+            # Bound entries are consumed by parameter_of. On their own
+            # Terms.plain_term_of maps them to the no_type sentinel.
+            return '(T.dyn [] T.static)'
         if head == 'marker':
             first, *rest = children
             return f'(T.built_in_marker {name} {num(first)} {seq(map(num, rest))})'
@@ -107,7 +133,8 @@ def quote(rows):
             result, *args = children
             return f'(T.function_type {name} {seq(map(num, args))} {num(result)})'
         if head == 'scalar':
-            scalar = {'Unit':'M.unit', 'Int(U8)':'(M.int M.u8)', 'Int(U16)':'(M.int M.u16)', 'Bool':'M.bool'}[name]
+            scalar = {'Unit':'M.unit', 'Int(U8)':'(M.int M.u8)', 'Int(U16)':'(M.int M.u16)',
+                      'Int(U32)':'(M.int M.u32)', 'Bool':'M.bool'}[name]
             return f'(T.scalar {scalar})'
         if head == 'reference':
             [life], [child] = lives, children
@@ -129,6 +156,9 @@ def quote(rows):
         elif kind == 'field':
             [field] = args
             places[str(i)] = f'(S.field {places[index]} {field} {num(t)})'
+        elif kind == 'payload':
+            variant, field = args
+            places[str(i)] = f'(S.payload {places[index]} {variant} {field} {num(t)})'
         elif kind == 'deref':
             places[str(i)] = f'(S.deref {places[index]} {num(t)})'
         else:
@@ -216,7 +246,7 @@ typed_{creator} = record {{
   function = record {{
     table = record {{
       lifetimes = {seq(x for x, in rows['lifetime'])};
-      parameters = []; outlives = {seq(f'(T.lifetime_outlives (T.declared {a}) (T.declared {b}))' for a,b in rows['outlives']) if rows['outlives'] else '[]'};
+      parameters = {seq(parameter(*row) for row in params) if params else '[]'}; outlives = {seq(f'(T.lifetime_outlives (T.declared {a}) (T.declared {b}))' for a,b in rows['outlives']) if rows['outlives'] else '[]'};
       terms = {seq(map(term,order))};
       in_mir = {len(used)}
     }};

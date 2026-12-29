@@ -11,7 +11,7 @@ use body::{
     BinaryOp, Body, Callee, Note, Operand, Place, Point, Ranged, RangedCoroutine, Rvalue, Site,
     Statement, Step as Projection, Variable,
 };
-use types::{Head, Implementation, Item, ItemKind, Items, LangItem, Lifetime, Outlives, Ty};
+use types::{Head, Implementation, Item, ItemKind, Items, LangItem, Lifetime, Outlives, Parameter, Ty};
 
 #[unconfined]
 fn main() -> ExitCode {
@@ -137,13 +137,22 @@ fn statement(items: &Items, local: &[Item], f: Ranged<'_>, s: Statement) -> Resu
 
 fn emit(id: u64, items: &Items, local: &[Item], frame: RangedCoroutine<'_>, out: &mut String) -> Result<(), String> {
     let f = frame.function();
-    if !f.has_names() || !f.generics().parameters().is_empty() {
-        return Err(String::from("expected named monomorphic body"));
+    if !f.has_names() { return Err(String::from("expected named body")); }
+    if !f.generics().defaults().is_empty() || !f.generics().maybe_sized().is_empty() {
+        return Err(String::from("unsupported parameter defaults or unsized types"));
     }
     out.push_str(&format!("frame {id} {} {} {} {} {} {} {}\n",
         f.parameter_count(), f.result().index(), frame.frame().index(), frame.poll().index(),
         frame.coroutine().is_linear(), extent(f.body()), extent(f.on_cancel())));
     for n in f.generics().lifetimes() { out.push_str(&format!("lifetime {:?}\n", n.as_str())); }
+    out.push_str(&format!("inherited {}\n", f.generics().inherited()));
+    for parameter in f.generics().parameters() {
+        match parameter {
+            Parameter::Type(name) => out.push_str(&format!("parameter type {:?}\n", name.as_str())),
+            Parameter::Witness(bound) => out.push_str(&format!("parameter witness {}\n", bound.index())),
+            _ => return Err(String::from("unsupported parameter")),
+        }
+    }
     for bound in f.generics().outlives() {
         let Outlives::Lifetime { longer: Lifetime::Declared(a), shorter: Lifetime::Declared(b) } = bound else {
             return Err(String::from("unsupported outlives bound"));
@@ -172,6 +181,9 @@ fn emit(id: u64, items: &Items, local: &[Item], frame: RangedCoroutine<'_>, out:
             None => out.push_str(&format!("variable {}\n", places.root(p).index())),
             Some((parent, Projection::Deref)) => out.push_str(&format!("deref {}\n", parent.index())),
             Some((parent, Projection::Field(index))) => out.push_str(&format!("field {} {index}\n", parent.index())),
+            Some((parent, Projection::Payload { variant, index })) => {
+                out.push_str(&format!("payload {} {variant} {index}\n", parent.index()));
+            }
             _ => return Err(String::from("unsupported place")),
         }
     }
@@ -179,6 +191,10 @@ fn emit(id: u64, items: &Items, local: &[Item], frame: RangedCoroutine<'_>, out:
     for n in 0..table.len() {
         let t = Ty::from_index(n);
         let kind = match table.head_at(t) {
+            Head::Parameter(index) => format!("parameter {index}"),
+            Head::Bound { has_self: true, binds: 0, trait_id } if items.lang(LangItem::Drop) == Some(trait_id) => {
+                format!("bound {}", trait_id.to_bits())
+            }
             Head::Tuple => {
                 let mut id = ItemId::root("{tuple}");
                 for _ in table.children_at(t) { id = id.child("_"); }

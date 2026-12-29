@@ -24,8 +24,9 @@ terms needed for erasure first and unused terms in their original order.
 The result contains `Syntax.Coroutine` and `Erasure.LangItems` definitions
 which the companion can lower and compare to the linked program.
 
-The quoted functions can take lifetime arguments and call written
-functions with concrete type arguments across crate boundaries. The reader
+The quoted functions can take lifetime and type arguments with direct
+`Drop` bounds. They can call written functions with type arguments across
+crate boundaries. The reader
 also looks up generated closure and coroutine items local to the function.
 It handles named types, references, tuples, safe function types, a few
 scalars, direct impl witnesses and built-in markers.
@@ -33,7 +34,7 @@ For `parse`, the quotation retains the outlives bound between the mutable
 borrow and the channel lifetime. Marker witnesses stay in the source type
 table even though they need no MIR term. The method table only covers the
 quoted witnesses. There is no intrinsic expansion. Unsupported forms such
-as indirect calls and type parameters on the quoted function are rejected.
+as indirect calls, const parameters and higher-ranked bounds are rejected.
 
 ## Checking how the compiler reads the body
 
@@ -52,6 +53,14 @@ handler fixture adds three coroutines. The two async blocks await one child
 each. The body of `combine` awaits three requests that share storage. Its
 quote retains the distinct cancellation paths and which variables each
 suspension keeps.
+
+The reservation fixture checks `reserve`, `classify` and the three handler
+blocks in `transaction`, `admission` and `mandatory`. It exercises writes
+through a guard's fields and a `u32` result. The library adds `Port::request`
+and `Port::request_counted`. Each takes two inherited type parameters and
+their `Drop` witnesses. Canceling before the first poll must drop the
+unpublished argument, so both quotations include a separate initial
+cancellation path.
 
 This checks one temporary crate against the compiler's body, types, limits
 and base contracts. It takes the definitions of `listing`, `numbering` and
@@ -83,7 +92,7 @@ python3 -B tests/native_effects/continuations/erasure/quote/lang_link.py --negat
 ```
 
 Pass `--kernels` to recheck the typed body, language item, method slot and
-state machine equalities plus the two generic storage lemmas in both AnTT
+state machine equalities plus the generic storage lemmas in both AnTT
 kernels. Set `ANTT_CORE` if the checker lives outside
 `build/cargo/release/antt-core`.
 
@@ -93,7 +102,7 @@ information to construct a finite `Known`. For each declared slot it derives
 the candidate member with the compiler's `child_id` and tests membership.
 An absent member selects the trait default.
 
-For all seven bodies AnTT checks the language items computed by
+For all fourteen bodies AnTT checks the language items computed by
 `Lang.lang_of`, the answer for every declared method slot of each quoted
 impl and the complete result of `Lowers.coroutine_lowering` against the
 standalone renderer. The negative test puts `finish` in the renderer's

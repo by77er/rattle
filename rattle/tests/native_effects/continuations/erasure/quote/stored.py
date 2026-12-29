@@ -25,6 +25,7 @@ from Rattle.types.specs.Layout.Storage use Table, no_levels
 from Rattle.types.specs.Table use node_at
 from Rattle.types.types use head-Head as Head, head-Scalar as Scalar, head-IntTy as IntTy,
     head-Lifetime as Lifetime, head-Access as Access, item-parameters-Outlives as Outlives,
+    item-parameters-Parameter as Parameter,
     lang-LangItem as LangItem
 use Rattle.typed_link.specs.Quoted as Q
 from native.Bool use eqb
@@ -70,8 +71,13 @@ def type_table(entries):
         lives.extend(lifetimes(life))
         if kind == 'scalar':
             scalar = {'Unit':'Scalar.Unit', 'Bool':'Scalar.Bool',
-                      'Int(U8)':'(Scalar.Int IntTy.U8)', 'Int(U16)':'(Scalar.Int IntTy.U16)'}[value]
+                      'Int(U8)':'(Scalar.Int IntTy.U8)', 'Int(U16)':'(Scalar.Int IntTy.U16)',
+                      'Int(U32)':'(Scalar.Int IntTy.U32)'}[value]
             head = f'Head.Scalar {scalar}'
+        elif kind == 'bound':
+            head = f'Head.Bound true 0 {value}'
+        elif kind == 'parameter':
+            head = f'Head.Parameter {value}'
         elif kind == 'tuple':
             head = 'Head.Tuple'
         elif kind == 'function':
@@ -101,7 +107,12 @@ def places(rows):
             children[parent] = i
     entries = []
     for i, (ty, kind, parent, *args) in enumerate(rows['place']):
-        step = f'(Step.Field {args[0]})' if kind == 'field' else 'Step.Deref'
+        if kind == 'field':
+            step = f'(Step.Field {args[0]})'
+        elif kind == 'payload':
+            step = f'(Step.Payload {args[0]} {args[1]})'
+        else:
+            step = 'Step.Deref'
         sibling = f'some (place {earlier[i]})' if i in earlier else 'none'
         via = 'none' if kind == 'variable' else f'some (place {parent}, {step})'
         last = f'some (place {children[str(i)]})' if str(i) in children else 'none'
@@ -198,11 +209,14 @@ def raw(rows, *, impl_shows='λ _. none', own_method='λ _ _ _. none'):
     [(id, count, result, frame, poll, linear, lo, hi, cancel, end)] = rows['frame']
     if hi != cancel or int(end) != len(rows['stmt']):
         raise ValueError('expected cancellation immediately after the body')
-    # This monomorphic fragment only consults the bare-pointer lang IDs
+    # For type numbering the supported fragment uses the bare-pointer IDs
     # and marker predicate. The reader rejects impls of marker traits.
     markers = {x for kind, x, *_ in rows['type'] if kind == 'marker'}
     marker = ' || '.join([*(f'eqb x {m}' for m in sorted(markers)), 'false'])
     lang = ' '.join(f'LangItem.{key} ↦ some {value} |' for key,value in rows['lang'])
+    parameters = listing(f'Parameter.«Type» {listing(text(value))}' if kind == 'type'
+                         else f'Parameter.Witness (ty {value})' for kind, value in rows['parameter'])
+    inherited = rows['inherited'][0][0] if rows['inherited'] else '0'
     bounds = listing(f'Outlives.Lifetime (Lifetime.Declared {a}) (Lifetime.Declared {b})'
                      for a,b in rows['outlives'])
     return f'''
@@ -223,7 +237,7 @@ function_{id} = record {{
   table = {type_table(rows['type'])};
   generics = record {{
     lifetimes = {listing(listing(text(name)) for name, in rows['lifetime'])};
-    parameters = []; outlives = {bounds}; defaults = []; inherited = 0;
+    parameters = {parameters}; outlives = {bounds}; defaults = []; inherited = {inherited};
     imported = []; unwritten = []; maybe_sized = []; levels = record {{ bound = none }}; const_types = []
   }};
   parameter_count = {count}; result = ty {result}; body = points {lo} {hi}; tables = tables_{id};
