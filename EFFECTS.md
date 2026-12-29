@@ -553,6 +553,8 @@ at `7ce0528cd`. The later caller proof awaits independent replay.
 The nested compiled read client also reaches a machine return with nine stack
 blocks released. At `e3cff1346` the compiler checked reply order and
 stack retirement across all returning schedules of both nested clients.
+At `1d9f416bc` each handler has a separate budget. Two requests to
+the same handler can break this proof even if the total is still three.
 Neither result covers arbitrary mixed MIR.
 
 The [charged cross-crate client](rattle/tests/native_effects/continuations/source/charged-client.md)

@@ -619,8 +619,8 @@ changing a resume target without changing the final output.
   items with 22 axiom-free statements.
 - [x] The cross-crate read now follows the actual allocation choices
   on every machine path. [Both kernels](../../rattle/tests/native_effects/continuations/source/world-evidence.txt)
-  checked the allocation and path arguments on 8,951 items with 39
-  axiom-free statements. All 26 controls failed as expected. The
+  checked the allocation and path arguments on 8,968 items with 42
+  axiom-free statements. All 29 controls failed as expected. The
   compiler accepted `safety` and `every_return` on eight linked bodies
   with an unchanged executable. Independent linked replay is pending.
   The native verdict also checks a uniform non-pause step bound for
@@ -638,7 +638,7 @@ changing a resume target without changing the final output.
   prescribed timeline. The [protocol proof](../../rattle/tests/native_effects/continuations/source/Protocol.antt)
   checks ordered entry and reply, including a prefix with no reply yet.
   Both the direct and charged clients pass the linked native check.
-  Seven direct and ten charged mutations were rejected.
+  Seven direct and twelve charged mutations were rejected.
   The [meter proof](../../rattle/tests/native_effects/continuations/source/ReadProtocol.antt)
   relates the invocation count to the ordered trace on any finite path.
   One remaining suffix works for every choice of rates by lexical depth.
@@ -649,7 +649,9 @@ changing a resume target without changing the final output.
   combines all-prefix trace and budget preservation, allowed outcomes,
   clean stack retirement and exact returns for a supplied family of
   machine paths. Both kernels checked `establish` and `all_starts`.
-  The charged native verdict instantiates both. This covers the read
+  At `90683b2bd` the charged native verdict instantiates both.
+  Discarding the allocation choices, erasing the source responses
+  and counting a nonexistent request each failed. This covers the read
   grammar under explicit premises. It leaves the general C6 and E24-P
   obligations open.
 - [x] `57c0e327f` exercises replies 0, 41 and 255. Main skips its final
@@ -658,6 +660,10 @@ changing a resume target without changing the final output.
 - [x] `887966233` checks a complete linked driver execution with the
   eight cancellation cases. `700b12dad` checks 10 child requests,
   six completions and 23 destructor entries with matching writes.
+  `a3b52a378` binds the eight driver bodies to the typed source.
+  `ae645a000` checks actual live fields. `ac9ab79d3` checks loans and
+  guard decisions against generated async derivations. `418f31d1c`
+  numbers the child visits and checks the prefix balance.
   This is one schedule and placement. Linked kernel replay is pending.
 - [ ] Discharge the C3 input assumptions for each reachable arm. Relate
   the compiler's move analysis to dynamic initialization, prove untouched

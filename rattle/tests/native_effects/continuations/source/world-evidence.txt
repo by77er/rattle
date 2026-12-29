@@ -1,6 +1,6 @@
 kernel: new
 kernel: proved
-checked: 8951 items
+checked: 8968 items
 -- content hash of the statement of "Rattle.World.run": ddfcdfddceb0bae043bc5d17ba53c4b433cfdf375623eb2f23de79eac4c2e370; 0 level parameters
 -- it rests on 369 other items; items that took an answer from native code: 102; axioms: none
 -- content hash of the statement of "Rattle.World.retired": 8914c0a7a4b634f1b11d2043f93787616d6db09223b7e8d66e9a1e6645881f9b; 0 level parameters
@@ -15,6 +15,12 @@ checked: 8951 items
 -- it rests on 161 other items; items that took an answer from native code: 66; axioms: none
 -- content hash of the statement of "Rattle.Execution.execution": 6350c1e11945a4a6c05a8f0cb16c4ce06f9b2d4467b70ff4f77d1a0a0f19acea; 0 level parameters
 -- it rests on 1030 other items; items that took an answer from native code: 479; axioms: none
+-- content hash of the statement of "Rattle.Preservation.establish": fcb5108c353056d8e9e9d26ac98b395997738011339f90c21d9254fb728b0003; 0 level parameters
+-- it rests on 1310 other items; items that took an answer from native code: 646; axioms: none
+-- content hash of the statement of "Rattle.Preservation.all_starts": 6081559fe303285190ba278eb96c3de9138b2b1658fc735897189987c4a02c8e; 0 level parameters
+-- it rests on 1111 other items; items that took an answer from native code: 555; axioms: none
+-- content hash of the statement of "Rattle.Preservation.total": 564701ca8dcd7fe35345fe627f4937b2ef8236e188283a525228c8146ef3b357; 0 level parameters
+-- it rests on 314 other items; items that took an answer from native code: 122; axioms: none
 -- content hash of the statement of "Rattle.Protocol.metered": 6c88e43575f8c6de6f076ee3b10805562cbc7afe215826fba60178e0138fd79f; 0 level parameters
 -- it rests on 175 other items; items that took an answer from native code: 24; axioms: none
 -- content hash of the statement of "Rattle.Protocol.exact_cost": 87657967a12f60c40a19596440b6fe6092f958580150f9f3b34e8330b6b6b5c0; 0 level parameters
@@ -97,6 +103,9 @@ rejected colliding fallback
 rejected reject before stores
 rejected reuse consumed address
 rejected unconstrained internal choice
+rejected ignore actual tape
+rejected erase source responses
+rejected add a phantom request
 rejected accept counter overflow
 rejected read back for wrong reply
 rejected truncate widened result
