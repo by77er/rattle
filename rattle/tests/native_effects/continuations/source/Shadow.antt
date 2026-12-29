@@ -1,0 +1,85 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Preserve the order of parser calls. The child runs before its parent
+-- issues a second request using the inherited action.
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌
+from Prim.Native.String use String
+from RattleDenotation.Context use Context
+from RattleDenotation.Denotation use context_of
+from RattleDenotation.Expressions use read_callee, method_of
+from RattleDenotation.Program use Program
+from RattleLanguage.Syntax use ◌⨾◌
+use RattleLanguage.Syntax as M
+from RattleLanguage.Types use Concrete, witness_of, instance_of, to_args, no_args
+from RattleLanguage.Value use Callee, Value
+from TreeBudget.Parse use byte
+from TreeBudget.Receivers use closure_id, dictionary, method
+from TreeBudget.Spans use parser, reader
+use TreeBudget.StackSource as S
+use TreeBudget.Bindings as B
+use TreeBudget.Callback as C
+from std.Bool use true, false
+from std.List use List, [], ◌∷◌, ◌++◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+abbrev values : ℕ → S.Scopes → List (ℕ × Value)
+values n (S.one v) = [ (n, byte v) ]
+values n (S.around v rest) = values (n + 1) rest ++ [ (n, byte v) ]
+
+abbrev pub responses : {a b x y : String} {p q : S.Unit} →
+    S.Pair a b x y p q → List (ℕ × Value)
+responses (S.derived false h _) = values 1 h
+responses (S.derived true _ _) = []
+
+-- Do not rely on the order of quoted function bodies. Resolve each
+-- method by the identities used in the typed receiver proof.
+pub record Edge : Type 0 where
+    pub depth : ℕ
+    pub caller : ℕ
+    pub action : ℕ
+    pub arm : ℕ
+    pub witness : ℕ
+    pub adapter : ℕ
+    pub shared : ℕ
+    pub clause : ℕ
+
+abbrev pub ids : Edge → Type 0
+ids e =
+    let i = e.depth + e.depth in
+    e.action ≡ closure_id false i × e.arm ≡ closure_id false (i - 1) ×
+    e.caller ≡ method (closure_id false (10 - e.depth)) true ×
+    e.witness ≡ dictionary e.action true × e.adapter ≡ method e.action true ×
+    e.shared ≡ method e.action false × e.clause ≡ method e.arm false
+
+abbrev pub action : Edge → Concrete
+action e = instance_of e.action (to_args [ B.ptr ])
+
+abbrev pub actuals : Edge → List Concrete
+actuals e =
+    [ B.cancel, action e, witness_of e.witness no_args, witness_of 3713296701635248778 (to_args [ action e ]) ]
+
+abbrev pub ctx : Program → ℕ → List Concrete → Context
+ctx p id args = elim (p.functions id) [
+    none ↦ B.ctx p.declarations [] | some f ↦ elim (context_of p.declarations f args) [
+        none ↦ B.ctx p.declarations [] | some c ↦ c ] ]
+
+-- A terminal helper must actually resolve its concrete type arguments.
+-- Inner storage scopes are checked separately by their own Edge.
+abbrev targets : Context → M.Body → List (Option Callee)
+targets c M.skip = []
+targets c (M.call _ f _ ⨾ rest) = read_callee c (λ _. none) f ∷ targets c rest
+targets c (_ ⨾ rest) = targets c rest
+
+abbrev calls : Program → ℕ → List Concrete → Callee → Type 0
+calls p id args expected =
+    let c = ctx p id args in
+    elim (p.functions id) as (λ _. Type 0) [
+      none ↦ ⊥ | some f ↦ context_of p.declarations f args ≡ some c × targets c f.body ≡ [ some expected ] ]
+
+abbrev pub selected : Program → Edge → Type 0
+selected p e =
+    let a = actuals e in
+    calls p e.caller [] (record { id = parser; generic_args = a }) ×
+    calls p parser a (record { id = reader; generic_args = a }) ×
+    calls p reader a (C.callee e.adapter) ×
+    method_of p.declarations (witness_of e.witness no_args) 3468323727838873945 0 [] ≡ some (C.callee e.adapter)

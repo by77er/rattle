@@ -54,10 +54,10 @@ points _ _ _ _ = false
 
 -- A type-compatible self alone is insufficient. Check the selected
 -- dictionary and the actual method id using the compiler's item path.
-abbrev dictionary : ℕ → Bool → ℕ
+abbrev pub dictionary : ℕ → Bool → ℕ
 dictionary id mut = child_id id (codes (cond mut "FnMut" "Fn"))
 
-abbrev method : ℕ → Bool → ℕ
+abbrev pub method : ℕ → Bool → ℕ
 method id mut = child_id (dictionary id mut) (codes (cond mut "call_mut" "call"))
 
 abbrev evidence : Option T.Term → Bool → ℕ → Bool
@@ -248,7 +248,7 @@ forward _ _ _ _ = false
 abbrev root : Bool → ℕ
 root c = item_id [ codes "app", codes (cond c "process" "main") ]
 
-abbrev closure_id : Bool → ℕ → ℕ
+abbrev pub closure_id : Bool → ℕ → ℕ
 closure_id c index = child_id (root c) (codes ("closure-" ++ display (digits index)))
 
 -- The grammar elaborates an arm and its wrapper on entry, the body

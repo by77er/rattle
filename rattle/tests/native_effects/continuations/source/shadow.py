@@ -1,0 +1,184 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
+"""Verify which of three nested handler closures supplies each parse call."""
+import argparse
+import json
+from hashlib import sha256
+import re
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+from receiver import examples, render
+from stack import ROOT, HERE, LocalProgram, need
+
+sys.path.insert(0, str(HERE.parent / 'local'))
+import link
+
+
+def inputs():
+    ms = dict(examples())['Triple']
+    provider, original, emitted, _ = [json.loads(line) for line in ms['StackWitness'].splitlines()
+                                      if line.strip().startswith('"')]
+    need(original.count('Some(29)') == original.count('Some(7)') == 1, 'stale inner literals')
+    swapped = re.sub(r'Some\((29|7)\)', lambda m: 'Some(7)' if m[1] == '29' else 'Some(29)', original)
+    return provider, emitted, original, swapped
+
+
+def application(work, provider, stem, source):
+    path = work / 'app.rt'
+    path.write_text(LocalProgram(source, 'app', [LocalProgram(provider, 'input').summary()]).emit())
+    raw = render.collect(path, stack=True, dependencies=[stem])
+    return render.bodies(raw, header='stack')
+
+
+def build(work, stem):
+    tool = ROOT / 'build/effects'
+    args = ['--threads', '1', '--crate-name', 'app']
+    files = [p for dep in (ROOT / 'bazel-bin/library/core/core', stem)
+             for p in ('--interface', dep.with_suffix('.rti'), '--codegen-interface', dep.with_suffix('.rtc'),
+                       '--contracts', dep.with_suffix('.contracts'))]
+    logic = (ROOT / 'compiler/cli/requests/tests/logic.args').read_text().splitlines()
+    theorem, binary = work / 'app.theorem', work / 'app'
+    subprocess.run([tool, 'theorem', *args, '--library-crates', 'core', *files, *logic, '--untracked',
+                    '--antt', 'Lib.antt=effects/proofs/Lib.antt', '--output', theorem, work / 'app.rt'],
+                   check=True)
+    subprocess.run([tool, 'typing', *args, '--library-crates', 'core', *files, *logic,
+                    '--output', work / 'app.typing', theorem], check=True)
+    subprocess.run([tool, 'verdict', *args, *link.placement.linux_logic(), '--output', binary,
+                    ROOT / 'bazel-bin/library/core/core.theorem', stem.with_suffix('.theorem'), theorem],
+                   check=True)
+    need(not (work / 'app.axioms').exists(), 'conditional verdict')
+    subprocess.run([binary], check=True, timeout=30)
+
+
+# The numbers are hypotheses. Every identity is recomputed using
+# closure_id and method in Shadow.ids, independently of quotation order.
+EDGES = {
+    'Inner': (3, 1716840769034832770, 15487017680589392502, 15484202930821740017,
+              7020045992341387545, 1888093429889223701, 3182033947191368080, 16154112284047650163),
+    'Middle': (2, 11087958842116043551, 15484765880775194824, 15481951131007542339,
+               415157682857544439, 8570170452441225459, 17022370056046486518, 1549492197795785041),
+    'Outer': (1, 8142033555527078732, 15483077030914641178, 15480262281146988693,
+              8444837019327567133, 210305414965559801, 347262102031846756, 10294421056709116343)
+}
+
+
+def callback(shared, clause, answer):
+    # Recheck the callback proof at the actual function ids and byte.
+    text = (HERE / 'Callback.antt').read_text().replace('Rattle.', 'TreeBudget.')
+    text = text[:text.index('nonempty :')] + text[text.index('abbrev pub value'):]
+    text = text[:text.index('pub record State')] + text[text.index('mod _ (s : State)'):]
+    text = 'from TreeBudget.Callback use State, decoded, Memory\n' + text
+    text = text.replace('347262102031846756', str(shared)).replace('10294421056709116343', str(clause))
+    return re.sub(r'\b41\b', str(answer), text).replace('ok41', 'ok_byte').replace('some41', 'some_byte')
+
+
+IMPORTS = '''from Prim.Native.String use String
+from TreeBudget.Codes use roundtrip
+from std.Path use subst⁻¹
+from TreeBudget.Receivers use paths
+from TreeBudget.StackWitness use checked
+from RattleLanguage.Value use Pointer, ptr
+from RattleDenotation.Denotation use run_function
+from RattleLanguage.Types use instance_of, to_args, no_args
+from std.Option use get
+use TreeBudget.Bindings as B
+use TreeBudget.Install as I
+use TreeBudget.Frame as F
+use TreeBudget.Callback as C
+use TreeBudget.Shadow as N
+use TreeBudget.Boundary as D
+use TreeBudget.Inner as Inner
+use TreeBudget.Middle as Middle
+use TreeBudget.Outer as Outer
+'''
+
+
+def stage(work, stem, groups, original, replies):
+    from storage import quotation
+    provider = render.bodies(render.collect(stem.with_suffix('.rt'), crate='input', stack=True), header='stack')
+    libraries = [('input', provider)]
+    src = link.placement.modules(work, quotation(provider + groups), proof=None)
+    proof = IMPORTS + link.coverage(groups, libraries)
+    (work / 'shadow.rt').write_text(original)
+    proof += link.with_source(src, [HERE.parent.parent / 'resumable/input.rt', work / 'shadow.rt'],
+                              [stem.with_suffix('.rt'), work / 'app.rt'], libraries, groups).split('pub dispatch :')[0]
+    need('pub routes :' in proof, 'missing source proof')
+    template = (HERE / 'Receipt.antt.in').read_text()
+    (src / 'Shadow.antt').write_text((HERE / 'Shadow.antt').read_text())
+    with (src / 'Lib.antt').open('a') as lib:
+        lib.write('pub mod Shadow\n')
+        for (name, edge), answer in zip(EDGES.items(), replies, strict=True):
+            (src / f'{name}.antt').write_text(callback(*edge[-2:], answer))
+            lib.write('pub mod ' + name + '\n')
+            receipt = template.replace('TAG', name)
+            for key, value in zip('DEPTH CALLER ACTION ARM WITNESS ADAPTER SHARED CLAUSE'.split(), edge, strict=True):
+                receipt = receipt.replace(key, str(value))
+            proof += receipt
+    proof += '''
+pub responses : N.responses checked ≡
+    [ (edge_Inner.depth, Inner.value), (edge_Middle.depth, Middle.value), (edge_Outer.depth, Outer.value) ]
+responses = refl
+'''
+    (src / 'Coverage.antt').write_text(proof)
+    return src
+
+
+def accept(work, stem, src, kernels=False):
+    result = link.placement.verdict(work, src, 'checked', [stem.with_suffix('.theorem'), work / 'app.theorem'])
+    need(result.returncode == 0 and link.AUDIT in result.stdout.splitlines()
+         and not (work / 'checked.axioms').exists()
+         and (work / 'checked.cache/TreeBudget.Coverage.oantt').is_file(),
+         'unverified nested receipts\n' + result.stdout)
+    need((work / 'app').read_bytes() == (work / 'checked').read_bytes(), 'proof changed executable')
+    if kernels:
+        goals = re.findall(r'^ *pub (\w+) :', (src / 'Coverage.antt').read_text(), re.M)
+        need(all('receipt_' + name in goals for name in EDGES), 'missing receipt')
+        link.placement.kernels(work, goals=(), coverage_goals=goals, caches=[
+            stem.with_suffix('.contracts.cache'), stem.with_suffix('.theorem.cache'), work / 'app.theorem.cache'])
+
+
+def reject(work, stem, src):
+    # Keep the changed source, quote, theorem and application fixed. Only
+    # substitute the two earlier reply claims in the checked proof.
+    for role, value in [('Inner', 29), ('Middle', 7)]:
+        (src / (role + '.antt')).write_text(callback(*EDGES[role][-2:], value))
+    result = link.placement.verdict(work, src, 'stale', [stem.with_suffix('.theorem'), work / 'app.theorem'])
+    log = result.stdout
+    need(result.returncode and not (work / 'stale').exists()
+         and log.count('error:') == 3
+         and all(marker in log for marker in ('Inner.clause', 'Middle.clause', 'N.responses checked',
+                                             '`29` (expected) and the other has `7` (found)',
+                                             '`7` (expected) and the other has `29` (found)')),
+         'unexpected stale verdict\n' + log)
+    print('PASS rejected both stale linked arm shapes and source replies')
+
+
+def run(root, stem, kernels):
+    provider, emitted, original, swapped = inputs()
+    need(stem.name == 'input' and stem.with_suffix('.rt').read_bytes() == emitted.encode(),
+         'expected the uncharged input fixture')
+    for name, text, replies in [('first', original, (29, 7, 41)), ('swapped', swapped, (7, 29, 41))]:
+        work = root / name
+        work.mkdir()
+        groups = application(work, provider, stem, text)
+        build(work, stem)
+        src = stage(work, stem, groups, text, replies)
+        accept(work, stem, src, kernels)
+        print(f'PASS {name} {replies} native theorem, typing, linked receipts, exit 0', flush=True)
+    binary = (root / 'first/app').read_bytes()
+    need(binary == (root / 'swapped/app').read_bytes(), 'different optimized binaries')
+    print(f'PASS identical executable {len(binary)} bytes SHA-256 {sha256(binary).hexdigest()}', flush=True)
+    reject(root / 'swapped', stem, root / 'swapped/src')
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--provider', type=Path, required=True)
+    parser.add_argument('--kernels', action='store_true')
+    args = parser.parse_args()
+    need(Path.cwd() == ROOT, 'run from rattle/')
+    with tempfile.TemporaryDirectory() as folder:
+        run(Path(folder), args.provider.resolve(), args.kernels)

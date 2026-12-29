@@ -339,3 +339,53 @@ script to the thread's call and return trace is a separate linked check.
 Run `python3 -B world.py --kernels --mutations`. The
 [replay results](world-evidence.txt) cover both kernels and mutations
 to placement, capture bytes, provenance and cleanup.
+
+## Swapping two hidden replies
+
+[shadow.py](shadow.py) takes [shadow.rt](shadow.rt) and adds a third
+handler around the first parse call. Every arm answers the same
+`input::Input.read()` request through the same two provider functions.
+Each scope calls the parser after its child returns. Only the outer
+result determines the exit status.
+
+| Execution order | Original reply | Swapped reply |
+|---|---:|---:|
+| Innermost handler | 29 | 7 |
+| Middle handler | 7 | 29 |
+| Outermost handler | 41 | 41 |
+| Process exit status | 0 | 0 |
+
+Both programs passed native theorem and typing checks. The two 78,968-byte
+executables were identical, with SHA-256
+`20ba8795c34efd5afd2869ec0444ebb774f739c5dd3649e9a94c1fbb221c0464`.
+The linked checks can still distinguish them.
+
+[Shadow.antt](Shadow.antt) derives the reply order from the accepted
+source tree. For each depth it computes the expected closure, method
+and dictionary identities. It resolves the wrapper's parser call, the
+parser's reader call and the reader's method call against the linked
+tables. [Receipt.antt.in](Receipt.antt.in) checks the linked adapter,
+shared method and arm against [Callback.antt](Callback.antt), specialized
+to that depth's method IDs and byte. Given representable, non-null
+addresses and the bytes of the installed capture, the shared method
+loads the arm pointer, invokes the arm and maps its `Some` reply to
+`Ok`. The adapter returns that result.
+
+The negative control retains the swapped source, typed bodies and native
+theorem, then tries the previous reply proofs. The verdict rejects both
+changed MIR constants and the proposed source reply order. These are
+individual callback proofs. The nested case still needs a machine trace
+that connects all three installations, calls, memory accesses and frees.
+
+Run from `rattle/` with the typed extractor configured as above.
+
+```sh
+dir=tests/native_effects/continuations
+fixtures=$(mktemp -d)/stack
+bash "$dir/local/fixtures.sh" "$fixtures"
+python3 -B "$dir/source/shadow.py" --provider "$fixtures/input"
+```
+
+The driver reuses the provider and rebuilds both clients. The recorded
+results are native verdict checks. Add `--kernels` to request separate
+kernel replays of the linked proofs.

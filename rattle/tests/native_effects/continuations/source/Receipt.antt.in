@@ -1,0 +1,78 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- All three input functions come from the linked table, not the quote.
+abbrev edge_TAG : N.Edge
+edge_TAG = record {
+    depth = DEPTH; caller = CALLER; action = ACTION; arm = ARM;
+    witness = WITNESS; adapter = ADAPTER; shared = SHARED; clause = CLAUSE
+  }
+
+pub identity_TAG : N.ids edge_TAG
+unfolding TreeBudget.base.specs.Item.child_id
+identity_TAG = (refl, refl, refl, refl, refl, refl, refl)
+
+pub selected_TAG : N.selected linked edge_TAG
+unfolding TreeBudget.base.specs.Item.child_id
+selected_TAG = ((refl, refl), (refl, refl), (refl, refl), refl)
+
+abbrev adapter_TAG : Option M.Function
+adapter_TAG = linked.functions edge_TAG.adapter
+abbrev shared_TAG : Option M.Function
+shared_TAG = linked.functions edge_TAG.shared
+abbrev clause_TAG : Option M.Function
+clause_TAG = linked.functions edge_TAG.clause
+
+pub shape_TAG : TAG.shaped adapter_TAG shared_TAG clause_TAG
+shape_TAG = (refl, refl, refl)
+
+pub layout_TAG : F.slot linked.declarations (N.action edge_TAG)
+layout_TAG = (refl, refl, refl, refl, refl, refl, refl)
+
+abbrev state_TAG : Pointer → Pointer → C.State
+state_TAG base target = record {
+    a = N.ctx linked edge_TAG.adapter []; b = N.ctx linked edge_TAG.shared [];
+    c = N.ctx linked edge_TAG.clause []; base = base; target = target;
+    tag = B.operation; pair = B.pair;
+    tuple_ty = instance_of 17940755541278097690 (to_args [ B.cancel ]);
+    option_ty = instance_of 17723169604853152851 (to_args [ B.byte ]);
+    result_ty = B.result B.byte; action_ty = N.action edge_TAG;
+    arm_ty = instance_of edge_TAG.arm no_args
+  }
+
+pub prepared_TAG :
+    D.prepared linked.declarations adapter_TAG (N.ctx linked edge_TAG.adapter [])
+        (C.callee edge_TAG.adapter) (B.result B.byte) ×
+    D.prepared linked.declarations shared_TAG (N.ctx linked edge_TAG.shared [])
+        (C.callee edge_TAG.shared) (B.result B.byte) ×
+    D.prepared linked.declarations clause_TAG (N.ctx linked edge_TAG.clause [])
+        (C.callee edge_TAG.clause) (instance_of 17723169604853152851 (to_args [ B.byte ]))
+prepared_TAG = ((refl, refl, refl), (refl, refl, refl), (refl, refl, refl))
+
+mod _ (base target : Pointer)
+    (p : I.Address linked.declarations.target base)
+    (q : I.Address linked.declarations.target target) where
+  abbrev state_inside_TAG : C.State
+  state_inside_TAG = state_TAG base target
+
+  pub valid_TAG : TAG.Valid state_inside_TAG
+  valid_TAG =
+      let d = linked.declarations in
+      let own = N.action edge_TAG in
+      let field = F.capture d own layout_TAG in
+      record {
+        memory = I.memory d own field target state_inside_TAG.b base refl refl q;
+        adapter_self = refl; adapter_pointer = I.address_valid state_inside_TAG.a base p;
+        adapter_args = refl; adapter_type = refl; adapter_result = refl;
+        shared_pointer = I.address_valid state_inside_TAG.b base p;
+        shared_args = refl; shared_self = refl; shared_tuple = refl;
+        shared_arg = refl; shared_type = refl; shared_result = refl;
+        option_in = refl; shared_input = refl;
+        arm_pointer = I.address_valid state_inside_TAG.c target q;
+        arm_tuple = refl; arm_type = refl; arm_result = refl
+      }
+
+  pub receipt_TAG :
+      TAG.Outcome state_inside_TAG valid_TAG
+        (run_function state_inside_TAG.a (get adapter_TAG tt) [ ptr base, C.request B.pair B.operation ])
+        (run_function state_inside_TAG.b (get shared_TAG tt) [ ptr base, C.request B.pair B.operation ])
+        (run_function state_inside_TAG.c (get clause_TAG tt) [ ptr target, C.tuple state_inside_TAG.tuple_ty ])
+  receipt_TAG = TAG.verified adapter_TAG shared_TAG clause_TAG shape_TAG state_inside_TAG valid_TAG

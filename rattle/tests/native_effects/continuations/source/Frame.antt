@@ -38,7 +38,7 @@ checked d =
     (empty d).encode 0 I.empty ≡ some I.padding ×
     slot d I.action × slot d I.wrapper
 
-abbrev capture : (d : Declarations) (t : Concrete) → slot d t → I.Capture d t
+abbrev pub capture : (d : Declarations) (t : Concrete) → slot d t → I.Capture d t
 capture d t ok = record {
     shape = shape d t; shaped = ok.0; sized = ok.1; offset = 0;
     fields = ok.2; inside = rw (ok.3) omega; tag = ok.4; single = ok.5; defined = ok.6
