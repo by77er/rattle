@@ -311,3 +311,16 @@ released v w run =
 
 pub unique_start : (s : State) → Starts linked (T.main linked) s → start ≡ s
 unique_start s started = some-injective start s started.1
+
+-- Supply one path for each allocator tape. The shared composition proof
+-- derives every prefix and return statement from this family.
+pub family : Preserve.family checked linked (T.main linked) select start
+family tape =
+    let c = detailed (Tape.raw tape) in
+    (c.0, c.1, c.5 tape (Tape.same linked status tape), c.6)
+
+pub preservation : (s : State) → Starts linked (T.main linked) s →
+    Preserve.guarantee checked linked (T.main linked) select s
+preservation =
+    let h = Preserve.establish checked linked (T.main linked) select start family machine limit in
+    Preserve.all_starts checked linked (T.main linked) select start unique_start h

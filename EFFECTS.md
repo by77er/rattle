@@ -567,6 +567,12 @@ bound over all legal placements. The [read protocol](rattle/tests/native_effects
 proves that consumed and remaining request costs sum to the source
 cost for any prices by handler depth, given a matching prefix.
 Charging twice or ignoring the depth breaks the proof.
+The [composition theorem](rattle/tests/native_effects/continuations/source/Preservation.md)
+uses a checked path for every allocator choice, a legal returning
+execution and a uniform bound on active steps. The charged client
+supplies all three premises. Its native verdict checks the source exit
+against the actual return from main, including the short-circuit case.
+The general transformation still requires proof for other programs.
 
 The cancellation driver also has a complete linked execution and eight
 driver cases. `a3b52a378` checks the calls, awaits, drops and bindings of

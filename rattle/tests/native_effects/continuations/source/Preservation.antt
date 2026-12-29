@@ -1,0 +1,98 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Compose typed read semantics and a checked path family. The proof
+-- consumes machine steps, including unfinished and exhausted paths.
+from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌
+from Prim.Native.String use String
+from RattleDenotation.Operations use Invocation
+from RattleDenotation.Program use Program
+from RattleDenotation.Platform use Event
+from RattleLanguage.Value use Value, Callee
+from RattleMachine.Machine use State, Steps, Starts, running, halted, returned, Outcome, MayEnd
+from RattleMachine.Thread use at_node
+from RattleMachine.World use World
+from RattleTrees.Tree use ret
+from std.List use List, [], ◌∷◌, ◌++◌
+from std.Path use ◌≡◌, subst, sym, ap, ◌∙◌
+from std.Option use Option
+use Rattle.SourceRun as X
+use Rattle.StackSource as S
+use Rattle.Steps as T
+use Rattle.Forced as F
+use Rattle.Protocol as P
+use Rattle.ReadProtocol as R
+use Rattle.Meter as M
+use Rattle.Parse as Q
+
+mod _ {a b x y : String} {left right : S.Unit}
+    (input : S.Pair a b x y left right) where
+  abbrev pub letters : List R.Letter
+  letters = R.contract (X.source input).quantity (X.source input).trace
+
+  abbrev pub status : Value
+  status = Q.byte (X.source input).exit
+
+  pub total : P.bill R.Letter (R.fee R.unit) letters ≡ (X.source input).quantity
+  total = proof input
+    where
+      proof : {i j k l : String} {r s : S.Unit} (pair : S.Pair i j k l r s) →
+          P.bill R.Letter (R.fee R.unit)
+            (R.contract (X.source pair).quantity (X.source pair).trace) ≡ (X.source pair).quantity
+      proof (S.derived _ h _) = R.counted h
+
+  mod _ (p : Program) (main : Invocation) (select : Callee → Option ℕ) (start : State) where
+    abbrev pub family : Type 0
+    family = (tape : F.Tape) → (n : ℕ) × (xs : List T.Event) ×
+        F.full p status n xs tape start × R.observe select xs ≡ letters
+
+    abbrev pub prefix : Type 0
+    prefix = (b : State) (run : Steps p start b) →
+        (rest : List R.Letter) × R.observe select (F.history p status run []) ++ rest ≡ letters ×
+        M.charge (R.price R.unit select) (F.events p status run []) ≤ (X.source input).quantity ×
+        ((rate : ℕ → ℕ) →
+          M.charge (R.price rate select) (F.events p status run []) + P.bill R.Letter (R.fee rate) rest ≡
+          P.bill R.Letter (R.fee rate) letters)
+
+    abbrev pub guarantee : Type 0
+    guarantee =
+        MayEnd p main (returned status) [] ×
+        prefix ×
+        ((out : Outcome) (tr : List Event) → Steps p start (halted out tr) →
+          tr ≡ [] × F.allowed status out) ×
+        ((v : Value) (tr : List Event) (run : Steps p start (halted (returned v) tr)) →
+          v ≡ status × tr ≡ [] × R.observe select (F.history p status run []) ≡ letters ×
+          M.charge (R.price R.unit select) (F.events p status run []) ≡ (X.source input).quantity) ×
+        ((v : Value) (w : World) → Steps p start (running [ at_node (ret v) [] ] w) →
+          v ≡ status × w.trace ≡ [] × F.clean w) ×
+        ((n : ℕ) × ((b : State) (run : Steps p start b) → F.active p status run ≤ n))
+
+    pub establish : family → MayEnd p main (returned status) [] →
+        ((n : ℕ) × ((b : State) (run : Steps p start b) → F.active p status run ≤ n)) →
+        guarantee
+    establish checked witness limit =
+        (witness,
+          (λ b run.
+            let c = checked (F.choices p status run) in
+            let h = R.prefix select p status run c.1 c.0 letters c.2 c.3 in
+            let paid = R.conserved select p status run letters h in
+            (paid.0, paid.1, omega (paid.2 R.unit ∙ total), paid.2)),
+          (λ out tr run.
+            let c = checked (F.choices p status run) in
+            let fin = F.exact p status c.0 run c.1 c.2 in (fin.4.0, fin.4.1)),
+          (λ v tr run.
+            let c = checked (F.choices p status run) in
+            let fin = F.exact p status c.0 run c.1 c.2 in
+            let same = R.complete select p status v tr run c.1 c.0 letters c.2 c.3 in
+            (fin.4.1, fin.4.0, same, sym (R.receipt R.unit select p status run) ∙
+                ap (P.bill R.Letter (R.fee R.unit)) same ∙ total)),
+          (λ v w run.
+            let c = checked (F.choices p status run) in
+            let fin = F.exact p status c.0 run c.1 c.2 in
+            F.retired p status fin.0 fin.2 [] v w fin.4),
+          limit)
+
+  pub all_starts : (p : Program) (main : Invocation) (select : Callee → Option ℕ) (start : State) →
+      ((s : State) → Starts p main s → start ≡ s) →
+      guarantee p main select start →
+      (s : State) → Starts p main s → guarantee p main select s
+  all_starts p main select start unique proof s ok =
+      subst (guarantee p main select) (unique s ok) proof

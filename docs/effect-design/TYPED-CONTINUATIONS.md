@@ -645,6 +645,16 @@ changing a resume target without changing the final output.
   The independent memory checks at `2649407f9` passed 8,363 items and
   nine axiom-free statements. The native verdict checked all four
   allocation choices and normal returns. Linked kernel replay is pending.
+- [x] The [shared read theorem](../../rattle/tests/native_effects/continuations/source/Preservation.md)
+  combines all-prefix trace and budget preservation, allowed outcomes,
+  clean stack retirement and exact returns for a supplied family of
+  machine paths. Both kernels checked `establish` and `all_starts`.
+  The charged native verdict instantiates both. This covers the read
+  grammar under explicit premises. It leaves the general C6 and E24-P
+  obligations open.
+- [x] `57c0e327f` exercises replies 0, 41 and 255. Main skips its final
+  counter load for 0 and 255. The binaries for these two cases are
+  identical. Substituting the other client's theorem failed.
 - [x] `887966233` checks a complete linked driver execution with the
   eight cancellation cases. `700b12dad` checks 10 child requests,
   six completions and 23 destructor entries with matching writes.

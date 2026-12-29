@@ -47,6 +47,7 @@ use TreeBudget.AutoWorld as Memory
 use TreeBudget.Counter as Counter
 use TreeBudget.ReadProtocol as RP
 use TreeBudget.Protocol as Protocol
+use TreeBudget.Preservation as Preserve
 use TreeBudget.ChargedWorld as Physical
 use TreeBudget.Rebase as Rebase
 use TreeBudget.ChargedTape as Tape
@@ -93,7 +94,7 @@ from RattleMachine.Machine use MayEnd, returned
                               [folder / 'input.rt', folder / 'handled.rt'], libraries, groups).split('pub dispatch :')[0]
     need('pub routes :' in proof, 'missing source proof')
     with (src / 'Lib.antt').open('a') as lib:
-        for name in ('Replay', 'CallTree', 'Auto', 'Closure', 'AutoWorld', 'Counter', 'Protocol', 'ReadProtocol', 'Slots', 'NestedWorld', 'ChargedWorld', 'Rebase', 'Space', 'ChargedTape'):
+        for name in ('Replay', 'CallTree', 'Auto', 'Closure', 'AutoWorld', 'Counter', 'Protocol', 'ReadProtocol', 'Preservation', 'Slots', 'NestedWorld', 'ChargedWorld', 'Rebase', 'Space', 'ChargedTape'):
             file = name + '.antt'
             (src / file).write_text((HERE / file).read_text().replace('Rattle.', 'TreeBudget.'))
             lib.write('pub mod ' + name + '\n')
@@ -177,7 +178,7 @@ def kernels(work, folder):
     goals = re.findall(r'^ *pub (\w+) :', proof, re.M)
     need({'routes', 'found', 'calls', 'thread', 'memory', 'machine', 'accounting', 'responses',
           'physical', 'replay', 'scheduled', 'detailed', 'every_update', 'updates_prefix', 'trace_prefix', 'trace_complete', 'outstanding', 'spent', 'matched', 'certify', 'limit', 'budget', 'safety',
-          'every_return', 'released', 'unique_start'} <= set(goals),
+          'every_return', 'released', 'unique_start', 'family', 'preservation'} <= set(goals),
          'missing charged proof goals')
     caches = [folder / name for name in ('input.contracts.cache', 'input.theorem.cache', 'handled.theorem.cache')]
     link.placement.kernels(work, goals=(), caches=caches, coverage_goals=goals)
