@@ -120,6 +120,15 @@ Use one qualified import per item when writing `use provider::inspect as go;`.
 The checked driver constructs metadata from the source on every invocation.
 Treat raw `--dep` files passed to the development printer as trusted source.
 
+## Nested requests
+
+In `perform Fee.add(perform Fee.add(x))`, the inner request supplies the
+outer payload. The coroutine backend evaluates that payload into a typed
+local before borrowing the outer port and its counter. The first borrow
+ends when the inner request returns. If the handler cancels it, the outer
+request never starts. A suspending helper used as a payload follows the
+same rule. Both awaits retain their original source spans.
+
 ## A direct handler across a suspension
 
 The `--suspend` backend accepts direct handlers as well. Install the two kinds

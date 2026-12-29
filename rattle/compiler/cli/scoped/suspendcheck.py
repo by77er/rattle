@@ -6,6 +6,7 @@ Walk the source trees independently of the emitter's edits and generated arm
 strings. Compare all tokens, even those outside suspension sites. This checks
 the translation schema, not the semantics of Rattle futures or the driver.
 """
+from bisect import bisect_left
 from collections import defaultdict, deque
 from itertools import count, zip_longest
 
@@ -329,6 +330,8 @@ def expected(program, *, annotate=False):
         scopes = {s.start.start: s for s in plan.scopes}
         calls = {site.start: (args, key) for site, args, key in plan.calls if program.needs(key)}
 
+        starts = sorted([*calls, *scopes, *(site.start for site, _ in plan.invocations)])
+
         def visit(items):
             i = 0
             while i < len(items):
@@ -343,6 +346,18 @@ def expected(program, *, annotate=False):
                     continue
                 boxed = node.text == 'boxed' and i+1 < len(items) and items[i+1].start in calls
                 origin = items[i+1] if boxed else node
+                staged = False
+                if origin.start in calls:
+                    args, key = calls[origin.start]
+                    if key in program.effects and args.kids:
+                        # The request itself precedes args. Check whether the
+                        # last suspension before the closing paren lies inside.
+                        last = bisect_left(starts, args.end) - 1
+                        staged = starts[last] > args.start
+                    if staged:
+                        yield from ('{', 'let', 'rattle_scope_payload', ':', program.effects[key][0], '=', '(')
+                        yield from visit(args.kids[:-1] if args.kids[-1].text == ',' else args.kids)
+                        yield from (')', ';')
                 if annotate and not elided and origin.start in calls:
                     args, key = calls[origin.start]
                     kind = 'request' if key in program.effects else 'call'
@@ -362,7 +377,9 @@ def expected(program, *, annotate=False):
                             yield from ('request_counted', '(', program.charges[key], ',')
                         else:
                             yield from ('request', '(')
-                        if args.kids:
+                        if staged:
+                            yield 'rattle_scope_payload'
+                        elif args.kids:
                             yield from visit(args.kids)
                         else:
                             yield from ('(', ')')
@@ -384,6 +401,8 @@ def expected(program, *, annotate=False):
                         yield from ('.', 'await')
                         if annotate:
                             yield ()
+                    if staged:
+                        yield '}'
                     i = j + 1
                     continue
                 if annotate and moved.invocation(items, i):

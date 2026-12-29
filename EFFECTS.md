@@ -111,6 +111,10 @@ for outstanding work. These results leave the E24-P count unchanged.
 | [Cache](rattle/tests/native_effects/continuations/source/forward/README.md) and [freight](rattle/tests/native_effects/continuations/source/freight.md) | The cache distinguishes two cancellation scopes. Freight recovers a borrowed receiver and finishes dropping the refused request before release. The native checks rejected eight and nine false claims respectively. | Every cut of one execution per client. Both kernels passed the [cache action proof](rattle/tests/native_effects/continuations/source/forward/action-kernels.txt) and [freight history](rattle/tests/native_effects/continuations/source/freight-history-evidence.txt). |
 
 P1–P6 remain open across the accepted language.
+The coroutine emitter evaluates suspending payloads before borrowing the
+outer port. The nested `Fee.add` regression exercises the same port twice.
+Both backends received 1 then 2. The coroutine projection binds the inner
+request to label 1 and the outer request to label 2.
 
 ## Next acceptance work
 

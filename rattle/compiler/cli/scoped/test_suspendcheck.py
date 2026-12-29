@@ -4,6 +4,7 @@ import unittest
 
 from combined import Program
 from lower import Diagnostic
+import await_spans
 import ports
 
 CASES = Path(__file__).resolve().parents[3] / 'tests/native_effects'
@@ -18,6 +19,44 @@ class SuspensionTranslation(unittest.TestCase):
                 self.assertIn(old, program.code)
                 with self.assertRaisesRegex(Diagnostic, 'suspension translation mismatch'):
                     ports.validate(program.suspended, program.code.replace(old, new, 1))
+
+    def test_nested_payload_borrows_in_evaluation_order(self):
+        source = """
+            suspend effect Fee {
+                fn add(value: u8) -> u8 charges fee;
+                fn sub(value: u8) -> u8;
+            }
+            fn total(x: u8) -> u8 {
+                perform Fee.add(perform Fee.sub(perform Fee.add(x)),)
+            }
+        """
+        program = Program(source)
+        uses = ports.validate(program.suspended, program.code)
+        spans = list(await_spans.generated(program))
+        outer = source.index("perform")
+        middle = source.index("perform", outer + 1)
+        inner = source.rindex("perform")
+        expected = [('Fee.add', inner), ('Fee.sub', middle), ('Fee.add', outer)]
+        self.assertEqual([(u['key'], u['offset']) for u in uses], expected)
+        self.assertEqual([(a['target'], a['offset']) for a in spans], expected)
+        self.assertEqual([program.code[a['emitted_start']:a['emitted_end']] for a in spans], [
+            'rattle_scope_arg0.request_counted(fee, x).await',
+            'rattle_scope_arg1.request(rattle_scope_payload).await',
+            'rattle_scope_arg0.request_counted(fee, rattle_scope_payload).await'])
+        self.check_mutations(source, [
+            ('request(rattle_scope_payload)', 'request(x)'),
+            ('request_counted(fee, rattle_scope_payload)', 'request_counted(fee, x)'),
+            ('let rattle_scope_payload: u8', 'let rattle_scope_payload: u16')])
+
+    def test_helper_finishes_before_using_same_port(self):
+        source = """
+            suspend effect Fee { fn add(value: u8) -> u8; }
+            fn bump(x: u8) -> u8 { perform Fee.add(x) }
+            fn twice(x: u8) -> u8 { perform Fee.add(bump(x)) }
+        """
+        self.check_mutations(source, [
+            ('let rattle_scope_payload: u8 = (bump(x, rattle_scope_arg0).await);',
+             'let rattle_scope_payload: u8 = (bump(0, rattle_scope_arg0).await);')])
 
     def test_body_contracts_answers(self):
         self.check_mutations("""

@@ -15,11 +15,11 @@ CHANNEL = re.compile(r'rattle_scope_[0-9]+')
 
 def expected(program, fn, plan, stack, numbers):
     # Calls consume extra arguments after evaluating their ordinary arguments.
-    # A request selects its port before evaluating the payload.
+    # A nested suspension completes before the outer request borrows its port.
     actions = []
     for site, args, target in plan.calls:
         if program.needs(target):
-            offset = site.start if target in program.effects else args.end - 1
+            offset = args.end - 1
             actions.append((offset, site, target))
     actions.extend((scope.start.start, scope, None) for scope in plan.scopes)
 

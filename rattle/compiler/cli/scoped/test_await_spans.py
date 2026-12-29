@@ -224,5 +224,6 @@ class AwaitSpans(unittest.TestCase):
            fn read(x: u8) -> u8 { perform E.get(perform E.get(x)) }
         """)
         child, parent = await_spans.generated(p)
-        self.assertLess(parent['emitted_start'], child['emitted_start'])
-        self.assertLess(child['emitted_end'], parent['emitted_end'])
+        self.assertLess(parent['byte_start'], child['byte_start'])
+        self.assertLess(child['byte_end'], parent['byte_end'])
+        self.assertLess(child['emitted_end'], parent['emitted_start'])

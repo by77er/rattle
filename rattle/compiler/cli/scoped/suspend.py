@@ -8,6 +8,7 @@ source. The output and any dependencies must be checked together by Rattle.
 from __future__ import annotations
 
 import argparse
+from bisect import bisect_right
 from copy import deepcopy
 from dataclasses import dataclass, field
 import hashlib
@@ -541,6 +542,11 @@ class Program:
         return match
 
     def elaborate(self, plan, bindings, edits, *, elided=False):
+        # Hidden mutable arguments must not be borrowed across another
+        # suspension in the payload. Locate nested sites by source offset.
+        sites = sorted([n.start for n, _, key in plan.calls if self.needs(key)]
+                       + [scope.start.start for scope in plan.scopes]
+                       + [n.start for n, _ in plan.invocations])
         for n, args, target in plan.calls:
             boxed = self.boxed.get(n.start)
             if boxed and not self.needs(target):
@@ -548,6 +554,16 @@ class Program:
             if target in self.effects:
                 counter = self.charges[target] + ", " if target in self.charges else ""
                 call = f"{bindings[target]}.{self.request_method(target)}({counter}"
+                pos = bisect_right(sites, args.start)
+                if args.kids and pos < len(sites) and sites[pos] < args.end:
+                    # Keep the await inside the block so the payload's
+                    # temporaries never extend beyond this expression.
+                    payload = "rattle_scope_payload"
+                    end = args.kids[-1].start if args.kids[-1].text == "," else args.end - 1
+                    edits.append((n.start, args.start + 1,
+                                  f"{{ let {payload}: {self.effects[target][0]} = ("))
+                    edits.append((end, args.end, f"); {call}{payload}).await }}"))
+                    continue
                 edits.append((n.start, args.start + 1, call))
                 extra = "" if args.kids else "()"
             elif self.needs(target):

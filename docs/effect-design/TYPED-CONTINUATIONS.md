@@ -769,6 +769,10 @@ changing a resume target without changing the final output.
   reachable method cursor. Both kernels checked 7,220 items with 54
   axiom-free claims. The native service check conserves all eight units
   at each cut. Double charging and forgetting a reservation failed.
+- [x] Evaluate nested payloads before borrowing the port in the coroutine
+  emitter. A nested call previously failed borrow checking. Both backends
+  now receive the two payloads in order. All 124 scoped tests passed.
+  The MIR projection matched both request spans and the enclosing call.
 - [ ] Discharge the C3 input assumptions for each reachable arm. Relate
   the compiler's move analysis to dynamic initialization, prove untouched
   flags survive intervening instructions, and derive the storage premises
