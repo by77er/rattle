@@ -60,15 +60,43 @@ The negative checks keep the linked program fixed. They propose a
 delayed write, two writes, an omitted write, a total of two and a
 missing dispatch. Five more claims move the request after its reply,
 duplicate it, change the handler depth, omit the reply or replace 41
-with 42. All ten failed
-with the original executable unchanged.
+with 42. Two further checks propose the other branch's counter read
+pattern and the wrong exit status.
+
+## The two short-circuit paths
+
+The reply is a byte. When the parser returns anything other than 42,
+the pattern match in `main` skips its guard. The increment still has to
+happen before dispatch. Only the last counter read disappears.
+
+| Handler reply | Parser result | Exit | Memory operations |
+| ---: | ---: | ---: | ---: |
+| 0 | 1 | 1 | 16 |
+| 41 | 42 | 0 | 17 |
+| 255 | 256 | 1 | 16 |
+
+The boundary cases produced identical optimized binaries with SHA-256
+`9249a4137b3153daa4c0ab0c397e6a43495f5d12f9e949de4f75e76c747b20a9`.
+The checker rejected the client with reply zero against the theorem
+for 255. Reproduce this check with the following commands.
+
+```sh
+for byte in 0 255
+do
+    bash "$dir/local/fixtures.sh" "$out/$byte" charged "$byte"
+done
+cmp "$out/0/handled" "$out/255/handled"
+python3 -B "$dir/source/charged_link.py" "$out/255" --work "$out/max"
+python3 -B "$dir/source/charged_link.py" "$out/0" --work "$out/min" \
+    --against "$out/255" --mutations
+```
 
 ## All schedules
 
 [Rebase](Rebase.antt) proposes new arguments, payloads and pointers
 for arbitrary addresses. The [linked proof](ChargedThread.antt.in)
 rechecks all eight call frames with those arguments. It checks the
-[17 memory operations](charged-memory.md) in order against the same
+[16 or 17 memory operations](charged-memory.md) in order against the same
 addresses, including the counter update before the arm pointer load.
 
 Every legal initial state is the same. The proof extracts allocation
@@ -83,7 +111,8 @@ chosen by the machine. This rules out a late or duplicate write even
 when the final byte and the reply would still agree.
 `updates_prefix` checks the observed part of that timeline even when
 the computation pauses or runs out of stack or table space.
-n[ReadProtocol](ReadProtocol.antt) uses the shared [protocol](Protocol.antt)
+
+[ReadProtocol](ReadProtocol.antt) uses the shared [protocol](Protocol.antt)
 to keep the invocation stack as it reads the
 machine history. Entering the adapter publishes the request. Returning
 from a helper inside it leaves the request pending. Only the adapter's
@@ -91,7 +120,8 @@ own return supplies the reply. `trace_prefix` checks this order on
 unfinished paths and `trace_complete` requires the entire source trace
 on normal return.
 
-The compiler accepted the combined proof. Both executables have
+The compiler accepted the combined proof. For reply 41, the original
+executable and the executable built with the extra proof have
 SHA-256 `afdea6deb14e9207c0dbd8ae61e5f25bb4d1ef146f7fe2eed2629cd8d02ea002`.
 Independent kernel replay of the linked proof is pending. The source
 grammar here admits a single charged read with an immediate reply.

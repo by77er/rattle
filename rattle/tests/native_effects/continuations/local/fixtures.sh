@@ -2,11 +2,25 @@
 # SPDX-License-Identifier: Apache-2.0
 # Build the synchronous cross-crate and nested fixtures against core only.
 set -euo pipefail
-out=$1
+out=${1:?"usage: fixtures.sh output-directory [charged [byte]]"}
+expected_exit=0
+if (( $# > 3 )) || [[ $# == 3 && $2 != charged ]]; then
+    echo "usage: $0 output-directory [charged [byte]]" >&2
+    exit 2
+fi
 case ${2:-default} in
     default) provider=input; client=handled ;;
-    charged) provider=charged; client=counted ;;
-    *) echo "usage: $0 output-directory [charged]" >&2; exit 2 ;;
+    charged)
+        provider=charged
+        client=counted
+        reply=${3-41}
+        if [[ ! $reply =~ ^(0|[1-9][0-9]{0,2})$ ]] || (( reply > 255 )); then
+            echo 'expected a canonical u8 reply' >&2
+            exit 2
+        fi
+        if (( reply != 41 )); then expected_exit=1; fi
+        ;;
+    *) echo "usage: $0 output-directory [charged [byte]]" >&2; exit 2 ;;
 esac
 mkdir "$out"
 root=tests/native_effects/resumable
@@ -33,14 +47,22 @@ app() {
     check app "$base"
     "$compiler" verdict --crate-name app --threads 1 "${host[@]}" --output "$base" "${proofs[@]}"
     [[ ! -e "$base.axioms" ]]
-    timeout 15 "$base"
+    local status=0
+    timeout 15 "$base" || status=$?
+    if (( status != expected_exit )); then
+        echo "unexpected exit $status, expected $expected_exit" >&2
+        exit 1
+    fi
     echo "PASS $base"
 }
 if [[ $provider == charged ]]; then
     root=tests/native_effects/continuations/source
+    sed "s/=> Some(41),/=> Some($reply),/" "$root/$client.rt" > "$out/client.rt"
+    client_path=$out/client.rt
 else
     python3 -B "$cli" --backend local "$root/nested.rt" -o "$out/nested.rt"
     app "$out/nested"
+    client_path=$root/$client.rt
 fi
 proofs=("$core.theorem")
 input=$out/input
@@ -52,5 +74,5 @@ contracts+=(--contracts "$input.contracts")
 check input "$input"
 args+=(--interface "$input.rti" --codegen-interface "$input.rtc")
 python3 -B "$cli" --backend local --dep input "$root/$provider.rt" "$input.json" \
-    "$root/$client.rt" -o "$out/handled.rt"
+    "$client_path" -o "$out/handled.rt"
 app "$out/handled"
