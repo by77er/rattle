@@ -217,6 +217,49 @@ trace_complete u tr run =
     RP.complete (V.find adapters) linked R.status u tr run (observed c.1 c.2) c.0 contract
         (c.3 tape (Tape.same linked R.status tape)) (ordered c.1 c.2)
 
+-- An entry can be priced independently at each lexical depth. There is
+-- one common outstanding suffix, even for incompatible price choices.
+abbrev total : (ℕ → ℕ) → ℕ
+total rate = rate 3 + (rate 2 + rate 1)
+
+abbrev cost : (ℕ → ℕ) → List Event → ℕ
+cost rate = Meter.charge (RP.price rate (V.find adapters))
+
+abbrev remaining : (ℕ → ℕ) → List RP.Letter → ℕ
+remaining rate = Protocol.bill RP.Letter (RP.fee rate)
+
+abbrev only : ℕ → ℕ → ℕ
+only k depth = cond (eqb k depth) 1 0
+
+pub prices : (rate : ℕ → ℕ) → remaining rate contract ≡ total rate
+prices rate = omega
+
+pub outstanding : (end : State) (run : Run linked start end) →
+    (rest : List RP.Letter) × observe (Paths.history linked R.status run []) ++ rest ≡ contract ×
+    ((rate : ℕ → ℕ) → cost rate (Paths.events linked R.status run []) + remaining rate rest ≡ total rate)
+outstanding end run =
+    let h = RP.conserved (V.find adapters) linked R.status run contract (trace_prefix end run) in
+    (h.0, h.1, λ rate. h.2 rate ∙ prices rate)
+
+pub layers : (end : State) (run : Run linked start end) →
+    let seen = Paths.events linked R.status run [] in
+    cost (only 3) seen ≤ 1 × cost (only 2) seen ≤ 1 × cost (only 1) seen ≤ 1
+layers end run =
+    let h = outstanding end run in
+    (omega (h.2 (only 3)), omega (h.2 (only 2)), omega (h.2 (only 1)))
+
+pub spent : (u : Value) (tr : List Platform) (run : Run linked start (halted (returned u) tr))
+    (rate : ℕ → ℕ) → cost rate (Paths.events linked R.status run []) ≡ total rate
+spent u tr run rate =
+    sym (RP.receipt rate (V.find adapters) linked R.status run) ∙
+    ap (remaining rate) (trace_complete u tr run) ∙ prices rate
+
+pub each : (u : Value) (tr : List Platform) (run : Run linked start (halted (returned u) tr)) →
+    let seen = Paths.events linked R.status run [] in
+    cost (only 3) seen ≡ 1 × cost (only 2) seen ≡ 1 × cost (only 1) seen ≡ 1
+each u tr run =
+    let h = spent u tr run in (h (only 3), h (only 2), h (only 1))
+
 pub prefix_history : (end : State) (run : Run linked start end) →
     (p : Slots.Cells) × (ok : Y.Legal p linked.declarations.target) ×
     (rest : List Event) × Paths.history linked R.status run rest ≡ observed p ok

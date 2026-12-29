@@ -75,7 +75,8 @@ def callback(shared, clause, answer):
     return re.sub(r'\b41\b', str(answer), text).replace('ok41', 'ok_byte').replace('some41', 'some_byte')
 
 
-IMPORTS = '''use TreeBudget.ReadProtocol as RP
+IMPORTS = '''use TreeBudget.Protocol as Protocol
+use TreeBudget.ReadProtocol as RP
 from std.List use ◌++◌
 use TreeBudget.Meter as Meter
 use TreeBudget.Forced as Paths
@@ -212,6 +213,7 @@ def accept(work, stem, src, kernels=False):
         need(all('receipt_' + name in goals and 'parse_' + name in goals for name in EDGES)
              and {'trace', 'nested_thread', 'physical', 'accounting', 'machine', 'correspondence',
                   'detailed', 'prefix_history', 'every_history', 'ordered', 'trace_prefix', 'trace_complete',
+                  'prices', 'outstanding', 'layers', 'spent', 'each',
                   'uniform', 'safety', 'every_return', 'unique_start', 'released', 'budget'} <= set(goals),
              'missing execution claims')
         link.placement.kernels(work, goals=(), coverage_goals=goals, caches=[
@@ -225,6 +227,24 @@ def reject_trace(work, stem, src):
     proof.write_text(negative + '''
 abbrev pending : List Event
 pending = [ invoke (J.adapter edge_Inner (Slots.action Slots.regular 6)) ]
+
+pub delayed_charge : cost (only 3) pending ≡ 0
+delayed_charge = refl
+
+pub debit_parent : cost (only 2) pending ≡ 1
+debit_parent = refl
+
+-- Three requests in total. The first two both hit the innermost
+-- adapter, so the aggregate budget cannot detect the substitution.
+abbrev redistributed : List Event
+redistributed = pending ++ [ reply (J.response 29) ] ++ pending ++ [ reply (J.response 29),
+    invoke (J.adapter edge_Outer (Slots.action Slots.regular 0)), reply (J.response 41) ]
+
+pub same_quantity : cost RP.unit redistributed ≡ 3
+same_quantity = refl
+
+pub hidden_repeat : cost (only 3) redistributed ≡ 1
+hidden_repeat = refl
 
 pub wrong_depth : observe pending ≡ [ RP.request 2 ]
 wrong_depth = refl
@@ -271,8 +291,11 @@ hidden = (refl, refl, refl)
     try:
         result = link.placement.verdict(work, src, 'wrong', [stem.with_suffix('.theorem'), work / 'app.theorem'])
         log = result.stdout
-        need(result.returncode and not (work / 'wrong').exists() and log.count('error:') == 13
-             and all(marker in log for marker in ('observe pending ≡ RP.request 2 ∷ []',
+        need(result.returncode and not (work / 'wrong').exists() and log.count('error:') == 16
+             and all(marker in log for marker in ('cost (only 3) pending ≡ 0',
+                                                 'cost (only 2) pending ≡ 1',
+                                                 'cost (only 3) redistributed ≡ 1',
+                                                 'observe pending ≡ RP.request 2 ∷ []',
                                                  'observe pending ≡ RP.request 3 ∷ RP.answer 3',
                                                  'observe (pending ++ reply (J.response 7) ∷ [])',
                                                  'A.schedule linked (callbacks x y z) ≡',
@@ -286,7 +309,8 @@ hidden = (refl, refl, refl)
     finally:
         proof.write_text(original)
     print('PASS rejected reordered adapters and continuations, undercharge, incorrect access count and addresses, '
-          'wrong parser result, omitted adapter, wrong pending depth, early reply and changed payload')
+          'wrong parser result, omitted adapter, wrong pending depth, early reply, changed payload, '
+          'late charge, charge to parent and duplicate at equal total')
 
 
 def reject(work, stem, src):
@@ -317,7 +341,7 @@ def run(root, stem, kernels, original_kernels=False):
         src = stage(work, stem, groups, text, replies)
         accept(work, stem, src, kernels or (original_kernels and name == 'first'))
         print(f'PASS {name} {replies} theorem, typing, linked thread, source trace, memory, MayEnd, '
-              'all paths, full history, ordered prefixes and replies, budget, release, exit 0', flush=True)
+              'all paths, full history, ordered prefixes and replies, per-handler budgets, release, exit 0', flush=True)
     binary = (root / 'first/app').read_bytes()
     need(binary == (root / 'swapped/app').read_bytes(), 'different optimized binaries')
     print(f'PASS identical executable {len(binary)} bytes SHA-256 {sha256(binary).hexdigest()}', flush=True)

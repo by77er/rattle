@@ -481,6 +481,12 @@ every machine path starting at Rattle `main`.
   (7 after the swap). `trace_complete` rules out a missing suffix on a
   normal return. The negative tests try depth 2, an early reply and
   a different payload.
+* `outstanding` uses the same unexecuted suffix for every price schedule.
+  Assign a cost to each depth. The amount already charged by machine
+  calls plus the price of outstanding source requests must equal the
+  sum of the three prices. A pending reply costs zero. Pricing just
+  one depth at a time proves at most one request to each handler on
+  every prefix (`layers`) and exactly one on return (`each`).
 * `every_return` requires precisely the source publications, handler
   depths and replies in order. `released` checks the actual world before
   a normal halt for live stack blocks and pending thread-local cleanup.
@@ -502,6 +508,12 @@ depths gives exactly the requests and replies predicted by the nested
 scopes. On the machine side, [Protocol](Protocol.antt) tracks the call
 stack even across unobserved calls. The adapter's callee determines its
 depth. No machine return receives a depth from its position in the log.
+
+The negative controls bill the middle handler for the first call
+and try to defer the charge until a reply arrives. In a synthetic log
+they also replace the middle request with another innermost request.
+The total stays at three, yet the innermost handler receives two
+requests. The claim that it received just one fails.
 
 The cases cover synchronous handlers that answer successfully. They
 leave refused replies, cancellation and general handler bodies open.
