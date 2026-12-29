@@ -1,0 +1,152 @@
+-- SPDX-License-Identifier: Apache-2.0
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌
+from Rattle.body.specs.Erasure use LangItems
+from Rattle.body.specs.Syntax use Coroutine, Statement, await, statements
+from Rattle.body.specs.Lowering use ◌+++◌, single, in_order, lower_body
+use Rattle.body.specs.Coroutines as C
+from Rattle.Entry use layout, storage
+from Rattle.Locate use complete
+from Prim.Native.String use String
+from RattleDenotation.Platform use SystemCall
+from RattleGuarantees.Crates use CrateCode
+from RattleGuarantees.Guarantee use Claim
+from RattleGuarantees.Verified use Loader, IsVerified
+from RattleLanguage.Limits use CompilationConfig
+from RattleLanguage.Target use Target
+from Rattle.Dispatch use dispatch, switch_of
+from Rattle.FrameTypes use read
+from RattleDenotation.Context use Context
+from RattleDenotation.Coroutine use from_label
+from RattleDenotation.Denotation use run_arms, run_body
+from RattleDenotation.Expressions use Locals
+use RattleLanguage.Syntax as M
+from RattleLanguage.Options use bind, is_some
+from native.Bool use eqb, ltb
+from native.List use length
+from std.Bool use Bool, true, false, false≢true, ◌&&◌
+from std.List use List, [], ◌∷◌
+from std.Option use Option, some, none, none-ne-some, some-injective
+from std.Path use refl, ◌≡◌, ap, sym, ◌∙◌
+
+both : (a b : Bool) → a && b ≡ true → a ≡ true × b ≡ true
+both true b h = (refl, h)
+both false b h = absurd (false≢true h)
+
+abbrev pub states : List Statement → List ℕ
+states [] = []
+states (await _ _ _ _ label _ _ ∷ rest) = label ∷ states rest
+states (_ ∷ rest) = states rest
+
+abbrev pub numbered : ℕ → List ℕ → Bool
+numbered next [] = true
+numbered next (label ∷ rest) = eqb label next && numbered (next + 1) rest
+
+pub count : (ss : List Statement) → length (states ss) ≡ length (C.awaits ss)
+count [] = refl
+count (await _ _ _ _ _ _ _ ∷ rest) = ap suc (count rest)
+count (_ ∷ rest) = count rest
+
+pub ordinal : (next : ℕ) (xs : List ℕ) (k id : ℕ)
+    → numbered next xs ≡ true → read xs k ≡ some id
+    → id ≡ next + k × ltb k (length xs) ≡ true
+ordinal next [] k id order h = absurd (none-ne-some id h)
+ordinal next (x ∷ xs) zero id order h =
+    let same = some-injective x id h in
+    let num = (both (eqb x next) (numbered (next + 1) xs) order).0 in
+    (grind, grind)
+ordinal next (x ∷ xs) (suc k) id order h =
+    let ih = ordinal (next + 1) xs k id (both _ _ order).1 h in
+    (grind only ih.0, grind only ih.1)
+
+abbrev pub present : M.Body → ℕ → Bool
+present body zero = true
+present body (suc n) = is_some (from_label n body) && present body n
+
+exists_body : (m : Option M.Body) → is_some m ≡ true → (b : M.Body) × m ≡ some b
+exists_body none h = absurd (false≢true h)
+exists_body (some b) h = (b, refl)
+
+pub resolve : (body : M.Body) (count tag : ℕ)
+    → present body count ≡ true → ltb tag count ≡ true
+    → (b : M.Body) × from_label tag body ≡ some b
+resolve body zero tag h inside = absurd (grind only inside)
+resolve body (suc n) tag h inside = inspect (eqb tag n) refl (resolve body n tag (both _ _ h).1)
+  where
+    inspect : (test : Bool) → eqb tag n ≡ test
+        → (ltb tag n ≡ true → (b : M.Body) × from_label tag body ≡ some b)
+        → (b : M.Body) × from_label tag body ≡ some b
+    inspect true same ih =
+        let eq : tag ≡ n = grind only same in
+        rw (eq) (exists_body _ (both _ _ h).0)
+    inspect false different ih = ih (grind only (different, inside))
+
+mod _ (lang : LangItems) (c : Coroutine) where
+  abbrev pub tags : List ℕ
+  tags = 0 ∷ states (statements c.function.body)
+
+  pub position : numbered 0 tags ≡ true
+      → (k id : ℕ) → read tags k ≡ some id
+      → id ≡ k × ltb id (C.finished lang c) ≡ true
+  position h k id found =
+      let sizes = count (statements c.function.body) in
+      let p = ordinal 0 tags k id h found in
+      let size : length tags ≡ C.finished lang c = grind only sizes in
+      let same : id ≡ k = grind only p.0 in
+      (same, rw (same, ← size) p.1)
+
+  abbrev pub lowered : Option M.Body
+  lowered = bind (in_order [ C.restore_all lang c (C.parameters lang c),
+                    lower_body lang c.function (C.convention lang c) c.function.body ])
+            λ body. some (single (M.label 0) +++ body)
+
+  abbrev covered : Option M.Body → Bool
+  covered none = false
+  covered (some body) = present body (C.finished lang c)
+
+  abbrev pub check : Type 0
+  check = numbered 0 tags ≡ true × covered lowered ≡ true
+
+  abbrev assembled : (m : C.StateMachine) → layout lang c m → M.Body
+  assembled m plan =
+      single (M.label 0) +++ (plan.1.1.1.0 +++ (plan.2.3.0 +++ M.skip))
+
+  agrees : (m : C.StateMachine) (plan : layout lang c m)
+      → lowered ≡ some (assembled m plan)
+  agrees m plan = rw (plan.2.2.1.1, plan.2.3.1.0) refl
+
+  -- Every typed suspension has an actual continuation, in addition
+  -- to the unpolled entry. from_label keeps the surrounding blocks,
+  -- loop exits and tails exactly as in the language denotation.
+  abbrev pub resolved : (m : C.StateMachine) → layout lang c m → Type 0
+  resolved m plan =
+      (k id : ℕ) → read tags k ≡ some id →
+      (tail : M.Body) × (id ≡ k × from_label id (assembled m plan) ≡ some tail ×
+        ((ctx : Context) (types : List M.Ty) (locals : Locals) →
+         run_arms ctx types (switch_of m.poll.body) id locals ≡ run_body ctx types tail locals))
+
+  pub sound : (m : C.StateMachine) (plan : layout lang c m) → check → resolved m plan
+  sound m plan h k id found =
+      let p = position h.0 k id found in
+      let seen = sym (ap covered (agrees m plan)) ∙ h.1 in
+      let b = resolve (assembled m plan) (C.finished lang c) id seen p.1 in
+      (b.0, (p.0, b.1, λ ctx types locals.
+         (dispatch lang c m plan ctx types locals).1 id ∙ rw (p.1, b.1) refl))
+
+mod _ (crates : List CrateCode) (creator : ℕ) (lang : LangItems) (c : Coroutine) where
+  abbrev pub claim_for {κ μ} : {target : Target} {limits : CompilationConfig} {system : String → Option SystemCall}
+      {Input : Type 0} {loader : Loader Input} {main : ℕ} {claim : Input → Claim {κ, μ}}
+      → IsVerified target limits system loader crates main claim
+      → complete crates creator lang c target limits system → Type 0
+  claim_for _ proof = resolved lang c proof.0.0 (storage lang c proof.0.0 proof.0.1.0)
+
+  pub linked {κ μ} : {target : Target} {limits : CompilationConfig} {system : String → Option SystemCall}
+      {Input : Type 0} {loader : Loader Input} {main : ℕ} {claim : Input → Claim {κ, μ}}
+      (v : IsVerified target limits system loader crates main claim)
+      (proof : complete crates creator lang c target limits system)
+      → check lang c → claim_for v proof
+  linked v proof = sound lang c proof.0.0 (storage lang c proof.0.0 proof.0.1.0)
+
+-- A tag can be in range while its entry is absent. Seeing label zero
+-- alone cannot justify a one-await dispatcher.
+pub missing : present (single (M.label 0)) 2 ≡ false
+missing = refl

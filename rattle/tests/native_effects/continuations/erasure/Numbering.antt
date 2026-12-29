@@ -1,0 +1,31 @@
+-- SPDX-License-Identifier: Apache-2.0
+from Prim.Native.Nat use ℕ, ◌+◌
+from Rattle.body.specs.Checking use has_states_from, is_well_formed_coroutine
+from Rattle.body.specs.Erasure use LangItems
+from Rattle.body.specs.Syntax use Coroutine, Statement, await, statements
+from Rattle.Labels use states, numbered, tags
+from native.Bool use eqb
+from std.Bool use Bool, true, false, false≢true, ◌&&◌
+from std.List use List, [], ◌∷◌
+from std.Path use refl, ◌≡◌, ap, ◌∙◌
+
+both : (a b : Bool) → a && b ≡ true → a ≡ true × b ≡ true
+both true b h = (refl, h)
+both false b h = absurd (false≢true h)
+
+pub sequence : (next : ℕ) (ss : List Statement)
+    → numbered next (states ss) ≡ has_states_from next ss
+sequence next [] = refl
+sequence next (await _ _ _ _ label _ _ ∷ rest) =
+    ap (λ b. eqb label next && b) (sequence (next + 1) rest)
+sequence next (_ ∷ rest) = sequence next rest
+
+-- Numbering is an existing part of the compiler's declarative
+-- well-formedness test. The concrete checker can test it directly
+-- without assuming the entire predicate for every accepted source.
+pub ordered : (lang : LangItems) (c : Coroutine) → is_well_formed_coroutine lang c ≡ true
+    → numbered 0 (tags lang c) ≡ true
+ordered lang c h =
+    let four = (both _ _ (both _ _ (both _ _ h).0).0).0 in
+    let f = (both _ _ (both _ _ (both _ _ four).0).0).0 in
+    sequence 1 (statements c.function.body) ∙ (both _ _ (both _ _ (both _ _ f).0).0).1

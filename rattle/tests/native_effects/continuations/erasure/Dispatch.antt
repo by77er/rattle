@@ -88,7 +88,7 @@ mod _ (lang : LangItems) (c : Coroutine) where
         let shift : start + suc n ≡ (start + 1) + n = omega in
         rw (h.3.1.1.0, no, shift) (cancel (start + 1) rest h.2 h.3.1.1.1 n)
 
-abbrev switch_of : M.Body → M.Arms
+abbrev pub switch_of : M.Body → M.Arms
 switch_of (M.assign _ _ ⨾ M.switch _ choices ⨾ M.skip) = choices
 switch_of _ = M.otherwise (or_abort none)
 

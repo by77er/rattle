@@ -37,6 +37,7 @@ use TreeBudget.Source as S
 use TreeBudget.Cleanup as D
 use TreeBudget.Entry as E
 use TreeBudget.Dispatch as A
+use TreeBudget.Labels as L
 from std.Path use refl
 """
     for creator in identifiers(quote):
@@ -57,6 +58,9 @@ entry_{creator} = E.linked {args} (compiled_program {{0}}) bound_{creator}
 
 pub dispatch_{creator} : A.claim_for {args} (compiled_program {{0}}) bound_{creator}
 dispatch_{creator} = A.linked {args} (compiled_program {{0}}) bound_{creator}
+
+pub labels_{creator} : L.claim_for {args} (compiled_program {{0}}) bound_{creator}
+labels_{creator} = L.linked {args} (compiled_program {{0}}) bound_{creator} (refl, refl)
 """
     return source
 
@@ -69,26 +73,23 @@ def modules(work, quote, *, proof='Placement.antt'):
         path.write_text(path.read_text().replace('Rattle.', 'TreeBudget.')
                         .replace('RattleLemmas.Text', 'TreeBudget.Codes'))
     text = (ROOT/'compiler/lemmas/src/Text.antt').read_text()
-    (src/'Codes.antt').write_text("""from Prim.Native.Char use code
-from Prim.Native.Nat use ℕ
-from Prim.Native.String use String, [] as empty, ◌∷◌ as cons
-from std.List use List, [], ◌∷◌
-""" + text[text.index('abbrev pub codes :'):text.index('char_of :')])
+    (src/'Codes.antt').write_text(text)
     lib = src/'Lib.antt'
     lib.write_text(lib.read_text() + "pub mod Codes\npub mod Source\n"
                    + ("pub mod Placement\n" if proof else "") + "pub mod Coverage\n")
-    (src/"Source.antt").write_text(quote.replace("Rattle.", "TreeBudget."))
+    (src/"Source.antt").write_text(quote.replace("Rattle.", "TreeBudget.").replace(
+        "RattleLemmas.Text", "TreeBudget.Codes"))
     if proof:
         (src/'Placement.antt').write_text((HERE/proof).read_text())
     (src/'Coverage.antt').write_text(coverage(quote))
     return src
 
 
-def verdict(work, src, name, theorems=None):
+def verdict(work, src, name, theorems=None, *, crate='app'):
     args = [a for path in sorted(src.rglob('*.antt'))
             for a in ('--antt', f'{path.relative_to(src)}={path}')]
     return subprocess.run(['build/effects', 'verdict', '--output', work/name, *args,
-                           '--threads', '1', '--crate-name', 'app', *linux_logic(),
+                           '--threads', '1', '--crate-name', crate, *linux_logic(),
                            'bazel-bin/library/core/core.theorem', *(theorems or [work/'app.theorem'])],
                           text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
 
@@ -98,7 +99,7 @@ def kernels(work, *, goals=('same_verdict', 'placement', 'lowered_tick', 'lowere
     statements = ['Program.theorem', *['TreeBudget.Placement.' + key for key in goals]]
     statements.extend(f'TreeBudget.Coverage.{name}_{key}'
                       for key in identifiers((work/'src/Source.antt').read_text())
-                      for name in ('bound', 'cleanup', 'entry', 'dispatch'))
+                      for name in ('bound', 'cleanup', 'entry', 'dispatch', 'labels'))
     cmd = [os.environ.get('ANTT_CORE', 'build/cargo/release/antt-core'),
            '--kernel', 'both', '--hashes', '-j', '1', '--process-memory', '6GiB',
            '--step-limit', '400000000000', '--memory-limit', '256GiB',

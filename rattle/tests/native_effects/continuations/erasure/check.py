@@ -22,10 +22,10 @@ def project(out):
     (out/'antt-project.json').write_text(json.dumps({
         'name': 'Rattle', 'mounts': mounts, 'native-extensions': ['nat', 'char', 'string']
     }))
-    (src/'Lib.antt').write_text('pub mod base\npub mod body\npub mod FrameTypes\npub mod FrameMethods\npub mod FrameIndex\npub mod Published\npub mod Locate\npub mod Cleanup\npub mod Entry\npub mod Dispatch\n')
+    (src/'Lib.antt').write_text('pub mod base\npub mod body\npub mod FrameTypes\npub mod FrameMethods\npub mod FrameIndex\npub mod Published\npub mod Locate\npub mod Cleanup\npub mod Entry\npub mod Dispatch\npub mod Labels\npub mod Numbering\n')
     for crate, modules in [('base', ['Text', 'Item']),
                            ('body', ['Types', 'Syntax', 'Moves', 'Intrinsics', 'Erasure',
-                                     'Lowering', 'Coroutines'])]:
+                                     'Lowering', 'Coroutines', 'Checking'])]:
         folder = src/crate/'specs'
         folder.mkdir(parents=True)
         (folder.parent/'specs.antt').write_text(''.join(f'pub mod {m}\n' for m in modules))
@@ -33,6 +33,12 @@ def project(out):
         for name in modules:
             file = name+'.antt'
             text = (ROOT/'compiler'/crate/'specs'/file).read_text()
+            if name == 'Checking':
+                # Expose the existing ordinal check in this spec slice.
+                old = 'abbrev has_states_from :'
+                if text.count(old) != 1:
+                    raise ValueError('changed coroutine numbering predicate')
+                text = text.replace(old, 'abbrev pub has_states_from :')
             if name == 'Types':
                 # The four children prove storage properties for generated
                 # implementation types and are outside the spec-only slice.
@@ -68,6 +74,8 @@ from std.Option use some, none
     (src/'Cleanup.antt').write_text((HERE/'Cleanup.antt').read_text())
     (src/'Entry.antt').write_text((HERE/'Entry.antt').read_text())
     (src/'Dispatch.antt').write_text((HERE/'Dispatch.antt').read_text())
+    (src/'Labels.antt').write_text((HERE/'Labels.antt').read_text())
+    (src/'Numbering.antt').write_text((HERE/'Numbering.antt').read_text())
     return src
 
 
@@ -94,10 +102,12 @@ def main():
                 '--show', 'Rattle.Locate.fully_linked',
                 '--show', 'Rattle.Cleanup.linked',
                 '--show', 'Rattle.Entry.linked',
-                '--show', 'Rattle.Dispatch.linked', cache], text=True)
+                '--show', 'Rattle.Dispatch.linked',
+                '--show', 'Rattle.Numbering.ordered',
+                '--show', 'Rattle.Labels.linked', cache], text=True)
             lines = output.splitlines()
             if (not {'kernel: new', 'kernel: proved', 'passed'} <= set(lines)
-                    or sum(s.endswith('; axioms: none') for s in lines) != 8):
+                    or sum(s.endswith('; axioms: none') for s in lines) != 10):
                 raise ValueError('incomplete kernel evidence')
             for line in lines:
                 if line.startswith(('kernel:', 'checked:', '-- content hash of the statement of ',
@@ -119,7 +129,10 @@ def main():
                  'run_body ctx types M.skip locals\n', 'finished'),
                 ('Dispatch.antt', 'h offset = C.return_unit', 'h offset = M.skip', 'done'),
                 ('Dispatch.antt', 'rest h.2 h.3.1.1.1 n\n',
-                 'rest h.2 h.3.1.1.1 (suc n)\n', 'done')]:
+                 'rest h.2 h.3.1.1.1 (suc n)\n', 'done'),
+                ('Labels.antt', 'id ≡ k × from_label', 'id ≡ k + 1 × from_label', 'sound'),
+                ('Labels.antt', 'present (single (M.label 0)) 2',
+                 'present (single (M.label 0)) 1', 'missing')]:
             path = src/name
             source = path.read_text()
             if source.count(before) != 1:
@@ -128,7 +141,9 @@ def main():
             result = subprocess.run(cmd, env=env, stdout=subprocess.PIPE,
                                     stderr=subprocess.STDOUT, text=True)
             path.write_text(source)
-            if result.returncode != 1 or f'TypeMismatch: in `{theorem}`' not in result.stdout:
+            mismatch = any('TypeMismatch:' in line and f'in `{theorem}`' in line
+                           for line in result.stdout.splitlines())
+            if result.returncode != 1 or not mismatch:
                 raise ValueError(result.stdout)
             print(f'PASS rejected mutation in {theorem}')
 
