@@ -1,0 +1,43 @@
+5819ac7d6441db6f81ea9c8c5029fac1b42de84b7916a84aba7cb3a080efd909  nested.rt
+41e088cb20a8c10670ae8b4383168aba6a9a1d064f9748e5d8c38d72a27b2240  Grammar.antt
+8e2368a4ea5399a157d7a6ed293477e2d67651e930b08646a71d8c9d9d9bd051  Projection.antt
+cd145fecf0e5e39d19772a06ab4ee0c0c8abb94f55e59f299ef366e80cfd8896  Rows.antt
+15acf0a0dcd4e8a39e04c9d6f24adec0176e8fa8fdf2a924f74d15fcdedbfdd2  check.py
+04338751980898fd8553a6e01c6fed3c65927b936ce29a124d5b8d18208e6f1a  mutations.py
+7dc6c5ac38c66ef2ab1375c87dc6c7b1833734944ae881728f1d9ea022078783  build/effects
+d0c5009a2caf3a12c0257a93821281ee17e197efe77560d6b2658cbfbcccb6fe  build/antt
+949e4988cc4bd4f3e23f6b36214917b045b290a70ce335b1dadf32fe5d376e40  compiler/cli/scoped/lower.py
+c6848a10fcd50c5f6c0a41f9c2aa89acda7a60b568b98e2c77196c262f832522  compiler/cli/scoped/receivers.py
+eeaae7dcb2a071323c1d20c9e89b950165b7c3408f8baf635ec1a1262f391253  antt-core
+8eb77ea439cff8fcda1b6db593d38a325948f6a4e3beafaeaeec2a0a6d831ae6  extractor
+b1ec5a40a8a99afdf197e2daf8bb28b4a76d9425b38d2a898816be9ad4178658  app/src/nested.rt
+472cc5813802ede8ca3d5638c29198ea09a56b745384c580a674f24fd2f99eb1  app/effects.json
+2cfd3eef4b05bf438d37acf29e48527dbef965986a67b8ae788e75151f00993b  routes.json
+24a633656a5020485b711693f66eed5d410018252798e155021200e6977bb640  checked/app
+app: theorem and typing passed
+native verdict passed
+kernel: new
+kernel: proved
+checked: 5530 items
+-- content hash of the statement of "direct.Rows.precise": c3c9d01eac804a7c9c93f6f786a94ec52a737144217b11601833d46572ac1945; 0 level parameters
+-- it rests on 69 other items; items that took an answer from native code: 28; axioms: none
+-- content hash of the statement of "direct.Projection.nearest": 92c632d3943b3710c75937952552e1bd27570beaef76c28411f9b071a087b323; 0 level parameters
+-- it rests on 41 other items; items that took an answer from native code: 13; axioms: none
+-- content hash of the statement of "direct.Projection.every": 451554575c3428470a3e44031f8b8c243b0c0b9ee455b2805f4286cfa6c7dc1e; 0 level parameters
+-- it rests on 78 other items; items that took an answer from native code: 46; axioms: none
+-- content hash of the statement of "direct.Projection.complete": 43bc5e4c1dbe701d5e66f603d7b3a9e97b47dc9abf7fb3e5669f9f00b385c9d5; 0 level parameters
+-- it rests on 105 other items; items that took an answer from native code: 68; axioms: none
+-- content hash of the statement of "direct.Witness.checked": d2a72b86e91dc95692834dc3fbcec2fcd62bf3b7a41bd036868bb02184ff49d0; 0 level parameters
+-- it rests on 107 other items; items that took an answer from native code: 72; axioms: none
+passed
+rejected extra source call
+rejected wrong handler initializer
+rejected omitted pure call
+rejected invented helper call
+rejected lost propagated row member
+rejected missing operation receiver
+rejected same-row helper swap
+rejected shifted offset
+rejected wrong helper argument
+rejected bypassed shadow
+rejected wrong installation byte

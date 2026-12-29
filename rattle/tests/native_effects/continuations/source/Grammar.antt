@@ -1,0 +1,129 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Canonical concrete syntax. Name fragments are checked nonempty ASCII
+-- words. The prefixes separate effects, helpers and all reserved words.
+from Prim.Native.Char use code
+from Prim.Native.String use String, compare, [] as nil, ◌∷◌ as cons, ◌++◌
+from native.Compare use is_eq, is_lt
+from native.Bool use leb
+from std.Bool use Bool, true, false, cond, ◌&&◌, ◌||◌, not
+from std.List use List, [], ◌∷◌
+
+abbrev pub same : String → String → Bool
+same a b = is_eq (compare a b)
+
+abbrev letters : String → Bool
+letters nil = true
+letters (cons c cs) = leb 97 (code c) && leb (code c) 122 && letters cs
+
+abbrev word : String → Bool
+word s = not (same s "") && letters s
+
+pub data Expr : Type 0 where
+  literal : Bool → Expr
+  ask invoke : String → Expr
+  install : String → Bool → Expr → Expr
+  seq : Expr → Expr → Expr
+
+abbrev pub Keys : Type 0
+Keys = List String
+
+abbrev pub Table : Type 0
+Table = List (String × Keys)
+
+abbrev pub Helpers : Type 0
+Helpers = List (String × Expr)
+
+abbrev pub key : String → String
+key k = "E" ++ k
+
+abbrev pub helper : String → String
+helper f = "get_" ++ f
+
+abbrev pub digit : Bool → String
+digit b = cond b "1" "0"
+
+abbrev pub handler : Bool → String
+handler v = "Fixed { value: " ++ digit v ++ " }"
+
+abbrev pub expr : Expr → String
+expr (literal v) = digit v
+expr (ask k) = "perform " ++ key k ++ ".read()"
+expr (invoke f) = helper f ++ "()"
+expr (install k v e) = "handle { " ++ expr e ++ " } with { " ++ key k ++ " => " ++ handler v ++ " }"
+expr (seq x y) = expr x ++ "; " ++ expr y
+
+abbrev pub header : String → String
+header f = "fn " ++ f ++ "() -> u8 { "
+
+abbrev pub decl : String → Expr → String
+decl f e = header f ++ expr e ++ " }\n"
+
+abbrev pub prelude : Bool → Keys → String
+prelude _ [] = "#[derive(Clone, Copy)]\nstruct Fixed { value: u8 }\n"
+prelude emitted (k ∷ ks) =
+    "effect " ++ key k ++ " { fn read(" ++ cond emitted "&self" "" ++ ") -> u8; }\n"
+      ++ prelude emitted ks
+
+abbrev pub instances : Keys → String
+instances [] = ""
+instances (k ∷ ks) = "handler " ++ key k ++ " for Fixed { fn read(&self) -> u8 { self.value } }\n" ++ instances ks
+
+abbrev pub prefix : Bool → Keys → String
+prefix emitted keys = prelude emitted keys ++ instances keys
+
+abbrev pub definitions : Helpers → Expr → String
+definitions [] e = decl "main" e
+definitions ((f, b) ∷ fs) e = decl (helper f) b ++ definitions fs e
+
+abbrev pub source : Keys → Helpers → Expr → String
+source ks fs e = prefix false ks ++ definitions fs e
+
+abbrev pub has : String → Keys → Bool
+has k [] = false
+has k (q ∷ qs) = same k q || has k qs
+
+abbrev pub declared : String → Table → Bool
+declared f [] = false
+declared f ((g, _) ∷ rows) = same f g || declared f rows
+
+abbrev pub inputs : String → Table → Keys
+inputs f [] = []
+inputs f ((g, ks) ∷ rows) = cond (same f g) ks (inputs f rows)
+
+abbrev pub needs : Table → String → Expr → Bool
+needs rows k (literal _) = false
+needs rows k (ask q) = same k q
+needs rows k (invoke f) = has k (inputs (helper f) rows)
+needs rows k (install q _ e) = not (same k q) && needs rows k e
+needs rows k (seq x y) = needs rows k x || needs rows k y
+
+-- Filtering a strictly increasing declaration list gives the same
+-- parameter order as sorting this function's unhandled effects.
+abbrev pub row : Table → Expr → Keys → Keys
+row rows e [] = []
+row rows e (k ∷ ks) =
+    let rest = row rows e ks in cond (needs rows k e) (k ∷ rest) rest
+
+abbrev valid : Keys → Table → Expr → Bool
+valid keys rows (literal _) = true
+valid keys rows (ask k) = has k keys
+valid keys rows (invoke f) = word f && declared (helper f) rows
+valid keys rows (install k _ e) = has k keys && valid keys rows e
+valid keys rows (seq x y) = valid keys rows x && valid keys rows y
+
+abbrev ascending : String → Keys → Bool
+ascending prev [] = true
+ascending prev (k ∷ ks) = word k && is_lt (compare prev k) && ascending k ks
+
+abbrev closed : Keys → Bool
+closed [] = true
+closed (_ ∷ _) = false
+
+abbrev ordered : Keys → Table → Helpers → Expr → Bool
+ordered ks rows [] e = valid ks rows e && closed (row rows e ks)
+ordered ks rows ((f, b) ∷ fs) e =
+    word f && not (declared (helper f) rows) && valid ks rows b &&
+    ordered ks ((helper f, row rows b ks) ∷ rows) fs e
+
+abbrev pub accepted : Keys → Helpers → Expr → Bool
+accepted ks fs e = ascending "" ks && ordered ks [] fs e

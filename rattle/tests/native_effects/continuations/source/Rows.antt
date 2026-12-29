@@ -1,0 +1,66 @@
+-- SPDX-License-Identifier: Apache-2.0
+from Prim.Native.String use String
+from std.Bool use Bool, true, false, cond, not, ◌&&◌, ◌||◌, false≢true
+from std.List use [], ◌∷◌
+from std.Logic use ◌⊎◌, inl, inr
+from std.Path use ◌≡◌, refl
+from direct.Grammar use Expr, literal, ask, invoke, install, seq, Keys, Table,
+     needs, inputs, row, has, helper, same
+
+-- An outstanding requirement has a use outside a matching installation.
+-- The table contains exactly the earlier helpers for this grammar.
+mod _ (rows : Table) (k : String) where
+  abbrev pub Required : Expr → Type 0
+  Required (literal _) = ⊥
+  Required (ask q) = same k q ≡ true
+  Required (invoke f) = has k (inputs (helper f) rows) ≡ true
+  Required (install q _ x) = same k q ≡ false × Required x
+  Required (seq x y) = Required x ⊎ Required y
+
+  through : (a b : Bool) → (not a && b) ≡ true → a ≡ false × b ≡ true
+  through true b h = absurd (false≢true h)
+  through false b h = (refl, h)
+
+  either : (a b : Bool) → (a || b) ≡ true → (a ≡ true) ⊎ (b ≡ true)
+  either true b h = inl refl
+  either false b h = inr h
+
+  pub used : (e : Expr) → needs rows k e ≡ true → Required e
+  used (literal _) h = false≢true h
+  used (ask q) h = h
+  used (invoke f) h = h
+  used (install q _ x) h =
+      let pair = through (same k q) (needs rows k x) h in
+      (pair.0, used x pair.1)
+  used (seq x y) h = elim (either (needs rows k x) (needs rows k y) h) [
+      inl a ↦ inl (used x a) | inr b ↦ inr (used y b) ]
+
+  join : (a b : Bool) → (a ≡ true) ⊎ (b ≡ true) → (a || b) ≡ true
+  join true b h = refl
+  join false b (inl h) = absurd (false≢true h)
+  join false b (inr h) = h
+
+  pub included : (e : Expr) → Required e → needs rows k e ≡ true
+  included (literal _) h = absurd h
+  included (ask q) h = h
+  included (invoke f) h = h
+  included (install q _ x) h = rw h.0 (included x h.1)
+  included (seq x y) h = join (needs rows k x) (needs rows k y)
+      (elim h [ inl a ↦ inl (included x a) | inr b ↦ inr (included y b) ])
+
+mod _ (rows : Table) (e : Expr) where
+  pub data Exact : Keys → Keys → Type 0 where
+    end : Exact [] []
+    keep : (k : String) (ks rest : Keys) → Required rows k e → Exact ks rest
+        → Exact (k ∷ ks) (k ∷ rest)
+    omit : (k : String) (ks rest : Keys) → (Required rows k e → ⊥) → Exact ks rest
+        → Exact (k ∷ ks) rest
+
+  pub precise : (ks : Keys) → Exact ks (row rows e ks)
+  precise [] = end
+  precise (k ∷ ks) = decide (needs rows k e) refl (precise ks)
+    where
+      decide : (b : Bool) → needs rows k e ≡ b → Exact ks (row rows e ks)
+          → Exact (k ∷ ks) (cond b (k ∷ row rows e ks) (row rows e ks))
+      decide true h ih = keep k ks _ (used rows k e h) ih
+      decide false h ih = omit k ks _ (λ req. false≢true (rw h at (included rows k e req))) ih

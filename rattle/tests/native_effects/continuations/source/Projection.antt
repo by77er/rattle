@@ -1,0 +1,238 @@
+-- SPDX-License-Identifier: Apache-2.0
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌
+from Prim.Native.String use String, len, ◌++◌
+from native.Bool use eqb
+from native.List use length
+from std.Bool use Bool, true, false, cond, false≢true, ◌&&◌
+from std.List use List, [], ◌∷◌, ◌++◌ as append
+from std.Path use ◌≡◌, refl, ap
+from direct.Grammar use
+    Expr, ask, invoke, literal, install, seq, Keys, Table, Helpers,
+    key, helper, digit, handler, expr, header, decl, prefix, inputs, row, same, accepted, source
+
+-- Decimal variable names for the frontend's two independent counters.
+abbrev inc : List ℕ → List ℕ
+inc [] = 1 ∷ []
+inc (d ∷ ds) = cond (eqb d 9) (0 ∷ inc ds) (suc d ∷ ds)
+
+abbrev digits : ℕ → List ℕ
+digits zero = 0 ∷ []
+digits (suc n) = inc (digits n)
+
+abbrev display : List ℕ → String
+display [] = ""
+display (d ∷ ds) = display ds ++
+    cond (eqb d 0) "0" (cond (eqb d 1) "1" (cond (eqb d 2) "2" (cond (eqb d 3) "3"
+    (cond (eqb d 4) "4" (cond (eqb d 5) "5" (cond (eqb d 6) "6" (cond (eqb d 7) "7"
+    (cond (eqb d 8) "8" "9"))))))))
+
+abbrev param : ℕ → String
+param n = "rattle_scope_arg" ++ display (digits n)
+
+abbrev ty : ℕ → String
+ty n = "RattleScope" ++ display (digits n)
+
+pub data Binding : Type 0 where
+  bind : String → String → ℕ → Binding
+
+abbrev pub Stack : Type 0
+Stack = List Binding
+
+abbrev arguments : Keys → ℕ → Stack
+arguments [] n = []
+arguments (k ∷ ks) n = bind (key k) (param n) 0 ∷ arguments ks (suc n)
+
+abbrev pub selected : String → Stack → Binding
+selected k [] = bind "" "" 0
+selected k (bind q v pos ∷ rest) = cond (same k q) (bind q v pos) (selected k rest)
+
+-- A proof of selection must exhibit the chosen binder and exclude
+-- every intervening binding. No constructor can select from an empty stack.
+pub data Nearest (k : String) : Stack → Binding → Type 0 where
+  here : (q v : String) (p : ℕ) (rest : Stack) → same k q ≡ true
+      → Nearest k (bind q v p ∷ rest) (bind q v p)
+  skip : (q v : String) (p : ℕ) (rest : Stack) (x : Binding)
+      → same k q ≡ false → Nearest k rest x → Nearest k (bind q v p ∷ rest) x
+
+abbrev pub available : String → Stack → Bool
+available k [] = false
+available k (bind q _ _ ∷ rest) = cond (same k q) true (available k rest)
+
+pub nearest : (k : String) (env : Stack) → available k env ≡ true →
+    Nearest k env (selected k env)
+nearest k [] impossible = absurd (false≢true impossible)
+nearest k (bind q v p ∷ rest) proof = cases (same k q) refl (nearest k rest) proof
+  where
+    cases : (b : Bool) → same k q ≡ b → (available k rest ≡ true → Nearest k rest (selected k rest))
+        → cond b true (available k rest) ≡ true
+        → Nearest k (bind q v p ∷ rest) (cond b (bind q v p) (selected k rest))
+    cases true h ih valid = here q v p rest h
+    cases false h ih valid = skip q v p rest (selected k rest) h (ih valid)
+
+abbrev variable : Binding → String
+variable (bind _ v _) = v
+
+abbrev comma : Keys → String
+comma [] = ""
+comma (_ ∷ _) = ", "
+
+abbrev signature : Bool → Keys → ℕ → String
+signature types [] n = ""
+signature types (k ∷ ks) n =
+    cond types (ty n ++ ": " ++ key k) (param n ++ ": &" ++ ty n)
+      ++ comma ks ++ signature types ks (suc n)
+
+abbrev intro : String → Keys → String
+intro f [] = header f
+intro f (k ∷ ks) =
+    let args = k ∷ ks in
+    "fn " ++ f ++ "<" ++ signature true args 0 ++ ">(" ++ signature false args 0 ++ ") -> u8 { "
+
+abbrev actuals : Stack → Keys → String
+actuals env [] = ""
+actuals env (k ∷ ks) = variable (selected (key k) env) ++ comma ks ++ actuals env ks
+
+-- Site records include pure calls. A Route is one emitted operand for
+-- one required effect, with the caller's full lexical receiver stack.
+-- Slot zero is the operation receiver. Positive slots count backwards
+-- from the end of a helper argument list, as in receivers.py.
+pub data Site : Type 0 where
+  site : (owner target method : String) (start end : ℕ) → Site
+
+pub data Route : Type 0 where
+  route : (owner target method : String) (start order slot : ℕ) → Stack → Binding → Route
+
+abbrev pub covered : List Route → Bool
+covered [] = true
+covered (route _ _ _ _ _ _ env (bind k _ _) ∷ rest) = available k env && covered rest
+
+abbrev uses : String → String → String → ℕ → ℕ → Stack → Keys → List Route
+uses f g m p n env [] = []
+uses f g m p n env (k ∷ ks) =
+    route f g m p n (suc (length ks)) env (selected (key k) env) ∷ uses f g m p n env ks
+
+pub record Piece : Type 0 where
+  pub code : String
+  pub fresh : ℕ
+  pub order : ℕ
+  pub sites : List Site
+  pub routes : List Route
+
+abbrev at_site : String → String → String → ℕ → Expr → String → ℕ → ℕ → List Route → Piece
+at_site f g m p e text v n routes =
+    record { code = text; fresh = v; order = suc n;
+             sites = site f g m p (p + len (expr e)) ∷ []; routes = routes }
+
+abbrev binding : ℕ → String
+binding v = "rattle_scope_" ++ display (digits (suc v))
+
+abbrev opening : ℕ → Bool → String
+opening v b = "{ let " ++ binding v ++ " = &(" ++ handler b ++ "); { "
+
+-- Positions p and t refer to the original and emitted bytes respectively.
+abbrev pub scan : Table → String → Expr → Stack → ℕ → ℕ → ℕ → ℕ → Piece
+scan rows f (literal b) env p t v n =
+    record { code = digit b; fresh = v; order = n; sites = []; routes = [] }
+scan rows f (ask k) env p t v n =
+    let dst = selected (key k) env in
+    at_site f (key k) "read" p (ask k)
+      (key k ++ "::read(" ++ variable dst ++ ")") v n
+      (route f (key k) "read" p n 0 env dst ∷ [])
+scan rows f (invoke h) env p t v n =
+    let g = helper h in let ks = inputs g rows in
+    at_site f g "" p (invoke h) (g ++ "(" ++ actuals env ks ++ ")") v n
+      (uses f g g p n env ks)
+scan rows f (install k b x) env p t v n =
+    let start = opening v b in
+    let inner = scan rows f x (bind (key k) (binding v) (t + len "{ let ") ∷ env)
+          (p + len "handle { ") (t + len start) (suc v) n in
+    record inner { code = start ++ inner.code ++ " } }" }
+scan rows f (seq x y) env p t v n =
+    let left = scan rows f x env p t v n in
+    let right = scan rows f y env (p + len (expr x) + 2) (t + len left.code + 2) left.fresh left.order in
+    record right { code = left.code ++ "; " ++ right.code;
+                   sites = append left.sites right.sites; routes = append left.routes right.routes }
+
+abbrev definition : Table → String → Expr → Keys → ℕ → ℕ → ℕ → Piece
+definition rows f e ks p t v =
+    let h = intro f ks in
+    let inside = scan rows f e (arguments ks 0) (p + len (header f)) (t + len h) v 0 in
+    record inside { code = h ++ inside.code ++ " }\n" }
+
+abbrev pub assemble : Keys → Table → Helpers → Expr → ℕ → ℕ → ℕ → Table × Piece
+assemble keys rows [] e p t v =
+    (("main", []) ∷ [], definition rows "main" e [] p t v)
+assemble keys rows ((h, x) ∷ fs) e p t v =
+    let f = helper h in let ks = row rows x keys in
+    let a = definition rows f x ks p t v in
+    let (rs, b) = assemble keys ((f, ks) ∷ rows) fs e (p + len (decl f x)) (t + len a.code) a.fresh in
+    ((f, ks) ∷ rs, record b { code = a.code ++ b.code;
+      sites = append a.sites b.sites; routes = append a.routes b.routes })
+
+abbrev pub project : Keys → Helpers → Expr → Table × Piece
+project ks fs e =
+    let start = prefix true ks in
+    let (rows, body) = assemble ks [] fs e (len (prefix false ks)) (len start) 0 in
+    (rows, record body { code = start ++ body.code })
+
+-- A constructor checks all observations against the same syntax.
+-- Source text includes every byte, including declarations and whitespace.
+pub data Complete : String → String → Table → List Site → List Route → Type 0 where
+  derived : (ks : Keys) (fs : Helpers) (e : Expr) → accepted ks fs e ≡ true
+      → covered (project ks fs e).1.routes ≡ true
+      → Complete (source ks fs e) (project ks fs e).1.code (project ks fs e).0
+            (project ks fs e).1.sites (project ks fs e).1.routes
+
+-- Independent syntax walk. Forget byte positions, retaining each target
+-- in evaluation order, including every call whose inferred row is empty.
+abbrev pub targets : Expr → List String
+targets (literal _) = []
+targets (ask k) = key k ∷ []
+targets (invoke f) = helper f ∷ []
+targets (install _ _ e) = targets e
+targets (seq x y) = append (targets x) (targets y)
+
+abbrev pub forget : List Site → List String
+forget [] = []
+forget (site _ g _ _ _ ∷ rest) = g ∷ forget rest
+
+joined : (a b : List Site) → forget (append a b) ≡ append (forget a) (forget b)
+joined [] b = refl
+joined (site f g m p q ∷ rest) b = ap (λ xs. g ∷ xs) (joined rest b)
+
+pub every : (rows : Table) (f : String) (e : Expr) (env : Stack) (p t v n : ℕ)
+    → forget (scan rows f e env p t v n).sites ≡ targets e
+every rows f (literal _) env p t v n = refl
+every rows f (ask k) env p t v n = refl
+every rows f (invoke h) env p t v n = refl
+every rows f (install k b x) env p t v n =
+    every rows f x (bind (key k) (binding v) (t + len "{ let ") ∷ env)
+          (p + len "handle { ") (t + len (opening v b)) (suc v) n
+every rows f (seq x y) env p t v n =
+    let a = scan rows f x env p t v n in
+    let q = p + len (expr x) + 2 in let u = t + len a.code + 2 in
+    let b = scan rows f y env q u a.fresh a.order in
+    rw (joined a.sites b.sites, every rows f x env p t v n,
+        every rows f y env q u a.fresh a.order) refl
+
+abbrev pub program_targets : Helpers → Expr → List String
+program_targets [] e = targets e
+program_targets ((_, x) ∷ fs) e = append (targets x) (program_targets fs e)
+
+pub all_bodies : (ks : Keys) (rows : Table) (fs : Helpers) (e : Expr) (p t v : ℕ)
+    → forget (assemble ks rows fs e p t v).1.sites ≡ program_targets fs e
+all_bodies ks rows [] e p t v =
+    every rows "main" e [] (p + len (header "main")) (t + len (intro "main" [])) v 0
+all_bodies ks rows ((h, x) ∷ fs) e p t v =
+    let f = helper h in let args = row rows x ks in
+    let a = definition rows f x args p t v in
+    let q = p + len (decl f x) in let u = t + len a.code in
+    let more = (f, args) ∷ rows in
+    let (_, b) = assemble ks more fs e q u a.fresh in
+    rw (joined a.sites b.sites,
+        every rows f x (arguments args 0) (p + len (header f)) (t + len (intro f args)) v 0,
+        all_bodies ks more fs e q u a.fresh) refl
+
+pub complete : (ks : Keys) (fs : Helpers) (e : Expr)
+    → forget (project ks fs e).1.sites ≡ program_targets fs e
+complete ks fs e = all_bodies ks [] fs e (len (prefix false ks)) (len (prefix true ks)) 0
