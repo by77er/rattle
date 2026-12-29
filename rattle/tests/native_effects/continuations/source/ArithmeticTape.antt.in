@@ -17,7 +17,55 @@ use TreeBudget.ByteSlot as Slot
 use TreeBudget.Flexible as Flex
 use TreeBudget.Install as I
 
+from RattleMemory.Memory use new_block, static
+from RattleMemory.Result use impossible
+from RattleLanguage.Bytes use overwrite, range
+from RattleMachine.Machine use start as boot
+from std.Option use some-injective, none-ne-some
+from Prim.Native.Nat use ◌%◌
+use TreeBudget.ChargedWorld as Byte
+
 -- BEGIN arithmetic
+
+abbrev home_id : ℕ
+home_id = 7352126280067404681
+
+abbrev image : ℕ → World
+image a =
+    let r = range a 1 in
+    let block = new_block (static home_id) r (overwrite r (Byte.read 0) padding) in
+    record { memory = [ record block { writable = false } ]; history = empty_history; sleepers = []; trace = [] }
+
+abbrev booted : ℕ → State
+booted a = running [ new_thread (T.main linked) ] (image a)
+
+abbrev legal_static : ℕ → Type 0
+legal_static a = Y.Valid linked.declarations.target 1 1 a W.initial
+
+mod _ (pl : Placement linked.declarations.target) where
+  abbrev here : ℕ
+  here = pl.of_static home_id
+
+  pub placed_ok : legal_static here → initial_memory linked pl ≡ done (image here).memory
+  placed_ok ok = rw (ok.positive, ok.aligned, ok.small) refl
+
+  pub locate : (s : State) → boot (T.main linked) (initial_memory linked pl) ≡ some s →
+      legal_static here × booted here ≡ s
+  locate s started = split (ltb 0 here) (ltb (here + 1) (address_space linked.declarations.target)) refl refl
+    where
+      align : eqb (here % 1) 0 ≡ true
+      align = grind
+      empty : initial_memory linked pl ≡ impossible → ⊥
+      empty bad = none-ne-some s (sym (ap (boot (T.main linked)) bad) ∙ started)
+      split : (nz fits : Bool) →
+          ltb 0 here ≡ nz → ltb (here + 1) (address_space linked.declarations.target) ≡ fits →
+          legal_static here × booted here ≡ s
+      split false _ h _ = absurd (empty (rw (h) refl))
+      split true false h j = absurd (empty (rw (h, align, j) refl))
+      split true true h j =
+          let ok : legal_static here = record { positive = h; aligned = align; small = j; free = refl } in
+          (ok, some-injective (booted here) s (sym (ap (boot (T.main linked)) (placed_ok ok)) ∙ started))
+
 
 zero_offset : (n : ℕ) → n + 0 ≡ n
 zero_offset n = omega
@@ -36,226 +84,288 @@ local_read p _ = elim p.provenance [
       to_block (suc zero) ↦ Slot.pack (value_at 2)
     | to_block (suc (suc zero)) ↦ Slot.pack (value_at 4)
     | to_block (suc (suc (suc zero))) ↦ Slot.pack (value_at 11)
-    | _ ↦ bytes 7352126280067404681 ]
+    | _ ↦ Byte.read 0 ]
 
-mod _ (x y z : ℕ) where
-  abbrev cells : Slt.Cells
-  cells i = get_or [ 4096, x, y, z ] i 0
+-- A promoted receiver retains the same static identity in every
+-- placement, while its pointer and all occurrences of it move together.
+abbrev rehome : ℕ → A.Plan → A.Plan
+rehome _ A.end = A.end
+rehome home (A.invoke target v body rest) =
+    A.invoke target v (rehome home body) (rehome home rest)
+rehome home (A.access (find_static id) _ rest) =
+    A.access (find_static id) (pointer_into 0 home) (rehome home rest)
+rehome home (A.access m v rest) = A.access m v (rehome home rest)
 
-  abbrev placed : A.Plan
-  placed = Rebase.relocate cells (λ _ b. b) local_read plan
+mod _ (home : ℕ) where
+  mod _ (x y z : ℕ) where
+    abbrev cells : Slt.Cells
+    cells i = get_or [ home, x, y, z ] i 0
 
-  abbrev log_at : List Event
-  log_at = T.one (T.main linked) status (Z.log (A.cues placed)) []
+    abbrev placed : A.Plan
+    placed = Rebase.relocate cells (λ _ b. b) local_read (rehome home plan)
 
-  abbrev ops : List I.Event
-  ops =
-      let a = pointer_into 0 4096 in
-      let b = pointer_into 1 x in
-      let c = pointer_into 2 y in
-      let d = pointer_into 3 z in
-      [ (find_static 7352126280067404681, a),
-        (allocate_stack 1 1, b), (store b 1 1 (value_at 2), tt),
-        (allocate_stack 1 1, c), (store c 1 1 (value_at 4), tt),
-        (load c 1 1, Slot.pack (value_at 4)), (load b 1 1, Slot.pack (value_at 2)), (free_stack c 1, tt),
-        (load a 1 1, bytes 7352126280067404681), (load b 1 1, Slot.pack (value_at 2)),
-        (allocate_stack 1 1, d), (store d 1 1 (value_at 11), tt),
-        (load a 1 1, bytes 7352126280067404681), (load d 1 1, Slot.pack (value_at 11)), (free_stack d 1, tt),
-        (load a 1 1, bytes 7352126280067404681), (load b 1 1, Slot.pack (value_at 2)), (free_stack b 1, tt) ]
+    abbrev log_at : List Event
+    log_at = T.one (T.main linked) status (Z.log (A.cues placed)) []
 
-  pub motions : W.accesses log_at ≡ ops
-  motions = refl
+    abbrev ops : List I.Event
+    ops =
+        let a = pointer_into 0 home in
+        let b = pointer_into 1 x in
+        let c = pointer_into 2 y in
+        let d = pointer_into 3 z in
+        [ (find_static 7352126280067404681, a),
+          (allocate_stack 1 1, b), (store b 1 1 (value_at 2), tt),
+          (allocate_stack 1 1, c), (store c 1 1 (value_at 4), tt),
+          (load c 1 1, Slot.pack (value_at 4)), (load b 1 1, Slot.pack (value_at 2)), (free_stack c 1, tt),
+          (load a 1 1, Byte.read 0), (load b 1 1, Slot.pack (value_at 2)),
+          (allocate_stack 1 1, d), (store d 1 1 (value_at 11), tt),
+          (load a 1 1, Byte.read 0), (load d 1 1, Slot.pack (value_at 11)), (free_stack d 1, tt),
+          (load a 1 1, Byte.read 0), (load b 1 1, Slot.pack (value_at 2)), (free_stack b 1, tt) ]
 
-  abbrev at : ℕ → World
-  at zero = begin
-  at (suc i) = Y.update (at i) (get_or ops i (allocate_stack 0 1, pointer_into 0 0))
+    pub motions : W.accesses log_at ≡ ops
+    motions = refl
 
-  pub record Valid : Type 0 where
-    pub one : Y.Valid linked.declarations.target 1 1 x (at 1)
-    pub two : Y.Valid linked.declarations.target 1 1 y (at 3)
-    pub three : Y.Valid linked.declarations.target 1 1 z (at 10)
+    abbrev at : ℕ → World
+    at zero = (image home)
+    at (suc i) = Y.update (at i) (get_or ops i (allocate_stack 0 1, pointer_into 0 0))
 
-  mod _ (ok : Valid) where
-    abbrev lo1 : leb 1 x ≡ true
-    lo1 = grind_qf only ok.one.positive
-    abbrev hi1 : ltb x (address_space linked.declarations.target) ≡ true
-    hi1 = grind_qf only ok.one.small
-    abbrev lo2 : leb 1 y ≡ true
-    lo2 = grind_qf only ok.two.positive
-    abbrev hi2 : ltb y (address_space linked.declarations.target) ≡ true
-    hi2 = grind_qf only ok.two.small
-    abbrev lo3 : leb 1 z ≡ true
-    lo3 = grind_qf only ok.three.positive
-    abbrev hi3 : ltb z (address_space linked.declarations.target) ≡ true
-    hi3 = grind_qf only ok.three.small
+    pub record Valid : Type 0 where
+      pub fixed : legal_static home
+      pub one : Y.Valid linked.declarations.target 1 1 x (at 1)
+      pub two : Y.Valid linked.declarations.target 1 1 y (at 3)
+      pub three : Y.Valid linked.declarations.target 1 1 z (at 10)
 
-    pub relocated : Rebase.check linked (A.invoke (T.main linked) status placed A.end)
-    relocated = simp (zero_offset x, zero_offset y, zero_offset z, lo1, hi1, lo2, hi2, lo3, hi3)
-        __TREE__
+    mod _ (ok : Valid) where
+      abbrev lo0 : leb 1 home ≡ true
+      lo0 = grind_qf only ok.fixed.positive
+      abbrev hi0 : ltb home (address_space linked.declarations.target) ≡ true
+      hi0 = grind_qf only ok.fixed.small
+      abbrev lo1 : leb 1 x ≡ true
+      lo1 = grind_qf only ok.one.positive
+      abbrev hi1 : ltb x (address_space linked.declarations.target) ≡ true
+      hi1 = grind_qf only ok.one.small
+      abbrev lo2 : leb 1 y ≡ true
+      lo2 = grind_qf only ok.two.positive
+      abbrev hi2 : ltb y (address_space linked.declarations.target) ≡ true
+      hi2 = grind_qf only ok.two.small
+      abbrev lo3 : leb 1 z ≡ true
+      lo3 = grind_qf only ok.three.positive
+      abbrev hi3 : ltb z (address_space linked.declarations.target) ≡ true
+      hi3 = grind_qf only ok.three.small
 
-    pub replayed : Z.thread_for linked (A.cues placed) status
-    replayed =
-        let h = Rebase.conclude linked (A.invoke (T.main linked) status placed A.end) relocated in
-        Z.close_for linked (A.cues placed) status h.0 (A.ready linked placed h.1)
+      pub relocated : Rebase.check linked (A.invoke (T.main linked) status placed A.end)
+      relocated = simp (zero_offset home, lo0, hi0, zero_offset x, zero_offset y, zero_offset z, lo1, hi1, lo2, hi2, lo3, hi3)
+          __TREE__
 
-    unfoldable pub physical_at : W.replay linked.declarations.target ops begin (at 18)
-    physical_at =
-        (tt, at 1, refl,
-        (x, at 2, rw (ok.one.positive, ok.one.aligned, ok.one.small, ok.one.free) refl,
-        (tt, at 3, rw (ok.one.aligned, Y.inside x 1, Slot.full x) refl,
-        (y, at 4, rw (ok.two.positive, ok.two.aligned, ok.two.small, ok.two.free) refl,
-        (tt, at 5, rw (ok.two.aligned, Y.inside y 1, Slot.full y) refl,
-        (tt, at 6, rw (ok.two.aligned, Y.inside y 1, Slot.full y)
-            (ap (λ bs. done (bs, at 6)) (Slot.loaded y (value_at 4))),
-        (tt, at 7, rw (ok.one.aligned, Y.inside x 1, Slot.full x)
-            (ap (λ bs. done (bs, at 7)) (Slot.loaded x (value_at 2))),
-        (tt, at 8, rw (Y.inside y 1, Slot.full y) refl,
-        (tt, at 9, refl,
-        (tt, at 10, rw (ok.one.aligned, Y.inside x 1, Slot.full x)
-            (ap (λ bs. done (bs, at 10)) (Slot.loaded x (value_at 2))),
-        (z, at 11, rw (ok.three.positive, ok.three.aligned, ok.three.small, ok.three.free) refl,
-        (tt, at 12, rw (ok.three.aligned, Y.inside z 1, Slot.full z) refl,
-        (tt, at 13, refl,
-        (tt, at 14, rw (ok.three.aligned, Y.inside z 1, Slot.full z)
-            (ap (λ bs. done (bs, at 14)) (Slot.loaded z (value_at 11))),
-        (tt, at 15, rw (Y.inside z 1, Slot.full z) refl,
-        (tt, at 16, refl,
-        (tt, at 17, rw (ok.one.aligned, Y.inside x 1, Slot.full x)
-            (ap (λ bs. done (bs, at 17)) (Slot.loaded x (value_at 2))),
-        (tt, at 18, rw (Y.inside x 1, Slot.full x) refl,
-        refl))))))))))))))))))
+      pub replayed : Z.thread_for linked (A.cues placed) status
+      replayed =
+          let h = Rebase.conclude linked (A.invoke (T.main linked) status placed A.end) relocated in
+          Z.close_for linked (A.cues placed) status h.0 (A.ready linked placed h.1)
 
-  pub visible_at : observe (F.visible log_at) ≡ expected_reads
-  visible_at = refl
+      unfoldable pub physical_at : W.replay linked.declarations.target ops (image home) (at 18)
+      physical_at =
+          (tt, at 1, refl,
+          (x, at 2, rw (ok.one.positive, ok.one.aligned, ok.one.small, ok.one.free) refl,
+          (tt, at 3, rw (ok.one.aligned, Y.inside x 1, Slot.full x) refl,
+          (y, at 4, rw (ok.two.positive, ok.two.aligned, ok.two.small, ok.two.free) refl,
+          (tt, at 5, rw (ok.two.aligned, Y.inside y 1, Slot.full y) refl,
+          (tt, at 6, rw (ok.two.aligned, Y.inside y 1, Slot.full y)
+              (ap (λ bs. done (bs, at 6)) (Slot.loaded y (value_at 4))),
+          (tt, at 7, rw (ok.one.aligned, Y.inside x 1, Slot.full x)
+              (ap (λ bs. done (bs, at 7)) (Slot.loaded x (value_at 2))),
+          (tt, at 8, rw (Y.inside y 1, Slot.full y) refl,
+          (tt, at 9, rw (ok.fixed.aligned, Y.inside home 1)
+              (ap (λ bs. done (bs, at 9)) (Slot.loaded home (Byte.read 0) ∙ Slot.repack (Byte.counter 0))),
+          (tt, at 10, rw (ok.one.aligned, Y.inside x 1, Slot.full x)
+              (ap (λ bs. done (bs, at 10)) (Slot.loaded x (value_at 2))),
+          (z, at 11, rw (ok.three.positive, ok.three.aligned, ok.three.small, ok.three.free) refl,
+          (tt, at 12, rw (ok.three.aligned, Y.inside z 1, Slot.full z) refl,
+          (tt, at 13, rw (ok.fixed.aligned, Y.inside home 1, Slot.full home)
+              (ap (λ bs. done (bs, at 13)) (Slot.loaded home (Byte.read 0) ∙ Slot.repack (Byte.counter 0))),
+          (tt, at 14, rw (ok.three.aligned, Y.inside z 1, Slot.full z)
+              (ap (λ bs. done (bs, at 14)) (Slot.loaded z (value_at 11))),
+          (tt, at 15, rw (Y.inside z 1, Slot.full z) refl,
+          (tt, at 16, rw (ok.fixed.aligned, Y.inside home 1, Slot.full home)
+              (ap (λ bs. done (bs, at 16)) (Slot.loaded home (Byte.read 0) ∙ Slot.repack (Byte.counter 0))),
+          (tt, at 17, rw (ok.one.aligned, Y.inside x 1, Slot.full x)
+              (ap (λ bs. done (bs, at 17)) (Slot.loaded x (value_at 2))),
+          (tt, at 18, rw (Y.inside x 1, Slot.full x) refl,
+          refl))))))))))))))))))
 
-  pub fee_at : Meter.charge cost (F.visible log_at) ≡ Caller.quota
-  fee_at = refl
+    pub visible_at : observe (F.visible log_at) ≡ expected_reads
+    visible_at = refl
 
-  pub retired : F.clean (at 18)
-  retired =
-      let blocks = (at 18).memory in
-      ((λ i. subst (λ n. bind (get_elem? blocks i) (cleanup 0 n) ≡ none)
-          omega (no_cleanup 0 blocks refl i)), refl)
+    pub fee_at : Meter.charge cost (F.visible log_at) ≡ Caller.quota
+    fee_at = refl
 
-abbrev entry : State
-entry = running [ new_thread (T.main linked) ] begin
+    pub retired : F.clean (at 18)
+    retired =
+        let blocks = (at 18).memory in
+        ((λ i. subst (λ n. bind (get_elem? blocks i) (cleanup 0 n) ≡ none)
+            omega (no_cleanup 0 blocks refl i)), refl)
 
--- Only the static byte uses the chosen initial placement. Each stack
--- byte may use any valid address, including a previously freed one.
-pub schedule : (a b c : ℕ) →
-    (n : ℕ) × (xs : List Event) × observe (F.visible xs) ≡ expected_reads ×
-    Meter.charge cost (F.visible xs) ≡ Caller.quota ×
-    ((tape : F.Tape) →
-       Limit.maps linked status 1 1 (Choices.first tape) a →
-       Limit.maps linked status 1 1 (Choices.first (Choices.later tape)) b →
-       Limit.maps linked status 1 1 (Choices.first (Choices.later (Choices.later tape))) c →
-       F.full linked status n xs tape entry)
-unfolding physical_at
-schedule a b c =
-    let t = linked.declarations.target in
-    let first = Slot.choose t refl (at 0 0 0 1) a (refl, tt) refl in
-    let x = first.0 in
-    let second = Slot.choose t refl (at x 0 0 3) b (refl, (refl, tt)) refl in
-    let y = second.0 in
-    let third = Slot.choose t refl (at x y 0 10) c (refl, (refl, (refl, tt))) refl in
-    let z = third.0 in
-    let ok : Valid x y z = record { one = first.1; two = second.1; three = third.1 } in
-    let path = replayed x y z ok in
-    let end = at x y z 18 in
-    (F.span linked status path, log_at x y z, visible_at x y z, fee_at x y z,
-     λ tape ha hb hc.
-       let script = Flex.replay linked status (ops x y z) {w = begin} {end = end}
-           (physical_at x y z ok) tape
-           (Limit.adapt linked status (at x y z 1) 1 1 (Choices.first tape) a x ha first.2,
-            (Limit.adapt linked status (at x y z 3) 1 1 (Choices.first (Choices.later tape)) b y hb second.2,
-            (Limit.adapt linked status (at x y z 10) 1 1 (Choices.first (Choices.later (Choices.later tape))) c z hc third.2,
-            tt))) in
-       F.certify linked status path begin end refl refl tape
-          (subst⁻¹ (λ es. F.script linked status es begin end tape) (motions x y z) script)
-          (retired x y z))
+  mod _ (allowed : legal_static home) where
+    abbrev entry : State
+    entry = running [ new_thread (T.main linked) ] (image home)
 
-pub certified : (tape : F.Tape) →
-    (n : ℕ) × (xs : List Event) × observe (F.visible xs) ≡ expected_reads ×
-    Meter.charge cost (F.visible xs) ≡ Caller.quota ×
-    F.full linked status n xs tape entry
-certified tape =
-    let h = schedule (Choices.first tape) (Choices.first (Choices.later tape))
-        (Choices.first (Choices.later (Choices.later tape))) in
-    (h.0, h.1, h.2, h.3, h.4 tape (inl refl) (inl refl) (inl refl))
+    -- Each stack byte may use any valid address, including a previously freed one.
+    pub schedule : (a b c : ℕ) →
+        (n : ℕ) × (xs : List Event) × observe (F.visible xs) ≡ expected_reads ×
+        Meter.charge cost (F.visible xs) ≡ Caller.quota ×
+        ((tape : F.Tape) →
+           Limit.maps linked status 1 1 (Choices.first tape) a →
+           Limit.maps linked status 1 1 (Choices.first (Choices.later tape)) b →
+           Limit.maps linked status 1 1 (Choices.first (Choices.later (Choices.later tape))) c →
+           F.full linked status n xs tape entry)
+    unfolding physical_at
+    schedule a b c =
+        let t = linked.declarations.target in
+        let first = Slot.choose t refl (at 0 0 0 1) a (refl, tt) refl in
+        let x = first.0 in
+        let second = Slot.choose t refl (at x 0 0 3) b (refl, (refl, tt)) refl in
+        let y = second.0 in
+        let third = Slot.choose t refl (at x y 0 10) c (refl, (refl, (refl, tt))) refl in
+        let z = third.0 in
+        let ok : Valid x y z = record { fixed = allowed; one = first.1; two = second.1; three = third.1 } in
+        let path = replayed x y z ok in
+        let end = at x y z 18 in
+        (F.span linked status path, log_at x y z, visible_at x y z, fee_at x y z,
+         λ tape ha hb hc.
+           let script = Flex.replay linked status (ops x y z) {w = (image home)} {end = end}
+               (physical_at x y z ok) tape
+               (Limit.adapt linked status (at x y z 1) 1 1 (Choices.first tape) a x ha first.2,
+                (Limit.adapt linked status (at x y z 3) 1 1 (Choices.first (Choices.later tape)) b y hb second.2,
+                (Limit.adapt linked status (at x y z 10) 1 1 (Choices.first (Choices.later (Choices.later tape))) c z hc third.2,
+                tt))) in
+           F.certify linked status path (image home) end refl refl tape
+              (subst⁻¹ (λ es. F.script linked status es (image home) end tape) (motions x y z) script)
+              (retired x y z))
 
-pub uniform : (n : ℕ) × ((s : State) (run : Steps linked entry s) → F.active linked status run ≤ n)
-uniform =
-    let t = linked.declarations.target in
-    let cap = Limit.three (address_space t) (λ x y z. (schedule x y z).0) in
-    (cap.0, λ s run.
-        let tape = F.choices linked status run in
-        let a = Legal.normalize t refl 1 1 (Choices.first tape) in
-        let b = Legal.normalize t refl 1 1 (Choices.first (Choices.later tape)) in
-        let c = Legal.normalize t refl 1 1 (Choices.first (Choices.later (Choices.later tape))) in
-        let h = schedule a.0 b.0 c.0 in
-        let fin = F.exact linked status h.0 run h.1 (h.4 tape a.2 b.2 c.2) in
-        omega (fin.1, cap.1 a.0 b.0 c.0 a.1 b.1 c.1))
+    pub certified : (tape : F.Tape) →
+        (n : ℕ) × (xs : List Event) × observe (F.visible xs) ≡ expected_reads ×
+        Meter.charge cost (F.visible xs) ≡ Caller.quota ×
+        F.full linked status n xs tape entry
+    certified tape =
+        let h = schedule (Choices.first tape) (Choices.first (Choices.later tape))
+            (Choices.first (Choices.later (Choices.later tape))) in
+        (h.0, h.1, h.2, h.3, h.4 tape (inl refl) (inl refl) (inl refl))
 
-pub safety : (out : Outcome) (tr : List Platform) → Steps linked entry (halted out tr) →
-    tr ≡ [] × F.allowed status out
-safety out tr run =
-    let h = certified (F.choices linked status run) in
-    let fin = F.exact linked status h.0 run h.1 h.4 in
-    (fin.4.0, fin.4.1)
+    pub uniform : (n : ℕ) × ((s : State) (run : Steps linked entry s) → F.active linked status run ≤ n)
+    uniform =
+        let t = linked.declarations.target in
+        let cap = Limit.three (address_space t) (λ x y z. (schedule x y z).0) in
+        (cap.0, λ s run.
+            let tape = F.choices linked status run in
+            let a = Legal.normalize t refl 1 1 (Choices.first tape) in
+            let b = Legal.normalize t refl 1 1 (Choices.first (Choices.later tape)) in
+            let c = Legal.normalize t refl 1 1 (Choices.first (Choices.later (Choices.later tape))) in
+            let h = schedule a.0 b.0 c.0 in
+            let fin = F.exact linked status h.0 run h.1 (h.4 tape a.2 b.2 c.2) in
+            omega (fin.1, cap.1 a.0 b.0 c.0 a.1 b.1 c.1))
 
-pub released : (u : Value) (w : World) → Steps linked entry (running [ at_node (ret u) [] ] w) →
-    u ≡ status × w.trace ≡ [] × F.clean w
-released u w run =
-    let h = certified (F.choices linked status run) in
-    let fin = F.exact linked status h.0 run h.1 h.4 in
-    F.retired linked status fin.0 fin.2 [] u w fin.4
+    pub safety : (out : Outcome) (tr : List Platform) → Steps linked entry (halted out tr) →
+        tr ≡ [] × F.allowed status out
+    safety out tr run =
+        let h = certified (F.choices linked status run) in
+        let fin = F.exact linked status h.0 run h.1 h.4 in
+        (fin.4.0, fin.4.1)
 
-pub trace_prefix : (s : State) (run : Steps linked entry s) →
-    (rest : List ReadEvent) × observe (F.events linked status run []) ++ rest ≡ expected_reads
-trace_prefix s run =
-    let h = certified (F.choices linked status run) in
-    let fin = F.bounded linked status h.0 run (F.visible h.1) (h.1, refl, h.4) in
-    let cut = Protocol.split ReadEvent entering leaving [] (F.events linked status run []) fin.2 in
-    (cut.0, cut.1 ∙ ap observe (F.extends_visible linked status run fin.2 ∙ fin.3) ∙ h.2)
+    pub released : (u : Value) (w : World) → Steps linked entry (running [ at_node (ret u) [] ] w) →
+        u ≡ status × w.trace ≡ [] × F.clean w
+    released u w run =
+        let h = certified (F.choices linked status run) in
+        let fin = F.exact linked status h.0 run h.1 h.4 in
+        F.retired linked status fin.0 fin.2 [] u w fin.4
 
-pub every_return : (u : Value) (tr : List Platform) (run : Steps linked entry (halted (returned u) tr)) →
-    u ≡ status × tr ≡ [] × observe (F.events linked status run []) ≡ expected_reads ×
-    Meter.charge cost (F.events linked status run []) ≡ Caller.quota
-every_return u tr run =
-    let h = certified (F.choices linked status run) in
-    let fin = F.bounded linked status h.0 run (F.visible h.1) (h.1, refl, h.4) in
-    let same = ap (F.events linked status run) (sym fin.4.2) ∙ fin.3 in
-    (fin.4.1, fin.4.0, ap observe same ∙ h.2, ap (Meter.charge cost) same ∙ h.3)
+    pub trace_prefix : (s : State) (run : Steps linked entry s) →
+        (rest : List ReadEvent) × observe (F.events linked status run []) ++ rest ≡ expected_reads
+    trace_prefix s run =
+        let h = certified (F.choices linked status run) in
+        let fin = F.bounded linked status h.0 run (F.visible h.1) (h.1, refl, h.4) in
+        let cut = Protocol.split ReadEvent entering leaving [] (F.events linked status run []) fin.2 in
+        (cut.0, cut.1 ∙ ap observe (F.extends_visible linked status run fin.2 ∙ fin.3) ∙ h.2)
 
-pub any_delivery : (u : Value) (tr : List Platform)
-    (run : Steps linked entry (halted (returned u) tr)) →
-    Caller.delivered (decode u) (Meter.charge cost (F.events linked status run []))
-any_delivery u tr run =
-    let h = every_return u tr run in
-    subst (λ answer. Caller.delivered answer (Meter.charge cost (F.events linked status run [])))
-        (sym (ap decode h.0)) (subst (Caller.delivered (decode status)) (sym h.3) Caller.dispatch)
+    pub every_return : (u : Value) (tr : List Platform) (run : Steps linked entry (halted (returned u) tr)) →
+        u ≡ status × tr ≡ [] × observe (F.events linked status run []) ≡ expected_reads ×
+        Meter.charge cost (F.events linked status run []) ≡ Caller.quota
+    every_return u tr run =
+        let h = certified (F.choices linked status run) in
+        let fin = F.bounded linked status h.0 run (F.visible h.1) (h.1, refl, h.4) in
+        let same = ap (F.events linked status run) (sym fin.4.2) ∙ fin.3 in
+        (fin.4.1, fin.4.0, ap observe same ∙ h.2, ap (Meter.charge cost) same ∙ h.3)
 
-pub any_cursor : (wait : Caller.Wait) (s : State) (run : Steps linked entry s) →
-    let xs = F.events linked status run [] in
-    (q : Caller.Cursor) × (es : Caller.Events) ×
-    DS.Path Service.ByteResult Service.ByteResult Service.ByteResult Service.ByteResult Caller.step Caller.start es q ×
-    Caller.expose ReadEvent visible_read es ≡ observe xs × Caller.continues q es ×
-    Meter.charge cost xs +
-      DS.future Service.ByteResult Service.ByteResult Service.ByteResult Service.ByteResult Caller.step
-        Caller.price Caller.reserve Caller.release q ≡ Caller.quota
-any_cursor wait s run =
-    let xs = F.events linked status run [] in
-    let cut = trace_prefix s run in
-    let h = Caller.recover ReadEvent visible_read (observe xs) cut.0 cut.1 in
-    let paid = cursor_cost h.2 ∙ ap (Protocol.bill ReadEvent read_fee) h.3 ∙
-        Protocol.metered ReadEvent entering leaving read_fee cost entry_paid exit_free [] xs ∙ visible_cost xs in
-    let resumed = Caller.resume_cut wait h.0 h.1 h.2 in
-    (h.0, h.1, h.2, h.3, resumed, omega (resumed.1, paid))
+    pub any_delivery : (u : Value) (tr : List Platform)
+        (run : Steps linked entry (halted (returned u) tr)) →
+        Caller.delivered (decode u) (Meter.charge cost (F.events linked status run []))
+    any_delivery u tr run =
+        let h = every_return u tr run in
+        subst (λ answer. Caller.delivered answer (Meter.charge cost (F.events linked status run [])))
+            (sym (ap decode h.0)) (subst (Caller.delivered (decode status)) (sym h.3) Caller.dispatch)
+
+    pub any_cursor : (wait : Caller.Wait) (s : State) (run : Steps linked entry s) →
+        let xs = F.events linked status run [] in
+        (q : Caller.Cursor) × (es : Caller.Events) ×
+        DS.Path Service.ByteResult Service.ByteResult Service.ByteResult Service.ByteResult Caller.step Caller.start es q ×
+        Caller.expose ReadEvent visible_read es ≡ observe xs × Caller.continues q es ×
+        Meter.charge cost xs +
+          DS.future Service.ByteResult Service.ByteResult Service.ByteResult Service.ByteResult Caller.step
+            Caller.price Caller.reserve Caller.release q ≡ Caller.quota
+    any_cursor wait s run =
+        let xs = F.events linked status run [] in
+        let cut = trace_prefix s run in
+        let h = Caller.recover ReadEvent visible_read (observe xs) cut.0 cut.1 in
+        let paid = cursor_cost h.2 ∙ ap (Protocol.bill ReadEvent read_fee) h.3 ∙
+            Protocol.metered ReadEvent entering leaving read_fee cost entry_paid exit_free [] xs ∙ visible_cost xs in
+        let resumed = Caller.resume_cut wait h.0 h.1 h.2 in
+        (h.0, h.1, h.2, h.3, resumed, omega (resumed.1, paid))
+
+-- Invert an arbitrary successful machine placement. Neither a particular
+-- static address nor a prefix of the recorded allocator tape is required.
+pub record Covered (a : State) : Type 0 where
+  pub bound : (n : ℕ) × ((s : State) (run : Steps linked a s) → F.active linked status run ≤ n)
+  pub safe : (out : Outcome) (tr : List Platform) → Steps linked a (halted out tr) →
+      tr ≡ [] × F.allowed status out
+  pub clean_exit : (u : Value) (w : World) → Steps linked a (running [ at_node (ret u) [] ] w) →
+      u ≡ status × w.trace ≡ [] × F.clean w
+  pub complete : (u : Value) (tr : List Platform) (run : Steps linked a (halted (returned u) tr)) →
+      u ≡ status × tr ≡ [] × observe (F.events linked status run []) ≡ expected_reads ×
+      Meter.charge cost (F.events linked status run []) ≡ Caller.quota
+  pub delivery : (u : Value) (tr : List Platform) (run : Steps linked a (halted (returned u) tr)) →
+      Caller.delivered (decode u) (Meter.charge cost (F.events linked status run []))
+  pub resume : (wait : Caller.Wait) (s : State) (run : Steps linked a s) →
+      let xs = F.events linked status run [] in
+      (q : Caller.Cursor) × (es : Caller.Events) ×
+      DS.Path Service.ByteResult Service.ByteResult Service.ByteResult Service.ByteResult Caller.step Caller.start es q ×
+      Caller.expose ReadEvent visible_read es ≡ observe xs × Caller.continues q es ×
+      Meter.charge cost xs +
+        DS.future Service.ByteResult Service.ByteResult Service.ByteResult Service.ByteResult Caller.step
+          Caller.price Caller.reserve Caller.release q ≡ Caller.quota
+
+pub all_starts : (s : State) → Starts linked (T.main linked) s → Covered s
+all_starts s h =
+    let seed = locate h.0 s h.1 in
+    let a = here h.0 in
+    subst Covered seed.1 record {
+      bound = uniform a seed.0; safe = safety a seed.0;
+      clean_exit = released a seed.0; complete = every_return a seed.0;
+      delivery = any_delivery a seed.0; resume = any_cursor a seed.0
+    }
+
+-- The former static address becomes a legal stack byte after moving
+-- the static. The second temporary can still reuse the first's address.
+pub shifted : Valid 8192 4096 2 2
+shifted = record {
+    fixed = record { positive = refl; aligned = refl; small = refl; free = refl };
+    one = record { positive = refl; aligned = refl; small = refl; free = refl };
+    two = record { positive = refl; aligned = refl; small = refl; free = refl };
+    three = record { positive = refl; aligned = refl; small = refl; free = refl }
+  }
 
 -- The temporary clock in get_sample has been freed by the time the
 -- discount byte is allocated. Reusing its address is admissible.
-pub reuse : Valid 1 2 2
+pub reuse : Valid 4096 1 2 2
 reuse = record {
+    fixed = record { positive = refl; aligned = refl; small = refl; free = refl };
     one = record { positive = refl; aligned = refl; small = refl; free = refl };
     two = record { positive = refl; aligned = refl; small = refl; free = refl };
     three = record { positive = refl; aligned = refl; small = refl; free = refl }

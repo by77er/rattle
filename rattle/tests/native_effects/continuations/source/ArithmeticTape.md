@@ -7,15 +7,20 @@ and the last price must be 41.
 
 The original [recorded execution](RecordedService.antt.in) checks one
 allocation sequence. [ArithmeticTape](ArithmeticTape.antt.in) covers
-every legal stack allocation sequence from the same starting world,
-including paths that pause before an allocation. The static clock
-starts at address 4096 in this world.
+every legal initial placement and stack allocation sequence, including
+paths that pause before an allocation. The `all_starts` theorem takes
+the machine's start witness. It recovers the address chosen for the
+static clock and derives its alignment, lower bound and upper bound
+from successful initialization. The replay uses that same read-only
+block for the three clock loads.
 
 Three handler instances occupy one byte each on the stack. The outer
 price stays alive throughout. The clock inside `get_sample` dies before
 the discount price is installed. The `reuse` witness therefore accepts
 addresses 1, 2, 2 in order. Reusing address 1 instead would overwrite
 the outer price, and the memory checker refuses that schedule.
+The `shifted` witness moves the static clock from 4096 to 8192 and
+uses the vacated address for the outer price.
 
 [ByteSlot](ByteSlot.antt) tests a proposed allocation against the live
 blocks. It finds a fallback for choices with no machine transition.
@@ -44,5 +49,5 @@ python3 -Bu "$dir/arithmetic_link.py" "$out/arithmetic" --work "$out/all" --muta
 ```
 
 The [native evidence](arithmetic-link.txt) records the unchanged binary
-and seven rejected controls. Add `--kernels` to recheck the linked
+and nine rejected controls. Add `--kernels` to recheck the linked
 caches separately.

@@ -40,38 +40,44 @@ def reject(work, src, bundle):
     # Reuse of a dead address succeeds in the positive witness. These
     # controls overlap live storage or start below the allowed range.
     reuse = original[original.index('pub reuse :'):]
-    invalid = ''.join(reuse.replace('reuse', name).replace('Valid 1 2 2', 'Valid ' + slots)
+    invalid = ''.join(reuse.replace('reuse', name).replace('Valid 4096 1 2 2', 'Valid 4096 ' + slots)
                       for name, slots in [('null_start', '0 2 2'), ('over_static', '4096 2 2'),
                                           ('over_price', '1 1 2'), ('early_reuse', '1 2 1')])
+    for label, slots in [('zero_static', '0 1 2 2'), ('moved_overlap', '8192 8192 2 2')]:
+        invalid += reuse.replace('reuse', label).replace('Valid 4096 1 2 2', 'Valid ' + slots)
     try:
         path.write_text(original + invalid + """
-pub wrong_access : W.accesses (log_at 1 2 2) ≡ ops 1 2 3
+pub wrong_access : W.accesses (log_at 4096 1 2 2) ≡ ops 4096 1 2 3
 wrong_access = refl
-pub short_meter : Meter.charge cost (F.visible (log_at 1 2 2)) ≡ 7
+pub short_meter : Meter.charge cost (F.visible (log_at 4096 1 2 2)) ≡ 7
 short_meter = refl
-pub no_replies : Protocol.scan ReadEvent entering (λ _ _. []) [] (F.visible (log_at 1 2 2)) ≡ expected_reads
+pub no_replies : Protocol.scan ReadEvent entering (λ _ _. []) [] (F.visible (log_at 4096 1 2 2)) ≡ expected_reads
 no_replies = refl
 """)
         result = placement.verdict(work, src, 'wrong', [bundle / 'app/app.theorem'])
         need(result.returncode and not (work / 'wrong').exists()
-             and result.stdout.count('error:') == 7
-             and result.stdout.count('expected type') == 7
+             and result.stdout.count('error:') == 9
+             and result.stdout.count('expected type') == 9
              and not any(i in result.stdout for i in ('not in scope', 'broke off', "can't infer", 'Parse:')),
              result.stdout)
     finally:
         path.write_text(original)
-    print('PASS rejected null, static overlap, both live overlaps, wrong address, undercharge and omitted replies')
+    print('PASS rejected both nulls, both static overlaps, both live overlaps, wrong address, undercharge and omitted replies')
 
 
 def kernels(work, src, bundle):
-    goals = re.findall(r'^ *(?:unfoldable )?pub (\w+) :', (src / 'Coverage.antt').read_text(), re.M)
+    # Public record fields belong to their records, outside the namespace
+    # of the top-level and parameterized theorems requested below.
+    source = (src / 'Coverage.antt').read_text()
+    declarations = re.sub(r'^ *pub record .*\n(?: +.*\n)+', '', source, flags=re.M)
+    goals = re.findall(r'^ *(?:unfoldable )?pub (\w+) :', declarations, re.M)
     need({'found', 'valid', 'recorded', 'same_run', 'motions', 'relocated', 'replayed', 'physical_at',
           'retired', 'visible_at', 'fee_at', 'schedule', 'certified', 'uniform', 'safety', 'released',
-          'trace_prefix', 'every_return', 'any_delivery', 'any_cursor', 'reuse'} <= set(goals),
+          'trace_prefix', 'every_return', 'any_delivery', 'any_cursor', 'reuse', 'shifted', 'all_starts', 'placed_ok', 'locate'} <= set(goals),
          'missing arithmetic proof goal')
     placement.kernels(work, goals=(), coverage_goals=goals, caches=[bundle / 'app/app.theorem.cache'],
                       extra_goals=['TreeBudget.' + name for name in (
-                          'ByteSlot.choose', 'ByteSlot.loaded', 'Flexible.replay',
+                          'ByteSlot.choose', 'ByteSlot.loaded', 'ByteSlot.repack', 'Flexible.replay',
                           'ReplayTape.realize', 'Rebase.conclude')])
 
 

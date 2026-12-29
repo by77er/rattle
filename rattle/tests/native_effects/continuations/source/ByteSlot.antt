@@ -69,3 +69,15 @@ loaded a b = λ j i. at i (ltb i 1) refl j
         let outside : in_range (range 0 1) i ≡ false = grind in
         overwrite_outside (range 0 1) raw I.padding i outside
           ∙ sym (overwrite_outside (range 0 1) b I.padding i outside)
+
+pub repack : (b : Bytes) → pack (pack b) ≡ pack b
+repack b = λ j i. at i (ltb i 1) refl j
+  where
+    at : (i : ℕ) (small : Bool) → ltb i 1 ≡ small → pack (pack b) i ≡ pack b i
+    at i true h =
+        let zero : 0 + i ≡ i = grind in
+        ap (pack (pack b)) (sym zero) ∙ overwrite_inside (range 0 1) (pack b) I.padding i (grind)
+    at i false h =
+        let outside : in_range (range 0 1) i ≡ false = grind in
+        overwrite_outside (range 0 1) (pack b) I.padding i outside
+          ∙ sym (overwrite_outside (range 0 1) b I.padding i outside)
