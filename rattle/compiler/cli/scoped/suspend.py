@@ -523,6 +523,8 @@ class Program:
                 end = fn.parameters.end-1
                 edits.append((end, end, sep + ", ".join(args)))
             self.elaborate(fn.plan, env, edits, elided=fn.elided)
+        # Mixed lowering relocates direct handler identifiers through these edits.
+        self.output_edits = sorted(edits)
         return self.render(edits, 0, len(self.source))
 
     def summary(self):
