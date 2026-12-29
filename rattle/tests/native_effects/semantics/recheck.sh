@@ -21,6 +21,9 @@ checker=$(realpath -e "${ANTT_CORE:-build/cargo/release/antt-core}")
 git rev-parse HEAD >"$out/revision"
 sha256sum "$antt" "$checker" >"$out/tools"
 dir=tests/native_effects
+# The setup action names its toolchain directory RATTLE. Use the executable
+# whose hash this script records, as in check-project.sh.
+export RATTLE="$PWD/build/effects"
 ANTT_CACHE_DIR="$out/model" "$antt" check -j 2 "$dir/semantics/src" >"$out/elaboration.log" 2>&1 ||
     { tail -c 1200 "$out/elaboration.log" >&2; exit 1; }
 
