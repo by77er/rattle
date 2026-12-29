@@ -181,3 +181,10 @@ paired_ends (grouped_ends (send_end a b ∷ handle_end c d ∷ []))
             (single_end (send_end e f)) (single_end (handle_end g h)) =
   eqb a c && eqb a e && eqb a g && eqb b d && eqb b f && eqb b h
 paired_ends _ _ _ = false
+
+-- A closed handler in a synchronous closure starts with no known
+-- endpoints. Its send operand must originate at the local installer,
+-- even if an enclosing handler serves the very same operation.
+abbrev pub local_send : ℕ → ChannelValue → Bool
+local_send owner (single_end (send_end origin _)) = eqb owner origin
+local_send _ _ = false

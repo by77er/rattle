@@ -30,17 +30,21 @@ def closure_roots(routes, functions, names, events, typed_owners):
             continue
         root = qualified(route['crate'], route['function'])
         method = re.escape(root) + r'::closure-\d+::(Fn::call|FnMut::call_mut|FnOnce::call_once)'
-        for _ in stack:
+        local = []
+        for frame in stack:
             if re.fullmatch(method, names[owner]):
-                raise ValueError(f'cannot certify channels across an ordinary closure in {root}')
+                break
+            local.append(tuple(label for _, _, label in frame))
             if len(parents[owner]) != 1:
                 raise ValueError(f'no unique channel constructor in {root} for {route["key"]}')
             owner, = parents[owner]
         if owner != functions.get(root + POLL, functions[root]) and not re.fullmatch(method, names[owner]):
             raise ValueError(f'unexpected channel constructor owner in {root}')
-        key = root, tuple(local for _, _, local in stack[-1])
-        if roots.setdefault(key, owner) != owner:
-            raise ValueError(f'inconsistent channel tree in {root}')
+        # Relay uses have no await of their own. Record the entire
+        # subchain up to the closure so they use the same boundary.
+        for depth, labels in enumerate(reversed(local), 1):
+            if roots.setdefault((root, labels), (owner, depth)) != (owner, depth):
+                raise ValueError(f'inconsistent channel tree in {root}')
     return roots
 
 
@@ -56,12 +60,20 @@ def checks(rows, routes, events, typed_owners=None):
         if not route.get('suspension'):
             continue
         root = qualified(route['crate'], route['function'])
-        first = functions.get(root + POLL, functions[root])
-        if len(route['frames']) > 1:
-            outer = tuple(local for _, _, local in route['frames'][-2])
-            first = roots.get((root, outer), first)
+        default = functions.get(root + POLL, functions[root])
+        first = default
+        stack = route['frames'][:-1]
+        if stack:
+            inner = tuple(local for _, _, local in stack[0])
+            first, depth = roots.get((root, inner), (default, len(stack)))
+            if first != default:
+                # Source lookup still sees the entire lexical stack.
+                # Linked evidence starts with no known captured endpoints.
+                stack = stack[:depth]
+                if route['receiver'] not in {local for frame in stack for _, _, local in frame}:
+                    raise ValueError(f'cannot certify a port captured across an ordinary closure in {root}')
         parent = None
-        for frame in reversed(route['frames'][:-1]):
+        for frame in reversed(stack):
             ports = tuple(local for _, _, local in frame)
             if scopes[root, first].setdefault(ports, parent) != parent:
                 raise ValueError('inconsistent enclosing handler')
@@ -110,7 +122,7 @@ def checks(rows, routes, events, typed_owners=None):
             if len(children) != len(frames) or len(starts) != len(labels) or len(handlers) != len(labels):
                 raise ValueError(f'incomplete channel wiring in {names[owner]}')
             for label, start, end in zip(labels, starts, handlers):
-                bindings[label] = call(owner, start, 0), call(owner, end, 1)
+                bindings[label] = owner, call(owner, start, 0), call(owner, end, 1)
             for frame, (ordinal, ctor) in zip(frames, children):
                 child = functions[names[ctor] + POLL]
                 owners[frame] = child
@@ -153,7 +165,10 @@ def checks(rows, routes, events, typed_owners=None):
                     proof.append(f'pub {name} : incoming_end {call(owner, ordinal, position+1)} '
                                  f'≡ {term}\n{name} = refl\n')
                     continue
-                source, sink = bindings[route['receiver']]
+                installer, source, sink = bindings[route['receiver']]
+                if not poll and names[first] != root:
+                    proof.append(f'pub closure_local_{index} : local_send {installer} '
+                                 f'{call(owner, ordinal, position+1)} ≡ true\nclosure_local_{index} = refl\n')
                 name = f'channel_pair_{index}'
                 proof.append(f'pub {name} : paired_ends {source} {call(owner, ordinal, position+1)} '
                              f'{sink} ≡ true\n{name} = refl\n')

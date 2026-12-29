@@ -180,8 +180,10 @@ The native verdict checks an independent handler inside a closure from
 the closure method that splits the channel. For example, two closures
 can install different answers to the same operation. Calling them in
 reverse order or calling one twice leaves both channel proofs unchanged.
-The checker rejects a channel chain that crosses an ordinary closure
-boundary. It would need a proof of how that closure captures the port.
+A closure nested in another handler can borrow ordinary state and
+install its own handlers. The checker starts that closure with no
+known channels. It proves that each send operand comes from its
+own local installer. A captured outer port needs separate evidence.
 
 In `routes.json`, `suspension: true` marks a port use. Its source offset
 refers to the input of the suspension pass. Before checking routes, the

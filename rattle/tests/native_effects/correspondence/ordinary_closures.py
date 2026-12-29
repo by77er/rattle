@@ -15,10 +15,17 @@ import channelproof
 
 SOURCE = """suspend effect E { fn get() -> u8; }
 fn main() -> u8 {
-    let f = || { handle { perform E.get() } with { E.get() => Some(1) } };
-    let g = || { handle { perform E.get() } with { E.get() => Some(2) } };
-    match (g(), f(), g()) {
-        (Some(2), Some(1), Some(2)) => 0,
+    let value = handle {
+        let mut answer = 1u8;
+        let mut f = || {
+            answer = 3;
+            handle { perform E.get() } with { E.get() => Some(answer) }
+        };
+        let g = || { handle { perform E.get() } with { E.get() => Some(2) } };
+        (perform E.get(), g(), f(), g())
+    } with { E.get() => Some(1) };
+    match value {
+        Some((1, Some(2), Some(3), Some(2))) => 0,
         _ => 1,
     }
 }
@@ -34,14 +41,15 @@ class OrdinaryClosures(unittest.TestCase):
             subprocess.run([output/'checked/app'], check=True, timeout=15)
             proof = (output/'checked/Lib.antt').read_text()
             report = json.loads((output/'app/frames.json').read_text())
-            blocks = report['delimiters']
+            blocks = [b for b in report['delimiters'] if b['closure_boundary']]
             self.assertEqual(len({b['caller'] for b in blocks}), 2)
             for block in blocks:
-                self.assertTrue(block['closure_boundary'])
+                self.assertIn(f"local_send {block['caller']} ", proof)
                 self.assertIn(f"channel_root {block['caller']} ", proof)
             for site in report['awaits']:
                 self.assertIn(f"channel_child {site['poll']} ", proof)
-            self.assertEqual(proof.count('pub channel_pair_'), 2)
+            self.assertEqual(proof.count('pub channel_pair_'), 3)
+            self.assertEqual(proof.count('pub closure_local_'), 2)
 
     def test_malformed_constructor_paths(self):
         root = 'app::main'
@@ -56,14 +64,19 @@ class OrdinaryClosures(unittest.TestCase):
         def roots(events):
             return channelproof.closure_roots([route], functions, names, events, {0:'5'})
 
-        self.assertEqual(roots({'2':edge}), {(root, ('port',)):'2'})
+        self.assertEqual(roots({'2':edge}), {(root, ('port',)):('2', 1)})
         with self.assertRaisesRegex(ValueError, 'no unique channel constructor'):
             roots({'1':edge, '2':edge})
         with self.assertRaisesRegex(ValueError, 'unexpected channel constructor owner'):
             roots({'4':edge})
         route['frames'].insert(1, [('F.set', None, 'outer')])
-        with self.assertRaisesRegex(ValueError, 'across an ordinary closure'):
-            roots({'2':edge})
+        self.assertEqual(roots({'2':edge}), {(root, ('port',)):('2', 1)})
+        # Retarget the inner operation to a syntactically enclosing port.
+        # There is no linked capture proof for this operand.
+        route.update(suspension=True, receiver='outer')
+        rows = [('fn', key, path) for key, path in names.items()]
+        with self.assertRaisesRegex(ValueError, 'port captured across an ordinary closure'):
+            channelproof.checks(rows, [route], {'2':edge}, {0:'5'})
 
 
 if __name__ == '__main__':
