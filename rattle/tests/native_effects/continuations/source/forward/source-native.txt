@@ -1,0 +1,2 @@
+PASS both texts, cache resumption, forwarding, inner and outer cancellation, counters and charges
+PASS rejected stale_key, stale_answer, wrong_receiver, lost_reason, wrong_cancel, forwarded_twice, wrong_layer, leaked_reply, continued

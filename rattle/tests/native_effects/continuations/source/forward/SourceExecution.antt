@@ -1,0 +1,94 @@
+-- SPDX-License-Identifier: Apache-2.0
+from Prim.Native.Nat use ℕ, suc, ◌+◌
+from std.Bool use Bool, false, true, cond
+from native.Bool use eqb, ltb
+from std.List use List, [], ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌, refl
+use TreeBudget.SourceText as S
+use TreeBudget.SourceWitness as W
+use TreeBudget.Continuations as E
+
+abbrev pub State : Type 0
+State = ℕ × ℕ
+
+abbrev pub Reply : ℕ → Type 0
+Reply _ = ℕ
+
+abbrev pub Events : Type 0
+Events = List (E.Event Reply Unit State)
+
+abbrev pub Answer : Type 0
+Answer = Option (Option ℕ)
+
+abbrev pub Output : Type 0
+Output = Answer × (State × Events)
+
+abbrev Config : Type 0
+Config = S.Cache
+
+abbrev Source : Type 0 → Type 1
+Source = E.Source Reply Unit State
+
+abbrev fetch : S.Literal → Source ℕ
+fetch i = E.call (S.number i) [] (λ v. E.pure v)
+
+abbrev add : Config → Source ℕ
+add cfg = E.sequence (fetch cfg.a) [] λ a.
+    E.sequence (fetch cfg.b) [] λ b.
+    E.sequence (fetch cfg.c) [] λ c. E.pure (a + b + c)
+
+abbrev bump : ℕ → ℕ
+bump n = cond (ltb n 255) (suc n) 255
+
+-- On a miss the cache either refuses here or forwards the same key.
+abbrev cache : Config → Bool → Source (Option ℕ)
+cache cfg stop =
+    E.delimit (add cfg) (λ n. E.pure (some n))
+      (λ i. cond (eqb i (S.number cfg.key)) true stop)
+      (λ i _. cond (eqb i (S.number cfg.key))
+          (E.update (λ s. (bump s.0, s.1)) (λ _. E.pure (E.resume (S.number cfg.value))))
+          (E.pure (E.refuse none)))
+
+abbrev program : Config → Bool → Bool → Source Answer
+program cfg stop miss =
+    E.delimit (cache cfg stop) (λ answer. E.pure (some answer)) (λ _. true)
+      (λ i _. E.update (λ s. (s.0, bump s.1)) λ _.
+          E.pure (cond miss (E.refuse none) (E.resume i)))
+
+abbrev pub evaluate : (ℕ → ℕ) → Bool → Bool → Output
+evaluate ambient stop miss =
+    let cfg = S.syntax W.checked in
+    E.run Reply Unit State ambient (λ _ s. s) (E.lower Reply Unit State (program cfg stop miss)) (0, 0)
+
+abbrev pub run : Bool → Bool → Output
+run = evaluate (λ _. 0)
+
+abbrev pub quantity : Bool → Bool → ℕ
+quantity stop miss = E.charge Reply Unit State (run stop miss).1.1
+
+-- Any ambient reply suffices. No request reaches it in these cases.
+pub hit : (ambient : ℕ → ℕ) →
+    evaluate ambient false false ≡
+      (some (some 42), ((2, 1), [
+        E.publish 1, E.mutation (0, 0) (1, 0), E.reply 1 20,
+        E.publish 2, E.relay 2, E.mutation (1, 0) (1, 1), E.reply 2 2,
+        E.publish 1, E.mutation (1, 1) (2, 1), E.reply 1 20 ]))
+hit _ = refl
+
+pub stopped : (ambient : ℕ → ℕ) (miss : Bool) →
+    evaluate ambient true miss ≡
+      (some none, ((1, 0), [
+        E.publish 1, E.mutation (0, 0) (1, 0), E.reply 1 20,
+        E.publish 2, E.canceled 2 ]))
+stopped _ _ = refl
+
+pub refused : (ambient : ℕ → ℕ) →
+    evaluate ambient false true ≡
+      (none, ((1, 1), [
+        E.publish 1, E.mutation (0, 0) (1, 0), E.reply 1 20,
+        E.publish 2, E.relay 2, E.mutation (1, 0) (1, 1), E.canceled 2 ]))
+refused _ = refl
+
+pub counts : quantity false false ≡ 3 × quantity true false ≡ 2 × quantity false true ≡ 2
+counts = (refl, refl, refl)

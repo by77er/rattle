@@ -1,0 +1,148 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Closed fragment of forward.rt. Only the request keys, cached key
+-- and cached answer are parameters. There is no raw source hole.
+from Prim.Native.Nat use ℕ
+from Prim.Native.String use String, ◌++◌
+from std.Bool use Bool, true, false, cond
+
+pub data Literal : Type 0 where
+  one two twenty : Literal
+
+abbrev pub number : Literal → ℕ
+number one = 1
+number two = 2
+number twenty = 20
+
+abbrev show : Literal → String
+show one = "1"
+show two = "2"
+show twenty = "20"
+
+pub record Cache : Type 0 where
+  pub a : Literal
+  pub b : Literal
+  pub c : Literal
+  pub key : Literal
+  pub value : Literal
+
+abbrev header : String
+header = "// SPDX-License-Identifier: Apache-2.0\nuse resumable::Route;\n\n"
+
+abbrev marker : String
+marker = "RattleScopeOp6_Lookup_get"
+
+abbrev result : String
+result = "::core::result::Result"
+
+abbrev option : String
+option = "::core::option::Option"
+
+abbrev route : String
+route = "::resumable::Route"
+
+abbrev ok : String
+ok = result ++ "::Ok"
+
+abbrev err : String
+err = result ++ "::Err"
+
+abbrev callback : String → String → String → String
+callback name args output =
+    "fn " ++ name ++ "<RattleScopeCancel, RattleScopeAction0: ::core::ops::FnMut(" ++ marker ++ ", u8) -> " ++
+    result ++ "<u8, RattleScopeCancel> + ::core::marker::Unconditional + ::core::ops::Drop>(" ++ args ++
+    "rattle_scope_arg0: &mut RattleScopeAction0) -> " ++ result ++ "<" ++ output ++ ", RattleScopeCancel> { " ++
+    ok ++ "({\n"
+
+abbrev finish : Bool → String
+finish lowered = cond lowered "}) }\n\n" "}\n\n"
+
+abbrev fetch : Bool → String
+fetch false =
+    "suspend effect Lookup {\n    fn get(id: u8) -> u8;\n}\n\n" ++
+    "fn fetch(id: u8) -> u8 {\n    perform Lookup.get(id)\n}\n\n"
+fetch true =
+    "\n\n" ++ callback "fetch" "id: u8, " "u8" ++
+    "    ({ let rattle_scope_payload = (id); rattle_scope_arg0(" ++ marker ++ ", rattle_scope_payload) })?\n" ++ finish true
+
+abbrev call : Bool → String → Literal → String
+call lowered local key = "    let " ++ local ++ " = fetch(" ++ show key ++
+    cond lowered ", rattle_scope_arg0)?;\n" ");\n"
+
+abbrev add : Bool → Cache → String
+add lowered cfg =
+    cond lowered (callback "add" "" "u16") "fn add() -> u16 {\n" ++
+    call lowered "a" cfg.a ++ call lowered "b" cfg.b ++ call lowered "c" cfg.c ++
+    "    a as u16 + b as u16 + c as u16\n" ++ finish lowered
+
+abbrev slot : Bool → String
+slot inner = cond inner "rattle_scope_site1" "rattle_scope_site2"
+
+abbrev opening : Bool → String
+opening inner =
+    "{ let rattle_scope_result = { let mut " ++ slot inner ++ "_arm = |id: u8| -> " ++
+    cond inner (route ++ "<u8, u8>") (option ++ "<u8>") ++ " { "
+
+-- A cancellation at the cache is Err(None). Only an error returned by
+-- the caller's action is lifted to Err(Some(e)) and propagated.
+abbrev decision : Bool → String
+decision true =
+    route ++ "::Reply(v) => " ++ ok ++ "(v), " ++
+    route ++ "::Cancel => " ++ err ++ "(" ++ option ++ "::None), " ++
+    route ++ "::Forward(rattle_scope_arg) => match rattle_scope_arg0(" ++ marker ++ ", rattle_scope_arg) { " ++
+    ok ++ "(v) => " ++ ok ++ "(v), " ++ err ++ "(e) => " ++ err ++ "(" ++ option ++ "::Some(e)) }"
+decision false = option ++ "::Some(v) => " ++ ok ++ "(v), " ++ option ++ "::None => " ++ err ++ "(())"
+
+abbrev closing : Bool → String
+closing inner =
+    let site = slot inner in
+    let reason = cond inner (option ++ "<RattleScopeCancel>") "()" in
+    " }; let mut " ++ site ++ " = |_: " ++ marker ++ ", rattle_scope_arg: u8| -> " ++ result ++ "<u8, " ++
+    reason ++ "> { match " ++ site ++ "_arm(rattle_scope_arg) { " ++ decision inner ++ " } }; let " ++
+    site ++ "_ref = &mut " ++ site ++ "; (|| -> " ++ result ++ "<_, " ++ reason ++ ">   { " ++
+    ok ++ "({ " ++ cond inner "add(" "cached(stop, &mut hits, " ++ site ++ "_ref)? }) })() }; " ++
+    "let rattle_scope_answer = match rattle_scope_result { " ++ ok ++ "(rattle_scope_value) => { " ++
+    option ++ "::Some(rattle_scope_value) }, " ++ err ++ "(" ++ cond inner (option ++ "::None") "()" ++
+    ") => { " ++ option ++ "::None }" ++
+    cond inner (", " ++ err ++ "(" ++ option ++ "::Some(e)) => return " ++ err ++ "(e)") "" ++
+    " }; rattle_scope_answer }"
+
+abbrev cached : Bool → Cache → String
+cached lowered cfg =
+    cond lowered (callback "cached" "stop: bool, hits: &mut u8, " "Option<u16>")
+        "fn cached(stop: bool, hits: &mut u8) -> Option<u16> {\n" ++ "    " ++
+    cond lowered (opening true)
+        "handle { add() } with {\n        forward Lookup.get(id) => " ++
+    "{\n            if id == " ++ show cfg.key ++ " {\n" ++
+    "                *hits = hits.saturating_add(1);\n                Route::Reply(" ++ show cfg.value ++ ")\n" ++
+    "            } else if stop {\n                Route::Cancel\n" ++
+    "            } else {\n                Route::Forward(id)\n            }\n        }" ++
+    cond lowered (closing true) ",\n    }" ++ "\n" ++ finish lowered
+
+abbrev test : Bool → String
+test lowered =
+    "fn test(stop: bool, miss: bool) -> (Option<Option<u16>>, u8, u8) {\n" ++
+    "    let mut hits = 0u8;\n    let mut calls = 0u8;\n    let result = " ++
+    cond lowered (opening false)
+        "handle { cached(stop, &mut hits) } with {\n        Lookup.get(id) => " ++
+    "{\n            calls = calls.saturating_add(1);\n            if miss { None } else { Some(id) }\n        }" ++
+    cond lowered (closing false) "\n    }" ++
+    ";\n    (result, hits, calls)\n}\n\n"
+
+abbrev check : String → String → String → String
+check args pattern error =
+    "    match test(" ++ args ++ ") {\n        (" ++ pattern ++ ") => (),\n        _ => return " ++ error ++ ",\n    }\n"
+
+abbrev main : String
+main = "fn main() -> u8 {\n" ++ check "false, false" "Some(Some(42)), 2, 1" "1" ++
+    check "true, false" "Some(None), 1, 0" "2" ++ check "false, true" "None, 1, 1" "3" ++ "    0\n}\n"
+
+abbrev pub render : Bool → Cache → String
+render lowered cfg =
+    header ++ fetch lowered ++ add lowered cfg ++ cached lowered cfg ++ test lowered ++ main ++
+    cond lowered ("\n#[derive(Drop)]\npub struct " ++ marker ++ ";\n") ""
+
+pub data Pair : String → String → Type 0 where
+  derive : (cfg : Cache) → Pair (render false cfg) (render true cfg)
+
+abbrev pub syntax : {a b : String} → Pair a b → Cache
+syntax (derive cfg) = cfg
