@@ -357,3 +357,16 @@ pub preservation : (s : State) → Starts linked (T.main linked) s →
 preservation =
     let h = Preserve.establish checked linked (T.main linked) (V.find adapters) start family example uniform in
     Preserve.all_starts checked linked (T.main linked) (V.find adapters) start unique_start h
+
+pub observed_action : (p : Slots.Cells) (ok : Y.Legal p linked.declarations.target) →
+    ReadPath.observe (V.find adapters) (observed p ok) ≡ some (ReadPath.run checked)
+observed_action p ok = refl
+
+pub action_returns : (u : Value) (tr : List Platform) (run : Run linked start (halted (returned u) tr)) →
+    u ≡ R.status × tr ≡ [] ×
+    ReadPath.observe (V.find adapters) (Paths.history linked R.status run []) ≡ some (ReadPath.source checked)
+action_returns u tr run =
+    let tape = Paths.choices linked R.status run in
+    let c = detailed (Tape.raw tape) in
+    ReadPath.returns checked (V.find adapters) linked R.status u tr run (observed c.1 c.2) c.0
+        (c.3 tape (Tape.same linked R.status tape)) (observed_action c.1 c.2)

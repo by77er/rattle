@@ -460,13 +460,19 @@ execution of each call with precisely those arguments and return value.
 [Requests.antt](Requests.antt) supplies the parser and reader steps at
 each specialized method dictionary.
 
-Two projections of that same thread log cross-check these answers.
+Three projections of that same thread log cross-check these answers.
 
 * [NestedObservation.antt](NestedObservation.antt) records a publication
   when the thread enters an adapter. A call stack pairs each return with
   the correct invocation. The trace must agree with the source semantics
   on every publication, reply and handler depth. Three adapter calls
   account for all three requests.
+* [ReadPath.antt](ReadPath.antt) decodes each parser result, including
+  the two that the program discards. It requires one adapter call per
+  parse and checks that the returned `Ok(u16)` adds one to the adapter's
+  `Ok(u8)`. It reads the final word directly from the parser's return.
+  The decoder takes the call history and the adapter selector. It has no
+  access to the source tree or its expected answers.
 * [NestedWorld.antt](NestedWorld.antt) replays all 33 plain memory
   operations through `perform_plain`. The nine stack blocks include three
   zero-sized arms. Each capture load reads the stored pointer and its
@@ -492,6 +498,13 @@ every machine path starting at Rattle `main`.
   sum of the three prices. A pending reply costs zero. Pricing just
   one depth at a time proves at most one request to each handler on
   every prefix (`layers`) and exactly one on return (`each`).
+* `action_returns` compares the decoded parser result and ordered
+  events with the [one-shot evaluator](OneShotRead.antt). The shared
+  [action proof](ActionPath.antt) transfers that equality to the
+  continuation semantics for every normal return. The same decoder
+  covers the [single cross-crate reader](../local/Machine.antt.in).
+  Omitting the middle adapter, skipping the parser's increment or
+  substituting a byte where the parser should return a word fails.
 * `every_return` requires precisely the source publications, handler
   depths and replies in order. `released` checks the actual world before
   a normal halt for live stack blocks and pending thread-local cleanup.

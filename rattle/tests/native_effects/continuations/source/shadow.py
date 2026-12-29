@@ -75,7 +75,8 @@ def callback(shared, clause, answer):
     return re.sub(r'\b41\b', str(answer), text).replace('ok41', 'ok_byte').replace('some41', 'some_byte')
 
 
-IMPORTS = '''use TreeBudget.Preservation as Preserve
+IMPORTS = '''use TreeBudget.ReadPath as ReadPath
+use TreeBudget.Preservation as Preserve
 use TreeBudget.Protocol as Protocol
 use TreeBudget.ReadProtocol as RP
 from std.List use ◌++◌
@@ -216,7 +217,7 @@ def accept(work, stem, src, kernels=False):
         goals = re.findall(r'^ *pub (\w+) :', (src / 'Coverage.antt').read_text(), re.M)
         need(all('receipt_' + name in goals and 'parse_' + name in goals for name in EDGES)
              and {'typed_sites', 'typed_tree', 'typed_history', 'typed_action', 'trace', 'nested_thread', 'physical', 'accounting', 'machine', 'correspondence',
-                  'detailed', 'prefix_history', 'every_history', 'ordered', 'trace_prefix', 'trace_complete',
+                  'observed_action', 'action_returns', 'detailed', 'prefix_history', 'every_history', 'ordered', 'trace_prefix', 'trace_complete',
                   'prices', 'outstanding', 'layers', 'spent', 'each', 'family', 'preservation',
                   'uniform', 'safety', 'every_return', 'unique_start', 'released', 'budget'} <= set(goals),
              'missing execution claims')
@@ -227,7 +228,7 @@ def accept(work, stem, src, kernels=False):
 def reject_trace(work, stem, src):
     proof = src / 'Coverage.antt'
     original = proof.read_text()
-    negative = original.replace('from TreeBudget.Steps use Event,', 'from TreeBudget.Steps use invoke, reply, Event,')
+    negative = 'use TreeBudget.Continuations as Events\n' + original.replace('from TreeBudget.Steps use Event,', 'from TreeBudget.Steps use invoke, reply, Event,')
     proof.write_text(negative + '''
 abbrev pending : List Event
 pending = [ invoke (J.adapter edge_Inner (Slots.action Slots.regular 6)) ]
@@ -276,6 +277,26 @@ two_only = refl
 abbrev concrete : List Event
 concrete = observed Slots.regular (Y.standard linked.declarations.target refl)
 
+-- Keep the completed inner reply but change what the parser returns.
+-- A second adapter reply cannot substitute for the u16 result either.
+abbrev parser_result : Value → Option ReadPath.Output
+parser_result v = ReadPath.observe (V.find adapters)
+    [ invoke (J.parser edge_Inner (Slots.action Slots.regular 6)),
+      invoke (J.adapter edge_Inner (Slots.action Slots.regular 6)), reply (J.response 29), reply v ]
+
+pub parsed_result : parser_result (J.answer 29) ≡ some (30, (tt, [
+    Events.publish X.read, Events.reply X.read 29 ]))
+parsed_result = refl
+
+pub changed_transform : parser_result (J.answer 28) ≡ parser_result (J.answer 29)
+changed_transform = refl
+
+pub wrong_kind : parser_result (J.response 29) ≡ parser_result (J.answer 29)
+wrong_kind = refl
+
+pub missed_dispatch : ReadPath.observe (V.find [ edge_Outer, edge_Inner ]) concrete ≡ some (ReadPath.run checked)
+missed_dispatch = refl
+
 pub no_cleanup : length (World.accesses concrete) ≡ 30
 no_cleanup = refl
 
@@ -295,9 +316,12 @@ hidden = (refl, refl, refl)
     try:
         result = link.placement.verdict(work, src, 'wrong', [stem.with_suffix('.theorem'), work / 'app.theorem'])
         log = result.stdout
-        need(result.returncode and not (work / 'wrong').exists() and log.count('error:') == 16
+        need(result.returncode and not (work / 'wrong').exists() and log.count('error:') == 19
              and all(marker in log for marker in ('cost (only 3) pending ≡ 0',
                                                  'cost (only 2) pending ≡ 1',
+                                                 'parser_result (J.answer 28)',
+                                                 'parser_result (J.response 29)',
+                                                 'ReadPath.observe (V.find',
                                                  'cost (only 3) redistributed ≡ 1',
                                                  'observe pending ≡ RP.request 2 ∷ []',
                                                  'observe pending ≡ RP.request 3 ∷ RP.answer 3',
@@ -314,7 +338,8 @@ hidden = (refl, refl, refl)
         proof.write_text(original)
     print('PASS rejected reordered adapters and continuations, undercharge, incorrect access count and addresses, '
           'wrong parser result, omitted adapter, wrong pending depth, early reply, changed payload, '
-          'late charge, charge to parent and duplicate at equal total')
+          'late charge, charge to parent, duplicate at equal total, dropped parser increment, '
+          'byte in place of parser word and missing dispatch')
 
 
 def reject(work, stem, src):
@@ -345,7 +370,7 @@ def run(root, stem, kernels, original_kernels=False):
         src = stage(work, stem, groups, text, replies)
         accept(work, stem, src, kernels or (original_kernels and name == 'first'))
         print(f'PASS {name} {replies} theorem, typing, linked thread, source trace, memory, MayEnd, '
-              'all paths, full history, ordered prefixes and replies, per-handler budgets, preservation, release, exit 0', flush=True)
+              'all paths, full history, ordered prefixes and replies, per-handler budgets, action returns, preservation, release, exit 0', flush=True)
     binary = (root / 'first/app').read_bytes()
     need(binary == (root / 'swapped/app').read_bytes(), 'different optimized binaries')
     print(f'PASS identical executable {len(binary)} bytes SHA-256 {sha256(binary).hexdigest()}', flush=True)
