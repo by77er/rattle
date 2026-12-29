@@ -105,6 +105,7 @@ if __name__ == '__main__':
             kernels(root, ['Rattle.World.run', 'Rattle.World.retired', 'Rattle.World.addresses',
                            'Rattle.World.verified', 'Rattle.World.released',
                            'Rattle.Execution.visible', 'Rattle.Execution.execution',
+                           'Rattle.Forced.extends', 'Rattle.Counter.split',
                            'Rattle.Forced.exact', 'Rattle.Forced.certify', 'Rattle.Forced.projected',
                            'Rattle.Forced.released', 'Rattle.Forced.advance', 'Rattle.Forced.bounded',
                            'Rattle.Forced.all_paths', 'Rattle.Forced.projection',

@@ -558,7 +558,9 @@ Neither result covers arbitrary mixed MIR.
 The [charged cross-crate client](rattle/tests/native_effects/continuations/source/charged-client.md)
 ties a caller-owned byte to the source charge. The compiler checked
 the order of all 17 memory operations on every returning path,
-including the write before dispatch. Every prefix respects the request
+including the write before dispatch. Even an unfinished execution follows
+the byte access and dispatch timeline up to its stopping point.
+Every prefix respects the request
 bound over all legal placements. The cancellation driver
 also has a complete linked execution and eight driver cases. These
 examples leave general preservation open. Linked kernel replays are

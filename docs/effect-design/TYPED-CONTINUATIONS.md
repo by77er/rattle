@@ -619,7 +619,7 @@ changing a resume target without changing the final output.
   items with 22 axiom-free statements.
 - [x] The cross-crate read now follows the actual allocation choices
   on every machine path. [Both kernels](../../rattle/tests/native_effects/continuations/source/world-evidence.txt)
-  checked the allocation and path arguments on 8,228 items with 24
+  checked the allocation and path arguments on 8,246 items with 26
   axiom-free statements. All 21 controls failed as expected. The
   compiler accepted `safety` and `every_return` on eight linked bodies
   with an unchanged executable. Independent linked replay is pending.
@@ -634,7 +634,8 @@ changing a resume target without changing the final output.
   behavior and whole-program frame consumption remain open.
 - [x] [Charged client](../../rattle/tests/native_effects/continuations/source/charged-client.md)
   connects the typed counter update to 17 machine memory operations
-  on every returning schedule and proves the source request bound on
+  on every returning schedule. All physical histories are prefixes of the
+  prescribed timeline. The source request bound holds on
   every finite path. The
   independent memory checks at `2649407f9` passed 8,363 items and
   nine axiom-free statements. The native verdict checked all four

@@ -78,6 +78,8 @@ forever. On every returning schedule, `every_update` checks the same
 ordered byte accesses and dispatch against the addresses actually
 chosen by the machine. This rules out a late or duplicate write even
 when the final byte and the reply would still agree.
+`updates_prefix` checks the observed part of that timeline even when
+the computation pauses or runs out of stack or table space.
 
 The compiler accepted the combined proof. Both executables have
 SHA-256 `afdea6deb14e9207c0dbd8ae61e5f25bb4d1ef146f7fe2eed2629cd8d02ea002`.

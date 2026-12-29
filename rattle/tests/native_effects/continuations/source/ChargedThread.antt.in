@@ -176,6 +176,18 @@ certify xs =
     let h = detailed xs in
     (h.0, h.1, h.2, h.3, λ tape maps. (h.1, refl, h.5 tape maps))
 
+pub updates_prefix : (b : State) (run : Steps linked start b) →
+    (q : Pointer) × (rest : List Counter.Action) ×
+      Counter.timeline adapter (F.history linked R.status run []) ++ rest ≡
+        expected_at q (X.source checked).quantity
+updates_prefix b run =
+    let tape = F.choices linked R.status run in
+    let c = detailed (Tape.raw tape) in
+    let fin = F.exact linked R.status c.0 run c.1 (c.5 tape (Tape.same linked R.status tape)) in
+    (c.4.0, Counter.timeline adapter fin.2,
+      Counter.split adapter (F.history linked R.status run []) fin.2 ∙
+      ap (Counter.timeline adapter) (F.extends linked R.status run fin.2 ∙ fin.3) ∙ c.4.1)
+
 pub every_update : (v : Value) (tr : List Platform) (run : Steps linked start (halted (returned v) tr)) →
     (q : Pointer) × Counter.timeline adapter (F.history linked R.status run []) ≡
         expected_at q (X.source checked).quantity

@@ -26,7 +26,7 @@ from std.HLevel use Σ_prop_path
 from RattleTrees.Tree use root
 from native.List use get_elem?
 from std.Bool use true, false, false≢true, not, ◌&&◌
-from std.List use List, [], ◌∷◌
+from std.List use List, ◌++◌, [], ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌
 from std.Option use none, some, none-ne-some, some-injective
 from std.Path use ◌≡◌, refl, ap, subst, sym, ◌∙◌
@@ -412,3 +412,30 @@ projection stack (T.access _ _ ∷ xs) = projection stack xs
 projection stack (T.invoke c ∷ xs) = projection (c ∷ stack) xs
 projection [] (T.reply _ ∷ _) = refl
 projection (_ ∷ stack) (T.reply _ ∷ xs) = rw (projection stack xs) refl
+
+-- Recover the events already performed independently of the proposed suffix.
+mod _ (p : Program) (v : Value) where
+  extends_mark : (t : Thread) (xs ys : List T.Event) →
+      mark t xs ++ ys ≡ mark t (xs ++ ys)
+  extends_mark (at_node (op (inr _) _) _) _ _ = refl
+  extends_mark (at_node (ret _) (_ ∷ _)) _ _ = refl
+  extends_mark _ _ _ = refl
+
+  extends_access : {ts : List Thread} {w : World} {i : ℕ} {a : Thread} {b : State} →
+      (s : StepBy p ts w i a b) (xs ys : List T.Event) →
+      emitted p v s xs ++ ys ≡ emitted p v s (xs ++ ys)
+  extends_access (performs (plain _) _ _ _ _ _ _) _ _ = refl
+  extends_access (performs _ _ _ _ _ _ _) _ _ = refl
+  extends_access _ _ _ = refl
+
+  extends_step : {a b : State} (s : Step p a b) (xs ys : List T.Event) →
+      detailed p v s xs ++ ys ≡ detailed p v s (xs ++ ys)
+  extends_step (schedules _ _ _ t _ _ s) xs ys =
+      extends_mark t (emitted p v s xs) ys ∙ ap (mark t) (extends_access s xs ys)
+  extends_step _ _ _ = refl
+
+  pub extends : {a b : State} (run : Steps p a b) (ys : List T.Event) →
+      history p v run [] ++ ys ≡ history p v run ys
+  extends (no_steps _) _ = refl
+  extends (first_step s rest) ys =
+      extends_step s (history p v rest []) ys ∙ ap (detailed p v s) (extends rest ys)

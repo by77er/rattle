@@ -23,6 +23,7 @@ def stage(work, folder):
     proof = '''from Prim.Native.String use String
 from Prim.Native.Nat use ℕ
 from std.Path use subst⁻¹
+from std.List use ◌++◌
 from TreeBudget.Codes use roundtrip
 from TreeBudget.Receivers use paths
 from TreeBudget.StackWitness use checked
@@ -126,7 +127,7 @@ def kernels(work, folder):
     proof = (work / 'src/Coverage.antt').read_text()
     goals = re.findall(r'^ *pub (\w+) :', proof, re.M)
     need({'routes', 'found', 'calls', 'thread', 'memory', 'machine', 'accounting', 'responses',
-          'physical', 'replay', 'scheduled', 'detailed', 'every_update', 'matched', 'certify', 'limit', 'budget', 'safety',
+          'physical', 'replay', 'scheduled', 'detailed', 'every_update', 'updates_prefix', 'matched', 'certify', 'limit', 'budget', 'safety',
           'every_return', 'released', 'unique_start'} <= set(goals),
          'missing charged proof goals')
     caches = [folder / name for name in ('input.contracts.cache', 'input.theorem.cache', 'handled.theorem.cache')]

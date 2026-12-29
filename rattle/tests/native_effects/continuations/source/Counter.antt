@@ -5,8 +5,9 @@ from Prim.Native.Nat use ℕ, zero, suc
 from RattleLanguage.Value use Pointer, Byte
 from RattleLanguage.MemoryOp use store, load, allocate_stack, free_stack
 from RattleDenotation.Operations use call
-from std.List use List, [], ◌∷◌
-from std.Bool use cond
+from std.Path use ◌≡◌, refl, ap, ◌∙◌
+from std.List use ◌++◌, List, [], ◌∷◌
+from std.Bool use cond, true, false, Bool
 from native.Bool use eqb
 use Rattle.Steps as T
 
@@ -24,3 +25,20 @@ timeline id (T.access (load p (suc zero) _) bytes ∷ rest) = read p (bytes 0) �
 timeline id (T.invoke (call k _ _) ∷ rest) =
     let tail = timeline id rest in cond (eqb k.id id) (publish ∷ tail) tail
 timeline id (_ ∷ rest) = timeline id rest
+
+dispatch : (b : Bool) (xs ys : List Action) →
+    cond b (publish ∷ xs) xs ++ ys ≡ cond b (publish ∷ (xs ++ ys)) (xs ++ ys)
+dispatch true _ _ = refl
+dispatch false _ _ = refl
+
+pub split : (id : ℕ) (xs ys : List T.Event) →
+    timeline id xs ++ timeline id ys ≡ timeline id (xs ++ ys)
+split _ [] _ = refl
+split id (T.access (allocate_stack (suc zero) _) p ∷ xs) ys = rw (split id xs ys) refl
+split id (T.access (free_stack p (suc zero)) _ ∷ xs) ys = rw (split id xs ys) refl
+split id (T.access (store p (suc zero) _ bytes) _ ∷ xs) ys = rw (split id xs ys) refl
+split id (T.access (load p (suc zero) _) bytes ∷ xs) ys = rw (split id xs ys) refl
+split id (T.invoke (call k _ _) ∷ xs) ys =
+    dispatch (eqb k.id id) (timeline id xs) (timeline id ys) ∙
+      ap (λ tail. cond (eqb k.id id) (publish ∷ tail) tail) (split id xs ys)
+split id (_ ∷ xs) ys = split id xs ys
