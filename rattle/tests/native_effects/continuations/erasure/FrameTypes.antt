@@ -1,0 +1,123 @@
+-- SPDX-License-Identifier: Apache-2.0
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌
+from Rattle.body.specs.Erasure use LangItems, erase
+from Rattle.body.specs.Syntax use Coroutine, Declaration, in_local
+use Rattle.body.specs.Coroutines as C
+use Rattle.body.specs.Lowering as L
+use RattleLanguage.Syntax as M
+from std.List use List, [], ◌∷◌, ◌++◌, map
+from RattleLanguage.Options use bind, traverse
+from RattleLanguage.Syntax use ◌⨾◌
+from std.Option use Option, none, some, none-ne-some, some-injective
+from std.Path use refl, ◌≡◌, ap, sym, ◌∙◌
+
+abbrev pub read : {A : Type 0} → List A → ℕ → Option A
+read [] _ = none
+read (a ∷ _) zero = some a
+read (_ ∷ rest) (suc x) = read rest x
+
+-- The index before erasure identifies the source declaration. InFrame and
+-- OnStack locals carry addresses even if the slot itself holds a scalar.
+mod _ (lang : LangItems) (c : Coroutine) where
+  abbrev pub effective : Declaration → M.Ty
+  effective d = elim d.home [ in_local ↦ erase lang c.function.table d.ty | _ ↦ M.non_null ]
+
+  abbrev pub types : M.Function → List M.Ty
+  types f = f.parameters ++ f.variables
+
+  abbrev pub inventory : List M.Ty
+  inventory = M.non_null ∷ M.non_null ∷ (C.locals lang c ++ [ C.mir_ty lang c c.poll ])
+
+  pub inventory_eq : (linked : M.Function) → C.poll lang c ≡ some linked
+      → types linked ≡ inventory
+  inventory_eq linked h = inspect
+      (L.in_order [ C.restore_all lang c (C.parameters lang c),
+                    L.lower_body lang c.function (C.convention lang c) c.function.body ]) _ h (λ _. refl)
+    where
+      inspect : (b : Option M.Body) (make : M.Body → M.Function)
+          → bind b (λ body. some (make body)) ≡ some linked
+          → ((body : M.Body) → types (make body) ≡ inventory) → types linked ≡ inventory
+      inspect none make eq shape = absurd (none-ne-some linked eq)
+      inspect (some body) make eq shape =
+          ap types (sym (some-injective _ _ eq)) ∙ shape body
+
+  pub lookup : (ds : List Declaration) (flags scratch tail : List M.Ty)
+      (x : ℕ) (d : Declaration) → read ds x ≡ some d
+      → read ((map effective ds ++ flags ++ scratch) ++ tail) x ≡ some (effective d)
+  lookup [] flags scratch tail x d h = absurd (none-ne-some d h)
+  lookup (a ∷ ds) flags scratch tail zero d h = ap (λ it. some (effective it)) (some-injective _ _ h)
+  lookup (a ∷ ds) flags scratch tail (suc x) d h = lookup ds flags scratch tail x d h
+
+  pub local_type : (linked : M.Function) → C.poll lang c ≡ some linked
+      → (x : ℕ) (d : Declaration) → read c.function.variables x ≡ some d
+      → read (types linked) (C.local_of lang c x) ≡ some (effective d)
+  local_type linked spec x d h =
+      let offset : 2 + x ≡ suc (suc x) = omega in
+      rw (inventory_eq linked spec, offset)
+        (lookup c.function.variables
+          (map (λ _. M.bool) c.function.flagged)
+            [ M.non_null, M.non_null, M.usize, M.int M.u32, M.unit, M.raw_pointer,
+              M.non_null, M.non_null ] [ C.mir_ty lang c c.poll ] x d h)
+
+  -- Keep complete FunctionRefs: a resolved own method is a function
+  -- reference, while a generic method carries a known witness term.
+  abbrev pub targets : M.Body → Option (M.FunctionRef × M.FunctionRef)
+  targets (M.Statement.cond _ _ _ ⨾ M.call _ poll _ ⨾ M.assign _ _ ⨾ M.switch _ _
+           ⨾ M.assign _ _ ⨾ M.call _ finish _ ⨾ M.skip) = some (poll, finish)
+  targets _ = none
+
+  abbrev pub method : ℕ → ℕ → M.FunctionRef
+  method w index = L.method_ref lang c.function (C.shifted lang c) w lang.future index []
+
+  abbrev suffix : (dest future polled w : ℕ) → M.Body → M.Body
+  suffix dest future polled w pending =
+      let d = C.local_of lang c polled in
+      let f = M.copy (C.local_of lang c future) in
+      let tag = C.tag lang c in
+      M.call d (method w 0) [ f, M.copy 1 ]
+      ⨾ M.assign tag (M.variant_of (M.copy d))
+      ⨾ M.switch (M.copy tag) (M.arm [ 0 ] pending (M.otherwise M.skip))
+      ⨾ M.assign (C.local_of lang c dest) (M.extract (M.copy d) 1 0)
+      ⨾ M.call (L.unit_local lang c.function (C.shifted lang c)) (method w 1) [ f ]
+      ⨾ M.skip
+
+  pub witness_targets : (dest future polled w state : ℕ) (kept : List ℕ) (linked : M.Body)
+      → C.lower_await lang c dest future polled w state kept ≡ some linked
+      → targets linked ≡ some (method w 0, method w 1)
+  witness_targets dest future polled w state kept linked h =
+      inspect (C.if_pending lang c state (L.in_order (map (C.save lang c) (C.with_flags lang c kept))))
+          (C.restore_all lang c kept) h
+    where
+      inspect : (pending restoring : Option M.Body)
+          → bind pending (λ p. L.in_order [
+              bind (L.in_order [ some (L.single (M.label state)), restoring ])
+                (λ inside. some (L.single (M.Statement.cond (M.constant M.bool 0) inside M.skip))),
+              some (suffix dest future polled w p) ]) ≡ some linked
+          → targets linked ≡ some (method w 0, method w 1)
+      inspect none _ eq = absurd (none-ne-some linked eq)
+      inspect (some p) none eq = absurd (none-ne-some linked eq)
+      inspect (some p) (some r) eq =
+          ap targets (sym (some-injective _ _ eq))
+
+  -- Start at the complete coroutine equation used by the lowerer.
+  pub machine_poll : (machine : C.StateMachine)
+      → C.lower_coroutine lang c ≡ some machine → C.poll lang c ≡ some machine.poll
+  machine_poll machine h =
+      inspect (traverse (C.field_type lang c) (C.unshared lang c))
+          (C.poll lang c) (C.drop lang c) _ h (λ _ _ _. refl)
+    where
+      inspect : (fields : Option (List M.Ty)) (poll drop : Option M.Function)
+          (make : List M.Ty → M.Function → M.Function → C.StateMachine)
+          → bind fields (λ fs. bind poll (λ p. bind drop (λ d. some (make fs p d)))) ≡ some machine
+          → ((fs : List M.Ty) (p d : M.Function) → p ≡ (make fs p d).poll)
+          → poll ≡ some machine.poll
+      inspect none _ _ make eq law = absurd (none-ne-some machine eq)
+      inspect (some fs) none _ make eq law = absurd (none-ne-some machine eq)
+      inspect (some fs) (some p) none make eq law = absurd (none-ne-some machine eq)
+      inspect (some fs) (some p) (some d) make eq law =
+          ap some (law fs p d ∙ ap (λ m. m.poll) (some-injective _ _ eq))
+
+  pub machine_local : (machine : C.StateMachine) → C.lower_coroutine lang c ≡ some machine
+      → (x : ℕ) (d : Declaration) → read c.function.variables x ≡ some d
+      → read (types machine.poll) (C.local_of lang c x) ≡ some (effective d)
+  machine_local machine h = local_type machine.poll (machine_poll machine h)
