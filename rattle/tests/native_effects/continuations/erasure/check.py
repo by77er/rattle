@@ -22,7 +22,7 @@ def project(out):
     (out/'antt-project.json').write_text(json.dumps({
         'name': 'Rattle', 'mounts': mounts, 'native-extensions': ['nat', 'char', 'string']
     }))
-    (src/'Lib.antt').write_text('pub mod base\npub mod body\npub mod FrameTypes\npub mod FrameMethods\npub mod FrameIndex\npub mod Published\npub mod Locate\n')
+    (src/'Lib.antt').write_text('pub mod base\npub mod body\npub mod FrameTypes\npub mod FrameMethods\npub mod FrameIndex\npub mod Published\npub mod Locate\npub mod Cleanup\n')
     for crate, modules in [('base', ['Text', 'Item']),
                            ('body', ['Types', 'Syntax', 'Moves', 'Intrinsics', 'Erasure',
                                      'Lowering', 'Coroutines'])]:
@@ -65,6 +65,7 @@ from std.Option use some, none
     (src/'FrameIndex.antt').write_text(parts.replace('  finds_it :', '  pub finds_it :'))
     (src/'Published.antt').write_text((HERE/'Published.antt').read_text())
     (src/'Locate.antt').write_text((HERE/'Locate.antt').read_text())
+    (src/'Cleanup.antt').write_text((HERE/'Cleanup.antt').read_text())
     return src
 
 
@@ -88,10 +89,11 @@ def main():
                 '--show', 'Rattle.FrameTypes.witness_targets',
                 '--show', 'Rattle.Published.verified_local',
                 '--show', 'Rattle.Locate.sound',
-                '--show', 'Rattle.Locate.fully_linked', cache], text=True)
+                '--show', 'Rattle.Locate.fully_linked',
+                '--show', 'Rattle.Cleanup.linked', cache], text=True)
             lines = output.splitlines()
             if (not {'kernel: new', 'kernel: proved', 'passed'} <= set(lines)
-                    or sum(s.endswith('; axioms: none') for s in lines) != 5):
+                    or sum(s.endswith('; axioms: none') for s in lines) != 6):
                 raise ValueError('incomplete kernel evidence')
             for line in lines:
                 if line.startswith(('kernel:', 'checked:', '-- content hash of the statement of ',
@@ -104,7 +106,8 @@ def main():
                 ('FrameTypes.antt', 'targets linked ≡ some (method w 0, method w 1)\n  witness_targets',
                  'targets linked ≡ some (method w 1, method w 0)\n  witness_targets', 'witness_targets'),
                 ('Published.antt', '(codes "poll")', '(codes "finish")', 'published'),
-                ('Published.antt', 'lookup first.0 ≡ some first.1', 'lookup 0 ≡ some first.1', 'block')]:
+                ('Published.antt', 'lookup first.0 ≡ some first.1', 'lookup 0 ≡ some first.1', 'block'),
+                ('Cleanup.antt', 'M.arm [ state ]', 'M.arm [ state + 1 ]', 'dispatch_arms')]:
             path = src/name
             source = path.read_text()
             if source.count(before) != 1:

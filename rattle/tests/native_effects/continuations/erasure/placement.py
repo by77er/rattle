@@ -34,6 +34,7 @@ def coverage(quote):
 from package.Program use theorem as compiled_program
 from TreeBudget.Locate use check, complete_for, fully_linked
 use TreeBudget.Source as S
+use TreeBudget.Cleanup as D
 from std.Path use refl
 """
     for creator in identifiers(quote):
@@ -45,6 +46,9 @@ placed_{creator} = (refl, refl)
 
 pub bound_{creator} : complete_for {args} (compiled_program {{0}})
 bound_{creator} = fully_linked {args} _ _ _ (compiled_program {{0}}) placed_{creator}
+
+pub cleanup_{creator} : D.claim_for {args} (compiled_program {{0}}) bound_{creator}
+cleanup_{creator} = D.from_verdict {args} (compiled_program {{0}}) bound_{creator}
 """
     return source
 
@@ -84,8 +88,9 @@ def verdict(work, src, name, theorems=None):
 def kernels(work, *, goals=('same_verdict', 'placement', 'lowered_tick', 'lowered_choose',
                           'linked_tick', 'linked_choose'), caches=None):
     statements = ['Program.theorem', *['TreeBudget.Placement.' + key for key in goals]]
-    statements.extend('TreeBudget.Coverage.bound_' + key
-                      for key in identifiers((work/'src/Source.antt').read_text()))
+    statements.extend(f'TreeBudget.Coverage.{name}_{key}'
+                      for key in identifiers((work/'src/Source.antt').read_text())
+                      for name in ('bound', 'cleanup'))
     cmd = [os.environ.get('ANTT_CORE', 'build/cargo/release/antt-core'),
            '--kernel', 'both', '--hashes', '-j', '1', '--process-memory', '6GiB',
            '--step-limit', '400000000000', '--memory-limit', '256GiB',

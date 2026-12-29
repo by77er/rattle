@@ -1,0 +1,154 @@
+-- SPDX-License-Identifier: Apache-2.0
+from Prim.Native.Nat use ℕ, ◌+◌
+from Rattle.body.specs.Erasure use LangItems
+from Rattle.body.specs.Syntax use Body, Coroutine, statements
+use Rattle.body.specs.Coroutines as C
+use Rattle.body.specs.Lowering as L
+from Rattle.body.specs.Lowering use ◌+++◌, ◌≔◌
+from Rattle.FrameMethods use functions_of, method_id
+from Rattle.Published use agrees
+from Rattle.Locate use complete
+from RattleDenotation.Platform use SystemCall
+from RattleGuarantees.Crates use CrateCode, link
+from RattleGuarantees.Guarantee use Claim
+from RattleGuarantees.Verified use Loader, IsVerified
+from RattleLanguage.Limits use CompilationConfig
+from RattleLanguage.Options use bind, traverse
+use RattleLanguage.Syntax as M
+from RattleLanguage.Target use Target
+from RattleLemmas.Text use codes
+from Prim.Native.String use String
+from native.List use get_elem?
+from std.Bool use Bool, cond, true, false
+from std.List use List, [], ◌∷◌, ◌++◌, map
+from std.Option use Option, none, some, none-ne-some, some-injective
+from std.Path use refl, ◌≡◌, ap, sym, subst
+
+invert : {A B : Type 0} → (ma : Option A) (f : A → Option B) (b : B)
+    → bind ma f ≡ some b → (a : A) × (ma ≡ some a × f a ≡ some b)
+invert none f b h = absurd (none-ne-some b h)
+invert (some a) f b h = (a, (refl, h))
+
+abbrev Sites : Type 0
+Sites = List (List ℕ × Body)
+
+mod _ (lang : LangItems) (c : Coroutine) where
+  -- Every kept local, including the hidden flags, has an actual field
+  -- and a local type. The restore equations retain the access mode.
+  abbrev pub slots : List ℕ → M.Body → Type 0
+  slots [] body = body ≡ M.skip
+  slots (x ∷ xs) body =
+      (place : M.Place) × (ty : M.Ty) × (load : M.Body) × (tail : M.Body) ×
+      (C.field_for lang c x ≡ some place ×
+       (get_elem? (C.locals lang c) x ≡ some ty ×
+        (C.restore lang c x ≡ some load × (body ≡ load +++ tail × slots xs tail))))
+
+  restored : (xs : List ℕ) (body : M.Body)
+      → L.in_order (map (C.restore lang c) xs) ≡ some body → slots xs body
+  restored [] body h = sym (some-injective _ _ h)
+  restored (x ∷ xs) body h =
+      let one = invert (C.restore lang c x) _ body h in
+      let more = invert (L.in_order (map (C.restore lang c) xs)) _ body one.1.1 in
+      let where_at = invert (C.field_for lang c x) _ one.0 one.1.0 in
+      let ty = invert (get_elem? (C.locals lang c) x) _ one.0 where_at.1.1 in
+      (where_at.0, ty.0, one.0, more.0, (where_at.1.0, (ty.1.0,
+         (one.1.0, (sym (some-injective _ _ more.1.1), restored xs more.0 more.1.0)))))
+
+  -- State zero cancels the unpolled frame. Subsequent arms correspond
+  -- in order to the typed awaits. Completed states default to return.
+  abbrev pub arms : ℕ → Sites → M.Arms → Type 0
+  arms state [] dispatch = dispatch ≡ M.otherwise C.return_unit
+  arms state ((kept, cleanup) ∷ rest) dispatch =
+      (loads : M.Body) × (actions : M.Body) × (later : M.Arms) ×
+        (slots (C.with_flags lang c kept) loads ×
+          (L.lower_body lang c.function (C.convention lang c) cleanup ≡ some actions ×
+            (dispatch ≡ M.arm [ state ] ((loads +++ (actions +++ M.skip)) +++ C.return_unit) later ×
+             arms (state + 1) rest later)))
+
+  pub dispatch_arms : (state : ℕ) (sites : Sites) (dispatch : M.Arms)
+      → C.cancel_from lang c state sites ≡ some dispatch → arms state sites dispatch
+  dispatch_arms state [] dispatch h = sym (some-injective _ _ h)
+  dispatch_arms state ((kept, cleanup) ∷ rest) dispatch h =
+      let loads = C.restore_all lang c kept in
+      let actions = L.lower_body lang c.function (C.convention lang c) cleanup in
+      let first = invert (L.in_order [ loads, actions ]) _ dispatch h in
+      let more = invert (C.cancel_from lang c (state + 1) rest) _ dispatch first.1.1 in
+      let prefix = invert loads _ first.0 first.1.0 in
+      let suffix = invert (L.in_order [ actions ]) _ first.0 prefix.1.1 in
+      let act = invert actions _ suffix.0 suffix.1.0 in
+      let eq = sym (some-injective _ _ more.1.1) in
+      (prefix.0, act.0, more.0, (restored (C.with_flags lang c kept) prefix.0 prefix.1.0,
+        (act.1.0, (rw (some-injective _ _ act.1.1, some-injective _ _ suffix.1.1) eq,
+                   dispatch_arms (state + 1) rest more.0 more.1.0))))
+
+  abbrev sites : Sites
+  sites = (C.parameters lang c, c.on_cancel) ∷ C.awaits (statements c.function.body)
+
+  abbrev pub exact : M.Function → Type 0
+  exact method =
+      (dispatch : M.Arms) ×
+        (method.body ≡ (C.tag lang c ≔ M.load (C.frame_field lang c 0)
+             +++ L.single (M.switch (M.copy (C.tag lang c)) dispatch)) × arms 0 sites dispatch)
+
+  lowered : (machine : C.StateMachine) → C.lower_coroutine lang c ≡ some machine
+      → (d : M.Function) × (machine.drop ≡ cond c.is_linear none (some d) × exact d)
+  lowered machine h =
+      let fields = invert (traverse (C.field_type lang c) (C.unshared lang c)) _ machine h in
+      let poll = invert (C.poll lang c) _ machine fields.1.1 in
+      let d = invert (C.drop lang c) _ machine poll.1.1 in
+      let tree = invert (C.cancel_from lang c 0 sites) _ d.0 d.1.0 in
+      (d.0, (ap (λ m. m.drop) (sym (some-injective _ _ d.1.1)),
+         (tree.0, (ap (λ f. f.body) (sym (some-injective _ _ tree.1.1)),
+                   dispatch_arms 0 sites tree.0 tree.1.0))))
+
+  mod _ (lookup : ℕ → Option M.Function) (creator : ℕ) where
+    abbrev id : ℕ
+    id = method_id creator (codes "impl-Drop") (codes "drop")
+
+    -- A linear frame contributes no destructor. This does not assume
+    -- its unused identifier is absent from unrelated linked definitions.
+    abbrev pub publication : Bool → Option M.Function → Type 0
+    publication true emitted = emitted ≡ none
+    publication false emitted = (d : M.Function) ×
+        (emitted ≡ some d × (lookup id ≡ some d × exact d))
+
+    publish : (linear : Bool) (d : M.Function) (m : C.StateMachine)
+        → m.drop ≡ cond linear none (some d) → exact d
+        → agrees lookup (functions_of creator m) → publication linear m.drop
+    publish true d m eq ok methods = eq
+    publish false d m eq ok methods =
+        let suffix = λ (drop : Option M.Function). elim drop [
+               some f ↦ (id, f) ∷ [] | none ↦ [] ] ++ ((creator, m.create) ∷ []) in
+        let resolved = subst (λ it. agrees lookup (suffix it)) eq methods.1.1 in
+        (d, (eq, (resolved.0, ok)))
+
+    pub emitted : (m : C.StateMachine)
+        → C.lower_coroutine lang c ≡ some m → agrees lookup (functions_of creator m)
+        → publication c.is_linear m.drop
+    emitted m h methods =
+        let spec = lowered m h in
+        publish c.is_linear spec.0 m spec.1.0 spec.1.1 methods
+
+pub linked : (crates : List CrateCode) (creator : ℕ) (lang : LangItems) (c : Coroutine)
+    (target : Target) (limits : CompilationConfig) (system : String → Option SystemCall)
+    (proof : complete crates creator lang c target limits system)
+    → publication lang c (link target limits system crates).functions creator c.is_linear proof.0.0.drop
+linked crates creator lang c target limits system proof =
+    emitted lang c (link target limits system crates).functions creator proof.0.0 proof.0.1.0 proof.1
+
+abbrev pub claim_for {κ μ} : (crates : List CrateCode) (creator : ℕ) (lang : LangItems) (c : Coroutine)
+    {target : Target} {limits : CompilationConfig} {system : String → Option SystemCall}
+    {Input : Type 0} {loader : Loader Input} {main : ℕ} {claim : Input → Claim {κ, μ}}
+    → IsVerified target limits system loader crates main claim
+    → complete crates creator lang c target limits system → Type 0
+claim_for crates creator lang c {target = t} {limits = l} {system = s} _ proof =
+    publication lang c (link t l s crates).functions creator c.is_linear proof.0.0.drop
+
+pub from_verdict {κ μ} : (crates : List CrateCode) (creator : ℕ) (lang : LangItems) (c : Coroutine)
+    {target : Target} {limits : CompilationConfig} {system : String → Option SystemCall}
+    {Input : Type 0} {loader : Loader Input} {main : ℕ} {claim : Input → Claim {κ, μ}}
+    (v : IsVerified target limits system loader crates main claim)
+    (proof : complete crates creator lang c target limits system)
+    → claim_for crates creator lang c v proof
+from_verdict crates creator lang c {target = t} {limits = l} {system = s} v proof =
+    linked crates creator lang c t l s proof
