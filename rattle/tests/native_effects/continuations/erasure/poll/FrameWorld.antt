@@ -42,7 +42,7 @@ include : (a : Bool) → a || true ≡ true
 include true = refl
 include false = refl
 
-sees : (xs : List Access) (view : View) (old new : Access) (start number : ℕ)
+pub sees : (xs : List Access) (view : View) (old new : Access) (start number : ℕ)
     → start + length xs ≡ number
     → sees_conflicts view new start xs ≡ true
     → sees_conflicts (join (eqb number) view) new start (xs ++ [ old ]) ≡ true
