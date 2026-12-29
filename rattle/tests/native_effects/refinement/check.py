@@ -142,6 +142,7 @@ def negatives(tmp, bundle):
          "`reserve` has goals"),
         ("Lib.antt", "dropped.0 in", "dropped.1 in", "hidden.Drop"),
         ("Endpoint.antt", "response (Some x) = Ready x", "response (Some x) = Pending", "Ready x"),
+        ("main.rt", "once k => k.resume(amount == 300)", "=> None", "expected type `⊥`"),
         ("main.rt", "70001 } else { 70000", "70002 } else { 70000", "`classify` has goals"),
         ("Bridge.antt", "fee _ = 1", "fee _ = 2", "well_typed"),
     ):

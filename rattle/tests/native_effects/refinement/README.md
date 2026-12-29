@@ -90,10 +90,19 @@ The two uses in [Lib.antt](proofs/Lib.antt) have different goals.
 | --- | --- | --- | --- | --- |
 | Reservation | `u8` | `u8` | `u8` | A matching machine path with the final byte and a bound on the counter |
 | Admission | `u16` | `bool` | `u32` | Every successful answer is at most 70001 |
+| Mandatory admission | `u16` | `bool` | `u32` | Normal return always produces `Some` |
 
 The admission handler checks a payload of 300. The executable tries
 both Boolean replies and a refusal. The proof of the numeric bound
 works for every response permitted by the checked contract.
+
+The mandatory handler calls the same `classify` function with a `once`
+clause. Its generated closure promises to return `Some` whenever it
+returns. The proof uses `Scope.reaches` to obtain the final callback
+postcondition in the refusal case. The generic `no_refusal` lemma
+eliminates that case. Changing the clause to `=> None` invalidates
+the proof without changing the producer. Cancellation of an enclosing
+task and divergence are separate questions.
 
 ## How the reservation return proof works
 
@@ -157,5 +166,5 @@ postcondition applies to the payload it actually returned.
 The other mutations disable rollback, claim a wrong
 cancellation result, insert a second silent request, substitute the
 callback's drop evidence for the suspended computation's, map success
-to pending, violate the admission bound and increase the model's
+to pending, replace a mandatory reply with refusal, violate the admission bound and increase the model's
 request price.

@@ -122,6 +122,8 @@ def expected(program):
             yield from ('|', '->')
             yield from tokens(f'::resumable::Route<{q}, {r}>' if relay
                               else f'::core::option::Option<{r}>')
+            if once:
+                yield from tokens('ensures { elim result [ None ↦ ⊥ | Some _ ↦ ⊤ ] }')
             yield '{'
             if once:
                 yield from ('::', 'core', '::', 'option', '::', 'Option', '::', 'Some', '(',

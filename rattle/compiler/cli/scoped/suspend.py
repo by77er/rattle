@@ -43,6 +43,7 @@ class Scope:
     arms: dict[str, tuple[str, str]]
     exits: dict[str, Exit]
     forwarded: set[str]
+    mandatory: set[str]
     clauses: str
     inside: Body = field(default_factory=Body)
 
@@ -312,7 +313,7 @@ class Program:
     def arms(self, group):
         # Operation closures may inspect local state, but cannot suspend.
         nodes, arms, exits, i = group.kids, {}, {}, 0
-        forwarded = set()
+        forwarded, mandatory = set(), set()
         while i < len(nodes):
             if nodes[i].text in ("return", "cancel"):
                 clause = nodes[i].text
@@ -369,6 +370,7 @@ class Program:
                 self.fail(nodes[i], "missing handler body")
             expr = self.source[nodes[start].start:nodes[end-1].end]
             if continuation:
+                mandatory.add(key)
                 if args and continuation == args[0].text:
                     self.fail(nodes[i], "continuation shadows its payload")
                 reply = self.effects[key][1]
@@ -385,7 +387,7 @@ class Program:
             self.fail(group, "missing handler clause")
         if exits and len(exits) != 2:
             self.fail(group, "provide both return and cancel for an answer transformation")
-        return arms, exits, forwarded
+        return arms, exits, forwarded, mandatory
 
     def scan(self, body, nodes, in_scope=False):
         i = 0
@@ -543,7 +545,9 @@ class Program:
                     action = f"|{name}: {q}| -> ::resumable::Route<{q}, {r}> {{ {expr} }}"
                     post.append((var, "relay", f"{bindings[key]}, {action}"))
                 else:
-                    post.append((var, "handle", f"|{name}: {q}| -> ::core::option::Option<{r}> {{ {expr} }}"))
+                    guarantee = (" ensures { elim result [ None ↦ ⊥ | Some _ ↦ ⊤ ] }"
+                                 if key in scope.mandatory else "")
+                    post.append((var, "handle", f"|{name}: {q}| -> ::core::option::Option<{r}>{guarantee} {{ {expr} }}"))
             self.elaborate(scope.inside, env, edits)
             child = "rattle_scope_body"
             end = ["}; "]

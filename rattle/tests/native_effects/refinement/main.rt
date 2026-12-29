@@ -68,7 +68,18 @@ fn admission(decision: Option<bool>) -> Option<u32>
     }
 }
 
+// Reuse the same producer. A mandatory reply excludes cancellation on
+// normal return, independently of the producer's successful value.
+fn mandatory() -> Option<u32>
+    ensures { elim result [ None ↦ ⊥ | Some _ ↦ ⊤ ] }
+{
+    handle { classify() } with {
+        Limit.admit(amount) once k => k.resume(amount == 300),
+    }
+}
+
 fn main() -> u8 {
+    if let Some(70001) = mandatory() {} else { return 4; }
     match (admission(Some(true)), admission(Some(false)), admission(None)) {
         (Some(70001), Some(70000), None) => (),
         _ => return 3,

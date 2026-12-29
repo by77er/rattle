@@ -6,11 +6,11 @@ mod Trees
 mod Suspension
 mod Bridge
 mod Endpoint
-from Rattle.refinement.crate.proofs.Endpoint use refine
+from Rattle.refinement.crate.proofs.Endpoint use refine, no_refusal
 from Rattle.refinement.crate.proofs.Bridge use Matches, approval, refusal, project
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
-from Rattle.refinement.crate.needs use transaction-returns-goal, admission-returns-goal
-from Rattle.refinement.crate.closures use transaction-closure-1-async-block-future-Hidden, admission-closure-1-async-block-future-Hidden
+from Rattle.refinement.crate.needs use transaction-returns-goal, admission-returns-goal, mandatory-returns-goal
+from Rattle.refinement.crate.closures use transaction-closure-1-async-block-future-Hidden, admission-closure-1-async-block-future-Hidden, mandatory-closure-1-async-block-future-Hidden
 from RattleGenerated.Prelude use None, Some, Option, ℕ, ⊤, ◌≤◌
 from std.Path use subst, sym
 
@@ -49,3 +49,8 @@ admission-returns ⦃hidden⦄ known =
       (λ _ _. record {})
       known.run.result known.handle-rattle_scope_2_future.ensures.value.0
       contract.promises.can_poll reached.0 dropped.0
+
+pub mandatory-returns {𝓁} : ⦃hidden : mandatory-closure-1-async-block-future-Hidden {𝓁}⦄ → mandatory-returns-goal {𝓁}
+mandatory-returns known =
+    let (last, reached, dropped) = known.run.ensures.value in
+    no_refusal known.run.result (λ h. h.3.lower) reached.1

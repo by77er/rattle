@@ -3,7 +3,7 @@
 from RattleGenerated.Prelude use ThisTarget
 mod Endpoint ⦃this_target : ThisTarget⦄ where
 from Rattle.resumable.contracts use Scope-Value
-from RattleGenerated.Prelude use Poll, Pending, Ready, Option, None, Some
+from RattleGenerated.Prelude use Poll, Pending, Ready, Option, None, Some, ⊤
 from std.Path use subst, sym, ◌≡◌
 
 abbrev pub response : {A : Type 0} → Option A → Poll A
@@ -40,3 +40,14 @@ mod _ {𝓁} {Q R F H A : Type 0}
       let proof = endpoint None same valid progress cleanup in aborted proof.0 proof.1
   refine P completed aborted (Some x) same valid progress cleanup =
       completed x (endpoint (Some x) same valid progress cleanup).0
+
+-- A refused result would carry a final callback postcondition for None.
+-- The generated mandatory callback proves that case impossible.
+abbrev pub answered : {A : Type 0} → Option A → Type 0
+answered None = ⊥
+answered (Some _) = ⊤
+
+pub no_refusal {𝓁} : {A : Type 0} → {T U : Type 𝓁} → (x : Option A)
+    → (T → ⊥) → elim x [ None ↦ T | Some _ ↦ U ] → answered x
+no_refusal None impossible h = impossible h
+no_refusal (Some _) _ _ = record {}
