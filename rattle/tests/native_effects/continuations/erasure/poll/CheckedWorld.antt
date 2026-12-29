@@ -1,0 +1,45 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Replay the memory log independently of the proposed call answers.
+-- The result binds both the event list and the final physical world.
+use TreeBudget.Auto as A
+use TreeBudget.AutoWorld as M
+use TreeBudget.World as W
+use TreeBudget.CallTree as C
+from TreeBudget.Install use Event
+from RattleLanguage.Target use Target
+from RattleMachine.World use World
+from std.Option use Option, some, none
+from std.Path use ◌≡◌, subst
+from std.List use List, []
+
+abbrev pub plan : Option A.Answer → A.Plan
+plan none = A.end
+plan (some r) = r.1.log A.end
+
+abbrev pub final : World → Option A.Answer → World
+final initial none = initial
+final _ (some r) = r.1.world
+
+abbrev pub script : Option A.Answer → List Event
+script path = W.accesses (C.log (A.cues (plan path)) [])
+
+mod _ (t : Target) (initial : World) where
+  abbrev same : Option A.Answer → Option (M.Result t initial) → Type 0
+  same (some r) (some replay) =
+      replay.0 ≡ script (some r) × replay.1 ≡ r.1.world
+  same _ _ = ⊥
+
+  abbrev pub matches : Option A.Answer → Type 0
+  matches path = same path (M.compute t (script path) initial)
+
+  validate : (path : Option A.Answer) (result : Option (M.Result t initial)) →
+      same path result → W.replay t (script path) initial (final initial path)
+  validate none _ bad = absurd bad
+  validate (some _) none bad = absurd bad
+  validate (some r) (some replay) eq =
+      subst (λ w. W.replay t (script (some r)) initial w) eq.1
+        (subst (λ xs. W.replay t xs initial replay.1) eq.0 replay.2)
+
+  pub checked : (path : Option A.Answer) → matches path →
+      W.replay t (script path) initial (final initial path)
+  checked path = validate path (M.compute t (script path) initial)
