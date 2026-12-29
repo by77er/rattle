@@ -1,0 +1,151 @@
+-- SPDX-License-Identifier: Apache-2.0
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌
+from Rattle.body.specs.Erasure use LangItems
+from Rattle.body.specs.Syntax use Body, Coroutine, statements
+from Rattle.body.specs.Lowering use ◌+++◌, single
+use Rattle.body.specs.Coroutines as C
+from Rattle.Cleanup use arms
+from Rattle.Entry use layout, storage
+from Rattle.Locate use complete
+from Prim.Native.String use String
+from RattleDenotation.Platform use SystemCall
+from RattleGuarantees.Crates use CrateCode
+from RattleGuarantees.Guarantee use Claim
+from RattleGuarantees.Verified use Loader, IsVerified
+from RattleLanguage.Limits use CompilationConfig
+from RattleLanguage.Target use Target
+from RattleLanguage.Syntax use ◌⨾◌
+from RattleDenotation.Context use Context
+from RattleDenotation.Coroutine use entries, from_label, or_abort
+from RattleDenotation.Denotation use run_arms, run_body
+from RattleDenotation.Expressions use Locals
+use RattleLanguage.Syntax as M
+from native.Bool use eqb, ltb
+from native.List use length
+from std.Bool use Bool, true, false, cond
+from std.List use List, [], ◌∷◌
+from std.Option use Option, none
+from std.Path use refl, ◌≡◌, ap, ◌∙◌
+
+-- Interpret the real poll dispatcher, including the abort case after
+-- completion. A label missing from a body also selects the abort arm.
+mod _ (ctx : Context) (types : List M.Ty) (locals : Locals) where
+  pub poll : (body : M.Body) (count tag : ℕ)
+      → run_arms ctx types (entries body count) tag locals ≡
+        run_body ctx types (or_abort (cond (ltb tag count) (from_label tag body) none)) locals
+  poll body zero tag =
+      let no : ltb tag zero ≡ false = grind in rw (no) refl
+  poll body (suc n) tag = inspect (eqb tag n) refl (poll body n tag)
+    where
+      inspect : (test : Bool) → eqb tag n ≡ test
+          → run_arms ctx types (entries body n) tag locals ≡ run_body ctx types (or_abort (cond (ltb tag n) (from_label tag body) none)) locals
+          → run_arms ctx types (entries body (suc n)) tag locals ≡
+            run_body ctx types (or_abort (cond (ltb tag (suc n)) (from_label tag body) none)) locals
+      inspect true h rest =
+          let same : tag ≡ n = grind in
+          let yes : ltb tag (suc n) ≡ true = grind in
+          rw (h, yes, same) refl
+      inspect false h rest =
+          let less : ltb tag (suc n) ≡ ltb tag n = grind in
+          rw (h, less) rest
+
+  pub first : (body : M.Body) (n : ℕ)
+      → run_arms ctx types (entries (single (M.label 0) +++ body) (n + 1)) 0 locals ≡
+        run_body ctx types body locals
+  first body n =
+      let yes : ltb 0 (n + 1) ≡ true = grind in
+      rw (poll (single (M.label 0) +++ body) (n + 1) 0, yes) refl
+
+  pub finished : (body : M.Body) (n : ℕ)
+      → run_arms ctx types (entries body n) n locals ≡ run_body ctx types (or_abort none) locals
+  finished body n =
+      let no : ltb n n ≡ false = grind in rw (poll body n n, no) refl
+
+mod _ (lang : LangItems) (c : Coroutine) where
+  -- Index zero uses the constructor captures. Further indices select
+  -- the stored await cleanup at that ordinal. The default is a no-op.
+  abbrev pub at : (start : ℕ) (sites : List (List ℕ × Body)) (dispatch : M.Arms)
+      → arms lang c start sites dispatch → ℕ → M.Body
+  at start [] dispatch h offset = C.return_unit
+  at start (_ ∷ rest) dispatch h zero = (h.0 +++ (h.1 +++ M.skip)) +++ C.return_unit
+  at start (_ ∷ rest) dispatch h (suc n) = at (start + 1) rest h.2 h.3.1.1.1 n
+
+  pub done : (start : ℕ) (sites : List (List ℕ × Body)) (dispatch : M.Arms)
+      (h : arms lang c start sites dispatch) → at start sites dispatch h (length sites) ≡ C.return_unit
+  done start [] dispatch h = refl
+  done start (_ ∷ rest) dispatch h = done (start + 1) rest h.2 h.3.1.1.1
+
+  mod _ (ctx : Context) (types : List M.Ty) (locals : Locals) where
+    pub cancel : (start : ℕ) (sites : List (List ℕ × Body)) (dispatch : M.Arms)
+        (h : arms lang c start sites dispatch) (offset : ℕ)
+        → run_arms ctx types dispatch (start + offset) locals ≡
+          run_body ctx types (at start sites dispatch h offset) locals
+    cancel start [] dispatch h offset = rw (h) refl
+    cancel start (_ ∷ rest) dispatch h zero =
+        let yes : eqb (start + 0) start ≡ true = grind in rw (h.3.1.1.0, yes) refl
+    cancel start (_ ∷ rest) dispatch h (suc n) =
+        let no : eqb (start + suc n) start ≡ false = grind in
+        let shift : start + suc n ≡ (start + 1) + n = omega in
+        rw (h.3.1.1.0, no, shift) (cancel (start + 1) rest h.2 h.3.1.1.1 n)
+
+abbrev switch_of : M.Body → M.Arms
+switch_of (M.assign _ _ ⨾ M.switch _ choices ⨾ M.skip) = choices
+switch_of _ = M.otherwise (or_abort none)
+
+mod _ (lang : LangItems) (c : Coroutine) where
+  abbrev sites : List (List ℕ × Body)
+  sites = (C.parameters lang c, c.on_cancel) ∷ C.awaits (statements c.function.body)
+
+  -- Start at the switch, after the frame tag has been loaded. Trees
+  -- include effects and faults. This does not assume the tag is valid
+  -- or that a chosen cleanup terminates successfully.
+  abbrev pub routes : (m : C.StateMachine) → layout lang c m → Type 0
+  routes m plan =
+      let entered = plan.2.3 in
+      let initial = plan.1.1.1.0 +++ (entered.0 +++ M.skip) in
+      let body = single (M.label 0) +++ initial in
+      let resumed = switch_of m.poll.body in
+      let dropped = switch_of plan.0.body in
+      let end = C.finished lang c in
+      (ctx : Context) (types : List M.Ty) (locals : Locals) →
+      (run_arms ctx types resumed 0 locals ≡ run_body ctx types initial locals ×
+       ((tag : ℕ) → run_arms ctx types resumed tag locals ≡ run_body ctx types
+          (or_abort (cond (ltb tag end) (from_label tag body) none)) locals) ×
+       run_arms ctx types resumed end locals ≡ run_body ctx types (or_abort none) locals ×
+       ((tag : ℕ) → run_arms ctx types dropped tag locals ≡ run_body ctx types
+          (at lang c 0 sites plan.1.0 plan.1.1.1 tag) locals) ×
+       run_arms ctx types dropped end locals ≡ run_body ctx types C.return_unit locals)
+
+  pub dispatch : (m : C.StateMachine) (plan : layout lang c m) → routes m plan
+  dispatch m plan ctx types locals =
+      let entered = plan.2.3 in
+      let initial = plan.1.1.1.0 +++ (entered.0 +++ M.skip) in
+      let body = single (M.label 0) +++ initial in
+      let n = length (C.awaits (statements c.function.body)) in
+      let end = C.finished lang c in
+      let cancelled = cancel lang c ctx types locals 0 sites plan.1.0 plan.1.1.1 in
+      let size : end ≡ 0 + length sites = omega in
+      let zero_left : (n : ℕ) → n ≡ 0 + n = λ n. omega in
+      (rw (entered.1.1) (first ctx types locals initial n),
+       λ tag. rw (entered.1.1) (poll ctx types locals body end tag),
+       rw (entered.1.1) (finished ctx types locals body end),
+       λ tag. rw (plan.1.1.0)
+          (ap (λ n. run_arms ctx types plan.1.0 n locals) (zero_left tag) ∙ cancelled tag),
+       rw (plan.1.1.0)
+          (ap (λ n. run_arms ctx types plan.1.0 n locals) size
+           ∙ cancelled (length sites)
+           ∙ ap (λ b. run_body ctx types b locals) (done lang c 0 sites plan.1.0 plan.1.1.1)))
+
+mod _ (crates : List CrateCode) (creator : ℕ) (lang : LangItems) (c : Coroutine) where
+  abbrev pub claim_for {κ μ} : {target : Target} {limits : CompilationConfig} {system : String → Option SystemCall}
+      {Input : Type 0} {loader : Loader Input} {main : ℕ} {claim : Input → Claim {κ, μ}}
+      → IsVerified target limits system loader crates main claim
+      → complete crates creator lang c target limits system → Type 0
+  claim_for _ proof = routes lang c proof.0.0 (storage lang c proof.0.0 proof.0.1.0)
+
+  pub linked {κ μ} : {target : Target} {limits : CompilationConfig} {system : String → Option SystemCall}
+      {Input : Type 0} {loader : Loader Input} {main : ℕ} {claim : Input → Claim {κ, μ}}
+      (v : IsVerified target limits system loader crates main claim)
+      (proof : complete crates creator lang c target limits system)
+      → claim_for v proof
+  linked v proof = dispatch lang c proof.0.0 (storage lang c proof.0.0 proof.0.1.0)

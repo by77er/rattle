@@ -22,7 +22,7 @@ def project(out):
     (out/'antt-project.json').write_text(json.dumps({
         'name': 'Rattle', 'mounts': mounts, 'native-extensions': ['nat', 'char', 'string']
     }))
-    (src/'Lib.antt').write_text('pub mod base\npub mod body\npub mod FrameTypes\npub mod FrameMethods\npub mod FrameIndex\npub mod Published\npub mod Locate\npub mod Cleanup\npub mod Entry\n')
+    (src/'Lib.antt').write_text('pub mod base\npub mod body\npub mod FrameTypes\npub mod FrameMethods\npub mod FrameIndex\npub mod Published\npub mod Locate\npub mod Cleanup\npub mod Entry\npub mod Dispatch\n')
     for crate, modules in [('base', ['Text', 'Item']),
                            ('body', ['Types', 'Syntax', 'Moves', 'Intrinsics', 'Erasure',
                                      'Lowering', 'Coroutines'])]:
@@ -67,6 +67,7 @@ from std.Option use some, none
     (src/'Locate.antt').write_text((HERE/'Locate.antt').read_text())
     (src/'Cleanup.antt').write_text((HERE/'Cleanup.antt').read_text())
     (src/'Entry.antt').write_text((HERE/'Entry.antt').read_text())
+    (src/'Dispatch.antt').write_text((HERE/'Dispatch.antt').read_text())
     return src
 
 
@@ -92,10 +93,11 @@ def main():
                 '--show', 'Rattle.Locate.sound',
                 '--show', 'Rattle.Locate.fully_linked',
                 '--show', 'Rattle.Cleanup.linked',
-                '--show', 'Rattle.Entry.linked', cache], text=True)
+                '--show', 'Rattle.Entry.linked',
+                '--show', 'Rattle.Dispatch.linked', cache], text=True)
             lines = output.splitlines()
             if (not {'kernel: new', 'kernel: proved', 'passed'} <= set(lines)
-                    or sum(s.endswith('; axioms: none') for s in lines) != 7):
+                    or sum(s.endswith('; axioms: none') for s in lines) != 8):
                 raise ValueError('incomplete kernel evidence')
             for line in lines:
                 if line.startswith(('kernel:', 'checked:', '-- content hash of the statement of ',
@@ -111,7 +113,13 @@ def main():
                 ('Published.antt', 'lookup first.0 ≡ some first.1', 'lookup 0 ≡ some first.1', 'block'),
                 ('Cleanup.antt', 'M.arm [ state ]', 'M.arm [ state + 1 ]', 'dispatch_arms'),
                 ('Entry.antt', 'M.constant C.u32 0 ∷', 'M.constant C.u32 1 ∷', 'created'),
-                ('Entry.antt', 'M.copy (C.local_of lang c x)', 'M.copy 0', 'save_eq')]:
+                ('Entry.antt', 'M.copy (C.local_of lang c x)', 'M.copy 0', 'save_eq'),
+                ('Dispatch.antt', 'run_body ctx types body locals', 'run_body ctx types M.skip locals', 'first'),
+                ('Dispatch.antt', 'run_body ctx types (or_abort none) locals\n',
+                 'run_body ctx types M.skip locals\n', 'finished'),
+                ('Dispatch.antt', 'h offset = C.return_unit', 'h offset = M.skip', 'done'),
+                ('Dispatch.antt', 'rest h.2 h.3.1.1.1 n\n',
+                 'rest h.2 h.3.1.1.1 (suc n)\n', 'done')]:
             path = src/name
             source = path.read_text()
             if source.count(before) != 1:
