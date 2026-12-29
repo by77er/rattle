@@ -1,0 +1,58 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Inspect intermediate worlds using exactly the choices and answers in
+-- the replay. A cut returns both halves linked by that same world.
+use TreeBudget.Install as I
+use TreeBudget.AutoWorld as AW
+from std.Option use Option, some, none
+from std.Bool use false≢true
+use TreeBudget.World as W
+from TreeBudget.Closure use Test, holds, pair, split, compare, invalid
+from RattleLanguage.Target use Target
+from RattleMachine.World use World
+from std.List use List, [], ◌∷◌, ◌++◌
+from std.Path use refl, subst
+
+mod _ (t : Target) (State : Type 0) (next : State → I.Event → State)
+    (test : State → World → Test) where
+  abbrev pub advance : State → List I.Event → State
+  advance s [] = s
+  advance s (x ∷ xs) = advance (next s x) xs
+
+  abbrev pub inspect : (s : State) (xs : List I.Event) (w final : World) →
+      W.replay t xs w final → Test
+  inspect s [] w _ _ = test s w
+  inspect s (x ∷ xs) w final run =
+      pair (test s w) (inspect (next s x) xs run.1 final run.3)
+
+  pub at : (s : State) (pre post : List I.Event) (w final : World)
+      (run : W.replay t (pre ++ post) w final) →
+      holds (inspect s (pre ++ post) w final run) →
+      (mid : World) × W.replay t pre w mid × holds (test (advance s pre) mid) ×
+          W.replay t post mid final
+  at s [] [] w final run ok = (w, refl, ok, run)
+  at s [] (x ∷ xs) w final run ok =
+      (w, refl, (split (test s w) (inspect (next s x) xs run.1 final run.3) ok).0, run)
+  at s (x ∷ pre) post w final run ok =
+      let more = inspect (next s x) (pre ++ post) run.1 final run.3 in
+      let h = at (next s x) pre post run.1 final run.3 (split (test s w) more ok).1 in
+      (h.0, (run.0, run.1, run.2, h.1), h.2, h.3)
+
+  abbrev pub audited : State → List I.Event → World → World → Type 0
+  audited s xs w final =
+      (run : W.replay t xs w final) × holds (inspect s xs w final run)
+
+  abbrev pub required : (s : State) (xs : List I.Event) (w final : World)
+      → Option (AW.Result t w) → Test
+  required _ _ _ _ none = invalid
+  required s xs w final (some r) =
+      pair (compare r.0 xs) (pair (compare r.1 final) (inspect s r.0 w r.1 r.2))
+
+  pub certified : (s : State) (xs : List I.Event) (w final : World)
+      (r : Option (AW.Result t w)) → holds (required s xs w final r) → audited s xs w final
+  certified _ _ _ _ none h = absurd (false≢true h)
+  certified s xs w final (some r) h =
+      let checks = inspect s r.0 w r.1 r.2 in
+      let outer = split (compare r.0 xs) (pair (compare r.1 final) checks) h in
+      let inner = split (compare r.1 final) checks outer.1 in
+      subst (audited s xs w) inner.0
+          (subst (λ events. audited s events w r.1) outer.0 (r.2, inner.1))

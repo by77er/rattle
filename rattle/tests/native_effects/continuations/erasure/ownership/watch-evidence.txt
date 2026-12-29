@@ -1,0 +1,17 @@
+python3 -B tests/native_effects/continuations/erasure/ownership/watch.py --kernels
+SHA-256
+d0c5009a2caf3a12c0257a93821281ee17e197efe77560d6b2658cbfbcccb6fe  antt
+eeaae7dcb2a071323c1d20c9e89b950165b7c3408f8baf635ec1a1262f391253  antt-core
+014785f2ca1fd8deee9af06db69a9bf8a2069a25074ee9bf11a10efce626c890  Watch.antt
+aae45aa758b5d44a2704a7f3d3ff49fd72c3e2b3784898fa20f03b66a71b0f3f  WorldCuts.antt
+
+kernel: new
+kernel: proved
+checked: 8481 items
+-- content hash of the statement of "TreeBudget.Watch.untouched": f546f14642f6c4ee101f2b038ed5f76405118973ec46b10c4b20a80c9a2e8939; 0 level parameters
+-- it rests on 34 other items; items that took an answer from native code: 13; axioms: none
+-- content hash of the statement of "TreeBudget.WorldCuts.at": 4384170b85e0eff069dbfcef5f00398479df795238b498285ae844c8dfdc70a9; 0 level parameters
+-- it rests on 158 other items; items that took an answer from native code: 66; axioms: none
+-- content hash of the statement of "TreeBudget.WorldCuts.certified": 74ba55bd4d672d3fab30843e1a1e42150884063b02c12fc19bf0cf192880e287; 0 level parameters
+-- it rests on 168 other items; items that took an answer from native code: 68; axioms: none
+passed
