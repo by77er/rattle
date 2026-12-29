@@ -10,7 +10,7 @@ from Rattle.body.specs.Erasure use LangItems
 use Rattle.body.specs.Coroutines as C
 from Rattle.lower.specs.Known use Known
 from Rattle.lower.specs.Lang use lang_of
-from Rattle.lower.specs.Lowers use LowersCoroutine, defined, typed_coroutine_with, functions_of, coroutine_lowering_with
+from Rattle.lower.specs.Lowers use OnlyGrows, LowersCoroutine, defined, typed_coroutine_with, functions_of, coroutine_lowering_with
 from Rattle.lower.types use context-Lowered as Lowered
 from Rattle.FrameTypes use read, effective
 from Rattle.Published use verified_local, linked_block, agrees, poll_id, local
@@ -21,12 +21,31 @@ from RattleGuarantees.Verified use Loader, IsVerified
 from RattleLanguage.Limits use CompilationConfig
 use RattleLanguage.Syntax as M
 from RattleLanguage.Target use Target
-from std.List use List, [], ◌++◌, append_assoc
+from std.List use List, [], ◌∷◌, ◌++◌, append_assoc, map, map-append, IsPrefix
+from Rattle.mir.specs.Items use function_of
 from std.Option use Option, some
-from std.Path use ap, sym, ◌∙◌, ◌≡◌
+from std.Path use refl, ap, sym, ◌∙◌, ◌≡◌
 
 abbrev Functions : Type 0
 Functions = List (ℕ × M.Function)
+
+-- The driver can lower more items after this coroutine. Project the
+-- append-only guarantee through the packed representation only once.
+abbrev pub code_prefix : (first last : Lowered) → OnlyGrows first last
+    → IsPrefix (defined first) (defined last)
+code_prefix first last grows =
+    let more = grows.functions.0 in
+    (map (λ it. (it.0, function_of it.1)) more,
+     sym (map-append (λ it. (it.0, function_of it.1)) first.functions more)
+       ∙ ap (map (λ it. (it.0, function_of it.1))) grows.functions.1)
+
+pub in_order : (earlier later : List CrateCode)
+    → (all_code (earlier ++ later)).functions ≡
+        (all_code earlier).functions ++ (all_code later).functions
+in_order [] later = refl
+in_order (first ∷ rest) later =
+    ap (λ fs. first.functions ++ fs) (in_order rest later)
+      ∙ sym (append_assoc first.functions (all_code rest).functions (all_code later).functions)
 
 mod _ (target : Target) (limits : CompilationConfig)
     (system : String → Option SystemCall) (crates : List CrateCode)
@@ -59,3 +78,28 @@ mod _ (target : Target) (limits : CompilationConfig)
           (before ++ previous) methods later placed,
        verified_local target limits system crates verdict creator lang body lowered.machine
           before previous (defined new) later lowered.is_lowering lowered.defines placement)
+
+
+  -- It suffices to identify the producing crate in the verified list
+  -- and show how the driver finished its append-only output.
+  pub from_crate {κ μ} : {Input : Type 0} {loader : Loader Input}
+      {main : ℕ} {claim : Input → Claim {κ, μ}}
+      → IsVerified target limits system loader crates main claim
+      → (earlier later : List CrateCode) (producer : CrateCode) (last : Lowered)
+      → crates ≡ earlier ++ (producer ∷ later)
+      → producer.functions ≡ defined last
+      → OnlyGrows new last
+      → agrees linked (functions_of creator lowered.machine) ×
+        (linked (poll_id creator) ≡ some lowered.machine.poll ×
+          ((x : ℕ) (d : Declaration) → read body.function.variables x ≡ some d
+            → local (linked (poll_id creator)) (C.local_of lang body x) ≡ some (effective lang body d)))
+  from_crate verdict earlier later producer last order packed grows =
+      let prefix = code_prefix new last grows in
+      let head = (all_code earlier).functions in
+      let tail = (all_code later).functions in
+      let at_crate = packed ∙ sym prefix.1 in
+      let placement = ap (λ cs. (all_code cs).functions) order
+          ∙ in_order earlier (producer ∷ later)
+          ∙ ap (λ fs. head ++ fs)
+              (ap (λ fs. fs ++ tail) at_crate ∙ append_assoc (defined new) prefix.0 tail) in
+      stored_bindings verdict head (prefix.0 ++ tail) placement
