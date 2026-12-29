@@ -8,7 +8,7 @@ import tempfile
 from stack import CALL, HERE, LocalProgram, collect, elaborate, kernels, need, q, quote, write
 
 HEADER = re.compile(r'input::Input\.read\(\) => (?:Some\(([0-9]+)\)|None), return n'
-                    r'(?: => n, cancel => ([0-9]+)|: u16 -> bool => n == ([0-9]+), cancel => (true|false)),')
+                    r'(?: => n(?:\.saturating_add\(([0-9]+)\))?, cancel => ([0-9]+)|: u16 -> bool => n == ([0-9]+), cancel => (true|false)),')
 
 
 def byte(value):
@@ -34,9 +34,11 @@ def generate(provider_text, app_text):
     need(set(scope['exits']) == {'return', 'cancel'}, 'need both exits')
     match = HEADER.search(app_text)
     need(match, 'expected a supported exit expression')
-    value, fallback, test, denied = match.groups()
+    value, add, fallback, test, denied = match.groups()
     choice = f'(some {byte(value)})' if value else 'none'
     tree = f'(keep {byte(fallback)})' if fallback else f'(compare {byte(test)} {denied})'
+    if add:
+        tree = f'(increment {byte(add)} {byte(fallback)})'
     code = app.emit().encode()
     call, = CALL.finditer(code)
     op, = data['operations'].values()
@@ -63,7 +65,7 @@ use direct.Continuations as C
 use direct.SourceRun as R
 from direct.Grammar use octet
 from direct.StackSource use unit, site, scope
-from direct.ExitSource use Pair, derived, {"keep" if fallback else "compare"}, clause
+from direct.ExitSource use Pair, derived, {"increment" if add else "keep" if fallback else "compare"}, clause
 
 abbrev pub checked : Pair
     {q(provider_text)}
@@ -83,6 +85,7 @@ def fixtures():
     template = (path / 'handled.rt').read_text()
     for name, expression, expected in [
             ('Kept', 'Some(41), return n => n, cancel => 0', '42'),
+            ('Increment', 'Some(41), return n => n.saturating_add(1), cancel => 0', '43'),
             ('Refused', 'None, return n => n, cancel => 42', '42'),
             ('Predicate', 'Some(255), return n: u16 -> bool => n == 42, cancel => false', 'true'),
             ('Recovered', 'None, return n: u16 -> bool => n == 42, cancel => true', 'true')]:
@@ -108,6 +111,7 @@ observed = refl
 
 
 EXPECTED = {
+    'Increment': (0, 'C.reply R.read 41'),
     'Kept': (0, 'C.reply R.read 41'),
     'Refused': (0, 'C.canceled R.read'),
     'Predicate': (1, 'C.reply R.read 255'),
@@ -133,6 +137,7 @@ def run(work):
             ('Kept', '? as u16 + 1', '? as u16 + 2'),
             ('Kept', 'input::parse(rattle_scope_site1_ref)', 'input::parse(rattle_scope_site2_ref)'),
             ('Kept', 'let n = rattle_scope_value; n', 'let n = rattle_scope_value; 0'),
+            ('Increment', 'rattle_scope_value; n.saturating_add(1)', 'rattle_scope_value; n.saturating_add(2)'),
             ('Refused', 'Err(()) => { 42 }', 'Err(()) => { 0 }'),
             ('Predicate', 'let rattle_scope_answer: bool', 'let rattle_scope_answer: u16'),
             ('Predicate', 'clause "return" "u16" "bool"', 'clause "return" "" "bool"'),
@@ -152,7 +157,7 @@ def run(work):
         finally:
             path.write_text(modules[name])
     elaborate(work, check=True)
-    kernels(work, ['ExitRun.' + n for n in ('agreement', 'exact', 'charged', 'checked')]
+    kernels(work, ['ExitRun.' + n for n in ('fits', 'incremented', 'agreement', 'exact', 'charged', 'checked')]
             + [name + '.' + claim for name in EXPECTED for claim in ('checked', 'observed')])
 
 

@@ -21,9 +21,13 @@ original byte. On refusal it publishes and cancels. The proof uses
 [ExitSource.Pair](ExitSource.antt) relates the provider and caller to
 their local translations. Its indices include all four texts, both
 inventories and both exit expressions' source and output byte ranges.
-The two forms are `return n => n, cancel => K` and
-`return n: u16 -> bool => n == K, cancel => B`, where K is a decimal
-byte literal and B is a Boolean literal. The operation returns
+The supported arms are
+`return n => n, cancel => K`,
+`return n => n.saturating_add(J), cancel => K`, and
+`return n: u16 -> bool => n == K, cancel => B`, where J and K are
+decimal byte literals and B is a Boolean literal. The parser returns
+at most 256, so the addition in `u16` cannot saturate. The
+`incremented` lemma checks this for all reply bytes and addends. The operation returns
 `Some(byte)` or `None`. One scope handles one call. The witness fixes
 the formatting, the binder name and the absence of a runtime counter.
 
@@ -31,13 +35,14 @@ Run `python3 -B tests/native_effects/continuations/source/exits.py` from
 `rattle/` with the same tools as the [inventory](coverage/README.md),
 plus `build/antt` and `build/cargo/release/antt-core` (overrides
 `ANTT` and `ANTT_CORE`). The script checks local MIR, asks both kernels
-to replay the quotations and observations, and requires twelve altered
+to replay the quotations and observations, and requires thirteen altered
 claims to fail elaboration. The [results](exit-evidence.txt) include
 the selected statement hashes.
 
 | Witness | Reply | Exit expression applied | Modeled main status |
 | --- | --- | --- | --- |
 | Kept | 41 | retain 42 | 0 |
+| Increment | 41 | 42.saturating_add(1) | 0 |
 | Refused | none | fallback 42 | 0 |
 | Predicate | 255 | 256 == 42 | 1 |
 | Recovered | none | fallback true | 0 |

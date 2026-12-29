@@ -14,6 +14,7 @@ digit (octet v _) = display (digits v)
 
 pub data Exit : Type 0 where
   keep : Octet → Exit
+  increment : Octet → Octet → Exit
   compare : Octet → Bool → Exit
 
 abbrev head : String
@@ -32,18 +33,22 @@ start choice = head ++ "handle { input::parse() } with {\n        " ++ key ++ "(
 
 abbrev binder : Exit → String
 binder (keep _) = ""
+binder (increment _ _) = ""
 binder (compare _ _) = ": u16"
 
 abbrev result : Exit → String
 result (keep _) = ""
+result (increment _ _) = ""
 result (compare _ _) = "bool"
 
 abbrev good : Exit → String
 good (keep _) = "n"
+good (increment k _) = "n.saturating_add(" ++ digit k ++ ")"
 good (compare k _) = "n == " ++ digit k
 
 abbrev bad : Exit → String
 bad (keep k) = digit k
+bad (increment _ v) = digit v
 bad (compare _ b) = cond b "true" "false"
 
 abbrev ending : Exit → String
@@ -51,6 +56,7 @@ ending e = ";\n    match result {\n        " ++ pattern e ++ " => 0,\n        _ 
   where
     pattern : Exit → String
     pattern (keep _) = "42"
+    pattern (increment _ _) = "43"
     pattern (compare _ _) = "true"
 
 abbrev ret : Option Octet → Exit → String
@@ -58,6 +64,7 @@ ret choice e = start choice ++ binder e ++ arrow e ++ " => "
   where
     arrow : Exit → String
     arrow (keep _) = ""
+    arrow (increment _ _) = ""
     arrow (compare _ _) = " -> bool"
 
 abbrev cancel : Option Octet → Exit → String
@@ -91,6 +98,7 @@ normal choice e = prefix choice ++ invoke ++ "? }) })() }; let rattle_scope_answ
   where
     annotation : Exit → String
     annotation (keep _) = ""
+    annotation (increment _ _) = ""
     annotation (compare _ _) = ": bool"
 
 abbrev refused : Option Octet → Exit → String
@@ -121,6 +129,7 @@ exits choice e =
   where
     param : Exit → String
     param (keep _) = ""
+    param (increment _ _) = ""
     param (compare _ _) = "u16"
 
 pub data Pair : String → String → String → String → S.Unit → S.Unit → Clause × Clause → Type 0 where

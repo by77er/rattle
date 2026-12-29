@@ -3,12 +3,12 @@
 -- without incrementing or evaluating the success expression on refusal.
 from Prim.Native.Nat use ℕ, ◌+◌
 from Prim.Native.String use String
-from native.Bool use eqb
+from native.Bool use eqb, leb
 from std.Bool use Bool, true, cond
 from std.List use [], ◌∷◌
 from std.Option use Option, some, none
 from std.Path use ◌≡◌, refl, sym, ◌∙◌
-from direct.ExitSource use Exit, keep, compare, Pair, derived, Clause
+from direct.ExitSource use Exit, keep, increment, compare, Pair, derived, Clause
 from direct.Grammar use Octet, octet
 use direct.StackSource as S
 use direct.SourceRun as R
@@ -20,18 +20,28 @@ val (octet v _) = v
 
 abbrev pub Answer : Exit → Type 0
 Answer (keep _) = ℕ
+Answer (increment _ _) = ℕ
 Answer (compare _ _) = Bool
 
 abbrev success : (e : Exit) → ℕ → Answer e
 success (keep _) word = word
+success (increment k _) word = cond (leb (word + val k) 65535) (word + val k) 65535
 success (compare k _) word = eqb word (val k)
+
+pub fits : (x k : Octet) → leb (val x + 1 + val k) 65535 ≡ true
+fits (octet x h) (octet k g) = grind_qf
+
+pub incremented : (x k v : Octet) → success (increment k v) (val x + 1) ≡ val x + 1 + val k
+incremented x k v = rw (fits x k) refl
 
 abbrev failure : (e : Exit) → Answer e
 failure (keep k) = val k
+failure (increment _ k) = val k
 failure (compare _ b) = b
 
 abbrev status : (e : Exit) → Answer e → ℕ
 status (keep _) n = cond (eqb n 42) 0 1
+status (increment _ _) n = cond (eqb n 43) 0 1
 status (compare _ _) b = cond b 0 1
 
 abbrev decide : (e : Exit) → Option Octet → C.Choice R.Reply (Answer e) R.read

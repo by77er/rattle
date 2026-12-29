@@ -54,7 +54,7 @@ def cases():
     yield 'literal', 'D', [C / 'nested.rt']
     yield 'sum', 'D', [C / 'nested.rt']
     yield 'method', 'D', [C / 'nested.rt']
-    for name in ('transformed', 'predicate', 'increment'):
+    for name in ('transformed', 'predicate', 'increment', 'multiply'):
         yield name, 'AL', [R / 'input.rt', R / 'handled.rt']
     yield 'inferred', 'B', [R / 'capture.rt']
 
@@ -113,10 +113,11 @@ def driver(work, case, backend, files):
         if case in ('literal', 'sum', 'method'):
             expr = {'literal': '2', 'sum': '1u8 + 1u8', 'method': '1u8.saturating_add(1)'}[case]
             src = src.replace('get_zero() -> u8 { 0 }', 'get_zero() -> u8 { ' + expr + ' }')
-        if case in ('transformed', 'predicate', 'increment') and last:
+        if case in ('transformed', 'predicate', 'increment', 'multiply') and last:
             expr, expected = {
                 'transformed': ('Some(41), return n => n, cancel => 0', '42'),
                 'predicate': ('Some(255), return n: u16 -> bool => n == 42, cancel => false', 'true'),
+                'multiply': ('Some(41), return n => n.saturating_mul(2), cancel => 0', '84'),
                 'increment': ('Some(41), return n => n.saturating_add(1), cancel => 0', '43')
             }[case]
             src = src.replace('=> Some(41),', '=> ' + expr + ',').replace('Some(42)', expected)
@@ -270,7 +271,7 @@ FAMILIES = {
     'Imported reader and nested override': ('unit input|port dependency|port call|optional', 'read/L override/L', 'Reader'),
     'Counted request and block postconditions': ('counted|contracts', 'counted/L', 'Reader'),
     'Reply right': ('mandatory', 'review/A', 'Contract'),
-    'Pure exits on a cross-crate reader': ('answer change|typed answer', 'transformed/L predicate/L', 'Exit'),
+    'Pure exits on a cross-crate reader': ('answer change|typed answer', 'transformed/L predicate/L increment/L', 'Exit'),
     'Return and cancel outside the delimiter': ('answer change|typed answer|return request|cancel request|unit output',
                                                 's-answers/A', 'Open'),
     'Partial nested scope, instance and multi-arm': ('partial|nested handle|suspended instance|multiple arms',
@@ -333,7 +334,7 @@ def boundary(case, mode, sources):
             need(case != 'method', 'reassess direct expression coverage')
     if mode == 'L' and case == 'read':
         runpy.run_path(str(C / 'stack.py'))['generate'](*sources)
-    if mode == 'L' and case in ('transformed', 'predicate', 'increment'):
+    if mode == 'L' and case in ('transformed', 'predicate', 'increment', 'multiply'):
         sys.path.insert(0, str(C))
         try:
             from exits import generate
@@ -342,9 +343,9 @@ def boundary(case, mode, sources):
         try:
             generate(*sources)
         except ValueError as err:
-            need(case == 'increment' and str(err) == 'expected a supported exit expression', str(err))
+            need(case == 'multiply' and str(err) == 'expected a supported exit expression', str(err))
         else:
-            need(case != 'increment', 'reassess exit expression coverage')
+            need(case != 'multiply', 'reassess exit expression coverage')
 
 
 def scan(work):

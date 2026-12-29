@@ -2,7 +2,7 @@
 
 **The frontend accepts more programs than the checked source grammars
 can express.** The [matrix](MATRIX.md) records 33 syntax families.
-Of 78 tested combinations of clients and lowering modes, 74 reached
+Of 80 tested combinations of clients and lowering modes, 76 reached
 MIR and four met a documented local-backend restriction. These are
 coverage witnesses for prioritizing P1, not a percentage of language
 constructs proved sound.
@@ -18,9 +18,10 @@ Two probes track where the proof readers stop accepting valid programs.
   [cross-crate reader](../../../resumable/handled.rt) and tests the
   transformed value directly. **predicate** compares a parsed 256
   with 42 and returns a Boolean. **increment** changes the return
-  expression to `n.saturating_add(1)`. Both backends reach MIR on all
-  three. The [local exit reader](../exits.py) accepts the first two
-  and rejects the method call.
+  expression to `n.saturating_add(1)`. **multiply** changes it to
+  `n.saturating_mul(2)`. Both backends reach MIR on all four. The
+  [local exit reader](../exits.py) accepts the first three and rejects
+  the multiplication.
 
 ## Reading the matrix
 
@@ -42,8 +43,8 @@ Each row identifies the closest evidence for **that example**.
   [Preservation](../Preservation.md) states the extra machine premises.
 * **Exit** checks [both translations and their pure exits](../ExitSource.md)
   against exact texts and inventories, plus the local one-shot result,
-  trace and charge. The four local examples also have matching linked
-  executions for chosen allocation schedules.
+  trace and charge. See the [linked results](../ExitSource.md) for
+  schedule coverage on each client.
 * **Cache** checks a particular forwarding grammar and three decisions
   against a [local machine execution](../forward/README.md).
 * **Freight** checks [both source texts](../FreightGrammar.antt),
