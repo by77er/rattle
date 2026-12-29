@@ -1,0 +1,159 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- One local operation after payload evaluation. I denotes instance and
+-- operation, Q and R determine the types at that tag. Forwarding may
+-- replace the payload but cannot change the tag. S includes mutable
+-- callback state. The functions below assume returning callbacks, an
+-- installed final handler and a finite lexical chain. A skipped handler
+-- is represented by an identity forward. No source recursion is bounded
+-- here, only the internal dispatch of one operation.
+from Prim.Native.Nat use ℕ, zero, suc
+from std.List use List, [], ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌, refl
+from effects.Continuations use Choice, resume, refuse, Event, publish, relay, canceled, reply, charge
+
+mod _ {I : Type 0} (Q R : I → Type 0) (S : Type 0) (i : I) where
+  pub data Decision : Type 0 where
+    answer : R i → Decision
+    cancel : Decision
+    forward : Q i → Decision
+
+  abbrev pub Frame : Type 0
+  Frame = Q i → S → Decision × S
+
+  abbrev pub Root : Type 0
+  Root = Q i → S → Option (R i) × S
+
+  abbrev pub Exit : Type 0
+  Exit = Choice R ℕ i
+
+  -- A refusal at depth zero selects the current cancel clause. Every
+  -- Err(Some(e)) skips one delimiter, whereas Ok(v) passes unchanged.
+  abbrev pub outer : Exit → Exit
+  outer (resume r) = resume r
+  outer (refuse n) = refuse (suc n)
+
+  abbrev pub depth : List Frame → ℕ
+  depth [] = 0
+  depth (_ ∷ fs) = suc (depth fs)
+
+  -- Source semantics in the event vocabulary of Continuations.
+  -- Keep an arbitrary later trace, including any subsequent requests.
+  abbrev pub Trace : Type 0
+  Trace = List (Event R ℕ S)
+
+  abbrev pub Observation : Type 0
+  Observation = (Exit × S) × Trace
+
+  abbrev settled : Option (R i) × S → Trace → Observation
+  settled (some r, s) rest = ((resume r, s), reply i r ∷ rest)
+  settled (none, s) rest = ((refuse 0, s), canceled i ∷ rest)
+
+  abbrev route : Decision × S → Trace → (Q i → S → Observation) → Observation
+  route (answer r, s) rest next = ((resume r, s), reply i r ∷ rest)
+  route (cancel, s) rest next = ((refuse 0, s), canceled i ∷ rest)
+  route (forward q, s) rest next =
+      let ((out, final), events) = next q s in
+      ((outer out, final), relay i ∷ events)
+
+  mod _ (base : Root) (rest : Trace) where
+    abbrev pub lookup : List Frame → Q i → S → Observation
+    lookup [] q s = settled (base q s) rest
+    lookup (f ∷ fs) q s = route (f q s) rest (lookup fs)
+
+    root_cost : (a : Option (R i) × S) → charge R ℕ S (settled a rest).1 ≡ charge R ℕ S rest
+    root_cost (some r, s) = refl
+    root_cost (none, s) = refl
+
+    step_cost : (d : Decision × S) (fs : List Frame)
+        → ((q : Q i) (s : S) → charge R ℕ S (lookup fs q s).1 ≡ charge R ℕ S rest)
+        → charge R ℕ S (route d rest (lookup fs)).1 ≡ charge R ℕ S rest
+    step_cost (answer r, s) fs ih = refl
+    step_cost (cancel, s) fs ih = refl
+    step_cost (forward q, s) fs ih = ih q s
+
+    pub no_recharge : (fs : List Frame) (q : Q i) (s : S)
+        → charge R ℕ S (lookup fs q s).1 ≡ charge R ℕ S rest
+    no_recharge [] q s = root_cost (base q s)
+    no_recharge (f ∷ fs) q s = step_cost (f q s) fs (no_recharge fs)
+
+    pub once : (fs : List Frame) (q : Q i) (s : S)
+        → charge R ℕ S (publish i ∷ (lookup fs q s).1) ≡ suc (charge R ℕ S rest)
+    once fs q s = rw (no_recharge fs q s) refl
+
+  -- Target. Fuel exhaustion is distinct from refusal. This budget
+  -- counts only calls to enclosing adapters, never user work. The meter
+  -- models a dedicated counter with room for the next increment.
+  abbrev pub Output : Type 0
+  Output = (Exit × S) × ℕ
+
+  abbrev lift : Option Output → Option Output
+  lift none = none
+  lift (some ((out, s), n)) = some ((outer out, s), n)
+
+  abbrev finish : Option (R i) × S → ℕ → Option Output
+  finish (some r, s) n = some ((resume r, s), n)
+  finish (none, s) n = some ((refuse 0, s), n)
+
+  abbrev branch : Decision × S → ℕ → (Q i → S → ℕ → Option Output) → Option Output
+  branch (answer r, s) n next = some ((resume r, s), n)
+  branch (cancel, s) n next = some ((refuse 0, s), n)
+  branch (forward q, s) n next = lift (next q s n)
+
+  mod _ (base : Root) where
+    abbrev pub dispatch : ℕ → List Frame → Q i → S → ℕ → Option Output
+    dispatch _ [] q s n = finish (base q s) n
+    dispatch zero (_ ∷ _) q s n = none
+    dispatch (suc fuel) (f ∷ fs) q s n = branch (f q s) n (dispatch fuel fs)
+
+    abbrev pub issue : List Frame → Q i → S → ℕ → Option Output
+    issue fs q s n = dispatch (depth fs) fs q s (suc n)
+
+    mod _ (rest : Trace) where
+      final : (a : Option (R i) × S) (n : ℕ) → finish a n ≡ some ((settled a rest).0, n)
+      final (some r, s) n = refl
+      final (none, s) n = refl
+
+      follow : (d : Decision × S) (fs : List Frame) (n : ℕ)
+          → ((q : Q i) (s : S) → dispatch (depth fs) fs q s n ≡ some ((lookup base rest fs q s).0, n))
+          → branch d n (dispatch (depth fs) fs) ≡ some ((route d rest (lookup base rest fs)).0, n)
+      follow (answer r, s) fs n ih = refl
+      follow (cancel, s) fs n ih = refl
+      follow (forward q, s) fs n ih = rw (ih q s) refl
+
+      pub bounded : (fs : List Frame) (n : ℕ) (q : Q i) (s : S)
+          → dispatch (depth fs) fs q s n ≡ some ((lookup base rest fs q s).0, n)
+      bounded [] n q s = final (base q s) n
+      bounded (f ∷ fs) n q s = follow (f q s) fs n (bounded fs n)
+
+      pub exact : (fs : List Frame) (q : Q i) (s : S) (n : ℕ)
+          → issue fs q s n ≡ some ((lookup base rest fs q s).0, suc n)
+          × charge R ℕ S (publish i ∷ (lookup base rest fs q s).1) ≡ suc (charge R ℕ S rest)
+      exact fs q s n = (bounded fs (suc n) q s, once base rest fs q s)
+
+abbrev Value : ℕ → Type 0
+Value _ = ℕ
+
+abbrev deny : Root Value Value ℕ 3
+deny q s = (none, q)
+
+abbrev next : Frame Value Value ℕ 3
+next q s = (forward (suc q), suc s)
+
+abbrev quiet : Frame Value Value ℕ 3
+quiet q s = (answer q, s)
+
+pub silent : issue Value Value ℕ 3 deny (quiet ∷ []) 6 8 9 ≡ some ((resume 6, 8), 10)
+silent = refl
+
+pub forwarded_refusal :
+    issue Value Value ℕ 3 deny (next ∷ next ∷ []) 6 11 9 ≡ some ((refuse 2, 8), 10)
+forwarded_refusal = refl
+
+pub insufficient :
+    dispatch Value Value ℕ 3 deny 1 (next ∷ next ∷ []) 6 8 9 ≡ none
+insufficient = refl
+
+pub forwarded_reply :
+    issue Value Value ℕ 3 deny (next ∷ next ∷ quiet ∷ []) 6 11 9 ≡ some ((resume 8, 13), 10)
+forwarded_reply = refl
