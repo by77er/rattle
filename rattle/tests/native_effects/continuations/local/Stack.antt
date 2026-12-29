@@ -1,0 +1,40 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleDenotation.Program use Program
+from RattleGuarantees.Guarantee use Claim
+from RattleGuarantees.Verified use IsCorrectForAllInputs
+from RattleLinuxInputs.Inputs use Inputs, linux_loader
+from package.Program use theorem as compiled_program
+from std.Path use refl, ◌≡◌
+use TreeBudget.Source as S
+from TreeBudget.body.specs.Lowering use lower_function
+from Prim.Native.Nat use ℕ
+from std.Bool use false, cond
+from native.Bool use eqb
+from std.Option use Option, none, some
+from std.List use List, [], ◌∷◌, map
+use RattleLanguage.Syntax as M
+use Quoted.app as App
+
+abbrev checked_program {κ μ} : {p : Program} {entry : ℕ} {claim : Inputs → Claim {κ, μ}}
+    → IsCorrectForAllInputs linux_loader p entry claim → Program
+checked_program {p = p} _ = p
+
+abbrev linked : Program
+linked = checked_program (compiled_program {0}).correct
+
+abbrev find_static : ℕ → List M.Static → Option M.Static
+find_static _ [] = none
+find_static key (x ∷ xs) = cond (eqb key x.id) (some x) (find_static key xs)
+
+abbrev provider : ℕ → M.Function
+provider t = record {
+    generics = record { parameter_count = 0; terms = [ M.named_term t [] ] };
+    parameters = []; result = M.generic 0; variables = [ M.generic 0, M.non_null, M.non_null, M.usize, M.int M.u32, M.unit, M.raw_pointer, M.non_null, M.non_null ];
+    body = M.seq (M.assign 0 (M.construct (M.generic 0) 0 [])) (M.seq (M.return (M.copy 0)) M.skip)
+}
+abbrev promoted : ℕ → ℕ → M.Static
+promoted key t = record {
+    id = key; terms = [ M.named_term t [] ]; type = M.generic 0;
+    initial = M.aggregate_constant (M.generic 0) 0 M.no_constants;
+    writable = false
+}

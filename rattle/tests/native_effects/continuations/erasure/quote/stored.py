@@ -78,7 +78,7 @@ def type_table(entries):
             head = f'Head.Scalar {scalar}'
         elif kind == 'bound':
             head = f'Head.Bound true 0 {value}'
-        elif kind in ('parameter', 'number', 'part', 'apply'):
+        elif kind in ('parameter', 'number', 'part', 'apply', 'binding'):
             head = f'Head.{kind.title()} {value}'
         elif kind == 'tuple':
             head = 'Head.Tuple'
@@ -181,6 +181,8 @@ def body_tables(rows):
             return f'Assign (var {x}) (Rvalue.Operand ({operand(args)}))'
         if op == 'construct':
             return f'Assign (var {x}) (Rvalue.Construct {args[0]} ({operands_of(args[1:])}))'
+        if op == 'static':
+            return f'Assign (var {x}) (Rvalue.BorrowStatic {args[0]})'
         if op == 'cast':
             return f'Assign (var {x}) (Rvalue.Cast ({operand(args)}))'
         if op == 'unary':
@@ -240,7 +242,13 @@ def body_tables(rows):
 
 
 def raw(rows, *, impl_shows=None, own_method='λ _ _ _. none'):
-    [(id, count, result, frame, poll, linear, lo, hi, cancel, end)] = rows['frame']
+    stack = bool(rows.get('stack'))
+    if stack:
+        [(id, count, result, lo, hi, cancel, end)] = rows['stack']
+        if cancel != end:
+            raise ValueError('unexpected cancellation body')
+    else:
+        [(id, count, result, frame, poll, linear, lo, hi, cancel, end)] = rows['frame']
     if hi != cancel or int(end) != len(rows['stmt']):
         raise ValueError('expected cancellation immediately after the body')
     # For type numbering the supported fragment uses the bare-pointer IDs
@@ -259,7 +267,7 @@ def raw(rows, *, impl_shows=None, own_method='λ _ _ _. none'):
     inherited = rows['inherited'][0][0] if rows['inherited'] else '0'
     bounds = listing(f'Outlives.Lifetime (Lifetime.Declared {a}) (Lifetime.Declared {b})'
                      for a,b in rows['outlives'])
-    return f'''
+    common = f'''
 abbrev pub known_{id} : Known
 known_{id} = record {{
   lang = λ x. elim x [ {lang} _ ↦ none ];
@@ -284,7 +292,14 @@ function_{id} = record {{
   is_built = refl
 }}
 
-abbrev pub raw_{id} : Coroutine
+'''
+    if stack:
+        return common + f'''
+pub link_{id} : typed known_{id} function_{id} ≡ Q.typed_{id}
+unfolding listing reads visit number shows is_marker term_of node_at body_at place_of function_{id} Rattle.base.specs.Item.child_id
+link_{id} = refl
+'''
+    return common + f'''abbrev pub raw_{id} : Coroutine
 unfolding is_planned holds_kept function_{id}
 raw_{id} = record {{
   function = function_{id}; frame = ty {frame}; poll = ty {poll};

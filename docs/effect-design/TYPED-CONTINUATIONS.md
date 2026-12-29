@@ -496,6 +496,19 @@ changing a resume target without changing the final output.
   for shared handlers and acyclic helpers. The two kernels checked
   5,530 items and the negative suite rejected eleven mutations. This
   covers a subset of the accepted language.
+- [x] `36294a975` reconstructs the two source and emitted units for a
+  cross-crate read. Both kernels checked 5,620 items and the harness
+  rejected 14 mutations. The [linked checks](../../rattle/tests/native_effects/continuations/local/README.md#from-typed-functions-to-linked-code)
+  match the three call spans and eight ordinary bodies against the native
+  verdict. The nested and refund clients match 15 and 32 bodies. Inverting
+  the refund refusal condition against the unchanged verdict fails.
+  Separate compiler storage checks for refunds passed both kernels on
+  543,983 items with 64 axiom-free equations. Connecting those contexts
+  and proving dynamic correspondence remain open.
+- [x] `1a6c1d65f` and `5a857496d` relate dispatch, child calls and a
+  pending reply to a subsequent poll under explicit layout and control
+  premises. `bdc93e970` derives destruction decisions from seven typed
+  inventories. Neither result supplies the dynamic premises for all arms.
 - [ ] Discharge the C3 input assumptions for each reachable arm. Relate
   the compiler's move analysis to dynamic initialization, prove untouched
   flags survive intervening instructions, and derive the storage premises

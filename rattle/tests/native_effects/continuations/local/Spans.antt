@@ -1,0 +1,67 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Check all ordinary invocations for the input/handled grammar. Closure
+-- calls that run the handler are separate from the original publications.
+from Prim.Native.Nat use ℕ, ◌+◌
+from Prim.Native.String use String
+from native.Bool use eqb
+from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.List use List, [], ◌∷◌, ◌++◌, map
+from std.Path use ◌≡◌
+from TreeBudget.base.specs.Item use item_id
+from TreeBudget.Codes use codes
+use TreeBudget.body.specs.Syntax as S
+use TreeBudget.StackSource as Source
+
+abbrev pub reader : ℕ
+reader = item_id [ codes "input", codes "read" ]
+abbrev pub parser : ℕ
+parser = item_id [ codes "input", codes "parse" ]
+abbrev callback : ℕ
+callback = item_id [ codes "core", codes "ops", codes "FnMut" ]
+
+abbrev Span : Type 0
+Span = ℕ × ℕ
+
+abbrev extent : S.Site → Span
+extent pos = (pos.start, pos.start + pos.length)
+
+abbrev original : Source.Site → Span
+original (Source.site _ _ _ _ _ _ _ start end _) = (start, end)
+
+abbrev spans : Source.Unit → List Span
+spans (Source.unit _ _ _ _ _ _ sites) = map original sites
+
+abbrev relevant : ℕ → S.Callee → Bool
+relevant caller (S.function target _) = cond (eqb caller parser) (eqb target reader) (eqb target parser)
+relevant caller (S.method _ trait slot _) = eqb caller reader && eqb trait callback && eqb slot 0
+relevant _ _ = false
+
+abbrev mutual
+  collect : ℕ → S.Body → List Span
+  collect _ S.skip = []
+  collect id (S.seq pos first rest) = inside id pos first ++ collect id rest
+
+  inside : ℕ → S.Site → S.Statement → List Span
+  inside id pos (S.call _ target _) = cond (relevant id target) [ extent pos ] []
+  inside id _ (S.scope _ body) = collect id body
+  inside id _ (S.branch _ a b) = collect id a ++ collect id b
+  inside id _ (S.switch _ branches) = arms id branches
+  inside id _ (S.block body) = collect id body
+  inside id _ (S.loop body) = collect id body
+  inside id _ (S.await _ _ _ _ _ _ cancel) = collect id cancel
+  inside _ _ _ = []
+
+  arms : ℕ → S.Arms → List Span
+  arms id (S.otherwise body) = collect id body
+  arms id (S.arm _ body more) = collect id body ++ arms id more
+
+abbrev pub Units : Type 0
+Units = List (ℕ × S.Function)
+
+abbrev calls : Units → List Span
+calls [] = []
+calls (it ∷ rest) = collect it.0 it.1.body ++ calls rest
+
+abbrev pub covers : {a b x y : String} → {p q : Source.Unit}
+    → Source.Pair a b x y p q → Units → Units → Type 0
+covers {p = p} {q = q} _ input app = (calls input ≡ spans p) × (calls app ≡ spans q)

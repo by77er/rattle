@@ -510,6 +510,12 @@ a step complete.
   - [ ] P5 Relate each publication, dispatch, relay and response to the source trace. Prove the handler contracts and per-operation bounds along every path, including retries, silent requests and cancellation. Distinguish local dispatch from a forwarded publication.
   - [ ] P6 Compose P1–P5 into a general preservation theorem checked by both kernels with no new axioms. Exercise the theorem on nested and cross-crate clients. Require rejection of altered captures, resume targets, cleanup, replies and budgets, and record the remaining trusted inputs.
 
+The [ordinary function checks](rattle/tests/native_effects/continuations/local/README.md#from-typed-functions-to-linked-code)
+compare declarative lowering with the linked definitions for the refund,
+nested and cross-crate clients. The cross-crate check also matches the
+request and both helper calls to source-derived spans. These are static
+checks. They leave P1–P6 open.
+
 Current evidence includes the [translation audit](rattle/compiler/cli/scoped/suspendcheck.py),
 [linked channels](rattle/compiler/cli/requests/Channels.antt.in),
 [poll transitions](rattle/compiler/cli/requests/Calls.antt.in) and

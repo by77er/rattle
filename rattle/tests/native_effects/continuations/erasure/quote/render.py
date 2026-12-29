@@ -30,7 +30,7 @@ def seq(values):
 
 
 def site(start, length, name):
-    if not re.fullmatch(r'"\w*!?"', name):
+    if not re.fullmatch(r'"(?:\w*!?|\?)"', name):
         raise ValueError('unsupported site name')
     return f'record {{ start = {start}; length = {length}; name = {name} }}'
 
@@ -43,7 +43,13 @@ def lifetimes(encoded):
 
 
 def quote(rows):
-    [(creator, count, result, frame, poll, linear, lo, hi, start, end)] = rows['frame']
+    stack = bool(rows.get('stack'))
+    if stack:
+        [(creator, count, result, lo, hi, start, end)] = rows['stack']
+        if start != end:
+            raise ValueError('ordinary function has a cancellation body')
+    else:
+        [(creator, count, result, frame, poll, linear, lo, hi, start, end)] = rows['frame']
     table = rows['type']
     lang = dict(rows['lang'])
     bare = [lang[k] for k in ('NonNull', 'Table') if k in lang]
@@ -86,7 +92,7 @@ def quote(rows):
     # Bounds on the generated frame contribute their argument types before
     # any use in the ordinary function.
     params = rows['parameter']
-    for kind, index in params:
+    for kind, index in ([] if stack else params):
         if kind == 'witness':
             head, trait, lives, *children = table[int(index)]
             if head != 'bound' or not children:
@@ -106,8 +112,9 @@ def quote(rows):
                 visit(t)
         elif op == 'drop':
             visit(args[1])
-    visit(frame)
-    visit(poll)
+    if not stack:
+        visit(frame)
+        visit(poll)
     for t, *_ in rows['shared']:
         value(t)
     # Parameter handles name the parameter directly, with no table entry.
@@ -122,14 +129,24 @@ def quote(rows):
             return f'(T.type_parameter {x})'
         if kind == 'witness':
             _, trait, life, *args = table[int(x)]
-            return (f'(T.witness_parameter (record {{ binds = 0; trait = {trait}; '
-                    f'lifetimes = {seq(lifetimes(life))}; arguments = {seq(map(num,args))}; bindings = [] }}))')
+            ordinary, bindings = [], []
+            for arg in args:
+                child = table[int(arg)]
+                if child[0] == 'binding':
+                    _, index, _, target = child
+                    if table[int(target)][0] != 'binding':
+                        bindings.append(f'({index}, {num(target)})')
+                else:
+                    ordinary.append(num(arg))
+            kind = 'marker' if trait in marker_traits else 'witness'
+            return (f'(T.{kind}_parameter (record {{ binds = 0; trait = {trait}; '
+                    f'lifetimes = {seq(lifetimes(life))}; arguments = {seq(ordinary)}; bindings = {seq(bindings) if bindings else "[]"} }}))')
         raise ValueError(kind)
 
     def term(t):
         head, name, lifetime, *children = table[int(t)]
         lives = lifetimes(lifetime)
-        if head == 'bound':
+        if head in ('bound', 'binding'):
             # Bound entries are consumed by parameter_of. On their own
             # Terms.plain_term_of maps them to the no_type sentinel.
             return '(T.dyn [] T.static)'
@@ -229,6 +246,8 @@ def quote(rows):
             return f'S.assign {x} (S.operand {operand(*a)})'
         if op == 'construct':
             return f'S.assign {x} (S.construct {a[0]} {seq(operands(a[1:]))})'
+        if op == 'static':
+            return f'S.assign {x} (S.borrow_static {a[0]})'
         if op == 'cast':
             return f'S.assign {x} (S.cast {operand(*a)})'
         if op == 'unary':
@@ -279,7 +298,7 @@ def quote(rows):
             i = int(nxt)
         return '\n      '.join(prefix) + 'S.skip' + ')' * len(prefix)
 
-    return f'''
+    language = f'''
 abbrev pub lang_{creator} : LangItems
 lang_{creator} = record {{
   {constants}
@@ -290,9 +309,8 @@ lang_{creator} = record {{
   intrinsics = λ _. none
 }}
 
-abbrev pub typed_{creator} : S.Coroutine
-typed_{creator} = record {{
-  function = record {{
+'''
+    function = f'''record {{
     table = record {{
       lifetimes = {seq(x for x, in rows['lifetime'])};
       parameters = {seq(parameter(*row) for row in params) if params else '[]'}; outlives = {seq(f'(T.lifetime_outlives (T.declared {a}) (T.declared {b}))' for a,b in rows['outlives']) if rows['outlives'] else '[]'};
@@ -305,7 +323,19 @@ typed_{creator} = record {{
     flagged = {seq(places[p] for p, in rows['flag'])};
     must_move = {seq(places[p] for p, in rows['linear'])};
     body = {body(lo,hi)}
-  }};
+  }}'''
+    if stack:
+        return language + f'''
+abbrev pub typed_{creator} : S.Function
+typed_{creator} = {function}
+
+pub lowers_{creator} : (elim (L.lower_function lang_{creator} typed_{creator}) [
+    none ↦ false | some _ ↦ true ]) ≡ true
+lowers_{creator} = refl
+'''
+    return language + f'''abbrev pub typed_{creator} : S.Coroutine
+typed_{creator} = record {{
+  function = {function};
   frame = {num(frame)}; poll = {num(poll)};
   fields = {seq(rows['fields'][0])};
   shared = {seq(f'({num(t)}, {seq(vs)})' for t,*vs in rows['shared'])};

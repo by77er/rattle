@@ -1,0 +1,133 @@
+kernel: new
+kernel: proved
+checked: 543983 items
+-- content hash of the statement of "Rattle-typed_link-specs.Raw.link_4009211283724131174": 5c4c2d32ee94830e2c73d21ad7170d95aed2511296616dcbc5ed4426f2bd6a9d; 0 level parameters
+-- it rests on 501 other items; items that took an answer from native code: 173; axioms: none
+-- content hash of the statement of "Rattle-typed_link-specs.Raw.lowered_4009211283724131174": b55266ac36f8784e5f4105e5deaae8f47feff4f7e1c036f09f51165e54f8727c; 0 level parameters
+-- it rests on 703 other items; items that took an answer from native code: 279; axioms: none
+-- content hash of the statement of "Rattle-typed_link-specs.Raw.link_13837377859960784280": 7fc7a65c7ea5e22e1aee1776210ab97abaafade43db702f668773440ff142063; 0 level parameters
+-- it rests on 501 other items; items that took an answer from native code: 173; axioms: none
+-- content hash of the statement of "Rattle-typed_link-specs.Raw.lowered_13837377859960784280": bea79deda57bed6822920a707fd6e5677d6041bda3f760be8fa24c5125372eb0; 0 level parameters
+-- it rests on 703 other items; items that took an answer from native code: 279; axioms: none
+-- content hash of the statement of "Rattle-typed_link-specs.Raw.link_9566166333755609549": 00c1333d24dfd50bbc6b8da566dfc04f880799295b123b8b27bc0570f5794a3d; 0 level parameters
+-- it rests on 501 other items; items that took an answer from native code: 173; axioms: none
+-- content hash of the statement of "Rattle-typed_link-specs.Raw.lowered_9566166333755609549": 6ab1a9ed9f8b08168773548c62693f8303176d8e87353c75337b5945555a9c5f; 0 level parameters
+-- it rests on 703 other items; items that took an answer from native code: 279; axioms: none
+-- content hash of the statement of "Rattle-typed_link-specs.Raw.link_15921860216095413596": 670a74be421dfd5aac8cd5987344875d7caa74798ffb284f7a98925febacbf1e; 0 level parameters
+-- it rests on 501 other items; items that took an answer from native code: 173; axioms: none
+-- content hash of the statement of "Rattle-typed_link-specs.Raw.lowered_15921860216095413596": fb436f42644a9c77ee5de9b03c75df0f7b84af50e0dac87f08c8a5a8af2a952f; 0 level parameters
+-- it rests on 703 other items; items that took an answer from native code: 279; axioms: none
+-- content hash of the statement of "Rattle-typed_link-specs.Raw.link_13707553698541225779": 71a1360a2e716c6ef095496810bb001664449a87b2d42083194d8f1c9e04dd42; 0 level parameters
+-- it rests on 501 other items; items that took an answer from native code: 173; axioms: none
+-- content hash of the statement of "Rattle-typed_link-specs.Raw.lowered_13707553698541225779": c4c5ca5266ecba8f807ea61d1d18514ab233774713e14d34b296675fd9b37da9; 0 level parameters
+-- it rests on 703 other items; items that took an answer from native code: 279; axioms: none
+-- content hash of the statement of "Rattle-typed_link-specs.Raw.link_53295516407282483": 4fda099cd6973be51c1ed4225444bc2438f7edd45bca8f3f8870c29b3982fec4; 0 level parameters
+-- it rests on 501 other items; items that took an answer from native code: 173; axioms: none
+-- content hash of the statement of "Rattle-typed_link-specs.Raw.lowered_53295516407282483": b9d9dd3c3db6b05312b341817f7e4fc3e7d763e98b9aea926bd254a6e457a630; 0 level parameters
+-- it rests on 703 other items; items that took an answer from native code: 279; axioms: none
+-- content hash of the statement of "Rattle-typed_link-specs.Raw.link_12879894219166566809": 3e55eead16e049a581d9d5614c88a11c8f1644ab77b09ca990414182983d5595; 0 level parameters
+-- it rests on 501 other items; items that took an answer from native code: 173; axioms: none
+-- content hash of the statement of "Rattle-typed_link-specs.Raw.lowered_12879894219166566809": 416537bf27ae253fabdf8570cf54bcd6123a9e8ea2534db742f4632ea597238c; 0 level parameters
+-- it rests on 703 other items; items that took an answer from native code: 279; axioms: none
+-- content hash of the statement of "Rattle-typed_link-specs.Raw.link_9505438654497659239": 3485572ea7e6521c653200b22a14c56a4939e5c5660a4e7ea958494229977706; 0 level parameters
+-- it rests on 501 other items; items that took an answer from native code: 173; axioms: none
+-- content hash of the statement of "Rattle-typed_link-specs.Raw.lowered_9505438654497659239": 406e87910d55c2b302bcad304a14da60400048fc098d5f5740b2c2b976d9d3b8; 0 level parameters
+-- it rests on 703 other items; items that took an answer from native code: 279; axioms: none
+-- content hash of the statement of "Rattle-typed_link-specs.Raw.link_17301267955918145663": 4ba25ed24a8dc9ca7378e5139f11eb5fb738ce8e736a996d4e7d995deb0ce79b; 0 level parameters
+-- it rests on 501 other items; items that took an answer from native code: 173; axioms: none
+-- content hash of the statement of "Rattle-typed_link-specs.Raw.lowered_17301267955918145663": d0f1e4c78c680083d342c809d20e1904b05bd18898365ac98cb4211c7b255c6f; 0 level parameters
+-- it rests on 703 other items; items that took an answer from native code: 279; axioms: none
+-- content hash of the statement of "Rattle-typed_link-specs.Raw.link_4803705837069962632": 02e0baca94196b7d54f713e04323406caa4c0ac06fc6593da8450bc87e183d8c; 0 level parameters
+-- it rests on 501 other items; items that took an answer from native code: 173; axioms: none
+-- content hash of the statement of "Rattle-typed_link-specs.Raw.lowered_4803705837069962632": 0171a90c965706bd8dc9b7b94ed5301e5e646df6b53c78910f7d6ae5f991642b; 0 level parameters
+-- it rests on 703 other items; items that took an answer from native code: 279; axioms: none
+-- content hash of the statement of "Rattle-typed_link-specs.Raw.link_6141475895261155155": 2a5a6b146977d4ae9d496c7df1bcfe5f7c8e58845ab16c05fe9346463d113003; 0 level parameters
+-- it rests on 501 other items; items that took an answer from native code: 173; axioms: none
+-- content hash of the statement of "Rattle-typed_link-specs.Raw.lowered_6141475895261155155": 1c30720f4ee8c3aa0222bc9a05a73e11f6c4ee50083751126d85d62a69ab1c1d; 0 level parameters
+-- it rests on 703 other items; items that took an answer from native code: 279; axioms: none
+-- content hash of the statement of "Rattle-typed_link-specs.Raw.link_18185400431994786599": b833030eaf30ec02678a5795c341aed9be82838791b07196f226f62f2edb4902; 0 level parameters
+-- it rests on 501 other items; items that took an answer from native code: 173; axioms: none
+-- content hash of the statement of "Rattle-typed_link-specs.Raw.lowered_18185400431994786599": 06afdb18ceb5b31b32f45b9e20e8a3ed081f03f43dd576db5196420a697b0002; 0 level parameters
+-- it rests on 703 other items; items that took an answer from native code: 279; axioms: none
+-- content hash of the statement of "Rattle-typed_link-specs.Raw.link_11396881015010933942": cc7510d16093d7b96e3d4b5e1e92ba7eae4a69f9b946e7acbf952831870fe352; 0 level parameters
+-- it rests on 501 other items; items that took an answer from native code: 173; axioms: none
+-- content hash of the statement of "Rattle-typed_link-specs.Raw.lowered_11396881015010933942": b06888ac5b2a06b3a804e9a95b65fd621d434ca7c5c89f07ba58bd54526b1c30; 0 level parameters
+-- it rests on 703 other items; items that took an answer from native code: 279; axioms: none
+-- content hash of the statement of "Rattle-typed_link-specs.Raw.link_10633686074539481501": a7222ba67ecf3ec345e56a946e5853bcb0c281a4bde220810e35401469bbdfd8; 0 level parameters
+-- it rests on 501 other items; items that took an answer from native code: 173; axioms: none
+-- content hash of the statement of "Rattle-typed_link-specs.Raw.lowered_10633686074539481501": 9327db4666de05b9571d948b4b91dc91254a53fdadbbc046dafe60a3851a3e44; 0 level parameters
+-- it rests on 703 other items; items that took an answer from native code: 279; axioms: none
+-- content hash of the statement of "Rattle-typed_link-specs.Raw.link_8620595276070917850": 3411d2a805e1d7a693713cf06d54e09c087988968f68c9c8f4aecf6431b5a582; 0 level parameters
+-- it rests on 501 other items; items that took an answer from native code: 173; axioms: none
+-- content hash of the statement of "Rattle-typed_link-specs.Raw.lowered_8620595276070917850": 95531b439f08fcc76a9334d79b86d584e970551c1092819b87820f128df18aa6; 0 level parameters
+-- it rests on 703 other items; items that took an answer from native code: 279; axioms: none
+-- content hash of the statement of "Rattle-typed_link-specs.Raw.link_4253849576877809641": fcfcead9ae4a3a90a8de67411ae0ef636badb2dba5ab329012594958152e5b09; 0 level parameters
+-- it rests on 501 other items; items that took an answer from native code: 173; axioms: none
+-- content hash of the statement of "Rattle-typed_link-specs.Raw.lowered_4253849576877809641": 3111cb226ae77d08a8fa71a611dab7959dcafb5c66bb28aa0e9cea37947c5f8f; 0 level parameters
+-- it rests on 703 other items; items that took an answer from native code: 279; axioms: none
+-- content hash of the statement of "Rattle-typed_link-specs.Raw.link_3113208496604840954": d370cd95c111443dc0079478135fe0d0431c40f642421bb2d8d7b5a891f94af0; 0 level parameters
+-- it rests on 501 other items; items that took an answer from native code: 173; axioms: none
+-- content hash of the statement of "Rattle-typed_link-specs.Raw.lowered_3113208496604840954": 98508e32dad608f630c8615e8d0dde25f6a7f81bec305d7083f7436fb2daf48e; 0 level parameters
+-- it rests on 703 other items; items that took an answer from native code: 279; axioms: none
+-- content hash of the statement of "Rattle-typed_link-specs.Raw.link_9247418390661309449": 2a0b1cc2977c2435487480d82ac1a59801b1314bc5edb6810a5d7550bd93e9de; 0 level parameters
+-- it rests on 501 other items; items that took an answer from native code: 173; axioms: none
+-- content hash of the statement of "Rattle-typed_link-specs.Raw.lowered_9247418390661309449": 300de124ac862cd13fb6d56028868cc98d404361092a8676666f7b2e91542cc2; 0 level parameters
+-- it rests on 703 other items; items that took an answer from native code: 279; axioms: none
+-- content hash of the statement of "Rattle-typed_link-specs.Raw.link_10492589515132696694": efeb1bc965dde5c074005e59fe65343cd4e6cb2c3b29a154b3c05f341d3ee73f; 0 level parameters
+-- it rests on 501 other items; items that took an answer from native code: 173; axioms: none
+-- content hash of the statement of "Rattle-typed_link-specs.Raw.lowered_10492589515132696694": a1c9bc5eaded15d1e0c744942cd938c1e6b0640ac3db0bbc6f76b2cd49a8b74a; 0 level parameters
+-- it rests on 703 other items; items that took an answer from native code: 279; axioms: none
+-- content hash of the statement of "Rattle-typed_link-specs.Raw.link_15463332988053034379": 90a2cab481889dab318d8c6712c41c2da5e818dc076503b9aab2f83fd5676fc4; 0 level parameters
+-- it rests on 501 other items; items that took an answer from native code: 173; axioms: none
+-- content hash of the statement of "Rattle-typed_link-specs.Raw.lowered_15463332988053034379": b139a3e332364ddbe3e8c26cc95cdac6be05813ecf81a3c05b8b6a1f210b7fe6; 0 level parameters
+-- it rests on 703 other items; items that took an answer from native code: 279; axioms: none
+-- content hash of the statement of "Rattle-typed_link-specs.Raw.link_11721743502998778065": d94bb623c16c0c4ee8adca4f3696a8bd623688117e2ab96d0d2b129f13d2a1c7; 0 level parameters
+-- it rests on 501 other items; items that took an answer from native code: 173; axioms: none
+-- content hash of the statement of "Rattle-typed_link-specs.Raw.lowered_11721743502998778065": 484809d048490f9cda11e1b0120da5181c4ade5866de948abf078e0f0616acbc; 0 level parameters
+-- it rests on 703 other items; items that took an answer from native code: 279; axioms: none
+-- content hash of the statement of "Rattle-typed_link-specs.Raw.link_16097225813321564346": e78fa3da0464a8127f9510c9d4d0324edc998afc87eebebe2ba498b78f85480d; 0 level parameters
+-- it rests on 501 other items; items that took an answer from native code: 173; axioms: none
+-- content hash of the statement of "Rattle-typed_link-specs.Raw.lowered_16097225813321564346": d4187542c52c41d194dc823c9f002ca0916d0395e9a4cc132329541dd78d4d9c; 0 level parameters
+-- it rests on 703 other items; items that took an answer from native code: 279; axioms: none
+-- content hash of the statement of "Rattle-typed_link-specs.Raw.link_17195804974256366740": eeba21efa98ddc76b2ff614a838bedf3da5b25fca294046a610d95122f709e1c; 0 level parameters
+-- it rests on 501 other items; items that took an answer from native code: 173; axioms: none
+-- content hash of the statement of "Rattle-typed_link-specs.Raw.lowered_17195804974256366740": 26f945f626551a5c972492e197d4dc4a6617509d04566010d8251284dcb02294; 0 level parameters
+-- it rests on 703 other items; items that took an answer from native code: 279; axioms: none
+-- content hash of the statement of "Rattle-typed_link-specs.Raw.link_9433403617509275079": 7608704a03145f57f0bd42f63051f21975b73f4c0859d7e88bda4fa989cf1011; 0 level parameters
+-- it rests on 501 other items; items that took an answer from native code: 173; axioms: none
+-- content hash of the statement of "Rattle-typed_link-specs.Raw.lowered_9433403617509275079": 1791fcef67b872cab65106c3ba2669cdb1717f9b6c87d035c9772f009091514b; 0 level parameters
+-- it rests on 703 other items; items that took an answer from native code: 279; axioms: none
+-- content hash of the statement of "Rattle-typed_link-specs.Raw.link_17206952677255285355": d057fc6a7fbcef3ec52f295cc6adf6a7be04939db31f9dab64af6e1c74f5d36b; 0 level parameters
+-- it rests on 501 other items; items that took an answer from native code: 173; axioms: none
+-- content hash of the statement of "Rattle-typed_link-specs.Raw.lowered_17206952677255285355": 929ae52e9c10b13dc57343e02af25aa7e75182d4c334dd751d8283425d3e6fce; 0 level parameters
+-- it rests on 703 other items; items that took an answer from native code: 279; axioms: none
+-- content hash of the statement of "Rattle-typed_link-specs.Raw.link_4725843884995928127": 5ec75f8e2a7b6713e9b175661d4690abc0a40b9683391ecbc4dd5844e36a6d44; 0 level parameters
+-- it rests on 501 other items; items that took an answer from native code: 173; axioms: none
+-- content hash of the statement of "Rattle-typed_link-specs.Raw.lowered_4725843884995928127": dfd0e09a0fea16f8976de1aa1015c63fc821d402bb5260ffc9f87d61d1352b7f; 0 level parameters
+-- it rests on 703 other items; items that took an answer from native code: 279; axioms: none
+-- content hash of the statement of "Rattle-typed_link-specs.Raw.link_4726969784903026966": a52a4a5508e23c06d0ba7cee7990a76812cd013a21aed34292be3341ebbf7bc4; 0 level parameters
+-- it rests on 501 other items; items that took an answer from native code: 173; axioms: none
+-- content hash of the statement of "Rattle-typed_link-specs.Raw.lowered_4726969784903026966": 1b24f1846bd957cf679b505c7700e4bb061c45deeff25ad774bd9aa38ffa52d6; 0 level parameters
+-- it rests on 703 other items; items that took an answer from native code: 279; axioms: none
+-- content hash of the statement of "Rattle-typed_link-specs.Raw.link_17317086188824489805": cc75d269ccadd16deff8a30c6ad92fc6040142db56d3649602526ce7aa94a003; 0 level parameters
+-- it rests on 501 other items; items that took an answer from native code: 173; axioms: none
+-- content hash of the statement of "Rattle-typed_link-specs.Raw.lowered_17317086188824489805": ac32f1c7f06d4ff16062c359a87abac6f7b3a4e994b766faa2a56ebc10b9197e; 0 level parameters
+-- it rests on 703 other items; items that took an answer from native code: 279; axioms: none
+-- content hash of the statement of "Rattle-typed_link-specs.Raw.link_1290455295445997109": bce88a864e35f4fd71a3846027e0bbf700393b50a0673d7baae81d0afbb8beac; 0 level parameters
+-- it rests on 501 other items; items that took an answer from native code: 173; axioms: none
+-- content hash of the statement of "Rattle-typed_link-specs.Raw.lowered_1290455295445997109": ff5323156cb4f65ee8e0840e141b89edb1dde6551ef3ef3d628d50793a3d208d; 0 level parameters
+-- it rests on 703 other items; items that took an answer from native code: 279; axioms: none
+-- content hash of the statement of "Rattle-typed_link-specs.Raw.link_1971213028943020604": 1f1161b80b92626c84472f7c834e64c175b9e1fe6fe89fe9dc92195fe8678b6b; 0 level parameters
+-- it rests on 501 other items; items that took an answer from native code: 173; axioms: none
+-- content hash of the statement of "Rattle-typed_link-specs.Raw.lowered_1971213028943020604": 97861fb1709dca046c2739f8dde4e3c1410c886a33d2096248e32edb25fbadfc; 0 level parameters
+-- it rests on 703 other items; items that took an answer from native code: 279; axioms: none
+-- content hash of the statement of "Rattle-typed_link-specs.Raw.link_14033052740932173318": 26c0e8a2f776bbd5654af89fbb84f45daa02353715c3dbfe33a69c20f0e7ab6f; 0 level parameters
+-- it rests on 501 other items; items that took an answer from native code: 173; axioms: none
+-- content hash of the statement of "Rattle-typed_link-specs.Raw.lowered_14033052740932173318": c9c9fff8b97f2eea786d439cd0b3d2af420ec9f896748449d151f6b518bdd54e; 0 level parameters
+-- it rests on 703 other items; items that took an answer from native code: 279; axioms: none
+-- content hash of the statement of "Rattle-typed_link-specs.Raw.link_12930405624297993497": 9479ee69b9957abfe0fb3b03296c054b9d3e1d71020053d03a75b889327437c7; 0 level parameters
+-- it rests on 501 other items; items that took an answer from native code: 173; axioms: none
+-- content hash of the statement of "Rattle-typed_link-specs.Raw.lowered_12930405624297993497": 2ce836e23cc54810f3ce6c3d68918787fa31623629eff902509064a65f7deda8; 0 level parameters
+-- it rests on 703 other items; items that took an answer from native code: 279; axioms: none
+passed
+PASS compiler storage and lowering for 32 ordinary bodies

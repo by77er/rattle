@@ -95,11 +95,15 @@ def verdict(work, src, name, theorems=None, *, crate='app'):
 
 
 def kernels(work, *, goals=('same_verdict', 'placement', 'lowered_tick', 'lowered_choose',
-                          'linked_tick', 'linked_choose'), caches=None):
+                          'linked_tick', 'linked_choose'), caches=None, coverage_goals=None):
     statements = ['Program.theorem', *['TreeBudget.Placement.' + key for key in goals]]
-    statements.extend(f'TreeBudget.Coverage.{name}_{key}'
-                      for key in identifiers((work/'src/Source.antt').read_text())
-                      for name in ('bound', 'cleanup', 'entry', 'dispatch', 'labels'))
+    if coverage_goals is None:
+        coverage_goals = [f'{name}_{key}'
+                          for key in identifiers((work/'src/Source.antt').read_text())
+                          for name in ('bound', 'cleanup', 'entry', 'dispatch', 'labels')]
+    if not coverage_goals or len(coverage_goals) != len(set(coverage_goals)):
+        raise ValueError('empty or duplicate coverage goals')
+    statements.extend(f'TreeBudget.Coverage.{name}' for name in coverage_goals)
     cmd = [os.environ.get('ANTT_CORE', 'build/cargo/release/antt-core'),
            '--kernel', 'both', '--hashes', '-j', '1', '--process-memory', '6GiB',
            '--step-limit', '400000000000', '--memory-limit', '256GiB',

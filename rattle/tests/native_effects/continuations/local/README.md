@@ -93,3 +93,55 @@ action or helper parameter. Swapping two same-signature helper operands
 in the quoted body fails this check. The checker compares static
 inventories per function. It does not prove their order or the runtime
 behavior of the linked implementation.
+
+## From typed functions to linked code
+
+The [protocol sweep](sweep/README.md) uses separate diagnostic and timing
+builds. To check what the application proof actually covers, use the
+prebuilt core and proof tools from the [coroutine tests](../erasure/README.md)
+and rebuild the quotation reader with `--stack` support. Keep the output
+of `compare.py` from the preceding example. From the current checkout run
+
+```sh
+dir=tests/native_effects/continuations/local
+python3 -B "$dir/storage.py" "$out/5-local.rt" --kernels
+python3 -B "$dir/link.py" "$out/5-local" --kernels
+python3 -B "$dir/reject.py" "$out/5-local"
+```
+
+The storage test takes `--headers DIR` for a matching flat directory of
+compiler headers. It reconstructs the type, place, lifetime, operand and
+statement tables from the compiler's ordinary typed bodies. For each body,
+two equations compare the compiler's own functions for numbering types
+and lowering to MIR against the independently rendered terms.
+[Both kernels](results/71db8125d/storage-kernels.txt) checked 543,983 items.
+All 64 selected equations were axiom-free.
+
+The link test compares the complete ordered list of function and static
+IDs for the application with the quoted crate. It looks up each function
+in the program from the native verdict and equates its full definition to
+the result of declarative lowering. It checks both promoted payment
+providers separately. Each has an initializer constructing a fieldless
+value and a matching read-only static. The test requires identical executable
+bytes after adding these proofs. The negative control inverts the handler's
+refusal condition and keeps the original theorem. The proof must fail on
+the changed comparison in that closure.
+
+For a nested handler and a cross-crate read, run
+
+```sh
+fixtures=$(mktemp -d)/stack
+src=tests/native_effects/resumable
+bash "$dir/fixtures.sh" "$fixtures"
+python3 -B "$dir/link.py" "$fixtures/nested" --kernels
+python3 -B "$dir/link.py" "$fixtures/handled" --provider "$fixtures/input" \
+    --source "$src/input.rt" "$src/handled.rt" --kernels
+```
+
+The cross-crate source witness reconstructs both input texts and both
+outputs in the [supported grammar](../source/README.md). The span check
+traverses typed calls and matches the publication and helper-call offsets
+against the derived sites. A static match alone cannot establish a
+particular runtime trace. The storage and linked checks run in separate
+proof contexts. The compiler's quotation reader, its supplied input tables
+and the connection between the checks still need end-to-end justification.

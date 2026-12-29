@@ -240,7 +240,7 @@ fn emit(id: u64, items: &Items, local: &[Item], f: Ranged<'_>, frame: Option<Ran
                 if let Some(trait_id) = In::new(View::new(items, local), table, f.generics()).shows(t) {
                     let Some(item) = items.find(trait_id) else { return Err(String::from("missing part trait")) };
                     let ItemKind::Trait(info) = item.kind() else { return Err(String::from("invalid part trait")) };
-                    if frame.is_some() && info.is_marker() { return Err(String::from("unsupported marker projection")); }
+                    if info.is_marker() { return Err(String::from("unsupported marker projection")); }
                 }
                 format!("part {index}")
             }
@@ -249,7 +249,10 @@ fn emit(id: u64, items: &Items, local: &[Item], f: Ranged<'_>, frame: Option<Ran
             Head::Bound { has_self: true, binds: 0, trait_id } => {
                 let Some(item) = items.find(trait_id) else { return Err(String::from("missing bound trait")) };
                 let ItemKind::Trait(info) = item.kind() else { return Err(String::from("invalid bound trait")) };
-                if frame.is_some() && info.is_marker() { return Err(String::from("unsupported marker bound")); }
+                if info.is_marker() {
+                    if frame.is_some() { return Err(String::from("unsupported marker bound")); }
+                    out.push_str(&format!("marker_trait {}\n", trait_id.to_bits()));
+                }
                 format!("bound {}", trait_id.to_bits())
             }
             Head::Tuple => {
