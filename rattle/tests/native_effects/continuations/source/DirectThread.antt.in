@@ -1,4 +1,5 @@
 -- SPDX-License-Identifier: Apache-2.0
+use TreeBudget.Forced as F
 from Prim.Native.String use String
 from native.Bool use eqb
 from native.List use length
@@ -245,3 +246,14 @@ pub correspondence :
     D.safe (D.trace witness true) ≡ true ×
     MayEnd linked (T.main linked) (returned (byte 0)) []
 correspondence = (thread, memory, accounting, D.same_trace witness, D.answered witness, execution)
+
+-- No thread-local blocks can be reclaimed when this main returns.
+pub clean : F.clean final
+clean zero = refl
+clean (suc zero) = refl
+clean (suc (suc zero)) = refl
+clean (suc (suc (suc zero))) = refl
+clean (suc (suc (suc (suc _)))) = refl
+
+pub all_paths : F.guarantee linked (byte 0) (running [ new_thread (T.main linked) ] begin)
+all_paths = F.all_paths linked (byte 0) thread begin final refl refl memory tt refl refl clean

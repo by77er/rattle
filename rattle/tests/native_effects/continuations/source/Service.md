@@ -78,3 +78,19 @@ The verdict uses the concrete function, trait implementation and static
 identifiers from this fixture. These names and the source bytes are
 inputs to the checker. It proves a legal execution starting at Rattle
 main for one static placement. The parked caller above remains a model.
+
+### Other executions from the same placement
+
+[Forced](../local/Forced.antt) checks more than existence for this sample.
+For the initialized machine state above, every finite path has a common
+upper bound on its number of non-pause steps. A halted path returns zero
+or exhausts stack or table space. It cannot fault, issue platform events
+or return another value. The machine permits an arbitrary number of
+scheduler pauses, even in a halted state.
+
+The proof follows calls, returns, reservations, static lookups and loads.
+The replay supplies a successful response for each memory operation.
+The checker also proves these operations have just one machine choice.
+It excludes arbitrary internal choices and proves no thread-local cleanup
+is available on return. Stack allocation has many possible addresses,
+so this argument does not yet apply to the allocating clients.

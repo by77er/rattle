@@ -43,9 +43,15 @@ mod _ (p : Program) where
   observe (reserves _ _ _) rest = rest
   observe (chooses _ _ _ _) rest = rest
 
+  -- This replay fragment covers calls, returns and reservations. An
+  -- arbitrary choice would require a proof for every alternative.
+  abbrev pub fixed : {a b : Thread} → ThreadStep p a b → Type 0
+  fixed (chooses _ _ _ _) = ⊥
+  fixed _ = Unit
+
   pub data Trace : Thread → Thread → List Event → Type 0 where
     done : (end : Thread) → Trace end end []
-    step : {a b end : Thread} {xs : List Event} → (s : ThreadStep p a b) →
+    step : {a b end : Thread} {xs : List Event} → (s : ThreadStep p a b) → fixed s →
         Trace b end xs → Trace a end (observe s xs)
     external : (m : MemoryOp) (answer : MemoryAnswer m) (k : MemoryAnswer m → Computation)
         (stack : List Caller) {end : Thread} {xs : List Event} →
@@ -66,9 +72,9 @@ mod _ (p : Program) where
       Runs (enter p target) result first → Runs (k result) answer later →
       Runs t answer (λ xs. invoke target ∷ first (reply result ∷ later xs))
   push t target k result answer first later event called after stack end rest tail =
-      rw (event) (step (calls target k stack)
+      rw (event) (step (calls target k stack) tt
         (called (k ∷ stack) end (reply result ∷ later rest)
-          (step (returns result k stack) (after stack end rest tail))))
+          (step (returns result k stack) tt (after stack end rest tail))))
 
   pub memory : (t : Computation) (m : MemoryOp) (answer : MemoryAnswer m)
       (k : MemoryAnswer m → Computation) (out : Value) (log : Log) →
@@ -82,7 +88,7 @@ mod _ (p : Program) where
   reserve_if false _ _ _ _ run stack end rest tail = run stack end rest tail
   reserve_if true room body out log run stack end rest tail =
       rw (root-node (op (inl (reserve room)) (λ _. body)))
-        (step (reserves room (λ _. body) stack) (run stack end rest tail))
+        (step (reserves room (λ _. body) stack) tt (run stack end rest tail))
 
   pub open_call : (target : Invocation) (f : Function) (body : Computation)
       (out : Value) (log : Log) → enter p target ≡ prologue f body →

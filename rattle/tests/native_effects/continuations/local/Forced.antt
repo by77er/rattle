@@ -1,0 +1,214 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleLanguage.Syntax use AbortKind, stack_overflow, table_overflow
+use Rattle.Steps as T
+use Rattle.World as W
+use Rattle.Install as I
+use Rattle.Execution as E
+from RattleLanguage.MemoryOp use MemoryOp, MemoryAnswer, allocate_stack, load, find_static
+from RattleMemory.Memory use MemoryChoice
+from RattleMachine.World use perform_plain, refusals
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌≤◌
+from RattleDenotation.Operations use Request, RequestAnswer, for_frame, for_scope, for_tables, find_thread_local, reserve, on_world, plain, abort
+from RattleDenotation.Program use Program, enter
+from RattleDenotation.Platform use Event
+from RattleLanguage.Options use bind
+from RattleLanguage.Value use Value
+from RattleMachine.Machine use State, running, halted, Outcome, returned, aborted, ending, runs_out, StepBy,
+    moves, halts, performs, violates, calls_platform, misuses_platform, exhausts, cleans_up,
+    spawns, spawn_fails, Step, schedules, wakes_up, pauses, Steps, first_step, no_steps, is_asleep
+from RattleMachine.Thread use Thread, ThreadStep, at_node, calls, returns, reserves, chooses, Caller, Computation
+from RattleMachine.World use World, RequestChoice, perform
+from RattleMemory.Result use Result, done, undefined, impossible
+from RattleMemory.ThreadLocals use cleanup
+from RattleTrees.Node use fault, op, ret
+from RattleTrees.Tree use root
+from native.List use get_elem?
+from std.Bool use true, false, false≢true
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr
+from std.Option use none, some, none-ne-some, some-injective
+from std.Path use ◌≡◌, refl, ap, subst, sym, ◌∙◌
+
+abbrev pub clean : World → Type 0
+clean w = (i : ℕ) → bind (get_elem? w.memory i) (cleanup 0 i) ≡ none
+
+abbrev pub allowed : Value → Outcome → Type 0
+allowed v (returned u) = u ≡ v
+allowed _ (aborted stack_overflow) = Unit
+allowed _ (aborted table_overflow) = Unit
+allowed _ _ = ⊥
+
+mod _ (p : Program) (v : Value) where
+  abbrev reply : (State → Type 0) → (r : Request) → (RequestAnswer r → Computation) →
+      List Caller → Result (RequestAnswer r × World) → Type 0
+  reply valid r k stack (done (a, w)) = valid (running [ at_node (root (k a)) stack ] w)
+  reply _ _ _ _ impossible = Unit
+  reply _ _ _ _ undefined = ⊥
+
+  abbrev head : (State → Type 0) → World → Thread → Type 0
+  head valid w (at_node (ret u) []) = u ≡ v × clean w
+  head valid w (at_node (ret u) (k ∷ stack)) = valid (running [ at_node (root (k u)) stack ] w)
+  head valid w (at_node (op (inr c) k) stack) =
+      valid (running [ at_node (root (enter p c)) (k ∷ stack) ] w)
+  head valid w (at_node (op (inl (reserve _)) k) stack) =
+      valid (running [ at_node (root (k tt)) stack ] w)
+  head valid w (at_node (op (inl (on_world r)) k) stack) =
+      (choice : RequestChoice r) → reply valid r k stack (perform p.declarations.target 0 r choice w)
+  head _ _ _ = ⊥
+
+  abbrev pub valid : ℕ → State → Type 0
+  valid _ (halted out tr) = tr ≡ [] × allowed v out
+  valid (suc n) (running (a ∷ []) w) = w.sleepers ≡ [] × w.trace ≡ [] × head (valid n) w a
+  valid _ _ = ⊥
+
+  internal : {a b : Thread} (n : ℕ) (w : World) → ThreadStep p a b →
+      head (valid n) w a → valid n (running [ b ] w)
+  internal n w (calls _ _ _) h = h
+  internal n w (returns _ _ _) h = h
+  internal n w (reserves _ _ _) h = h
+  internal n w (chooses _ _ _ _) h = absurd h
+
+  finish : (a : Thread) (n : ℕ) (w : World) (out : Outcome) →
+      ending 0 a ≡ some out → head (valid n) w a → allowed v out
+  finish (at_node (ret u) []) n w out eq h =
+      subst (allowed v) (some-injective (returned u) out eq) h.0
+  finish (at_node (ret u) (_ ∷ _)) n w out eq h = absurd (none-ne-some out eq)
+  finish (at_node (op (inl (abort _)) _) _) n w out eq h = absurd h
+  finish (at_node fault _) n w out eq h = absurd h
+  finish _ n w out eq h = absurd (none-ne-some out eq)
+
+  shortage : (a : Thread) (kind : AbortKind) →
+      runs_out a ≡ some kind → allowed v (aborted kind)
+  shortage (at_node (op (inl (reserve for_frame)) _) _) kind eq =
+      subst (λ k. allowed v (aborted k)) (some-injective stack_overflow kind eq) tt
+  shortage (at_node (op (inl (reserve (for_scope _))) _) _) kind eq =
+      subst (λ k. allowed v (aborted k)) (some-injective stack_overflow kind eq) tt
+  shortage (at_node (op (inl (reserve for_tables)) _) _) kind eq =
+      subst (λ k. allowed v (aborted k)) (some-injective table_overflow kind eq) tt
+  shortage (at_node (op (inl (on_world (plain (allocate_stack _ _)))) _) _) kind eq =
+      subst (λ k. allowed v (aborted k)) (some-injective stack_overflow kind eq) tt
+  shortage (at_node (op (inl (on_world (find_thread_local _ _ _))) _) _) kind eq =
+      subst (λ k. allowed v (aborted k)) (some-injective stack_overflow kind eq) tt
+  shortage _ kind eq = absurd (none-ne-some kind eq)
+
+  scheduled : {a : Thread} {b : State} (n : ℕ) (w : World) →
+      StepBy p [ a ] w 0 a b → w.trace ≡ [] → head (valid n) w a → valid n b
+  scheduled n w (moves step) tr h = internal n w step h
+  scheduled n w (halts a out eq) tr h = (tr, finish a n w out eq h)
+  scheduled n w (performs r k stack choice ans after eq) tr h =
+      subst (reply (valid n) r k stack) eq (h choice)
+  scheduled n w (violates r k stack choice eq) tr h =
+      absurd (subst (reply (valid n) r k stack) eq (h choice))
+  scheduled n w (exhausts {kind} a eq) tr h = (tr, shortage a kind eq)
+  scheduled n w (cleans_up u i o eq) tr h = absurd (none-ne-some o (sym (h.1 i) ∙ eq))
+  scheduled n w (calls_platform _ _ _ _ _ _ _ _) tr h = absurd h
+  scheduled n w (misuses_platform _ _ _ _ _ _) tr h = absurd h
+  scheduled n w (spawns _ _ _) tr h = absurd h
+  scheduled n w (spawn_fails _ _ _) tr h = absurd h
+
+  select : {b : State} (n : ℕ) (ts : List Thread) (w : World) (i : ℕ) (a : Thread) →
+      get_elem? ts i ≡ some a → StepBy p ts w i a b → valid (suc n) (running ts w) → valid n b
+  select n [] w i a eq step ok = absurd ok
+  select n (x ∷ _ ∷ _) w i a eq step ok = absurd ok
+  select {b} n (x ∷ []) w zero a eq step ok =
+      let chosen = subst (λ t. StepBy p [ x ] w 0 t b) (sym (some-injective x a eq)) step in
+      scheduled n w chosen ok.1 ok.2
+  select n (x ∷ []) w (suc i) a eq step ok = absurd (none-ne-some a eq)
+
+  awake : (n : ℕ) (ts : List Thread) (w : World) (i : ℕ) →
+      is_asleep w i ≡ true → valid n (running ts w) → ⊥
+  awake zero _ _ _ _ bad = bad
+  awake (suc _) [] _ _ _ bad = bad
+  awake (suc _) (x ∷ _ ∷ _) _ _ _ bad = bad
+  awake (suc _) (x ∷ []) w i asleep ok =
+      let off : is_asleep w i ≡ false = rw (ok.0) refl in
+      false≢true (sym off ∙ asleep)
+
+  abbrev pub cost : {a b : State} → Step p a b → ℕ
+  cost (pauses _) = 0
+  cost _ = 1
+
+  pub advance : {a b : State} (n : ℕ) (s : Step p a b) →
+      valid n a → (m : ℕ) × m + cost s ≡ n × valid m b
+  advance n (pauses _) ok = (n, omega, ok)
+  advance n (wakes_up ts w i h) ok = absurd (awake n ts w i h ok)
+  advance zero (schedules _ _ _ _ _ _ _) bad = absurd bad
+  advance (suc n) (schedules ts w i a eq _ step) ok =
+      (n, omega, select n ts w i a eq step ok)
+
+  abbrev pub active : {a b : State} → Steps p a b → ℕ
+  active (no_steps _) = 0
+  active (first_step s rest) = cost s + active rest
+
+  pub bounded : {a b : State} (n : ℕ) (path : Steps p a b) → valid n a →
+      (m : ℕ) × m + active path ≡ n × valid m b
+  bounded n (no_steps _) ok = (n, omega, ok)
+  bounded n (first_step s rest) ok =
+      let first = advance n s ok in
+      let tail = bounded first.0 rest first.2 in
+      (tail.0, omega (first.1, tail.1), tail.2)
+
+  pub outcome : {a : State} (n : ℕ) (out : Outcome) (xs : List Event)
+      (path : Steps p a (halted out xs)) → valid n a →
+      xs ≡ [] × allowed v out × active path ≤ n
+  outcome n out xs path ok =
+      let fin = bounded n path ok in
+      (fin.2.0, fin.2.1, omega (fin.1))
+
+  earlier : {a b : Thread} (n : ℕ) (w : World) (s : ThreadStep p a b) →
+      T.fixed p s → valid n (running [ b ] w) → head (valid n) w a
+  earlier n w (calls _ _ _) _ ok = ok
+  earlier n w (returns _ _ _) _ ok = ok
+  earlier n w (reserves _ _ _) _ ok = ok
+  earlier n w (chooses _ _ _ _) bad _ = absurd bad
+
+  abbrev pub reads : List I.Event → Type 0
+  reads [] = Unit
+  reads ((load _ _ _, _) ∷ xs) = reads xs
+  reads ((find_static _, _) ∷ xs) = reads xs
+  reads _ = ⊥
+
+  only : (m : MemoryOp) (a : MemoryAnswer m) (xs : List I.Event) →
+      reads ((m, a) ∷ xs) → reads xs × (refusals m a [] ≡ []) ×
+      ((x y : MemoryChoice m) → x ≡ y)
+  only (load _ _ _) _ _ tail = (tail, refl, λ _ _. refl)
+  only (find_static _) _ _ tail = (tail, refl, λ _ _. refl)
+  only _ _ _ bad = absurd bad
+
+  pub prepend : {a b : Thread} {xs : List T.Event} → T.Trace p a b xs →
+      (w end : World) → w.sleepers ≡ [] → w.trace ≡ [] →
+      W.replay p.declarations.target (W.accesses xs) w end → reads (W.accesses xs) →
+      (n : ℕ) → valid n (running [ b ] end) → (m : ℕ) × valid m (running [ a ] w)
+  prepend (T.done _) w end awake quiet same _ n ok = (n, rw (same) ok)
+  prepend (T.step {xs = xs} move fixed rest) w end awake quiet log mode n ok =
+      let shift = E.unchanged p move xs in
+      let tail = prepend rest w end awake quiet
+          (subst (λ script. W.replay p.declarations.target script w end) shift log)
+          (subst reads shift mode) n ok in
+      (suc tail.0, (awake, quiet, earlier tail.0 w move fixed tail.1))
+  prepend (T.external m a k stack {xs = xs} rest) w end awake quiet log mode n ok =
+      let facts = only m a (W.accesses xs) mode in
+      let one = E.visible p.declarations.target [ (m, a) ] w log.1 (log.0, log.1, log.2, refl) in
+      let still : log.1.trace ≡ [] = one.0 ∙ ap (refusals m a) quiet ∙ facts.1 in
+      let tail = prepend rest log.1 end (one.1 ∙ awake) still log.3 facts.0 n ok in
+      (suc tail.0, (awake, quiet, λ choice.
+          subst (reply (valid tail.0) (plain m) k stack)
+            (sym (ap (λ c. perform_plain p.declarations.target 0 m c w) (facts.2 choice log.0) ∙ log.2))
+            tail.1))
+
+  abbrev pub guarantee : State → Type 0
+  guarantee s = (n : ℕ) ×
+      ((b : State) (path : Steps p s b) → active path ≤ n) ×
+      ((out : Outcome) (tr : List Event) → Steps p s (halted out tr) →
+       tr ≡ [] × allowed v out)
+
+  pub all_paths : {a : Thread} {xs : List T.Event} →
+      T.Trace p a (at_node (ret v) []) xs →
+      (w end : World) → w.sleepers ≡ [] → w.trace ≡ [] →
+      W.replay p.declarations.target (W.accesses xs) w end → reads (W.accesses xs) →
+      end.sleepers ≡ [] → end.trace ≡ [] → clean end →
+      guarantee (running [ a ] w)
+  all_paths path w end awake quiet log mode idle silent released =
+      let cert = prepend path w end awake quiet log mode 1 (idle, silent, (refl, released)) in
+      (cert.0, (λ b run. omega ((bounded cert.0 run cert.1).1)),
+        λ out tr run. let last = outcome cert.0 out tr run cert.1 in (last.0, last.1))

@@ -53,7 +53,7 @@ empty t = record {
 }
 
 mod _ (p : Program) where
-  unchanged : {a b : Thread} (s : ThreadStep p a b) (xs : List Event)
+  pub unchanged : {a b : Thread} (s : ThreadStep p a b) (xs : List Event)
       → accesses (observe p s xs) ≡ accesses xs
   unchanged (calls _ _ _) xs = refl
   unchanged (returns _ _ _) xs = refl
@@ -65,7 +65,7 @@ mod _ (p : Program) where
       replay p.declarations.target (accesses xs) w end →
       Steps p (running [ a ] w) (running [ b ] end)
   schedule (done t) w end awake same = rw (same) (no_steps (running [ t ] end))
-  schedule (step {a} {b} {end = final} {xs} move rest) w end awake log =
+  schedule (step {a} {b} {end = final} {xs} move _ rest) w end awake log =
       first_step (schedules [ a ] w 0 a refl (rw (awake) refl) (moves move))
         (schedule rest w end awake
           (subst (λ script. replay p.declarations.target script w end) (unchanged move xs) log))

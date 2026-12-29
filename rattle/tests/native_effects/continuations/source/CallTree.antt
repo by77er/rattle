@@ -113,5 +113,5 @@ mod _ (p : Program) (steps : List Cue) where
       let begin = expand p (C.callee 12930405624297993497) [] B.byte R.status steps ok children in
       let halt = at_node (ret R.status) [] in
       let end : Trace p (at_node (ret R.status) [ pure ]) halt [ reply R.status ] =
-          step (returns R.status pure []) (rw (root-node (ret R.status)) (done halt)) in
-      step (calls (T.main p) pure []) (begin [ pure ] halt [ reply R.status ] end)
+          step (returns R.status pure []) tt (rw (root-node (ret R.status)) (done halt)) in
+      step (calls (T.main p) pure []) tt (begin [ pure ] halt [ reply R.status ] end)

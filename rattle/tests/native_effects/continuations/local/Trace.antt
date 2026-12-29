@@ -154,5 +154,5 @@ mod _ (p : Program) where
              (wrapper_trace log) client child) in
         let halt = at_node (ret R.status) [] in
         let end : Trace p (at_node (ret R.status) [ pure ]) halt [ reply R.status ] =
-            step (returns R.status pure []) (rw (root-node (ret R.status)) (done halt)) in
-        step (calls main pure []) (launched [ pure ] halt [ reply R.status ] end)
+            step (returns R.status pure []) tt (rw (root-node (ret R.status)) (done halt)) in
+        step (calls main pure []) tt (launched [ pure ] halt [ reply R.status ] end)
