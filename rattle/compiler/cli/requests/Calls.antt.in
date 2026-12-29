@@ -5,6 +5,7 @@
 pub data CallMark : Type 0 where
   named_call : ℕ → ℕ → List (Option ℕ) → CallMark
   trait_call : ℕ → ℕ → ℕ → List (Option ℕ) → CallMark
+  local_flow : ℕ → ℕ → CallMark
   entering leaving : CallMark
 
 abbrev pub argument_locals : List Operand → List (Option ℕ)
@@ -15,6 +16,14 @@ argument_locals (_ ∷ args) = none ∷ argument_locals args
 abbrev mutual
   pub call_sites : Body → List CallMark
   call_sites skip = []
+  -- Mirror the plain-local edges consumed by the receiver audit. A
+  -- dereference with projections does not preserve this simple shape.
+  call_sites (assign d (operand (copy i)) ⨾ rest) =
+      local_flow d i ∷ call_sites rest
+  call_sites (assign d (address_of (deref (copy i) _)) ⨾ rest) =
+      local_flow d i ∷ call_sites rest
+  call_sites (assign d (load (deref (copy i) _)) ⨾ rest) =
+      local_flow d i ∷ call_sites rest
   call_sites (call d (function id _) args ⨾ rest) =
       named_call d id (argument_locals args) ∷ call_sites rest
   call_sites (call d (method _ trait slot _) args ⨾ rest) =

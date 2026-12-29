@@ -47,6 +47,9 @@ def checks(rows):
         if index not in table:
             raise ValueError('missing or reused body in call projection')
         for op, *xs in table.pop(index):
+            if op == 'set' and len(xs) == 2 and xs[1].startswith('v') and xs[1][1:].isdigit():
+                yield f'local_flow {number(xs[0][1:])} {number(xs[1][1:])}'
+                continue
             if op in ('call', 'request'):
                 dest, name, *args = xs
                 result = number(dest.removeprefix('v'))
