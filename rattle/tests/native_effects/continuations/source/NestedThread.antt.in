@@ -344,3 +344,16 @@ budget end run =
 
 pub example : MayEnd linked (T.main linked) (returned R.status) []
 example = machine Slots.regular (Y.standard linked.declarations.target refl)
+
+-- Cover each tape with a full physical replay and an ordered source
+-- projection at the *same* legal placement.
+pub family : Preserve.family checked linked (T.main linked) (V.find adapters) start
+family tape =
+    let c = detailed (Tape.raw tape) in
+    (c.0, observed c.1 c.2, c.3 tape (Tape.same linked R.status tape), ordered c.1 c.2)
+
+pub preservation : (s : State) → Starts linked (T.main linked) s →
+    Preserve.guarantee checked linked (T.main linked) (V.find adapters) s
+preservation =
+    let h = Preserve.establish checked linked (T.main linked) (V.find adapters) start family example uniform in
+    Preserve.all_starts checked linked (T.main linked) (V.find adapters) start unique_start h

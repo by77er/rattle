@@ -501,6 +501,14 @@ every machine path starting at Rattle `main`.
   bound on active machine steps across placements. It excludes scheduler
   pauses and gives no elapsed-time bound.
 
+The `family` proof covers every sequence of allocator choices. For each
+sequence, it uses a single placement to prove both the physical history
+and the source order. The `preservation` proof instantiates
+[Preservation](Preservation.antt) for both clients. Starting at any
+machine state accepted by `Starts`, the same guarantee covers successful
+execution, prefixes and their costs, permitted failures, return values,
+stack cleanup and the bound on active steps.
+
 [ReadProtocol](ReadProtocol.antt) derives these depths from the source
 grammar. Every scope asks for a byte once, after its child returns.
 The `lexical` lemma proves that pairing the source events with descending

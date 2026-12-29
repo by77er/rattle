@@ -75,7 +75,8 @@ def callback(shared, clause, answer):
     return re.sub(r'\b41\b', str(answer), text).replace('ok41', 'ok_byte').replace('some41', 'some_byte')
 
 
-IMPORTS = '''use TreeBudget.Protocol as Protocol
+IMPORTS = '''use TreeBudget.Preservation as Preserve
+use TreeBudget.Protocol as Protocol
 use TreeBudget.ReadProtocol as RP
 from std.List use ◌++◌
 use TreeBudget.Meter as Meter
@@ -157,7 +158,8 @@ def stage(work, stem, groups, original, replies):
     need('pub routes :' in proof, 'missing source proof')
     template = (HERE / 'Receipt.antt.in').read_text()
     modules = ('Shadow', 'Order', 'Requests', 'Replay', 'CallTree', 'Slots', 'Nesting', 'NestedWorld',
-               'Space', 'NestedPick', 'NestedTape', 'NestedBound', 'NestedObservation', 'Protocol', 'ReadProtocol')
+               'Space', 'NestedPick', 'NestedTape', 'NestedBound', 'NestedObservation', 'Protocol', 'ReadProtocol',
+               'Preservation')
     with (src / 'Lib.antt').open('a') as lib:
         for module in modules:
             file = module + '.antt'
@@ -213,7 +215,7 @@ def accept(work, stem, src, kernels=False):
         need(all('receipt_' + name in goals and 'parse_' + name in goals for name in EDGES)
              and {'trace', 'nested_thread', 'physical', 'accounting', 'machine', 'correspondence',
                   'detailed', 'prefix_history', 'every_history', 'ordered', 'trace_prefix', 'trace_complete',
-                  'prices', 'outstanding', 'layers', 'spent', 'each',
+                  'prices', 'outstanding', 'layers', 'spent', 'each', 'family', 'preservation',
                   'uniform', 'safety', 'every_return', 'unique_start', 'released', 'budget'} <= set(goals),
              'missing execution claims')
         link.placement.kernels(work, goals=(), coverage_goals=goals, caches=[
@@ -341,7 +343,7 @@ def run(root, stem, kernels, original_kernels=False):
         src = stage(work, stem, groups, text, replies)
         accept(work, stem, src, kernels or (original_kernels and name == 'first'))
         print(f'PASS {name} {replies} theorem, typing, linked thread, source trace, memory, MayEnd, '
-              'all paths, full history, ordered prefixes and replies, per-handler budgets, release, exit 0', flush=True)
+              'all paths, full history, ordered prefixes and replies, per-handler budgets, preservation, release, exit 0', flush=True)
     binary = (root / 'first/app').read_bytes()
     need(binary == (root / 'swapped/app').read_bytes(), 'different optimized binaries')
     print(f'PASS identical executable {len(binary)} bytes SHA-256 {sha256(binary).hexdigest()}', flush=True)
