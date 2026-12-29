@@ -652,7 +652,8 @@ changing a resume target without changing the final output.
   combines all-prefix trace and budget preservation, allowed outcomes,
   clean stack retirement and exact returns for a supplied family of
   machine paths. Both kernels checked `establish` and `all_starts`.
-  At `90683b2bd` the charged native verdict instantiates both.
+  At `90683b2bd` the [charged instantiation](../../rattle/tests/native_effects/continuations/source/charged-kernels.txt)
+  passed both kernels on 801,330 items with 42 axiom-free statements.
   Discarding the allocation choices, erasing the source responses
   and counting a nonexistent request each failed. This covers the read
   grammar under explicit premises. It leaves the general C6 and E24-P

@@ -614,7 +614,11 @@ uses a checked path for every allocator choice, a legal returning
 execution and a uniform bound on active steps. The charged client
 supplies all three premises. Its native verdict checks the source exit
 against the actual return from main, including the short-circuit case.
-The general transformation still requires proof for other programs.
+[Both kernels](rattle/tests/native_effects/continuations/source/charged-kernels.txt)
+checked the combined charged proof at `90683b2bd` on 801,330 items.
+All 42 selected statements were free of axiom dependencies. This
+predates the independent typed history check. The general transformation
+still requires proof for other programs.
 
 The cancellation driver also has a complete linked execution and eight
 driver cases. `a3b52a378` checks the calls, awaits, drops and bindings of

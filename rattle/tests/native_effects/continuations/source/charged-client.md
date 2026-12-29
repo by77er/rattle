@@ -127,7 +127,12 @@ SHA-256 `afdea6deb14e9207c0dbd8ae61e5f25bb4d1ef146f7fe2eed2629cd8d02ea002`.
 at `11f6ebd4b` on 801,217 items. No files contained only statements.
 All 38 selected statements reported no axiom dependencies. For
 `trace_prefix`, 14,200 of 28,442 supporting items used native answers.
-The later combined theorem at `90683b2bd` has a separate replay. The source
+The [combined theorem](charged-kernels.txt) at `90683b2bd` passed
+both kernels on 801,330 items. All 42 selected statements reported
+no axiom dependencies. For `preservation`, 14,343 of 28,678 supporting
+items used native answers. The replay includes the allocation family
+and proof for all legal starts. It predates the separate typed history
+and one-shot action checks. The source
 grammar here admits a single charged read with an immediate reply.
 This example has no cancellation, retry or forwarding.
 
