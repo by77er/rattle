@@ -205,7 +205,7 @@ lowers_{creator} = refl
 '''
 
 
-def render(text):
+def bodies(text):
     groups = []
     for line in text.splitlines():
         kind, *row = line.split()
@@ -214,11 +214,15 @@ def render(text):
         groups[-1][kind].append(row)
     if not groups:
         raise ValueError('no coroutine')
-    return PRELUDE + ''.join(map(quote, groups))
+    return groups
 
 
-def extract(source, *, tool=None, crate="app", dependencies=()):
-    """Read one crate using the specified .rti/.rtc stems and return its typed module."""
+def render(text):
+    return PRELUDE + ''.join(map(quote, bodies(text)))
+
+
+def collect(source, *, tool=None, crate="app", dependencies=()):
+    """Read one crate using the specified .rti/.rtc stems and return its raw records."""
     binary = tool or os.environ.get('TYPED_QUOTE', TOOL)
     core = ROOT / 'bazel-bin/library/core/core'
     headers = []
@@ -229,4 +233,8 @@ def extract(source, *, tool=None, crate="app", dependencies=()):
         subprocess.run([binary, 'mir', '--threads', '1', '--crate-name', crate,
                         '--library-crates', 'core', *headers, '--output', facts, source],
                        check=True)
-        return render(facts.read_text())
+        return facts.read_text()
+
+
+def extract(source, *, tool=None, crate="app", dependencies=()):
+    return render(collect(source, tool=tool, crate=crate, dependencies=dependencies))

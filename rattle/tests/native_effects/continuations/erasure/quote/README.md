@@ -33,9 +33,31 @@ table even though they need no MIR term. The method table only covers the
 quoted witnesses. There is no intrinsic expansion. Unsupported forms such
 as indirect calls and type parameters are rejected.
 
-The quotation remains a proposed input to the checked lowering. Even equality
-to every linked method cannot establish which of two erased lifetimes was
-written. Closing that gap needs a checked relation to the elaborated body,
-including the type table numbering in `Lowers.typed_coroutine_with`. That
-function takes generated compiler contract types outside the standalone
-specification modules used here.
+## Checking how the compiler reads the body
+
+A lifetime can change without changing a single MIR term. To test the
+quotation before erasure, run the following with existing front-end
+contracts and checked logic under `bazel-bin`.
+
+```sh
+python3 -B tests/native_effects/continuations/erasure/quote/compiler_link.py --negative
+```
+
+This checks one temporary crate against the compiler's body, types, limits
+and base contracts. It takes the definitions of `listing`, `numbering` and
+`typed_coroutine_with` from `compiler/lower/specs/Lowers.antt` along with
+their source dependencies. For each coroutine, `stored.py` packs the reader's
+facts into the compiler's storage representation with the original type
+indices. AnTT checks the storage, frame plan and kept variables. The proof
+`link_<creator>` then checks that `typed_coroutine_with` with no spare terms
+produces the same typed body as the separate renderer. Changing an inferred
+lifetime in that renderer still allows lowering but fails this equality.
+
+The check starts at the emitted facts. It trusts the reader and the
+reconstruction of the backing arrays for names and slices. It uses a
+restricted `Known` with the recorded language items and marker information.
+It does not prove that this record equals the compiler session's entire
+item environment. The compiler interprets names through an opaque
+`text_of`, so this test quotes names as `text_of (codes "name")`. The
+standalone lowering and placement checks use literal names. These checks
+do not establish a verified path from source text to the final program.

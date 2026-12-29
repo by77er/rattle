@@ -1,0 +1,220 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Repack typed facts in the compiler model's flat tables, without renumbering types.
+
+Only the backing arrays of names and slices are repacked. None of the
+renderer’s normalized term order, body traversal or place expansion is used.
+"""
+import json
+
+
+IMPORTS = '''from Rattle.body.specs.Storage use is_built, is_planned, stored, awaits_in
+from Rattle.body.specs.Types.Function use Function
+from Rattle.body.specs.Types.FunctionCoroutine use Coroutine
+from Rattle.body.specs.Writer.Keeping use holds_kept
+from Rattle.body.specs.Meaning use body_at, place_of
+from Rattle.body.types use
+    function-Tables as Tables, function-Home as Home, place-Step as Step,
+    statement-Operand as Operand, statement-Statement as Statement, statement-Rvalue as Rvalue,
+    statement-Callee as Callee, statement-Note as Note, statement-BinaryOp as BinaryOp
+from Rattle.typed_link.specs.Build use extent, node, points, ty, var, place
+from Rattle.typed_link.specs.Known use Known
+from Rattle.typed_link.specs.Lowers use typed_coroutine_with, listing
+from Rattle.typed_link.specs.Order use reads, visit
+from Rattle.typed_link.specs.Terms use is_marker, number, shows, term_of
+from Rattle.types.specs.Layout.Storage use Table, no_levels
+from Rattle.types.specs.Table use node_at
+from Rattle.types.types use head-Head as Head, head-Scalar as Scalar, head-IntTy as IntTy,
+    head-Lifetime as Lifetime, head-Access as Access, item-parameters-Outlives as Outlives,
+    lang-LangItem as LangItem
+use Rattle.typed_link.specs.Quoted as Q
+from native.Bool use eqb
+from std.Bool use false, true, ◌||◌
+from std.List use [], ◌∷◌
+from std.Option use none, some
+from std.Path use refl, ◌≡◌
+'''
+
+
+def listing(values):
+    return '(' + ' ∷ '.join([*values, '[]']) + ')'
+
+
+def text(name):
+    return list(map(str, json.loads(name).encode('ascii')))
+
+
+def lifetimes(token):
+    return ['Lifetime.Inferred' if s == '_' else 'Lifetime.Declared ' + str(int(s))
+            for s in token[1:-1].split(',')[:-1]]
+
+
+def push(buffer, values):
+    first = len(buffer)
+    buffer.extend(values)
+    return f'extent {first} {len(buffer)}'
+
+
+def operand(xs):
+    kind = xs.pop(0)
+    index = xs.pop(0)
+    if kind == 'constant':
+        return f'Operand.Constant (ty {index}) {xs.pop(0)}'
+    return f'Operand.{kind.title()} (var {index})'
+
+
+def type_table(entries):
+    children, lives, terms = [], [], []
+    for kind, value, life, *args in entries:
+        c, l = len(children), len(lives)
+        children.extend('ty ' + n for n in args)
+        lives.extend(lifetimes(life))
+        if kind == 'scalar':
+            scalar = {'Unit':'Scalar.Unit', 'Bool':'Scalar.Bool',
+                      'Int(U8)':'(Scalar.Int IntTy.U8)', 'Int(U16)':'(Scalar.Int IntTy.U16)'}[value]
+            head = f'Head.Scalar {scalar}'
+        elif kind == 'reference':
+            head = f'Head.Reference Access.{value}'
+        else:
+            name = {'named':'Named', 'marker':'BuiltIn', 'impl':'Impl'}[kind]
+            head = f'Head.{name} {value}'
+        terms.append(f'record {{ head = {head}; children_start = {c}; children_end = {len(children)}; '
+                     f'lifetimes_start = {l}; lifetimes_end = {len(lives)} }}')
+    return (f'record {{ entries = {listing(terms)}; children = {listing(children)}; '
+            f'lifetimes = {listing(lives)}; levels = no_levels }}')
+
+
+def places(rows):
+    roots, variables, children = {}, {}, {}
+    flags = {p:i for i, (p,) in enumerate(rows['flag'])}
+    for i, (_, kind, parent) in enumerate(rows['place']):
+        if kind == 'variable':
+            variables[str(i)] = parent
+            roots[int(parent)] = f'place {i}'
+        else:
+            variables[str(i)] = variables[parent]
+            children[parent] = i
+    entries = []
+    for i, (ty, kind, parent) in enumerate(rows['place']):
+        via = 'none' if kind == 'variable' else f'some (place {parent}, Step.Deref)'
+        last = f'some (place {children[str(i)]})' if str(i) in children else 'none'
+        flag = f'some {flags[str(i)]}' if str(i) in flags else 'none'
+        entries.append(f'record {{ root = var {variables[str(i)]}; ty = ty {ty}; from = {via}; '
+                       f'last_child = {last}; earlier_sibling = none; flag = {flag} }}')
+    return (f'record {{ entries = {listing(entries)}; '
+            f'roots = {listing(roots[i] for i in range(len(roots)))} }}')
+
+
+def body_tables(rows):
+    variables, names, lives, callees, operands = [], [], [], [], []
+
+    def site(start, size, label):
+        name = push(names, text(label))
+        return f'record {{ span = record {{ start = {start}; len = {size} }}; name = {name} }}'
+
+    def vars_of(xs):
+        return 'record { field-0 = ' + push(variables, ('var ' + x for x in xs)) + ' }'
+
+    def statement(op, x, *args):
+        args = list(args)
+        if op == 'scope':
+            return f'Scope ({vars_of(args[1:])}) (points {x} {args[0]})'
+        if op == 'branch':
+            y, z, end, *cond = args
+            return f'Branch ({operand(cond)}) (points {x} {y}) (points {z} {end})'
+        if op == 'borrow':
+            access, p = args
+            return f'Assign (var {x}) (Rvalue.Borrow Access.{access} (place {p}))'
+        if op == 'cast':
+            return f'Assign (var {x}) (Rvalue.Cast ({operand(args)}))'
+        if op == 'add':
+            return (f'Assign (var {x}) (Rvalue.Binary BinaryOp.Add '
+                    f'({operand(args)}) ({operand(args)}))')
+        if op == 'call':
+            target, lifetimes_arg, *rest = args
+            caller = push(lives, lifetimes(lifetimes_arg))
+            callee = len(callees)
+            callees.append(f'Callee.Function {target} (record {{ lifetimes = {caller}; terms = extent 0 0 }})')
+            words = []
+            while rest:
+                words.append(operand(rest))
+            return (f'Call (var {x}) (record {{ field-0 = {callee} }}) '
+                    f'(record {{ field-0 = {push(operands, words)} }})')
+        if op == 'return':
+            return f'Return ({operand([x, *args])})'
+        if op == 'write':
+            return f'Write (place {x}) ({operand(args)})'
+        if op == 'drop':
+            return f'Drop (place {x}) (ty {args[0]})'
+        if op == 'ends':
+            return f'Note (Note.Ends (var {x}))'
+        if op == 'await':
+            child, polled, witness, state, start, end, *kept = args
+            return (f'Await (record {{ destination = var {x}; future = var {child}; polled = var {polled}; '
+                    f'witness = ty {witness}; state = {state}; kept = {vars_of(kept)} }}) (points {start} {end})')
+        raise ValueError(op)
+
+    declarations = listing(
+        f'record {{ site = {site(*at)}; ty = ty {t}; is_mutable = {m}; is_pinned = {p}; home = Home.{h} }}'
+        for t, m, p, h, *at in rows['var'])
+    nodes = listing(f'node {n} (Statement.{statement(*args)})' for n, _, _, _, *args in rows['stmt'])
+    sites = listing(site(*row[1:4]) for row in rows['stmt'])
+    return f'''record {{
+  nodes = {nodes}; sites = {sites}; declarations = {declarations};
+  places = {places(rows)}; arms = []; keys = [];
+  operands = {listing(operands)}; variables = {listing(variables)}; types = [];
+  lifetimes = {listing(lives)}; callees = {listing(callees)}; written_levels = no_levels;
+  names = {listing(names)}; flagged = {listing('place ' + p for p, in rows['flag'])};
+  must_move = {listing('place ' + p for p, in rows['linear'])}; has_freezes = false
+}}'''
+
+
+def raw(rows):
+    [(id, count, result, frame, poll, linear, lo, hi, cancel, end)] = rows['frame']
+    if hi != cancel or int(end) != len(rows['stmt']):
+        raise ValueError('expected cancellation immediately after the body')
+    # This monomorphic fragment only consults the bare-pointer lang IDs
+    # and marker predicate. The reader rejects impls of marker traits.
+    markers = {x for kind, x, *_ in rows['type'] if kind == 'marker'}
+    marker = ' || '.join([*(f'eqb x {m}' for m in sorted(markers)), 'false'])
+    lang = ' '.join(f'LangItem.{key} ↦ some {value} |' for key,value in rows['lang'])
+    bounds = listing(f'Outlives.Lifetime (Lifetime.Declared {a}) (Lifetime.Declared {b})'
+                     for a,b in rows['outlives'])
+    return f'''
+abbrev pub known_{id} : Known
+known_{id} = record {{
+  lang = λ x. elim x [ {lang} _ ↦ none ];
+  is_marker = λ x. {marker}; part_shows = λ _ _. none;
+  impl_shows = λ _. none; own_method = λ _ _ _. none;
+  has_item = λ _. false; implementation = λ _. none
+}}
+
+abbrev pub tables_{id} : Tables
+tables_{id} = {body_tables(rows)}
+
+abbrev pub function_{id} : Function
+unfolding is_built
+function_{id} = record {{
+  table = {type_table(rows['type'])};
+  generics = record {{
+    lifetimes = {listing(listing(text(name)) for name, in rows['lifetime'])};
+    parameters = []; outlives = {bounds}; defaults = []; inherited = 0;
+    imported = []; unwritten = []; maybe_sized = []; levels = record {{ bound = none }}; const_types = []
+  }};
+  parameter_count = {count}; result = ty {result}; body = points {lo} {hi}; tables = tables_{id};
+  is_built = refl
+}}
+
+abbrev pub raw_{id} : Coroutine
+unfolding is_planned holds_kept function_{id}
+raw_{id} = record {{
+  function = function_{id}; frame = ty {frame}; poll = ty {poll};
+  shared = {listing(f'(ty {t}, {listing("var " + x for x in xs)})' for t,*xs in rows['shared'])};
+  is_linear = {linear}; fields = {listing('var ' + x for x in rows['fields'][0])};
+  awaits = awaits_in tables_{id}.nodes;
+  is_planned = refl; lists_awaits = refl; holds_kept = refl
+}}
+
+pub link_{id} : typed_coroutine_with known_{id} raw_{id} [] ≡ Q.typed_{id}
+unfolding listing reads visit number shows is_marker term_of node_at body_at place_of raw_{id} function_{id}
+link_{id} = refl
+'''

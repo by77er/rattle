@@ -12,7 +12,7 @@ sys.path.insert(0, str(HERE.parent))
 from check import project
 
 
-def input_body(work):
+def make_input(work):
     core = ROOT / 'bazel-bin/library/core/core'
     runtime = work / 'resumable'
     source = work / 'input.rt'
@@ -26,6 +26,11 @@ def input_body(work):
     subprocess.run([sys.executable, '-B', ROOT / 'compiler/cli/scoped/suspend.py',
                     '--crate', 'input', ROOT / 'tests/native_effects/resumable/input.rt',
                     '-o', source], check=True)
+    return source, runtime
+
+
+def input_body(work):
+    source, runtime = make_input(work)
     result = extract(source, crate='input', dependencies=[runtime])
     if result.count('S.await ') != 1 or result.count('abbrev pub typed_') != 1:
         raise ValueError('expected one suspension in parse')
