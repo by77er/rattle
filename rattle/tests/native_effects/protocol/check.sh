@@ -70,6 +70,8 @@ reject() {
     echo "PASS rejected $name"
 }
 
+reject flipped_reply 's/k.resume(allowed)/k.resume(!allowed)/' 'authorization-returns'
+reject duplicate_reply 's/k.resume(allowed)/{ let sent = k.resume(allowed); let _again = k.resume(allowed); sent }/' 'may have been moved'
 reject twice '/let token = approve/a\    let _duplicate = persistence(token);' 'may have been moved'
 reject alias '/let action = checkout/a\    book.held = 0;' 'assigned while it is borrowed'
 reject no_release 's/self.book.held = 0;/self.book.held = self.amount;/' 'impl-Drop-for-Reservation-drop-returns-goal'

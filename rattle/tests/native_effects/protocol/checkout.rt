@@ -131,6 +131,21 @@ fn drive<F: Future + Drop>(mut task: F, mut polls: u8) -> Option<F::Output> {
     None
 }
 
+// Declining a payment is a reply. An unavailable decision abandons the
+// request before issuing the single-use right to reply.
+fn authorization(decision: Option<bool>) -> Option<bool>
+    ensures { result ≡ decision }
+{
+    match decision {
+        None => None,
+        Some(allowed) => Some(resumable::once::answer(
+            |k: resumable::once::Continuation<bool>| -> resumable::once::Answer<bool> {
+                k.resume(allowed)
+            }
+        )),
+    }
+}
+
 fn test(auth: Option<bool>, save: Option<bool>, polls: u8)
     -> (Option<Option<u8>>, u8, u8, u8, bool, u8, bool, u8)
 {
@@ -147,7 +162,7 @@ fn test(auth: Option<bool>, save: Option<bool>, polls: u8)
             save
         } else {
             trace = if trace == 0 && arg.amount == 42 { 1 } else { 255 };
-            auth
+            authorization(auth)
         }
     });
     let result = drive(task, polls);

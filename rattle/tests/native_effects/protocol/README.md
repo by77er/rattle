@@ -10,6 +10,16 @@ development compiler, core artifacts and checked Linux logic available.
 The script checks the resumable library and the application, builds a native
 verdict, executes it and checks rejected mutations.
 
+## One decision and one reply
+
+`None` abandons the authorization request. Both `Some(false)` and
+`Some(true)` supply a decision. For either decision the handler receives
+one `Continuation<bool>` and must produce its receipt. The contract
+of `authorization` proves that the reply preserves the supplied decision.
+Flipping the Boolean fails that proof. Trying to use the same reply
+right twice fails the move check. The approval token passed to persistence
+is a separate resource and has its own duplicate-use test.
+
 ## What the journal records
 
 The contract starts with an empty journal and a nonzero amount A. The hold
