@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Check that direct elaboration preserves every surrounding body token."""
+"""Check direct elaboration of function bodies and surrounding module items."""
 from collections import defaultdict
 from itertools import zip_longest
 
@@ -109,6 +109,84 @@ def body(program, fn, uses, bindings):
         yield CLOSE[fn.body.text]
 
 
+def members(group):
+    # The sole permitted rewrite inside an effect or handler is a missing
+    # receiver. In particular, contracts and method bodies stay opaque.
+    yield '{'
+    nodes = group.kids
+    i = 0
+    while i < len(nodes):
+        if nodes[i].text != 'fn':
+            yield from flatten([nodes[i]])
+            i += 1
+            continue
+        params, end = signature(nodes, i)
+        yield from flatten(nodes[i:params])
+        args = nodes[params].kids
+        yield '('
+        head = [n.text for n in args[:3]]
+        if head[:2] != ['&', 'self'] and head != ['&', 'mut', 'self']:
+            yield from ('&', 'self')
+            if args:
+                yield ','
+        yield from flatten(args)
+        yield ')'
+        yield from flatten(nodes[params+1:end+1])
+        i = end + 1
+    yield '}'
+
+
+def surrounding(nodes, source=None):
+    """Compare the context around free functions, including ordinary impls.
+
+    Collapse each free function to a named placeholder on both sides. Its
+    body is checked separately. Signatures can acquire generics, parameters
+    and inferred clauses and are outside this comparison.
+    """
+    erased = {}
+    if source:
+        for alias, (start, end, _) in source.import_spans.items():
+            if source.aliases[alias] in source.instances:
+                erased[start] = end
+
+    def items(nodes):
+        i = 0
+        while i < len(nodes):
+            node = nodes[i]
+            name = word(nodes, i+1)
+            if node.text == 'mod' and word(nodes, i+2) == '{':
+                yield from ('mod', name, '{')
+                yield from items(nodes[i+2].kids)
+                yield '}'
+                i += 3
+            elif node.text == 'fn' and NAME.fullmatch(name):
+                _, end = signature(nodes, i)
+                yield ('fn', name)
+                i = end + 1
+            elif node.start in erased:
+                end = erased[node.start]
+                while i < len(nodes) and nodes[i].start < end:
+                    i += 1
+            elif (source and node.text == 'instance' and NAME.fullmatch(name)
+                  and word(nodes, i+2) == ':'
+                  and path(nodes, i+3)[0] not in source.suspending):
+                # Only direct instance declarations disappear in this stage.
+                while nodes[i].text != ';':
+                    i += 1
+                i += 1
+            elif (source and node.text in ('effect', 'handler') and NAME.fullmatch(name)
+                  and word(nodes, i-1) not in ('suspend', '::', 'use')):
+                while nodes[i].text != '{':
+                    yield nodes[i].text
+                    i += 1
+                yield from members(nodes[i])
+                i += 1
+            else:
+                yield from flatten([node])
+                i += 1
+    yield from items(nodes)
+
+
 def validate(program, emitted, routes, bindings):
     uses = defaultdict(list)
     for route in routes:
@@ -122,3 +200,9 @@ def validate(program, emitted, routes, bindings):
             if want != got:
                 raise Diagnostic(f'{program.crate}::{name}: body mismatch at token {index+1}: '
                                  f'expected {want!r}, got {got!r}')
+
+    context = surrounding(program.nodes, program)
+    for index, (want, got) in enumerate(zip_longest(context, surrounding(emitted)), 1):
+        if want != got:
+            raise Diagnostic(f'{program.crate}: declaration mismatch at token {index}: '
+                             f'expected {want!r}, got {got!r}')

@@ -31,6 +31,76 @@ class ScopeTests(unittest.TestCase):
                     receivers.validate(p, code.replace(old, new, 1))
         receivers.validate(p, code.replace('let first', 'let /* ordinary comment */ first'))
 
+    def test_handler_relation(self):
+        import receivers
+        p = Program("""
+            mod nested {
+                pub effect Counter<T> {
+                    #[unconfined]
+                    fn sample(x: T) -> T ensures { result ≡ x };
+                    fn clear(&mut self);
+                }
+                struct Buffer { value: u8 }
+                handler Counter<u8> for Buffer {
+                    fn sample(x: u8) -> u8 effects {} { 41 }
+                    fn clear(&mut self) { self.value = 0; }
+                }
+                impl Buffer { fn initial() -> u8 { 7 } }
+            }
+        """)
+        code = p.emit()
+        for old, new in [
+            ('{ 41 }', '{ 42 }'),
+            ('{ 41 }', '{ std::io::write(2, &[42]); 41 }'),
+            ('self.value = 0;', ''),
+            ('Counter<u8> for Buffer', 'Counter<u8> for Other'),
+            ('Counter<u8> for Buffer', 'Counter<u16> for Buffer'),
+            ('handler Counter', 'impl Counter'),
+            ('pub effect', 'effect'),
+            ('mod nested', 'mod other'),
+            ('#[unconfined]', ''),
+            ('ensures { result ≡ x }', 'ensures { true }'),
+            ('effects {}', 'effects { panics }'),
+            ('sample(&self, x: T)', 'sample(x: T)'),
+            ('sample(&self, x: u8)', 'sample(&mut self, x: u8)'),
+            ('clear(&mut self)', 'clear(&self)'),
+            ('clear(&mut self) {', 'clear(&self) {'),
+            ('fn initial() -> u8 { 7 }', 'fn initial() -> u8 { 9 }'),
+            ('{ 41 }', '{ 41 } fn extra(&self) {}'),
+        ]:
+            with self.subTest(old=old, new=new):
+                self.assertIn(old, code)
+                with self.assertRaisesRegex(Diagnostic, 'declaration mismatch'):
+                    receivers.validate(p, code.replace(old, new, 1))
+        receivers.validate(p, code.replace('41', '/* preserved */ 41'))
+
+    def test_handler_boundaries(self):
+        import receivers
+        src = CLOCK + ' struct Fixed; handler Clock for Fixed { fn now() -> u8 { 18 } } ' + READ
+        p = Program(src)
+        code = p.emit()
+        item = 'handler Clock for Fixed { fn now(&self) -> u8 { 18 } }'
+        self.assertIn(item, code)
+        for changed in (code.replace(item, ''), code + item, code.replace(item, '') + item):
+            with self.assertRaisesRegex(Diagnostic, 'declaration mismatch'):
+                receivers.validate(p, changed)
+
+    def test_direct_native_corpus(self):
+        groups = [
+            ('clock',), ('annotations',), ('instances',), ('higher',), ('shadow',),
+            ('loop',), ('forward',), ('consumed',), ('log',), ('generic',), ('install',),
+            ('pair', 'aliases'), ('pair', 'compare'), ('middleware', 'exclusive'),
+            ('middleware', 'tails'), ('recur', 'recur_client'), ('provider', 'client'),
+            ('provider', 'alternate', 'substitute'),
+        ]
+        for group in groups:
+            with self.subTest(group=group):
+                deps = []
+                for name in group:
+                    program = Program((CASES/f'{name}.rt').read_text(), name, deps)
+                    program.emit()
+                    deps.append(program.summary())
+
     def test_receiver_position(self):
         import receivers
         p = Program(CLOCK + """
