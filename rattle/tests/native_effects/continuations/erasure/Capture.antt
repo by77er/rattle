@@ -1,0 +1,128 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- The compiler stores a tag followed by the captured arguments and blanks.
+-- Relate the values read by MIR to the physical fields used for restoration.
+from Prim.Native.Nat use ℕ, ◌+◌, suc, zero, ◌<◌
+from Rattle.body.specs.Erasure use LangItems
+from Rattle.body.specs.Syntax use Coroutine
+use Rattle.body.specs.Coroutines as C
+from Rattle.Entry use storage
+use Rattle.body.specs.Lowering as L
+from Rattle.body.specs.Lowering use ◌+++◌, ◌≔◌
+from Rattle.Labels use numbered
+from RattleDenotation.Context use Context, concrete, gives
+from RattleDenotation.Expressions use Locals, read, evaluate
+from RattleLanguage.Options use bind, traverse
+use RattleLanguage.Syntax as M
+from RattleLanguage.Types use Concrete
+from RattleLanguage.Value use Value, aggregate, to_values, from_values
+from native.Bool use eqb, eqb-eq-true_iff
+from native.List use length, get_elem?, drop as all_but
+from std.Bool use Bool, true, false, false≢true, ◌&&◌
+from std.List use List, [], ◌∷◌, ◌++◌, map
+from std.Option use Option, some, none, none-ne-some, some-injective
+from std.Path use refl, ◌≡◌, ap, sym, ◌∙◌
+
+both : (a b : Bool) → a && b ≡ true → a ≡ true × b ≡ true
+both true b h = (refl, h)
+both false b h = absurd (false≢true h)
+
+values : (xs : List Value) → from_values (to_values xs) ≡ xs
+values [] = refl
+values (x ∷ xs) = ap (λ vs. x ∷ vs) (values xs)
+
+mod _ (ctx : Context) (env : Locals) where
+  inputs : (args : List M.Operand) (vs : List Value) (i : ℕ) (op : M.Operand)
+      → traverse (read ctx env) args ≡ some vs
+      → get_elem? args i ≡ some op → get_elem? vs i ≡ read ctx env op
+  inputs [] vs i op got h = absurd (none-ne-some op h)
+  inputs (a ∷ args) vs i op got h = step (inputs args) (read ctx env a) (traverse (read ctx env) args) refl refl got i h
+    where
+      step : ((vals : List Value) (k : ℕ) (o : M.Operand) → traverse (read ctx env) args ≡ some vals → get_elem? args k ≡ some o → get_elem? vals k ≡ read ctx env o) → (first : Option Value) (other : Option (List Value))
+          → read ctx env a ≡ first → traverse (read ctx env) args ≡ other
+          → bind first (λ x. bind other (λ xs. some (x ∷ xs))) ≡ some vs
+          → (j : ℕ) → get_elem? (a ∷ args) j ≡ some op → get_elem? vs j ≡ read ctx env op
+      step _ none _ _ _ eq _ _ = absurd (none-ne-some vs eq)
+      step rec (some _) none _ _ eq _ _ = absurd (none-ne-some vs eq)
+      step rec (some x) (some xs) one rest eq zero at =
+          rw (sym (some-injective _ _ eq), sym (some-injective _ _ at)) (sym one)
+      step rec (some x) (some xs) one rest eq (suc j) at =
+          rw (sym (some-injective _ _ eq)) (rec xs j op rest at)
+
+mod _ (lang : LangItems) (c : Coroutine) where
+  abbrev aligns : ℕ → Option ℕ → Bool
+  aligns _ none = false
+  aligns x (some i) = eqb (C.field_of c.function.parameter_count (C.slots lang c) i) x
+
+  abbrev aligned : List ℕ → Bool
+  aligned [] = true
+  aligned (x ∷ xs) = aligns x (C.position x (C.slots lang c)) && aligned xs
+
+  abbrev pub check : Bool
+  check = let args = C.parameters lang c in
+      eqb (length args) c.function.parameter_count && (numbered 0 args && aligned args)
+
+  field : (x : ℕ) → aligns x (C.position x (C.slots lang c)) ≡ true
+      → C.field_for lang c x ≡ some (C.frame_field lang c (x + 1))
+  field x = select (C.position x (C.slots lang c))
+    where
+      select : (o : Option ℕ) → aligns x o ≡ true
+          → bind o (λ i. some (C.frame_field lang c
+              (C.field_of c.function.parameter_count (C.slots lang c) i + 1)))
+            ≡ some (C.frame_field lang c (x + 1))
+      select none h = absurd (false≢true h)
+      select (some i) h = ap (λ n. some (C.frame_field lang c (n + 1))) ((eqb-eq-true_iff _ _).0 h)
+
+  copies : (start : ℕ) (xs : List ℕ) (tail : List M.Operand) (i : ℕ)
+      → numbered start xs ≡ true → aligned xs ≡ true → i < length xs
+      → get_elem? (map M.copy xs ++ tail) i ≡ some (M.copy (start + i))
+        × C.field_for lang c (start + i) ≡ some (C.frame_field lang c ((start + i) + 1))
+  copies start [] tail i ordered homes lt = absurd (omega)
+  copies start (x ∷ xs) tail zero ordered homes lt =
+      let eq = (eqb-eq-true_iff x start).0 (both _ _ ordered).0 in
+      let same : start + 0 ≡ x = omega in
+      rw (same) (refl, field x (both _ _ homes).0)
+  copies start (x ∷ xs) tail (suc i) ordered homes lt =
+      let same : start + suc i ≡ (start + 1) + i = omega in
+      rw (same) (copies (start + 1) xs tail i (both _ _ ordered).1 (both _ _ homes).1 (omega))
+
+  pub captures : check ≡ true
+      → (ctx : Context) (env : Locals) (ty : M.Ty) (tag : M.Operand)
+        (tail : List M.Operand) (own : Concrete) (vs : List Value)
+      → let args = tag ∷ (map M.copy (C.parameters lang c) ++ tail) in
+        concrete ctx ty ≡ some own
+        → traverse (read ctx env) args ≡ some vs
+        → evaluate ctx env (M.construct ty 0 args) ≡ gives (aggregate own 0 (to_values vs))
+          × ((i : ℕ) → i < c.function.parameter_count →
+            get_elem? (from_values (to_values vs)) (suc i) ≡ env i
+            × C.field_for lang c i ≡ some (C.frame_field lang c (i + 1)))
+  captures ok ctx env ty tag tail own vs known got =
+      let args = C.parameters lang c in
+      let size = (eqb-eq-true_iff (length args) c.function.parameter_count).0 (both _ _ ok).0 in
+      let layout = both _ _ (both _ _ ok).1 in
+      (rw (known, got) refl, λ i lt.
+        let k : 0 + i ≡ i = omega in
+        let p = copies 0 args tail i layout.0 layout.1 (rw (size) lt) in
+        let source : get_elem? (map M.copy args ++ tail) i ≡ some (M.copy i) = p.0 ∙ ap (λ j. some (M.copy j)) k in
+        (ap (λ xs. get_elem? xs (suc i)) (values vs)
+          ∙ inputs ctx env (tag ∷ (map M.copy args ++ tail)) vs (suc i) (M.copy i) got source, rw (sym k) p.1))
+
+  pub initial : check ≡ true → (m : C.StateMachine)
+      → C.lower_coroutine lang c ≡ some m
+      → (fields : List M.Ty) ×
+        let n = c.function.parameter_count in
+        let ty = C.mir_ty lang c c.frame in
+        let args = M.constant C.u32 0 ∷ (map M.copy (C.parameters lang c)
+                      ++ map (λ t. M.constant t 0) (all_but n fields)) in
+        (m.create.body ≡ (n ≔ M.construct ty 0 args +++ L.single (M.return (M.copy n))) ×
+          ((ctx : Context) (env : Locals) (own : Concrete) (vs : List Value)
+          → concrete ctx ty ≡ some own
+          → traverse (read ctx env) args ≡ some vs
+          → evaluate ctx env (M.construct ty 0 args) ≡ gives (aggregate own 0 (to_values vs))
+            × ((i : ℕ) → i < n →
+              get_elem? (from_values (to_values vs)) (suc i) ≡ env i
+              × C.field_for lang c i ≡ some (C.frame_field lang c (i + 1)))))
+  initial ok m lowered =
+      let creator = (storage lang c m lowered).2.1 in
+      (creator.0, (creator.1.2, λ ctx env.
+        captures ok ctx env (C.mir_ty lang c c.frame) (M.constant C.u32 0)
+          (map (λ t. M.constant t 0) (all_but c.function.parameter_count creator.0))))

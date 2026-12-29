@@ -22,6 +22,7 @@ from Rattle.body.specs.Erasure use LangItems
 from Rattle.typed_link.specs.Lang use lang_of
 use Rattle.typed_link.specs.Labels
 use Rattle.typed_link.specs.Packing
+use Rattle.typed_link.specs.Capture
 use Rattle.typed_link.specs.FromStored
 use Rattle.typed_link.specs.Locate
 from Prim.Native.Nat use ℕ
@@ -97,6 +98,10 @@ pub labels_{id} : Labels.check actual_{id} (typed_coroutine_with known_{id} raw_
 unfolding function_{id} child_id
 labels_{id} = subst (Labels.check actual_{id}) (sym link_{id}) (refl, refl)
 
+pub arguments_{id} : Capture.check actual_{id} Q.typed_{id} ≡ true
+unfolding function_{id} child_id
+arguments_{id} = refl
+
 pub packing_{id} : Packing.faithful actual_{id} Q.typed_{id}
     (Packing.states actual_{id} Q.typed_{id})
 unfolding function_{id} child_id
@@ -160,6 +165,7 @@ def check(work, headers, negative, kernels, *, facts=None):
                              'Rattle-typed_link-specs.StorageLink.from_crate',
                              'Rattle-typed_link-specs.FromStored.initial',
                              'Rattle-typed_link-specs.Packing.sound',
+                             'Rattle-typed_link-specs.Capture.initial',
                              'Rattle-typed_link-specs.Packing.aliased',
                              *('Rattle-typed_link-specs.Raw.' + name for name in names)])
     if negative:
