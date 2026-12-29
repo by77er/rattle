@@ -64,12 +64,13 @@ def check(work, headers, kernels, negative):
     if kernels:
         check_kernels(work, ['Rattle-typed_link-specs.Growth.items_grow',
                              'Rattle-typed_link-specs.DriverLink.coroutine',
-                             'Rattle-typed_link-specs.DriverLink.from_code'])
+                             'Rattle-typed_link-specs.DriverLink.from_code',
+                             'Rattle-typed_link-specs.DriverLink.from_batches'])
     if negative:
         proof = work/'DriverLink.antt'
         source = proof.read_text()
         selected = 'functions_of id lowered.machine'
-        if source.count(selected) != 2:
+        if source.count(selected) != 3:
             raise ValueError('changed driver lookup proof')
         proof.write_text(source.replace(selected, 'functions_of 0 lowered.machine', 1))
         bad = cmd.copy()

@@ -62,3 +62,36 @@ environment. This test starts from scoped output and does not prove the
 scoped source transformation or execution of the selected arms. A form
 outside the reader's [supported fragment](quote/README.md) fails the test.
 An ordinary native verdict alone does not imply that this test ran.
+
+## Following a coroutine through the compiler driver
+
+An elaborated body can be a promoted static or a thread local. Such a body
+may have no corresponding call to the coroutine lowerer. [DriverLink](DriverLink.antt)
+starts with a body that the driver's `for_body` actually selects for code
+generation. Given a successful `Follows` trace for `Plan.code`, it finds the
+intermediate output on either side of that call and obtains its
+`LowersCoroutine` evidence. [Growth](Growth.antt) proves from each kind of
+driver call that later calls preserve the functions emitted so far.
+
+```sh
+python3 -B tests/native_effects/continuations/erasure/driver_link.py \
+    --headers "$HEADERS" --kernels --negative
+```
+
+Use the same compiler interfaces as above. The negative control substitutes
+a different creator in the linked lookup. The focused project imports the
+driver plan and lowerer specifications under a common module name. It
+projects `Elaborated` to the three lists the plan reads, namely local items,
+strings and typed bodies.
+
+The driver theorem requires a successful trace and a verified program whose
+producing crate contains the final functions in order. `from_code` covers
+one output and `from_batches` covers a sequence of outputs concatenated
+by the emitter. The theorem then gives the linked lookup of every emitted
+method. The driver's `lower_code` contract supplies a trace on success under
+its admission and promotion conditions. The checker does not establish
+those conditions for a particular run or recover a trace from an executable.
+
+This leaves the source question separate. The driver proof starts with
+elaborated bodies. It cannot establish which scoped source produced them
+or certify the extraction of a stored body used in a bundle check.

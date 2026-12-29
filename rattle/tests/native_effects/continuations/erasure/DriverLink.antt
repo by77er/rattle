@@ -117,3 +117,56 @@ mod _ (items : Items) (typed : Elaborated) (own : Option ℕ) (id : ℕ) (c : Co
       linked items typed.items id c target limits system crates verdict
         (head ++ flat_map calls before) (extra ++ flat_map calls after)
         first last (subst (λ cs. Follows items cs first last) split trace)
+
+-- A crate can hold many independently lowered batches. If the emitter
+-- concatenates the batches in order, splitting at the selected batch
+-- suffices. No call positions or function identifiers are supplied.
+batches : (left right : List Lowered)
+    → flat_map defined (left ++ right) ≡ flat_map defined left ++ flat_map defined right
+batches [] right = refl
+batches (one ∷ more) right =
+    ap (λ fs. defined one ++ fs) (batches more right)
+      ∙ sym (append_assoc (defined one) (flat_map defined more) (flat_map defined right))
+
+mod _ (items : Items) (typed : Elaborated) (own : Option ℕ) (id : ℕ) (c : Coroutine) where
+  pub from_batches {κ μ} : (target : Target) (limits : CompilationConfig)
+      (system : String → Option SystemCall) (crates : List CrateCode)
+      {Input : Type 0} {loader : Loader Input} {main : ℕ} {claim : Input → Claim {κ, μ}}
+      → IsVerified target limits system loader crates main claim
+      → (before after : List (ℕ × Body)) (extra : List Call)
+      → typed.bodies ≡ before ++ ((id, inr c) ∷ after)
+      → for_body items typed.items (is_some own) (id, inr c) ≡ body typed.items id (inr c) ∷ extra
+      → (first last : Lowered)
+      → Follows items (code items typed own) first last
+      → (earlier later : List CrateCode) (producer : CrateCode)
+      → crates ≡ earlier ++ (producer ∷ later)
+      → (prior following : List Lowered)
+      → producer.functions ≡ flat_map defined (prior ++ (last ∷ following))
+      → (old : Lowered) × (new : Lowered) ×
+        (lowered : LowersCoroutine (known_of items typed.items) id c old new) ×
+        agrees (link target limits system crates).functions (functions_of id lowered.machine)
+  from_batches target limits system crates verdict before after extra bodies selects first last trace
+      earlier later producer order prior following packed =
+      let split = chosen items typed own id c before after extra bodies selects in
+      let f = for_body items typed.items (is_some own) in
+      let h = coroutine items typed.items id c (head items typed own id c ++ flat_map f before)
+          (extra ++ flat_map f after) first last (subst (λ cs. Follows items cs first last) split trace) in
+      let previous = (all_code earlier).functions in
+      let later_code = (all_code later).functions in
+      let front = flat_map defined prior in
+      let back = flat_map defined following in
+      let tail = h.3.0 ++ (back ++ later_code) in
+      let emitted = defined h.1 in
+      let layout = packed ∙ batches prior (last ∷ following) in
+      let batch = ap (λ fs. fs ++ later_code) layout
+          ∙ append_assoc front (defined last ++ back) later_code
+          ∙ ap (λ fs. front ++ fs)
+              (append_assoc (defined last) back later_code
+               ∙ ap (λ fs. fs ++ (back ++ later_code)) (sym h.3.1)
+               ∙ append_assoc emitted h.3.0 (back ++ later_code)) in
+      let placement = ap (λ cs. (all_code cs).functions) order
+          ∙ in_order earlier (producer ∷ later)
+          ∙ ap (λ fs. previous ++ fs) batch
+          ∙ sym (append_assoc previous front (emitted ++ tail)) in
+      (h.0, h.1, h.2, (stored_bindings target limits system crates (known_of items typed.items)
+          id c h.0 h.1 h.2 verdict (previous ++ front) tail placement).0)
