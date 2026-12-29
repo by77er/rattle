@@ -1,14 +1,15 @@
 # SPDX-License-Identifier: Apache-2.0
 """Validate the complete token stream after suspension lowering.
 
-Trust the lexer, resolved operation types, rows, call sites and frame decisions.
+Trust the lexer, declaration types, imports and frame decisions.
 Walk the source trees independently of the emitter's edits and generated arm
 strings. Compare all tokens, even those outside suspension sites. This checks
 the translation schema, not the semantics of Rattle futures or the driver.
 """
+from collections import defaultdict, deque
 from itertools import count, zip_longest
 
-from lower import CLOSE, Diagnostic, lex, path, word
+from lower import CLOSE, CONTRACT, NAME, Diagnostic, lex, path, signature, word
 from receivers import flatten
 
 
@@ -77,6 +78,117 @@ def answers(scope, exits, child, env, walk):
     yield from ('}', '}')
     if annotation:
         yield from (';', 'rattle_scope_answer')
+
+
+def validate_plan(program):
+    """Reconstruct source edges and solve residual rows by reverse reachability."""
+    bodies = {}
+    consumers = defaultdict(list)
+    pending = deque()
+
+    def require(ok, what):
+        if not ok:
+            raise Diagnostic(f'{program.crate}: suspension source mismatch: {what}')
+
+    def inspect(plan, nodes):
+        key = id(plan)
+        require(key not in bodies, 'aliased body plans')
+        bodies[key] = plan
+        calls = []
+        scopes = iter(plan.scopes)
+
+        def visit(items):
+            i = 0
+            while i < len(items):
+                token = items[i]
+                following = word(items, i+1)
+                if token.text == 'handle' and (following == '{' or following in CONTRACT):
+                    # Contracts precede the body. The body is the group immediately
+                    # before "with", independent of the planner's recorded range.
+                    j = next((p for p in range(i+1, len(items)-2)
+                              if items[p].text == '{' and word(items, p+1) == 'with'
+                              and word(items, p+2) == '{'), None)
+                    scope = next(scopes, None)
+                    require(j is not None and scope and (token, items[j], items[j+2]) ==
+                            (scope.start, scope.body, scope.end), 'handler extent')
+                    arms, forward, once, exits = [], set(), set(), {}
+                    for header, expr in clauses(items[j+2]):
+                        first = header[0].text
+                        if first in ('cancel', 'return'):
+                            exits[first] = expr
+                            continue
+                        relay = first == 'forward' and word(header, 1) != '.'
+                        name, dot = path(header, int(relay))
+                        op = name + '.' + header[dot+1].text
+                        arms.append(op)
+                        if relay:
+                            forward.add(op)
+                        if word(header, dot+3) == 'once':
+                            once.add(op)
+                    require(arms == list(scope.arms) and forward == scope.forwarded
+                            and once == scope.mandatory and exits.keys() == scope.exits.keys(),
+                            'handler clauses')
+                    inspect(scope.inside, items[j].kids)
+                    consumers[id(scope.inside)].append((key, set(arms) - forward))
+                    for label, expr in exits.items():
+                        arm = scope.exits[label]
+                        require((arm.start, arm.end) == (expr[0].start, expr[-1].end), 'exit extent')
+                        inspect(arm.plan, expr)
+                        consumers[id(arm.plan)].append((key, set()))
+                    i = j + 3
+                    continue
+                if token.text == 'perform':
+                    owner, dot = path(items, i+1)
+                    op = owner + '.' + word(items, dot+1)
+                    require(op in program.effects and word(items, dot) == '.'
+                            and word(items, dot+2) == '(', 'unknown operation')
+                    calls.append((token, items[dot+2], op))
+                    pending.append((key, op))
+                    i = dot + 2
+                    continue
+                if NAME.fullmatch(token.text) and word(items, i-1) not in ('.', '::'):
+                    name, end = path(items, i)
+                    if word(items, end) == '(':
+                        if name in program.functions:
+                            consumers[id(program.functions[name].plan)].append((key, set()))
+                            calls.append((token, items[end], name))
+                        elif name in program.external:
+                            pending.extend((key, op) for op in program.external[name])
+                            calls.append((token, items[end], name))
+                if token.kids:
+                    visit(token.kids)
+                i += 1
+        visit(nodes)
+        require(next(scopes, None) is None, 'extra handler')
+        require(calls == plan.calls, 'operation or function target')
+
+    nodes = lex(program.source)
+    found = set()
+    i = 0
+    while i < len(nodes):
+        if nodes[i].text == 'fn' and NAME.fullmatch(word(nodes, i+1)):
+            name = nodes[i+1].text
+            params, end = signature(nodes, i)
+            fn = program.functions.get(name)
+            require(fn and name not in found and (fn.keyword, fn.parameters, fn.body) ==
+                    (nodes[i], nodes[params], nodes[end]), 'function extent')
+            found.add(name)
+            inspect(fn.plan, nodes[end].kids)
+            i = end
+        i += 1
+    require(found == program.functions.keys(), 'function inventory')
+
+    # Seed only source requests and imported requirements. A recursive cycle
+    # cannot justify a spurious operation merely by passing it around.
+    rows = defaultdict(set)
+    while pending:
+        key, op = pending.popleft()
+        if op in rows[key]:
+            continue
+        rows[key].add(op)
+        pending.extend((parent, op) for parent, hidden in consumers[key] if op not in hidden)
+    for key, body in bodies.items():
+        require(rows[key] == body.row, 'residual row')
 
 
 def expected(program):

@@ -13,6 +13,15 @@ READ = 'fn read() -> u8 { perform Clock.now() }'
 
 
 class ScopeTests(unittest.TestCase):
+    def test_same_type_direct_operation_substitution(self):
+        p = Program("""
+            effect Prices { fn posted() -> u8; fn estimate() -> u8; }
+            fn post() -> u8 { perform Prices.posted() }
+        """)
+        p.functions['post'].sites[0].operation = 'estimate'
+        with self.assertRaisesRegex(Diagnostic, 'direct request mismatch'):
+            p.emit()
+
     def test_body_relation(self):
         import receivers
         p = Program((CASES/'forward.rt').read_text())

@@ -140,6 +140,7 @@ def check_charge(program, route, args):
 
 
 def validate(program, code):
+    suspendcheck.validate_plan(program)
     result = []
     numbers = count(1)
     nodes = lex(code, emitted=True)

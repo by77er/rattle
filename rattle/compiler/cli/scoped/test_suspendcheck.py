@@ -95,6 +95,42 @@ class SuspensionTranslation(unittest.TestCase):
             ('work(false,', 'work(true,'),
         ])
 
+    def test_same_type_request_substitution(self):
+        p = Program("""
+            suspend effect Prices { fn posted() -> u8; fn estimate() -> u8; }
+            fn post() -> u8 { perform Prices.posted() }
+        """).suspended
+        plan = p.functions['post'].plan
+        node, args, _ = plan.calls[0]
+        plan.calls[0] = node, args, 'Prices.estimate'
+        plan.row = {'Prices.estimate'}
+        with self.assertRaisesRegex(Diagnostic, 'operation or function target'):
+            ports.validate(p, p.emit())
+
+    def test_unjustified_recursive_row(self):
+        p = Program("""
+            suspend effect E { fn read() -> u8; fn write() -> u8; }
+            fn visit(x: bool) -> u8 { if x { boxed visit(false) } else { perform E.read() } }
+        """).suspended
+        p.functions['visit'].plan.row.add('E.write')
+        with self.assertRaisesRegex(Diagnostic, 'residual row'):
+            ports.validate(p, p.emit())
+
+    def test_missing_exit_request(self):
+        p = Program("""
+            suspend effect E { fn read() -> u8; }
+            fn visit() -> u8 {
+                handle { perform E.read() } with {
+                    E.read() => Some(1),
+                    return v => v,
+                    cancel => perform E.read(),
+                }
+            }
+        """).suspended
+        p.functions['visit'].plan.scopes[0].exits['cancel'].plan.calls.clear()
+        with self.assertRaisesRegex(Diagnostic, 'operation or function target'):
+            ports.validate(p, p.emit())
+
     def test_native_corpus(self):
         cases = [CASES/'resumable'/f'{name}.rt' for name in (
             'answers', 'capture', 'cleanup', 'forward', 'generator', 'handled', 'hygiene',

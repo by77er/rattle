@@ -74,8 +74,17 @@ def body(program, fn, uses, bindings):
                 yield from ('}', '}')
                 i += 4
                 continue
-            if node.start in operations:
-                site = operations[node.start]
+            site = None
+            if node.text == 'perform' and NAME.fullmatch(word(nodes, i+1)):
+                owner, dot = path(nodes, i+1)
+                name = program.resolve(fn.name, owner)
+                if program.instances.get(name, name) in program.effects:
+                    site = operations.pop(node.start, None)
+                    if (not site or site.target != name or word(nodes, dot) != '.'
+                            or site.operation != word(nodes, dot+1)
+                            or word(nodes, dot+2) != '(' or site.args != nodes[dot+2]):
+                        raise Diagnostic(f'{program.crate}::{fn.name}: direct request mismatch at {node.start}')
+            if site is not None:
                 yield from flatten(lex(program.trait_path(fn.name, site.target)))
                 yield from ('::', site.operation, '(')
                 yield from uses[node.start]
@@ -83,8 +92,7 @@ def body(program, fn, uses, bindings):
                     yield ','
                     yield from walk(site.args.kids)
                 yield ')'
-                _, end = path(nodes, i+1)
-                i = end + 3
+                i = dot + 3
                 continue
             if node.start in callbacks:
                 yield from callback(program, callbacks[node.start], uses[node.start])
@@ -105,6 +113,8 @@ def body(program, fn, uses, bindings):
 
     yield fn.body.text
     yield from walk(fn.body.kids)
+    if operations:
+        raise Diagnostic(f'{program.crate}::{fn.name}: extra direct request')
     if fn.body.text in CLOSE:
         yield CLOSE[fn.body.text]
 

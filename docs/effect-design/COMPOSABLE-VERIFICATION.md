@@ -45,8 +45,10 @@ and justify its request budget. Scheduling remains external.
 The [direct translation audit](../../rattle/compiler/cli/scoped/bodycheck.py)
 checks module declarations, handler bodies, generic bounds, written
 contracts, inferred clauses and free function bodies. It checks the
-placement and order of hidden arguments. It shares the lexer, resolved
-sites, row inference and permission candidate selection. For each direct use the driver projects a stack of bindings from source
+placement and order of hidden arguments. It reads each direct operation
+name and argument group from the source again and checks the selected
+method and instance. It shares the lexer, name resolver, callback analysis,
+direct row inference and permission candidate selection. For each direct use the driver projects a stack of bindings from source
 and reads the actual argument from emitted Rattle. The AnTT lookup starts
 at the innermost frame. A forwarding alias searches outside its own frame.
 The checker verifies the result even when two aliases exchange receivers.
@@ -81,8 +83,13 @@ The [suspension translation check](../../rattle/compiler/cli/scoped/suspendcheck
 walks the source token trees independently of the emitter's text edits.
 It checks the complete output, including payloads, declarations, body
 contracts, mandatory reply guarantees and the return and cancel arms.
-It shares the lexer, resolved operations, inferred rows and frame decisions.
-Its evidence is a token comparison, with no proof of the resolver.
+It also reconstructs the free functions, request and call targets, handler
+boundaries and exit clauses from source. A reverse traversal propagates
+operations to callers, stopping at handlers that consume them. This checks
+the least set of requirements even for recursive cycles. Exit clauses run
+outside their own handler. The traversal starts after direct elaboration
+and trusts the lexer, signature parser, declaration types, imports and
+frame decisions. These Python checks do not prove the resolver correct.
 
 The [port audit](../../rattle/compiler/cli/scoped/ports.py) reconstructs
 each request, forwarding port and handler connection before coroutine
