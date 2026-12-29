@@ -1,6 +1,6 @@
 kernel: new
 kernel: proved
-checked: 10381 items
+checked: 10384 items
 -- content hash of the statement of "Rattle.Poll.shape": 5584659c0382fb682e066151b000694f9ebd7f5aae1210abe5dbcd066e5f505f; 0 level parameters
 -- it rests on 335 other items; items that took an answer from native code: 112; axioms: none
 -- content hash of the statement of "Rattle.Poll.landing": 6ccb3c011be56a276130d8a04491283c7fb7506a742533993fefcea8b351ded3; 0 level parameters
@@ -29,7 +29,10 @@ checked: 10381 items
 -- it rests on 1132 other items; items that took an answer from native code: 521; axioms: none
 -- content hash of the statement of "Rattle.Poll.poll": d865e00df4c9e1bf95d5b56b59f3290f0a6ae631cf85168b4cbdd941e6071e58; 0 level parameters
 -- it rests on 2530 other items; items that took an answer from native code: 737; axioms: none
+-- content hash of the statement of "Rattle.Poll.cycle": 3ec262ea68fcf30de795e45e4334c5b919ec7afa9c1564ace6a15e98345545c5; 0 level parameters
+-- it rests on 2655 other items; items that took an answer from native code: 830; axioms: none
 passed
+PASS rejected mutation in cycle
 PASS rejected mutation in landing
 PASS rejected mutation in request
 PASS rejected mutation in pending

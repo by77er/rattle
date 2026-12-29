@@ -35,7 +35,7 @@ def check_poll(work, kernels):
         checker = os.environ.get('ANTT_CORE', ROOT/'build/cargo/release/antt-core')
         goals = ['Rattle.Poll.' + name for name in
                  ('shape', 'landing', 'first', 'resumed', 'accept', 'invoke', 'pending_arm',
-                  'ready_arm', 'early_method', 'returned', 'request', 'pending', 'ready', 'poll')]
+                  'ready_arm', 'early_method', 'returned', 'request', 'pending', 'ready', 'poll', 'cycle')]
         output = subprocess.check_output(
             [checker, '--kernel', 'both', '--hashes', '--allow-native-ext', 'nat,char,string',
              *(arg for goal in goals for arg in ('--show', goal)), cache], text=True)
@@ -49,6 +49,7 @@ def check_poll(work, kernels):
                                 '-- it rests on ', 'passed')):
                 print(line)
     mutations = [
+        ('next source ≡ env source', 'next source ≡ fresh source', 'cycle'),
         ('from_label state (body +++ rest) ≡ some (loads +++ child rest)',
          'from_label state (body +++ rest) ≡ some (child rest)', 'landing'),
         ('env 1 ≡ some cx', 'env 0 ≡ some cx', 'request'),

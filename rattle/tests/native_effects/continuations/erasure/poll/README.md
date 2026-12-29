@@ -21,14 +21,22 @@ This lets us check both replies without inventing a child implementation.
 * `ready` takes the same continuation at Ready, extracts field zero into
   the destination and emits the finish call on the original child.
   `accept` advances a well-typed finish reply into the original suffix.
+* `cycle` connects a Pending reply to a fresh invocation. The last
+  store publishes the tag in the same snapshot the next poll reads.
+  The save plan supplies readability of the retained slots. After as
+  many reads as writes, the machine reaches the same child call with
+  the original child, every saved value and all retained flags.
 
 ## Proof boundary
 
 The top-level dispatch result needs an in-range tag and an unshadowed
 straight-line occurrence of the lowered block. Its prefix may contain
 other labels. The proof does not yet derive that occurrence for an
-arbitrarily nested source body. The storage layout, readable snapshot,
-write plan, available values and type checks are explicit hypotheses.
+arbitrarily nested source body. The storage layout, write plan, tag
+visibility, available values and type checks are explicit hypotheses.
+The single-poll result requires a readable snapshot. The two-poll
+result derives this for the saved slots and requires that the child be
+among them, distinct from the result and scratch tag.
 Ready requires distinct child, result and scratch locations where a
 write might overwrite a needed value. Method lookup, depth and the
 child's response are supplied at the call boundary. These lemmas neither
@@ -40,7 +48,8 @@ the memory and ownership hypotheses.
 From this directory run `python3 -B check_poll.py --kernels`.
 Set `ANTT` and `ANTT_CORE` to override the local binaries. The script uses
 the parent erasure project's compiler specification slice, an empty
-temporary cache, both independent kernels and six negative controls.
-The controls drop reloads, pass the frame as context, omit a write,
+temporary cache, both independent kernels and seven negative controls.
+The controls try to reuse the fresh invocation's child, drop reloads,
+pass the frame as context, omit a write,
 return the wrong variant, finish the payload instead of the child, and
 omit the dispatch read. Each must fail in the named theorem.
