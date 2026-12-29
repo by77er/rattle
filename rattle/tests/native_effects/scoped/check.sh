@@ -120,8 +120,10 @@ example install "${native[@]}" app="$dir/install.rt"
 example ports "${native[@]}" --suspend app=tests/native_effects/resumable/instances.rt
 if [[ ${1:-} == --native ]]; then
     python3 -B "$dir/reject_port.py" "$out/ports"
-    python3 -B tests/native_effects/guide.py --gates "$out/gates.rt"
-    example gates --native --suspend app="$out/gates.rt"
+    example gates --native --suspend app=tests/native_effects/resumable/gates.rt
+    example invoice_callback --native app=tests/native_effects/readme/callback.rt
+    example invoice_scoped --native --suspend app=tests/native_effects/readme/scoped.rt
+    example invoice_review --native --suspend app=tests/native_effects/readme/review.rt
     example relay --native --suspend app=tests/native_effects/resumable/forward.rt
     grep -q "^pub channel_input_" "$out/relay/checked/Lib.antt"
 fi

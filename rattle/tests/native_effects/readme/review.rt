@@ -1,0 +1,63 @@
+// SPDX-License-Identifier: Apache-2.0
+#[derive(Clone, Copy)]
+struct Line {
+    sku: u8,
+    units: u8,
+    cents: Option<u16>,
+}
+
+suspend effect MissingPrice {
+    fn lookup(sku: u8) -> u16;
+}
+
+fn unit_price(line: Line) -> u16 {
+    match line.cents {
+        Some(price) => price,
+        None => perform MissingPrice.lookup(line.sku),
+    }
+}
+
+effect Review {
+    fn flag(&mut self, sku: u8);
+}
+
+#[derive(Drop)]
+struct Report { first_free: Option<u8> }
+
+handler Review for Report {
+    fn flag(&mut self, sku: u8) {
+        if let None = self.first_free { self.first_free = Some(sku); }
+    }
+}
+
+fn subtotal(line: Line) -> u32 {
+    let price = unit_price(line);
+    if price == 0 { perform Review.flag(line.sku); }
+    line.units as u32 * price as u32
+}
+
+fn invoice(a: Line, b: Line) -> u64 {
+    subtotal(a) as u64 + subtotal(b) as u64
+}
+
+fn preview(a: Line, b: Line) -> Option<u64> {
+    handle { invoice(a, b) } with {
+        MissingPrice.lookup(sku) => if sku == 42 { Some(300) } else { None },
+    }
+}
+
+fn review(a: Line, b: Line) -> (Option<u64>, Option<u8>) {
+    let mut report = Report { first_free: None };
+    let total = handle { preview(a, b) } with { Review => &mut report };
+    (total, report.first_free)
+}
+
+fn main() -> u8 {
+    let free = Line { sku: 7, units: 1, cents: Some(0) };
+    let cached = Line { sku: 42, units: 3, cents: None };
+    let unknown = Line { sku: 99, units: 1, cents: None };
+    match (review(free, cached), review(free, unknown)) {
+        ((Some(900), Some(7)), (None, Some(7))) => 0,
+        _ => 1,
+    }
+}

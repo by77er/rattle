@@ -1,0 +1,47 @@
+// SPDX-License-Identifier: Apache-2.0
+#[derive(Clone, Copy)]
+struct Line {
+    sku: u8,
+    units: u8,
+    cents: Option<u16>,
+}
+
+suspend effect MissingPrice {
+    fn lookup(sku: u8) -> u16;
+}
+
+fn unit_price(line: Line) -> u16 {
+    match line.cents {
+        Some(price) => price,
+        None => perform MissingPrice.lookup(line.sku),
+    }
+}
+
+fn subtotal(line: Line) -> u32 {
+    line.units as u32 * unit_price(line) as u32
+}
+
+fn invoice(a: Line, b: Line) -> u64 {
+    subtotal(a) as u64 + subtotal(b) as u64
+}
+
+fn preview(a: Line, b: Line) -> Option<u64> {
+    handle { invoice(a, b) } with {
+        MissingPrice.lookup(sku) => if sku == 42 { Some(300) } else { None },
+    }
+}
+
+fn post(a: Line, b: Line) -> Option<u64> {
+    handle { invoice(a, b) } with {
+        MissingPrice.lookup(_sku) => None,
+    }
+}
+
+fn main() -> u8 {
+    let a = Line { sku: 10, units: 2, cents: Some(125) };
+    let b = Line { sku: 42, units: 3, cents: None };
+    match (preview(a, b), post(a, b)) {
+        (Some(1150), None) => 0,
+        _ => 1,
+    }
+}

@@ -1,248 +1,188 @@
 # Algebraic effects in Rattle
 
-Suppose you're testing a function that checks whether a deadline has passed. You want to run the same code just before the deadline and just after it. You could pass a clock to the function. But what if the code that actually reads the clock is several calls away?
+An *effect* names an operation a function can request. A *handler* decides how to answer it, even when the request comes from several calls down.
 
-An *effect* names an operation a computation can request. A *handler* supplies an implementation for a particular stretch of code. We can choose a clock at the point where we run the test and read it wherever we need the time.
+**Effects and async**
 
-> The scoped syntax is available through the experimental effects driver. Rattle checks the generated program. The general proof that translation preserves source behavior and the clean compiler release checks are still in progress.
+- Answer requests directly, or suspend a call and resume it once or cancel it.
+- Nest handlers, forward requests and infer effects across calls.
+- Generate async code only where needed, with ownership checks across suspension and cancellation.
 
-## Choosing a clock
+**Current limits**
 
-Let's declare an operation and give it a simple implementation. We'll measure time in ticks that fit in a byte.
+- Suspended calls are one-shot because replay could duplicate an exclusive borrow.
+- The checker can't infer arbitrary callback effects because it needs visible call targets.
+- External wakeups need an executor because the built-in driver only handles local waits.
+- Crates must fit in one file because the experimental resolver can't follow external modules.
+- The proof covers generated Rattle because the verifier starts after the effects translation.
+
+## Pricing an invoice
+
+An invoice has two lines. We have a recorded price for two notebooks at \$1.25 each. Three pens are missing a price. A preview can use the last known price of \$3 per pen, but posting the invoice requires a recorded price for every item. We want **\$11.50 for the preview** and **no total for posting**.
+
+### Passing a callback
+
+We'll store prices in cents and identify products by a stock number (`sku`). A callback takes that number and returns a price if it can find one. The preview knows a price for product 42. Posting always declines to supply a missing price.
 
 ```rattle
-effect Clock {
-    fn now() -> u8;
-}
+use core::marker::Unconditional;
 
 #[derive(Clone, Copy)]
-struct Fixed { value: u8 }
-
-handler Clock for Fixed {
-    fn now(&self) -> u8 { self.value }
+struct Line {
+    sku: u8,
+    units: u8,
+    cents: Option<u16>,
 }
-```
 
-`Clock` describes what we can ask for. Each `Fixed` value carries its own answer. Leaving the receiver out of the declaration gives the handler shared access by default. Now we can write the part that needs the time.
-
-```rattle
-fn read() -> u8 { perform Clock.now() }
-
-fn expired(deadline: u8) -> bool {
-    read() > deadline
+fn unit_price<P: Fn(u8) -> Option<u16> + Unconditional>(line: Line, prices: &P) -> Option<u16> {
+    match line.cents {
+        Some(price) => Some(price),
+        None => prices(line.sku),
+    }
 }
-```
 
-`perform` requests an operation from the current handler. The driver infers that `read` needs a clock and that `expired` inherits that requirement. Neither function has to know how we get the time.
+fn subtotal<P: Fn(u8) -> Option<u16> + Unconditional>(line: Line, prices: &P) -> Option<u32> {
+    let price = unit_price(line, prices)?;
+    Some(line.units as u32 * price as u32)
+}
 
-Let's run the test with two different clocks.
+fn invoice<P: Fn(u8) -> Option<u16> + Unconditional>(a: Line, b: Line, prices: &P) -> Option<u64> {
+    Some(subtotal(a, prices)? as u64 + subtotal(b, prices)? as u64)
+}
 
-```rattle
 fn main() -> u8 {
-    handle {
-        if !expired(10) { return 1; }
-        let hidden = handle { expired(10) } with { Clock => Fixed { value: 5 } };
-        if hidden { return 2; }
-        if expired(10) { 0 } else { 3 }
-    } with { Clock => Fixed { value: 20 } }
+    let a = Line { sku: 10, units: 2, cents: Some(125) };
+    let b = Line { sku: 42, units: 3, cents: None };
+    let preview = |sku: u8| -> Option<u16> {
+        if sku == 42 { Some(300) } else { None }
+    };
+    let post = |_sku: u8| -> Option<u16> { None };
+    match (invoice(a, b, &preview), invoice(a, b, &post)) {
+        (Some(1150), None) => 0,
+        _ => 1,
+    }
 }
 ```
 
-The first call sees 20, so the deadline has passed. The inner `handle` installs a clock that reads 5. When we leave that block, the next call sees 20 again. The program returns zero.
+Only `unit_price` calls the callback. Still, both `invoice` and `subtotal` take a reference to it, repeat its bounds and use `?` to propagate failure. `Unconditional` lets us call it for any stock number, including one for which it returns `None`.
 
-The nearest binding for the requested effect wins. A block can supply several effects, or handle just one and leave the others to its caller. If we remove the outer clock, the first and last calls still need one. The driver reports the unhandled request and the calls that led to it.
+For a short call chain this is a good solution. You can see the dependency in each signature and the early returns in each body. Now suppose we'd like to write the arithmetic once and leave both the lookup and the decision to stop to the caller.
 
-## What crosses a function call?
+### Handling a missing price
 
-`Clock` is a *direct* effect. The driver gives `read` a hidden handler argument and arranges for `expired` to pass it along. The operation returns like any other method call. Nothing needs to save the rest of the computation.
+Declare the operation with `suspend effect`. Its reply type is `u16` because that's what the arithmetic needs to continue. When `unit_price` reaches `perform`, it pauses until the handler supplies that value or ends the calculation.
 
-Rattle's borrowing rules apply to the handler. We can share a clock that only reads its state. A counter that changes on each request needs exclusive access. If we need two counters, we can give them distinct names.
-
-```rattle
-effect Counter {
-    fn advance(&mut self, by: u8) -> u8;
-}
-instance Left: Counter;
-instance Right: Counter;
-```
-
-A binding such as `with { Left => &mut a, Right => &mut b }` lets the computation update either counter. Binding both to `&mut a` would create overlapping exclusive loans. Rattle rejects it.
-
-We can also redirect a request to an enclosing binding. In `handle { pair() } with { Left => forward Right, Right => forward Left }`, each name on the right refers to the surrounding scope. The two rules exchange the counters for the duration of `pair()`.
-
-## Proving something about every handler
-
-Suppose we want to trace the bytes going into a parser. A debugging handler might print the byte and a production handler might do nothing. Either way the parser must get the original byte back.
-
-Put this code in a crate called `provider`.
-
-```rattle
-pub effect Tap {
-    fn observe(value: u8) -> u8
-        ensures { result ≡ value };
-}
-
-pub fn inspect(value: u8) -> u8
-    ensures { result ≡ value }
-{
-    perform Tap.observe(value)
-}
-
-pub fn relay(value: u8) -> u8
-    ensures { result ≡ value }
-{
-    inspect(value)
-}
-```
-
-The proof of `inspect` uses the contract of `observe`. The proof of `relay` uses the contract of `inspect`. We can check both before choosing a handler.
-
-Here is a client crate called `app`.
+Here's the same program in full.
 
 ```rattle
 #[derive(Clone, Copy)]
-struct Silent;
-
-handler provider::Tap for Silent {
-    fn observe(value: u8) -> u8 { value }
+struct Line {
+    sku: u8,
+    units: u8,
+    cents: Option<u16>,
 }
 
-fn read(value: u8) -> u8
-    ensures { result ≡ value }
-{
-    provider::relay(value)
+suspend effect MissingPrice {
+    fn lookup(sku: u8) -> u16;
 }
 
-fn main() -> u8
-    ensures { result ≡ 0 }
-{
-    let byte = handle { read(42) } with { provider::Tap => Silent };
-    if byte == 42 { 0 } else { 1 }
+fn unit_price(line: Line) -> u16 {
+    match line.cents {
+        Some(price) => price,
+        None => perform MissingPrice.lookup(line.sku),
+    }
+}
+
+fn subtotal(line: Line) -> u32 {
+    line.units as u32 * unit_price(line) as u32
+}
+
+fn invoice(a: Line, b: Line) -> u64 {
+    subtotal(a) as u64 + subtotal(b) as u64
+}
+
+fn preview(a: Line, b: Line) -> Option<u64> {
+    handle { invoice(a, b) } with {
+        MissingPrice.lookup(sku) => if sku == 42 { Some(300) } else { None },
+    }
+}
+
+fn post(a: Line, b: Line) -> Option<u64> {
+    handle { invoice(a, b) } with {
+        MissingPrice.lookup(_sku) => None,
+    }
+}
+
+fn main() -> u8 {
+    let a = Line { sku: 10, units: 2, cents: Some(125) };
+    let b = Line { sku: 42, units: 3, cents: None };
+    match (preview(a, b), post(a, b)) {
+        (Some(1150), None) => 0,
+        _ => 1,
+    }
 }
 ```
 
-Try changing the body of `Silent::observe` to `0`. The implementation would violate the operation's contract for every nonzero byte. We don't have to find a failing call in `main` to catch the mistake.
+Follow the second line through `preview`. The first subtotal is already 250 cents. The second call to `unit_price` requests `MissingPrice.lookup(42)`. The handler answers `Some(300)`, so the expression at `perform` evaluates to 300. The pending work, called the *continuation*, multiplies by three and adds the saved 250. The whole `handle` expression returns `Some(1150)`.
 
-We can ask three different questions about this program.
+Under `post`, the same request gets `None`. The handler cancels the pending work and `handle` returns `None`. Answering `Some(0)` would instead let the invoice finish with three free pens.
 
-* **What answer may a handler give?** The `ensures` clause requires the original byte.
-* **What may the program do?** A primitive permission ceiling such as `effects {}` rules out I/O and panic. A tracing implementation that writes to standard error needs permission for that write. `effects { call_on "write" 2 }` limits the descriptor. Rattle's confinement rules still apply. A permission to write doesn't require a write, and an empty ceiling doesn't promise termination.
-* **How often may we ask?** Calling `observe` twice could return exactly the same byte and make no additional system calls. A request budget can still catch the duplicate.
+Compare the two calls to `subtotal` in `invoice`. We went from `subtotal(a, prices)?` to `subtotal(a)`. The compiler tracks the outstanding request through both functions. We still have to handle it before running the program. The benefit is that the functions doing arithmetic no longer have to pass the lookup down or carry a possible failure back up.
 
-When a request count matters, pass an optional policy file to the checker with `--policy observe.json`. The project manifest stays unchanged. You can check the same program with a different budget by selecting a different file. Here is `observe.json`.
+## Adding an independent review
 
-```json
-{
-  "root": "app::main",
-  "scope": "initial",
-  "limits": {"provider::Tap::observe": 1}
-}
-```
+Now the reviewer wants the stock number of the first free item. Can we record it in the price callback? A line with a recorded price of `Some(0)` never calls that callback. We need to look at the price *after* it has been resolved.
 
-The checker must prove that execution starting at `app::main` requests at most one observation. There is no runtime cutoff. Insert a second `read(42)` inside the same handler and the bound fails, even with `Silent`. The `initial` scope follows verified helpers on the initial thread. It excludes indirect calls, the bodies of handlers and other threads. Use `all` to include nested calls to the selected implementations and spawned workers.
+With explicit arguments we could pass a mutable report through `invoice` to `subtotal`, or return the first free item alongside each subtotal and combine the results in `invoice`. With effects we can put the check in `subtotal` and keep the report with the reviewer.
 
-## When the handler can stop the computation
-
-What if a handler should be able to decline a request? Suppose we read a number, ask a gate whether we may use it and then read a second number. A negative answer should let us finish the calculation. Cancellation should skip the second read and leave the caller's slot alone.
-
-We declare the operations with `suspend effect` so their handlers can choose whether to resume.
+Start with the second program. Replace `subtotal` with the following declaration, handler and function.
 
 ```rattle
-suspend effect Sequence {
-    fn next(previous: u8) -> u8;
-}
-suspend effect Gate {
-    fn enter(count: u8) -> bool;
+effect Review {
+    fn flag(&mut self, sku: u8);
 }
 
-fn next(last: u8) -> u8 {
-    perform Sequence.next(last)
+#[derive(Drop)]
+struct Report { first_free: Option<u8> }
+
+handler Review for Report {
+    fn flag(&mut self, sku: u8) {
+        if let None = self.first_free { self.first_free = Some(sku); }
+    }
 }
 
-fn combine(slot: &mut u8) -> u16
-    ensures { result ≤ 510 }
-    canceled { slot.new ≡ slot.old }
-{
-    let first = next(*slot);
-    let admitted = perform Gate.enter(first);
-    let second = next(first);
-    *slot = second;
-    if admitted { first as u16 + second as u16 } else { 0 }
+fn subtotal(line: Line) -> u32 {
+    let price = unit_price(line);
+    if price == 0 { perform Review.flag(line.sku); }
+    line.units as u32 * price as u32
 }
 ```
 
-The *continuation* is the work waiting for a reply. At `Gate.enter(first)` it includes the second call to `next`, the assignment and the final calculation. The caller's exclusive loan of `slot` stays live while that work is pending.
+A plain `effect` makes a direct call. `Review.flag` borrows the report, records the first free item and returns immediately. It needs no decision about resuming the calculation.
 
-Notice where we put the assignment. The `ensures` clause bounds a successful result. The `canceled` clause promises to restore the original slot on cancellation. Moving the assignment before the second read would leave a path where that read could be cancelled after the write.
-
-Let's put the gate inside the sequence handler.
+Leave `invoice` and `preview` unchanged. Replace `post` and `main` with these functions.
 
 ```rattle
-fn test(stop: bool) -> (Option<Option<u16>>, u8, u8) {
-    let mut slot = 7;
-    let mut count = 0u8;
-    let result = handle {
-        handle { combine(&mut slot) } with {
-            Gate.enter(n) => if stop { None } else { Some(n != 0) },
-        }
-    } with {
-        Sequence.next(key) => {
-            count = count.saturating_add(1);
-            Some(if key == 7 { 40 } else if key == 40 { 2 } else { 0 })
-        },
-    };
-    (result, slot, count)
+fn review(a: Line, b: Line) -> (Option<u64>, Option<u8>) {
+    let mut report = Report { first_free: None };
+    let total = handle { preview(a, b) } with { Review => &mut report };
+    (total, report.first_free)
+}
+
+fn main() -> u8 {
+    let free = Line { sku: 7, units: 1, cents: Some(0) };
+    let cached = Line { sku: 42, units: 3, cents: None };
+    let unknown = Line { sku: 99, units: 1, cents: None };
+    match (review(free, cached), review(free, unknown)) {
+        ((Some(900), Some(7)), (None, Some(7))) => 0,
+        _ => 1,
+    }
 }
 ```
 
-The first request passes through the gate's block to the outer sequence handler. Its reply, 40, travels back through `next` to `combine`. Now the inner handler gets to decide what happens.
+The inner handler in `preview` answers missing-price requests. A review request passes through it to the outer handler in `review`. The mutable borrow ends when that block finishes, so we can read the report. Any other caller of `preview` now has to account for `Review` too, even though the signature hasn't changed.
 
-| Gate reply | Result of the outer block | Final slot | Sequence requests |
-| --- | --- | --- | --- |
-| `Some(true)` | `Some(Some(42))` | 2 | 2 |
-| `Some(false)` | `Some(Some(0))` | 2 | 2 |
-| `None` | `Some(None)` | 7 | 1 |
-
-The test produces the first and last rows. To try the middle row, change `Some(n != 0)` to `Some(false)` and call `test(false)`. Both Boolean replies resume the computation. Only `None` cancels it. The two layers of `Option` tell us which block finished. The outer handler can finish successfully even when the inner one cancels.
-
-A handler can give the whole block a different answer type by providing both exit clauses. For example, add these clauses alongside `Gate.enter` to turn a cancelled calculation into zero.
-
-```rattle
-return value => value,
-cancel => 0,
-```
-
-The inner block now produces a `u16`. Change the first member of the return type of `test` to `Option<u16>` to match the new outer result. The caller loses the distinction between cancellation and a successful zero. Keep the nested answer if that distinction matters.
-
-## Requiring a reply
-
-Sometimes a clause must reply whenever it returns. Starting from the original `test`, replace the gate clause with this one.
-
-```rattle
-Gate.enter(n) once k => k.resume(n != 0),
-```
-
-`k` is the right to supply one reply. Rattle won't let the clause copy it or quietly drop it. Calling `resume` consumes it and produces a receipt for the driver. The driver can then continue the computation. The call to `resume` itself doesn't return the final sum.
-
-A caller can use this in a proof. If the gate block returned `None`, the handler's contract would have to admit a final refusal. The generated clause promises a `Some` reply, so that case is impossible. This tells us what happens on return. Termination is a separate obligation.
-
-The driver represents suspended work with pinned futures. Calls that may suspend carry the state needed to continue. A direct operation or an ordinary helper that cannot suspend still runs as a regular call. An enclosing task can cancel even when a particular clause must reply.
-
-For a bounded search we might want to try two answers. One way to do that is to reply with a pair of candidates and run an explicit `FnMut` closure once for each candidate. The second call sees the first call's mutations. This keeps a single owner of the pending future. It gives us no way to copy an arbitrary suspended stack.
-
-## Counting a request that gets cancelled
-
-Imagine that asking for a reservation spends one attempt. If we charge only when the reply arrives, a caller can cancel and retry for free. We can charge the operation when the request becomes visible to its handler.
-
-```rattle
-suspend effect Reserve {
-    fn ask(key: u8) -> u8 charges count;
-}
-```
-
-The surrounding computation supplies `count: &mut u8`. The driver passes the counter through the functions that need it. Their contracts can mention `count.old` and `count.new`. The producer cannot reset the counter in its body.
-
-A request needs room for one increment. An unpolled request costs nothing. Publishing it spends one attempt, and cancellation leaves that charge in place. Starting with zero, a producer that promises `count.new ≤ 1` must rule out a second publication even if both replies would be identical. This counter measures publications. The number of times a handler runs is a separate property.
+Both runs flag product 7. The first returns 900 cents. In the second, product 99 has no known price, so the total is `None`. **Cancellation leaves completed writes in place.** If we only want to publish reports for complete invoices, we can wait for a successful total before sharing the report.
 
 ## Checking the examples
 
@@ -255,23 +195,24 @@ install -Dm755 bazel-bin/compiler/cli/rattle/rattle.effects_dev build/effects
 bazel build --//bazel:rattle=//:native_effects //effects //tests/native_effects/app //tests/native_effects/bench:inputs
 ```
 
-The examples above are included in the tree. Each invocation writes to a fresh directory. Dependencies come before clients.
+Run the three programs in order. Each `main` returns zero when the results match the examples.
 
 ```sh
-driver=compiler/cli/scoped/check.py
-cases=tests/native_effects
+set -e
 out=$(mktemp -d)
-
-python3 -B "$driver" --core --native -o "$out/clock" app="$cases/scoped/clock.rt"
-python3 -B "$driver" --core --policy "$cases/scoped/observe.json" -o "$out/tap" \
-    provider="$cases/scoped/provider.rt" app="$cases/scoped/client.rt"
-python3 -B "$driver" --core --suspend --native -o "$out/nested" app="$cases/resumable/nested.rt"
-"$out/nested/checked/app"
+check_invoice() {
+    name=$1
+    shift
+    python3 -B compiler/cli/scoped/check.py --core --native "$@" \
+        -o "$out/$name" app="tests/native_effects/readme/$name.rt"
+    "$out/$name/checked/app"
+}
+check_invoice callback
+check_invoice scoped --suspend
+check_invoice review --suspend
 ```
 
-The driver checks the generated Rattle program and its typing. `--native` also requests a linked executable and an unconditional verdict. A policy requires that verdict too. Look in `$out/nested/app/src/` to see the generated functions and in `$out/nested/routes.json` to see how the driver resolved each request.
-
-The driver checks the translation against the source tokens. The native proof also checks selected connections in the linked program, including which port a request uses. These checks can catch a swapped handler even when both handlers have the same type. The general proof relating every source continuation to every reachable execution of the generated code remains open.
+`--suspend` enables the translation to async Rattle. `--native` requests a linked executable and an unconditional verification verdict. The checks in `main` exercise the specific invoices above.
 
 ## Further reading
 

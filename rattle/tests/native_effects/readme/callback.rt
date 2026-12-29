@@ -1,0 +1,38 @@
+// SPDX-License-Identifier: Apache-2.0
+use core::marker::Unconditional;
+
+#[derive(Clone, Copy)]
+struct Line {
+    sku: u8,
+    units: u8,
+    cents: Option<u16>,
+}
+
+fn unit_price<P: Fn(u8) -> Option<u16> + Unconditional>(line: Line, prices: &P) -> Option<u16> {
+    match line.cents {
+        Some(price) => Some(price),
+        None => prices(line.sku),
+    }
+}
+
+fn subtotal<P: Fn(u8) -> Option<u16> + Unconditional>(line: Line, prices: &P) -> Option<u32> {
+    let price = unit_price(line, prices)?;
+    Some(line.units as u32 * price as u32)
+}
+
+fn invoice<P: Fn(u8) -> Option<u16> + Unconditional>(a: Line, b: Line, prices: &P) -> Option<u64> {
+    Some(subtotal(a, prices)? as u64 + subtotal(b, prices)? as u64)
+}
+
+fn main() -> u8 {
+    let a = Line { sku: 10, units: 2, cents: Some(125) };
+    let b = Line { sku: 42, units: 3, cents: None };
+    let preview = |sku: u8| -> Option<u16> {
+        if sku == 42 { Some(300) } else { None }
+    };
+    let post = |_sku: u8| -> Option<u16> { None };
+    match (invoice(a, b, &preview), invoice(a, b, &post)) {
+        (Some(1150), None) => 0,
+        _ => 1,
+    }
+}

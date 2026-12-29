@@ -1,6 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
 """Bind the documented v1 forms to the examples checked by the project suites."""
-import argparse
 import json
 from pathlib import Path
 import re
@@ -32,38 +31,16 @@ def code(text):
 
 def check_readme(text):
     blocks = re.findall(r'^```rattle\n(.*?)\n```$', text, re.M | re.S)
-    clock, read, main, counter, provider, client, combine, test, exits, reply, reserve = blocks
-    for path, snippet, whole in [
-        ("scoped/clock.rt", "\n".join([clock, read, main]), True),
-        ("scoped/forward.rt", counter, False),
-        ("scoped/provider.rt", provider, True),
-        ("scoped/client.rt", client, True),
-        ("resumable/nested.rt", combine + "\n" + test, False),
-        ("refinement/main.rt", reserve, False),
-    ]:
-        original, sample = code((HERE / path).read_text()), code(snippet)
-        if not sample.strip() or (sample != original if whole else sample not in original):
+    callback, scoped, change, review = blocks
+    # Apply the two replacements described in the invoice walkthrough.
+    combined = "\n\n".join([
+        scoped[:scoped.index("fn subtotal")], change,
+        scoped[scoped.index("fn invoice"):scoped.index("fn post")], review,
+    ])
+    for name, program in [("callback", callback), ("scoped", scoped), ("review", combined)]:
+        path = HERE / "readme" / f"{name}.rt"
+        if code(program) != code(path.read_text()):
             raise ValueError(f"README differs from checked fixture {path}")
-    check_policy(text)
-
-    # Compile the alternate gate clauses in the same context as the
-    # original. Include a negative reply to distinguish it from refusal.
-    gate = "Gate.enter(n) => if stop { None } else { Some(n != 0) },"
-    if test.count(gate) != 1:
-        raise ValueError("expected one gate in the README example")
-    flat = test.replace("fn test(", "fn flatten(").replace("Option<Option<u16>>", "Option<u16>")
-    flat = flat.replace(gate, gate + "\n" + exits)
-    mandatory = test.replace("fn test(stop: bool)", "fn answer()").replace(gate, reply)
-    deny = test.replace("fn test(", "fn deny(").replace("Gate.enter(n)", "Gate.enter(_n)")
-    deny = deny.replace("Some(n != 0)", "Some(false)")
-    main = """
-fn main() -> u8 {
-    match deny(false) { (Some(Some(0)), 2, 2) => (), _ => return 1, }
-    match flatten(true) { (Some(0), 7, 1) => (), _ => return 2, }
-    match answer() { (Some(Some(42)), 2, 2) => 0, _ => 3, }
-}
-"""
-    return "\n".join((combine, flat, mandatory, deny, main))
 
 
 def check(guide):
@@ -83,12 +60,6 @@ def check_policy(guide):
 
 
 if __name__ == '__main__':
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--gates", type=Path, help="write the runnable README gate variants")
-    args = parser.parse_args()
-    gates = check_readme((HERE.parents[2] / "README.md").read_text())
-    if args.gates:
-        with args.gates.open("x") as output:
-            output.write(gates)
+    check_readme((HERE.parents[2] / "README.md").read_text())
     check(GUIDE.read_text())
-    print("PASS README excerpts, ten guide examples and the Tap policy match the project fixtures")
+    print("PASS three README programs, ten guide examples and the Tap policy match the project fixtures")
