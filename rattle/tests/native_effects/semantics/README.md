@@ -590,3 +590,19 @@ indefinitely. Each new request needs a fresh permit, even when a loop
 reuses the same frame address. Establishing that the implementation
 issues fresh permits and discharges the cancellation contract still
 requires the concrete ownership proof.
+
+## Reusing the same port
+
+[Visits](src/Visits.antt) follows one exclusive port over a finite trace.
+The number of earlier publications identifies a new request. The number
+of earlier deliveries and revocations identifies the request being retired.
+Their difference is one while a request is outstanding and zero otherwise.
+The proof covers arbitrary forwarding depth and repeated visits to the same
+address. The numbers are part of the proof and take no space at runtime.
+
+Only the innermost waiting site can receive an answer after it has traveled
+back through every relay. A refusal requires a disposable handler. An
+enclosing driver can still cancel an unfinished computation. A terminal
+adapter that returns Pending without doing any work emits no further event
+in this model. The model does not prove that every Cell operation in a
+linked application implements these transitions.

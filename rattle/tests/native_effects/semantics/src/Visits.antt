@@ -1,0 +1,160 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Follow one exclusive port over arbitrary visits and forwarding depths.
+-- Numbers in the trace are logical identities, not wrapping machine words.
+from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌<◌
+from std.List use List, [], ◌∷◌, ◌++◌
+from std.Option use Option, some, none, none-ne-some, some-injective
+from std.Path use refl, ◌≡◌, sym
+from effects.Permit use Mode, mandatory, disposable
+
+pub data Slot (Q R : Type 0) : Type 0 where
+  idle : Slot Q R
+  asked : ℕ → Q → Slot Q R
+  answered : ℕ → R → Slot Q R
+  refused : Slot Q R
+  closed : Slot Q R
+
+pub data Event (Q R : Type 0) : Type 0 where
+  publish forward : Q → Event Q R
+  answer : R → Event Q R
+  wait relay refuse deliver revoke finish : Event Q R
+
+mod _ {Q R : Type 0} where
+  -- A refusal returns Ready(None). Only release is legal afterwards.
+  -- An enclosing driver may drop even a mandatory request in flight.
+  abbrev pub step : Mode → Slot Q R → Event Q R → Option (Slot Q R)
+  step _ idle (publish q) = some (asked 0 q)
+  step _ (asked n _) (forward q) = some (asked (suc n) q)
+  step _ (asked n _) (answer r) = some (answered n r)
+  step _ (answered (suc n) r) relay = some (answered n r)
+  step disposable (asked _ _) refuse = some refused
+  step _ (answered zero _) deliver = some idle
+  step _ (asked _ _) revoke = some closed
+  step _ (answered _ _) revoke = some closed
+  step _ refused revoke = some closed
+  step _ idle finish = some closed
+  step _ idle wait = some idle
+  step _ (asked n q) wait = some (asked n q)
+  step _ (answered n r) wait = some (answered n r)
+  step _ _ _ = none
+
+  abbrev pub pending : Slot Q R → ℕ
+  pending idle = 0
+  pending closed = 0
+  pending _ = 1
+
+  abbrev pub fee : Event Q R → ℕ
+  fee (publish _) = 1
+  fee _ = 0
+
+  abbrev pub retire : Event Q R → ℕ
+  retire deliver = 1
+  retire revoke = 1
+  retire _ = 0
+
+  pub balance : (mode : Mode) (s : Slot Q R) (e : Event Q R) (t : Slot Q R)
+      → step mode s e ≡ some t → pending s + fee e ≡ retire e + pending t
+  balance m idle (publish q) t h = rw (← some-injective _ _ h) refl
+  balance m (asked n q) (forward p) t h = rw (← some-injective _ _ h) refl
+  balance m (asked n q) (answer r) t h = rw (← some-injective _ _ h) refl
+  balance m (answered (suc n) r) relay t h = rw (← some-injective _ _ h) refl
+  balance disposable (asked n q) refuse t h = rw (← some-injective _ _ h) refl
+  balance m (answered zero r) deliver t h = rw (← some-injective _ _ h) refl
+  balance m (asked n q) revoke t h = rw (← some-injective _ _ h) refl
+  balance m (answered n r) revoke t h = rw (← some-injective _ _ h) refl
+  balance m refused revoke t h = rw (← some-injective _ _ h) refl
+  balance m idle finish t h = rw (← some-injective _ _ h) refl
+  balance m idle wait t h = rw (← some-injective _ _ h) refl
+  balance m (asked n q) wait t h = rw (← some-injective _ _ h) refl
+  balance m (answered n r) wait t h = rw (← some-injective _ _ h) refl
+  balance _ _ _ t h = absurd (none-ne-some t h)
+
+  abbrev pub run : Mode → Slot Q R → List (Event Q R) → Option (Slot Q R)
+  run m s [] = some s
+  run m s (e ∷ xs) = elim (step m s e) [
+    none ↦ none | some t ↦ run m t xs ]
+
+  abbrev pub count : (Event Q R → ℕ) → List (Event Q R) → ℕ
+  count f [] = 0
+  count f (e ∷ xs) = f e + count f xs
+
+  pub ledger : (m : Mode) (s : Slot Q R) (xs : List (Event Q R)) (t : Slot Q R)
+      → run m s xs ≡ some t → pending s + count fee xs ≡ count retire xs + pending t
+  ledger m s [] t h = rw (← some-injective _ _ h) (omega)
+  ledger m s (e ∷ xs) t h = next (λ a. ledger m a xs) (step m s e) refl h
+    where
+      next : ((a : Slot Q R) (b : Slot Q R)
+          → run m a xs ≡ some b → pending a + count fee xs ≡ count retire xs + pending b)
+          → (o : Option (Slot Q R)) → step m s e ≡ o
+          → elim o [ none ↦ none | some u ↦ run m u xs ] ≡ some t
+          → pending s + count fee (e ∷ xs) ≡ count retire (e ∷ xs) + pending t
+      next ih none eq h = absurd (none-ne-some t h)
+      next ih (some u) eq h =
+          let a = balance m s e u eq in
+          let b = ih u t h in
+          omega
+
+  -- Number requests by the count before publication, and the permit
+  -- being consumed by the count before delivery or cancellation.
+  pub fresh : (m : Mode) (xs : List (Event Q R)) (s : Slot Q R)
+      (q : Q) (t : Slot Q R) → run m idle xs ≡ some s
+      → step m s (publish q) ≡ some t → count fee xs ≡ count retire xs
+  fresh m xs idle q t h ok =
+      let a = ledger m idle xs idle h in omega
+  fresh m xs (answered zero _) q t h ok = absurd (none-ne-some t ok)
+  fresh m xs (answered (suc n) _) q t h ok = absurd (none-ne-some t ok)
+  fresh m xs _ q t h ok = absurd (none-ne-some t ok)
+
+  pub issued : (m : Mode) (xs : List (Event Q R)) (s : Slot Q R)
+      (e : Event Q R) (t : Slot Q R) → run m idle xs ≡ some s
+      → step m s e ≡ some t → retire e ≡ 1
+      → count fee xs ≡ suc (count retire xs)
+  issued m xs s e t h ok done =
+      let before = ledger m idle xs s h in
+      let change = balance m s e t ok in
+      let free : fee e ≡ 0 = no_fee e done in
+      let bound : pending s < 2 = small s in
+      omega
+    where
+      no_fee : (a : Event Q R) → retire a ≡ 1 → fee a ≡ 0
+      no_fee (publish _) h = absurd (omega)
+      no_fee _ h = refl
+      small : (a : Slot Q R) → pending a < 2
+      small idle = omega
+      small closed = omega
+      small _ = omega
+
+  total : (f : Event Q R → ℕ) (xs ys : List (Event Q R))
+      → count f (xs ++ ys) ≡ count f xs + count f ys
+  total f [] ys = omega
+  total f (e ∷ xs) ys = let a = total f xs ys in omega
+
+  pub newer : (xs : List (Event Q R)) (e : Event Q R) (ys : List (Event Q R))
+      → retire e ≡ 1 → count retire xs < count retire (xs ++ (e ∷ ys))
+  newer xs e ys done = let h = total retire xs (e ∷ ys) in omega
+
+  pub current : (m : Mode) (s t : Slot Q R)
+      → step m s deliver ≡ some t → (r : R) × (s ≡ answered 0 r × t ≡ idle)
+  current m (answered zero r) t h = (r, (refl, sym (some-injective _ _ h)))
+  current m _ t h = absurd (none-ne-some t h)
+
+  pub terminal : (m : Mode) (e : Event Q R) → step m closed e ≡ none
+  terminal m e = refl
+
+  pub required : (s : Slot Q R) → step mandatory s refuse ≡ none
+  required idle = refl
+  required (asked _ _) = refl
+  required (answered zero _) = refl
+  required (answered (suc n) _) = refl
+  required _ = refl
+
+pub repeated : run {Q = ℕ} {R = ℕ} mandatory idle
+    [ publish 1, forward 3, wait, answer 4, relay, deliver, publish 1, answer 9, deliver, finish ]
+    ≡ some closed
+repeated = refl
+
+pub stale : run {Q = ℕ} {R = ℕ} disposable idle [ publish 1, answer 4, deliver, publish 1, deliver ] ≡ none
+stale = refl
+
+pub repoll : run {Q = ℕ} {R = ℕ} disposable idle [ publish 1, refuse, wait ] ≡ none
+repoll = refl
