@@ -252,7 +252,7 @@ def reject(work, stem, src):
     print('PASS rejected both stale linked arm shapes and source replies')
 
 
-def run(root, stem, kernels):
+def run(root, stem, kernels, original_kernels=False):
     provider, emitted, original, swapped = inputs()
     need(stem.name == 'input' and stem.with_suffix('.rt').read_bytes() == emitted.encode(),
          'expected the uncharged input fixture')
@@ -262,7 +262,7 @@ def run(root, stem, kernels):
         groups = application(work, provider, stem, text)
         build(work, stem)
         src = stage(work, stem, groups, text, replies)
-        accept(work, stem, src, kernels)
+        accept(work, stem, src, kernels or (original_kernels and name == 'first'))
         print(f'PASS {name} {replies} theorem, typing, linked thread, source trace, memory, MayEnd, exit 0', flush=True)
     binary = (root / 'first/app').read_bytes()
     need(binary == (root / 'swapped/app').read_bytes(), 'different optimized binaries')
@@ -274,8 +274,11 @@ def run(root, stem, kernels):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--provider', type=Path, required=True)
-    parser.add_argument('--kernels', action='store_true')
+    replay = parser.add_mutually_exclusive_group()
+    replay.add_argument('--kernels', action='store_true', help='replay both clients with both kernels')
+    replay.add_argument('--original-kernels', action='store_true',
+                        help='replay only the original with both kernels, check both native verdicts')
     args = parser.parse_args()
     need(Path.cwd() == ROOT, 'run from rattle/')
     with tempfile.TemporaryDirectory() as folder:
-        run(Path(folder), args.provider.resolve(), args.kernels)
+        run(Path(folder), args.provider.resolve(), args.kernels, args.original_kernels)

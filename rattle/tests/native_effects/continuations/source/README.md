@@ -403,9 +403,11 @@ bash "$dir/local/fixtures.sh" "$fixtures"
 python3 -B "$dir/source/shadow.py" --provider "$fixtures/input"
 ```
 
-The driver reuses the provider and rebuilds both clients. The recorded
-results are native verdict checks. Add `--kernels` to request separate
-kernel replays of the linked proofs.
+The driver reuses the provider and rebuilds both clients. The
+[native results](shadow-native.txt) show both successful runs and both
+sets of negative controls. Add `--original-kernels` to replay the
+original linked proof with both independent kernels, or `--kernels`
+to replay both linked proofs.
 
 The linked proof also runs [the source semantics](../local/SourceRun.antt).
 It feeds each arm's actual return through the two MIR continuations.
