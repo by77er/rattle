@@ -1,0 +1,16 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- The proposed execution, receiver identities and executable are unchanged.
+pub omit_refusal : O.read [] none script ≡ O.episode 4 ++ O.episode 9
+omit_refusal = refl
+
+pub switch_receipts : O.read [] none script ≡ O.episode 5 ++ O.episode 4 ++ O.episode 9
+switch_receipts = refl
+
+pub reserve_failed_again : O.read [] none script ≡ O.episode 4 ++ O.episode 5 ++ O.episode 5
+reserve_failed_again = refl
+
+pub lost_quote : O.requests (O.read [] none script) ≡ 6
+lost_quote = refl
+
+pub refusal_replied : O.replies (O.read [] none script) ≡ 7
+refusal_replied = refl
