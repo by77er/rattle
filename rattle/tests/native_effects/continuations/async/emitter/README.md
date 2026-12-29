@@ -83,3 +83,9 @@ files. The script also checks that the kernel inputs contain separate
 theorems for `at_await`, `resume_at`, `suspend_at`, `suspend`, `cancel`
 and `drop_body`. The [runtime controls](../README.md) use the compiler
 built with the changed emitter.
+
+The [independent replay](kernels-b206d8f48.txt) passed both kernels on
+630,134 items in 247.46 seconds with two threads and a 7 GiB process
+limit. All eight selected statements reported no axioms. Their hashes
+identify the statements. Each procedure theorem still takes the
+contract premises of the procedures it uses.

@@ -1,0 +1,24 @@
+contracts 6966ff12c939ffcb18666de66bd60e65bc813832cebc05ad4c1ce64b2ee8a0b3
+theorem d1e478a6338d20ab9ee764ca84a600d4cdc32c6148c7a55f1cfa4be965f1785d
+typing 1ba91cc44cae951eced83b8bb157bcae20de11a8ef7843d58f5eca01ba8086fe
+kernel binary eeaae7dcb2a071323c1d20c9e89b950165b7c3408f8baf635ec1a1262f391253
+kernel: new
+kernel: proved
+checked: 630134 items
+-- content hash of the statement of "Rattle-lower-crate-theorems.piece'4.emitter-frame-at_await": 3dac592647556348b4f39e1c050c311b286452a5a163b44de73f0466d23fa1b9; 1 level parameter
+-- it rests on 19502 other items; items that took an answer from native code: 9627; axioms: none
+-- content hash of the statement of "Rattle-lower-crate-theorems.piece'7.emitter-frame-suspend": c1eb8f95897b12200cc4a25a53fd01380749cda0ada07ffb34ead73a096fb4ee; 1 level parameter
+-- it rests on 24184 other items; items that took an answer from native code: 11508; axioms: none
+-- content hash of the statement of "Rattle-lower-crate-theorems.piece'3.emitter-frame-resume_at": 63c3e9bed226585dda0da0da6c6d27dc30709f9008abf32548bc6bf1d7575c8f; 1 level parameter
+-- it rests on 23640 other items; items that took an answer from native code: 11362; axioms: none
+-- content hash of the statement of "Rattle-lower-crate-theorems.piece'0.emitter-frame-suspend_at": e324d951c82497126f316c1c47f18f9d69c2d5bca9c80fd68f7a2429d4f5fe20; 1 level parameter
+-- it rests on 22607 other items; items that took an answer from native code: 11085; axioms: none
+-- content hash of the statement of "Rattle-lower-crate-theorems.piece'7.emitter-frame-cancel": 196c12e0a3276a0fd5823637d8c2f6fd85a817788aafaf3b9fc47c952e0b85b7; 1 level parameter
+-- it rests on 24117 other items; items that took an answer from native code: 11399; axioms: none
+-- content hash of the statement of "Rattle-lower-crate-theorems.piece'7.emitter-frame-drop_body": 6f81d6bf82d10eb08bf3d9a4f2195685193bd2cffee3af853abdbebeda529ccf; 1 level parameter
+-- it rests on 25159 other items; items that took an answer from native code: 11974; axioms: none
+-- content hash of the statement of "Rattle-lower-crate-link.theorem": 303564fdcaa64a602f8df48192c92e6721c88846d98e6adf5cb9e25ea97a89bc; 1 level parameter
+-- it rests on 47579 other items; items that took an answer from native code: 24491; axioms: none
+-- content hash of the statement of "Rattle-lower-crate-typing.is_its_table": 352100f3186e6ee45fc77ab4db8997087dbe796cfd08215700f26cc40431c3cb; 1 level parameter
+-- it rests on 1127 other items; items that took an answer from native code: 783; axioms: none
+passed
