@@ -1,6 +1,6 @@
 kernel: new
 kernel: proved
-checked: 7209 items
+checked: 7220 items
 -- content hash of the statement of "direct.Rows.precise": c3c9d01eac804a7c9c93f6f786a94ec52a737144217b11601833d46572ac1945; 0 level parameters
 -- it rests on 69 other items; items that took an answer from native code: 28; axioms: none
 -- content hash of the statement of "direct.Projection.nearest": 92c632d3943b3710c75937952552e1bd27570beaef76c28411f9b071a087b323; 0 level parameters
@@ -59,6 +59,10 @@ checked: 7209 items
 -- it rests on 47 other items; items that took an answer from native code: 1; axioms: none
 -- content hash of the statement of "direct.ActionMixed.execute": bec1ab74bdbedf3f9e0d1490055f0f6413986cd5de4795291e0a519348fe2e3d; 0 level parameters
 -- it rests on 113 other items; items that took an answer from native code: 18; axioms: none
+-- content hash of the statement of "direct.ActionMixed.interrupted": 2f4c7ec6d9c507b8a281b371e2ac9186fbf6eea188915b05bc52c412f6191b42; 0 level parameters
+-- it rests on 1434 other items; items that took an answer from native code: 141; axioms: none
+-- content hash of the statement of "direct.DirectSteps.append": 9c837c5f7d646e901d0f94a76a578575eb2d2ac9a84a1b368192401d717268a8; 0 level parameters
+-- it rests on 22 other items; items that took an answer from native code: 1; axioms: none
 -- content hash of the statement of "direct.ActionMixed.project": 26f6d92765f270dfd660bbec51e345a498c721b17e24f2b3806fcd88e2a94c79; 0 level parameters
 -- it rests on 228 other items; items that took an answer from native code: 25; axioms: none
 -- content hash of the statement of "direct.ActionMixed.reflect": d2de2537faeebae4d1511be948aa8604d940fec2a884bcc9e1d5e3551a935108; 0 level parameters
@@ -103,6 +107,8 @@ checked: 7209 items
 -- it rests on 118 other items; items that took an answer from native code: 42; axioms: none
 -- content hash of the statement of "direct.Example.recover": b9720c6e5009045fba323f4603c74ea0904bd3f560673f4a60befeb8f0dacbdd; 0 level parameters
 -- it rests on 1624 other items; items that took an answer from native code: 271; axioms: none
+-- content hash of the statement of "direct.Example.resume_cut": 29ec73bac7caca864bdd2230d1a856d429babca5692c1d4a1201ed1c9e7e8f89; 0 level parameters
+-- it rests on 1698 other items; items that took an answer from native code: 312; axioms: none
 passed
 rejected drop mutation
 rejected stale receiver
@@ -115,6 +121,8 @@ rejected charge a poll
 rejected lose disposal charge
 rejected reuse pre-dispatch state
 rejected erase dispatch cost
+rejected charge twice after a pause
+rejected forget reservation on resume
 rejected extra source call
 rejected wrong handler initializer
 rejected omitted pure call

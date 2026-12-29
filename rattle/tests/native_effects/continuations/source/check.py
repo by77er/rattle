@@ -219,14 +219,14 @@ def run(root, source, kernels=False, bundle=None):
                  'direct.DirectSteps.advance', 'direct.DirectSteps.split', 'direct.DirectSteps.finish',
                  'direct.DirectSteps.complete', 'direct.DirectSteps.progress', 'direct.DirectSteps.balance',
                  'direct.DirectSteps.checked', 'direct.DirectSteps.finished', 'direct.DirectSteps.recover',
-                 'direct.ActionMixed.execute',
+                 'direct.ActionMixed.execute', 'direct.ActionMixed.interrupted', 'direct.DirectSteps.append',
                  'direct.ActionMixed.project', 'direct.ActionMixed.reflect', 'direct.ActionMixed.project_path',
                  'direct.ActionMixed.reflect_path', 'direct.ActionMixed.verified',
                  'direct.Service.outline', 'direct.Service.resolved', 'direct.Service.aligned',
                  'direct.Service.satisfies', 'direct.Service.resume']
         if example:
             names.extend('direct.Example.' + key
-                         for key in ('ready', 'budget', 'service', 'actual', 'cancel', 'dispatch', 'actions', 'charged', 'action_contract', 'polled', 'abandoned', 'recover'))
+                         for key in ('ready', 'budget', 'service', 'actual', 'cancel', 'dispatch', 'actions', 'charged', 'action_contract', 'polled', 'abandoned', 'recover', 'resume_cut'))
         selected = [word for name in names for word in ('--show', name)]
         result = subprocess.run([checker, '--kernel', 'both', '--hashes', '--allow-native-ext',
                                  'nat,char,string', *selected, cache], check=True,

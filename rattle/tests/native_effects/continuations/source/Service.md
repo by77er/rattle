@@ -151,7 +151,7 @@ The caller can resume with the observed result and that counter.
 `action_prefix` also checks a path that stops inside a method.
 
 [Focused evidence](direct-action-evidence.txt) includes both kernels on
-7,209 items and 51 statements without axiom dependencies. All 32 source
+7,220 items and 54 statements without axiom dependencies. All 34 source
 and action mutations and seven linked controls failed. The native
 verdict preserved the executable. Independent replay of the new linked
 claims is pending.
@@ -196,3 +196,10 @@ cost equals the number of method entries observed on that same path.
 machine result and exact cost. The poll in that caller is a modeled wait.
 The executable only runs the direct service. Its trace hides ghost counter
 updates, so there can be more than one compatible cursor at a pause.
+
+`ActionMixed.interrupted` constructs a continuation from any reachable
+cursor, appends its steps to the observed prefix and proves a safe resume
+under the original reservation. In the native service verdict,
+`cursor_continuation` shows that the observed method entries plus the
+work left in the source cursor total exactly eight. Machine exhaustion
+can prevent this continuation from actually running.

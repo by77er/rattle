@@ -1,6 +1,6 @@
 -- SPDX-License-Identifier: Apache-2.0
 from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌
-from std.List use List, [], ◌∷◌
+from std.List use List, [], ◌∷◌, ◌++◌
 from std.Path use ◌≡◌, subst, sym, ◌∙◌
 from std.Logic use ◌⊎◌, inl, inr
 from effects.Direct use Outline, requires
@@ -13,6 +13,7 @@ from effects.Suspension use Op as Request, Reply, Code, safe, parked, running
 
 use effects.Continuations as E
 use effects.Mixed as M
+use effects.Suspension as Sx
 use direct.DirectAction as DA
 use direct.DirectSteps as DS
 use direct.OneShot as O
@@ -157,3 +158,35 @@ mod _ {I J G S A B : Type 0} (R D : I → Type 0) (U V : J → Type 0)
             (c ≤ m × (m ≤ cap × safe U V G reserve drop before after owns released cap result canceled p t m))
       verified body env s ok p t m c path =
           M.verified R D U V step fee pre post reserve drop before after owns released cap result canceled law body env s ok p t m c (project_path path)
+
+      -- A paused handler still owns its reservation. Continue from the
+      -- stored state, then discharge exactly one pending caller step.
+      pub interrupted : (q : Request U V G) (gs : List G) (k : Reply U V G q → Code U V G A)
+          (s : S) (n b : ℕ) (body : Expr R D (Reply U V G q)) (env : Env R D) (x : Plan I)
+          → Outline R D body x
+          → (summary (plan fee (λ _. 1) x)).0 ≤ reserve q
+          → (before q s → requires R D pre post body env (after q s) s)
+          → safe U V G reserve drop before after owns released cap result canceled
+              (parked q gs k) s (n + reserve q)
+          → b ≤ n
+          → (xs : Events) (p : DS.Cursor {G = G} {A = Reply U V G q} R D U V step)
+          → DS.Path R D U V step (DS.ready (lower R D body env) s) xs p
+          → let out = DS.outcome R D U V step p in
+            let tail = DS.remaining R D U V step p in
+            let end = running (k out.0) in
+            DS.Path R D U V step p tail (DS.ready (done out.0) out.1) ×
+            (b + cost xs + DS.future R D U V step fee reserve free p ≤ n + reserve q) ×
+            (b + cost (xs ++ tail) ≤ n + reserve q) ×
+            Sx.Step U V G reserve drop before after owns released cap result canceled
+              (parked q gs k) s (n + reserve q) end out.1 (n + reserve q) ×
+            safe U V G reserve drop before after owns released cap result canceled end out.1 (n + reserve q)
+      interrupted q gs k s n b body env x shape fits handler live funded xs p path =
+          let tail = DS.complete R D U V step p in
+          let full = DS.append R D U V step path tail in
+          let a = execute q gs k s n b body env x shape fits handler _ _ _ full in
+          let h = M.simulate R D U V step fee pre post reserve drop before after owns released cap result canceled
+                    law (project a) live (omega (funded)) in
+          let balance = DS.balance R D U V step fee reserve free path in
+          let total = DS.balance R D U V step fee reserve free full in
+          (tail, omega (balance.0, total.0, h.1), h.1, h.0,
+            Sx.preserve U V G reserve drop before after owns released cap result canceled h.0 live)

@@ -765,6 +765,10 @@ changing a resume target without changing the final output.
 - [x] `72e0c9971` instantiates the proof for freight stock updates. Both
   kernels checked 6,446 items and 27 axiom-free statements. The model
   retains one outstanding charge after mutation and before reply.
+- [x] `ActionMixed.interrupted` supplies a safe caller step from every
+  reachable method cursor. Both kernels checked 7,220 items with 54
+  axiom-free claims. The native service check conserves all eight units
+  at each cut. Double charging and forgetting a reservation failed.
 - [ ] Discharge the C3 input assumptions for each reachable arm. Relate
   the compiler's move analysis to dynamic initialization, prove untouched
   flags survive intervening instructions, and derive the storage premises

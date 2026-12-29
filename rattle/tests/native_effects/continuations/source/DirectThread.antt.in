@@ -470,3 +470,17 @@ cursor_meter end run =
     let xs = F.events linked (byte 0) run [] in
     cursor_cost cut.2 ∙ ap (Protocol.bill ReadEvent read_fee) cut.3 ∙
       Protocol.metered ReadEvent entering leaving read_fee cost entry_paid exit_free [] xs ∙ visible_cost xs
+
+-- A matching source continuation exists even for a machine prefix
+-- stopped by resource exhaustion. This does not force the machine to run.
+pub cursor_continuation : (wait : Caller.Wait) (end : State)
+    (run : Steps linked (running [ new_thread (T.main linked) ] begin) end) →
+    let cut = cursor_prefix end run in
+    Caller.continues cut.0 cut.1 ×
+    Meter.charge cost (F.events linked (byte 0) run []) +
+      DS.future Service.Bit Service.Bit Service.Bit Service.Bit Caller.step
+        Caller.price Caller.reserve Caller.release cut.0 ≡ 8
+cursor_continuation wait end run =
+    let cut = cursor_prefix end run in
+    let h = Caller.resume_cut wait cut.0 cut.1 cut.2 in
+    (h, omega (cursor_meter end run, h.1))

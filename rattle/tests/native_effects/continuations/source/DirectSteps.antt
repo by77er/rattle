@@ -191,3 +191,8 @@ mod _ {I J G S A : Type 0} (R D : I → Type 0) (U V : J → Type 0)
     recover (stop _) (x ∷ xs) ys eq = absurd (subst nil (sym eq) tt)
     recover (more {e = e} h tail) (x ∷ xs) ys eq =
         lift h x xs ys _ (view e) refl eq (λ zs. recover tail zs ys)
+
+  pub append : {p : Cursor} {xs : List Event} {q : Cursor} {ys : List Event} {u : Cursor} →
+      Path p xs q → Path q ys u → Path p (xs ++ ys) u
+  append (stop _) tail = tail
+  append (more h rest) tail = more h (append rest tail)

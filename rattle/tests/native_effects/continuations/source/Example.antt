@@ -30,7 +30,7 @@ request = ("quote", none)
 abbrev pub step : L.Op Bit Bit → ℕ → Option Bool × ℕ
 step op h = (op.1, h + 1)
 
-abbrev price : String → ℕ
+abbrev pub price : String → ℕ
 price _ = 1
 
 abbrev pub reserve : S.Op Bit Bit Bool → ℕ
@@ -122,7 +122,7 @@ Response = Obs.response {G = Bool} {S = ℕ} Bit Bit Bit Bit
 abbrev pub Events : Type 0
 Events = List (E.Event Response Bool ℕ)
 
-abbrev release : Bool → ℕ → ℕ
+abbrev pub release : Bool → ℕ → ℕ
 release g s = (drop g s).0
 
 abbrev State : Type 0
@@ -211,3 +211,25 @@ mod _ (X : Type 0) (view : E.Event Response Bool ℕ → Option X) where
           (body (target checked)) (λ _. none) 0 (after request 0) (plan (source checked))
           (reserve request) (aligned checked) budget (λ _ _ _. refl)
           (satisfies step (target checked) (λ _. none) 0 (after request 0) (refl, refl)) cut.2)
+
+abbrev pub continues : Cursor → Events → Type 0
+continues p xs =
+    let out = DS.outcome Bit Bit Bit Bit step p in
+    let tail = DS.remaining Bit Bit Bit Bit step p in
+    DS.Path Bit Bit Bit Bit step p tail (DS.ready (done out.0) out.1) ×
+    amount xs + DS.future Bit Bit Bit Bit step price reserve release p ≡ 8 ×
+    amount (xs ++ tail) ≡ 8 × delivered out.0 out.1
+
+pub resume_cut : (wait : Wait) (p : Cursor) (xs : Events) →
+    DS.Path Bit Bit Bit Bit step start xs p → continues p xs
+resume_cut wait p xs path =
+    let h = AM.interrupted Bit Bit Bit Bit step price (λ _ _. Unit) (post step)
+        reserve drop before after owns released 9 result canceled wait (λ _ _ _. refl)
+        request [ true ] done 0 0 0 (body (target checked)) (λ _. none)
+        (plan (source checked)) (aligned checked) budget
+        (λ _. satisfies step (target checked) (λ _. none) 0 (after request 0) (refl, refl))
+        ready omega xs p path in
+    let balance = DS.balance Bit Bit Bit Bit step price reserve release path in
+    let full = DS.balance Bit Bit Bit Bit step price reserve release
+                 (DS.append Bit Bit Bit Bit step path h.0) in
+    (h.0, balance.0, omega (full.0), (h.3, h.4))

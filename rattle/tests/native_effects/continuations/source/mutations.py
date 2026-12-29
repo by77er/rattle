@@ -122,6 +122,17 @@ def exercise(root):
         print('rejected', label)
         mixed.write_text(original)
 
+    for label, before, after in [
+            ('charge twice after a pause', 'b + cost xs + DS.future', 'b + cost xs + cost xs + DS.future'),
+            ('forget reservation on resume', 'end out.1 (n + reserve q) ×', 'end out.1 n ×')]:
+        check.need(original.count(before) == 1, f'stale edit {label}')
+        mixed.write_text(original.replace(before, after))
+        result, log = elaborate()
+        check.need(result.returncode and 'in `interrupted`' in log,
+                   f'expected interrupted dispatch failure for {label}\n{log[-1600:]}')
+        print('rejected', label)
+        mixed.write_text(original)
+
     for name, data in variants(observed):
         check.need(data != observed, f'stale edit {name}')
         (src / 'Witness.antt').write_text(check.witness(ast, data))

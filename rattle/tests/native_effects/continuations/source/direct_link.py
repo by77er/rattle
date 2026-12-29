@@ -83,7 +83,7 @@ silent_entries = refl
 
 def kernels(work, src, theorem):
     goals = re.findall(r'^pub (\w+) :', (src / 'Coverage.antt').read_text(), re.M)
-    need({'thread', 'memory', 'execution', 'accounting', 'correspondence', 'all_paths', 'every_return', 'budget', 'reserved', 'deliver', 'protocol', 'trace_prefix', 'trace_complete', 'action_protocol', 'action_prefix', 'action_returns', 'action_dispatch', 'cursor_prefix', 'cursor_return', 'cursor_cost', 'cursor_meter'} <= set(goals),
+    need({'thread', 'memory', 'execution', 'accounting', 'correspondence', 'all_paths', 'every_return', 'budget', 'reserved', 'deliver', 'protocol', 'trace_prefix', 'trace_complete', 'action_protocol', 'action_prefix', 'action_returns', 'action_dispatch', 'cursor_prefix', 'cursor_return', 'cursor_cost', 'cursor_meter', 'cursor_continuation'} <= set(goals),
          'incomplete direct execution goals')
     placement.kernels(work, goals=(), coverage_goals=goals, caches=[theorem.with_suffix('.theorem.cache')])
 

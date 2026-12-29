@@ -559,6 +559,9 @@ The [method proof](rattle/tests/native_effects/continuations/source/Service.md#i
 separates publication, mutation and reply. For the eight-read service,
 the native verdict matches a reachable cursor and exact charge at every
 cut. Independent replay of the linked cursor proof is pending.
+The continuation from each cut completes the modeled handler under the
+original reservation. The eight-read verdict connects this remaining
+work to the machine entry count.
 
 The [direct service proof](rattle/tests/native_effects/continuations/source/Service.md)
 connects inferred helper arguments to a parked caller in the C1 semantics.
