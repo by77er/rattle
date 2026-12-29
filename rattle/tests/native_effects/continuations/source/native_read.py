@@ -7,7 +7,10 @@ from receiver import render
 
 HERE = Path(__file__).resolve().parent
 
-IMPORTS = '''from RattleLanguage.Value use Pointer, ptr
+IMPORTS = '''from TreeBudget.Call use invoke, reply
+from RattleDenotation.Expressions use update
+use TreeBudget.Wrapper as Bridge
+from RattleLanguage.Value use Pointer, ptr
 from RattleDenotation.Denotation use run_function
 from RattleMachine.Thread use Computation
 from RattleTrees.Tree use pure
@@ -57,11 +60,12 @@ def stage(src, units, client, values):
     receipt = (HERE / 'Receipt.antt.in').read_text()
     receipt = receipt[:receipt.index('pub identity_TAG')] + receipt[receipt.index('pub selected_TAG'):]
     thread = (HERE / 'ThreadReceipt.antt.in').read_text().split('pub bytes_TAG')[0]
+    wrapper_proof = (HERE / 'WrapperCall.antt.in').read_text()
     proof = ''
     imports = IMPORTS
     layers = []
     with (src / 'Lib.antt').open('a') as lib:
-        for module in ('Shadow', 'Order', 'Requests', 'Protocol', 'ReadProtocol', 'NativeRead'):
+        for module in ('Shadow', 'Order', 'Requests', 'Protocol', 'ReadProtocol', 'NativeRead', 'Wrapper'):
             file = module + '.antt'
             (src / file).write_text((HERE / file).read_text().replace('Rattle.', 'TreeBudget.'))
             lib.write('pub mod ' + module + '\n')
@@ -100,6 +104,7 @@ receipt_for_{name} = record {{
     layer = layer_{name}; depth = {depth}; value = {int(answer)}; execution = execution_{name}
   }}
 '''
+            proof += wrapper_proof.replace('TAG', name)
             layers.append(name)
 
     def bodies(records):
@@ -115,6 +120,9 @@ receipt_for_{name} = record {{
             linked = f'(linked_{key}, found_{key}, {linked})'
         return linked
 
+    wrappers = 'tt'
+    for name in reversed(layers):
+        wrappers = f'(wrapper_{name}, {wrappers})'
     chain = '(refl, refl)'
     for _ in layers[:-1]:
         chain = f'(refl, refl, {chain})'
@@ -124,9 +132,9 @@ pub native_read : Native.verified checked linked {bodies(units)} {bodies(client)
 unfolding TreeBudget.base.specs.Item.child_id
 native_read = (typed_tree, (refl, refl, {chain}, λ _. (refl, refl)))
 
-pub complete_read : Native.complete checked linked {bodies(units)} {bodies(client)}
+pub complete_read : Bridge.certified checked linked {bodies(units)} {bodies(client)}
     {languages(units)} {languages(client)} {render.seq('receipt_for_' + name for name in layers)}
-complete_read = ({lowering(units)}, {lowering(client)}, native_read)
+complete_read = (({lowering(units)}, {lowering(client)}, native_read), {wrappers})
 '''
     return imports, proof
 

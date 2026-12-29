@@ -1,0 +1,25 @@
+-- SPDX-License-Identifier: Apache-2.0
+pub wrapper_TAG : Bridge.Checked linked layer_TAG
+unfolding TreeBudget.base.specs.Item.child_id
+wrapper_TAG =
+    let e = edge_TAG in
+    let ty = Bridge.own layer_TAG in
+    let d = linked.declarations in
+    let ctx = N.ctx linked e.caller [] in
+    let layout : F.slot d ty = (refl, refl, refl, refl, refl, refl, refl) in
+    let s = get (Bridge.fragment linked e) tt in
+    record {
+      same = refl; layout = layout;
+      advances = λ env owner action valid.
+        let p = ptr action in
+        let captured = update (update env 0 (ptr owner)) s.loaded p in
+        let actual = update captured s.saved p in
+        let ok = I.address_valid ctx action valid in
+        Bridge.loads ctx e ty (F.capture d ty layout) s env owner action valid refl
+          (M.non_null, (refl, ok))
+          (I.assign ctx s.types [] (J.parser e action) captured s.saved s.rhs p (Bridge.send s)
+            refl refl (M.non_null, (refl, ok))
+            (reply ctx s.types actual s.result s.rest,
+              invoke ctx s.types actual s.result s.name s.args s.rest
+                (J.parse_id e) [ p ] (B.result B.word) refl refl refl refl refl))
+    }

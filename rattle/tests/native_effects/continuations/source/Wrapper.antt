@@ -1,0 +1,135 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- The actual wrapper need not be at its entry point. Once it reaches
+-- the field load, the loaded pointer must be its only parser operand.
+from Prim.Native.Nat use ℕ, zero
+from Prim.Native.String use String
+from TreeBudget.body.specs.Erasure use LangItems
+from TreeBudget.Spans use Units
+use TreeBudget.StackSource as S
+from RattleDenotation.Context use Context, performs
+from RattleDenotation.Expressions use Locals, update, evaluate, offset_by
+from RattleDenotation.Denotation use Flow, run_body, run_statement, finish_with, and_then, or_fault
+from RattleDenotation.Operations use Op, Call, on_memory
+from RattleDenotation.Program use Program
+from RattleLanguage.Bytes use Bytes, from_offset
+from RattleLanguage.Layout use Layout
+from RattleLanguage.Layout.Shapes use field_range
+from RattleLanguage.Layout.Scalars use pointer_layout
+from RattleLanguage.MemoryOp use MemoryOp, load
+from RattleLanguage.Proofs.Bytes use overwrite_inside
+from RattleLanguage.Syntax use ◌⨾◌
+from RattleLanguage.Types use Concrete, instance_of, to_args
+from RattleLanguage.Value use Value, Pointer, ptr
+from RattleTrees.Proofs.Tree use pure-bind, node-bind, root-bind, root-node
+from RattleTrees.Tree use Tree, Node, node, op, ◌>>=◌, ◌⊕◌
+from TreeBudget.Call use accept, fits
+from std.List use List, [], ◌∷◌
+from std.Logic use inl
+from std.Option use Option, some, none
+from std.Path use ◌≡◌, refl
+use RattleLanguage.Syntax as M
+use TreeBudget.Shadow as N
+use TreeBudget.NativeRead as L
+use TreeBudget.Requests as J
+use TreeBudget.Bindings as B
+use TreeBudget.Frame as F
+use TreeBudget.Install as I
+use TreeBudget.Callback as C
+
+pub record Fragment : Type 0 where
+    pub types : List M.Ty
+    pub loaded : ℕ
+    pub place : M.Place
+    pub saved : ℕ
+    pub rhs : M.Rvalue
+    pub result : ℕ
+    pub name : M.FunctionRef
+    pub args : List M.Operand
+    pub rest : M.Body
+
+abbrev suffix : List M.Ty → M.Body → Option Fragment
+suffix ts (M.assign x (M.load (M.field_of (M.deref (M.copy zero) owner) zero zero)) ⨾
+    M.assign y (M.address_of (M.deref (M.copy a) action)) ⨾
+    M.call z f (M.copy b ∷ []) ⨾ rest) =
+    some record { types = ts; loaded = x; place = M.field_of (M.deref (M.copy 0) owner) 0 0;
+                  saved = y; rhs = M.address_of (M.deref (M.copy a) action);
+                  result = z; name = f; args = [ M.copy b ]; rest = rest }
+suffix ts (_ ⨾ rest) = suffix ts rest
+suffix _ M.skip = none
+
+abbrev pub fragment : Program → N.Edge → Option Fragment
+fragment p e = elim (p.functions e.caller) [
+    none ↦ none | some f ↦ suffix (M.local_types f) f.body ]
+
+abbrev pub send : Fragment → M.Body
+send s = M.call s.result s.name s.args ⨾ s.rest
+
+abbrev after : Fragment → M.Body
+after s = M.assign s.saved s.rhs ⨾ send s
+
+abbrev body : Fragment → M.Body
+body s = M.assign s.loaded (M.load s.place) ⨾ after s
+
+abbrev pub own : L.Layer → Concrete
+own l = instance_of l.nominal.2 (to_args [ B.ptr ])
+
+abbrev Trace : Type 0
+Trace = Tree (Op ⊕ Call) Flow
+
+mod _ (ctx : Context) (e : N.Edge) (ty : Concrete)
+      (field : I.Capture ctx.declarations ty) (s : Fragment) (env : Locals)
+      (owner action : Pointer) where
+  abbrev pointer : Layout
+  pointer = pointer_layout ctx.declarations.target 1
+  abbrev read : MemoryOp
+  read = load (offset_by owner field.offset) pointer.size pointer.align
+  abbrev bytes : Bytes
+  bytes = from_offset field.offset (I.stored ctx.declarations ty field action)
+  abbrev incoming : Locals
+  incoming = update env 0 (ptr owner)
+  abbrev loaded_env : Locals
+  loaded_env = update incoming s.loaded (ptr action)
+
+  abbrev target : Type 0
+  target = I.reaches [ (read, bytes) ] (J.parser e action) (run_body ctx s.types (body s) incoming)
+
+  pub loads : I.Address ctx.declarations.target action →
+      evaluate ctx incoming (M.load s.place) ≡ performs (on_memory read) pointer.decode →
+      fits ctx s.types s.loaded (ptr action) →
+      I.reaches [] (J.parser e action) (run_body ctx s.types (after s) loaded_env) → target
+  loads valid fetch ok next =
+      let d = ctx.declarations in
+      let read_ok = C.decoded d.target action bytes valid.positive valid.small
+            (overwrite_inside (field_range (I.field d ty field action))
+              (I.pointer_bytes d ty field action) I.padding) in
+      let decode = λ (bs : Bytes). or_fault (pointer.decode bs) in
+      let first : Node (Op ⊕ Call) Value (Tree (Op ⊕ Call) Value) = op (inl (on_memory read)) decode in
+      let complete = finish_with ctx s.types incoming s.loaded in
+      let more = and_then (run_body ctx s.types (after s)) in
+      let second : Node (Op ⊕ Call) Flow Trace = op (inl (on_memory read)) (λ bs. decode bs >>= complete) in
+      let step : run_statement ctx s.types (M.assign s.loaded (M.load s.place)) incoming ≡ node second =
+          rw (fetch) (node-bind first complete) in
+      let resume : ((decode bytes >>= complete) >>= more) ≡ run_body ctx s.types (after s) loaded_env =
+          rw (read_ok, pure-bind (ptr action) complete)
+            (accept ctx s.types incoming s.loaded (after s) (ptr action) ok) in
+      (λ bs. (decode bs >>= complete) >>= more,
+       (rw (step, root-bind (node second) more, root-node second) refl, rw (resume) next))
+
+pub record Checked (p : Program) (l : L.Layer) : Type 0 where
+    pub same : (N.ctx p l.edge.caller []).declarations ≡ p.declarations
+    pub layout : F.slot (N.ctx p l.edge.caller []).declarations (own l)
+    pub advances : elim (fragment p l.edge) as (λ _. Type 0) [
+      none ↦ ⊥ | some s ↦
+        (env : Locals) (owner action : Pointer) → I.Address p.declarations.target action →
+        target (N.ctx p l.edge.caller []) l.edge (own l)
+            (F.capture (N.ctx p l.edge.caller []).declarations (own l) layout) s env owner action ]
+
+abbrev pub all : (p : Program) → List (L.Receipt p) → Type 0
+all p [] = Unit
+all p (r ∷ rest) = Checked p r.layer × all p rest
+
+abbrev pub certified : {a b x y : String} {u v : S.Unit} →
+    S.Pair a b x y u v → (p : Program) → Units → Units →
+    List LangItems → List LangItems → List (L.Receipt p) → Type 0
+certified source p input app libs client ls =
+    L.complete source p input app libs client ls × all p ls

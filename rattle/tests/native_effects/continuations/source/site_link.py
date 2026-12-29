@@ -122,7 +122,8 @@ publications = refl
     need({'typed_sites', 'typed_tree', 'typed_history', 'typed_action', 'status', 'publications'} <= set(goals),
          'missing source or typed history claim')
     if not charged:
-        required = {'native_read', 'complete_read'} | {f'execution_Site{i + 1}' for i in range(len(values))}
+        required = {'native_read', 'complete_read'} | {f'{step}_Site{i + 1}' for i in range(len(values))
+                                                       for step in ('execution', 'wrapper')}
         need(required <= set(goals), 'missing uncharged reader dispatch proof')
     return src, goals, expected, len(values), len(ids)
 

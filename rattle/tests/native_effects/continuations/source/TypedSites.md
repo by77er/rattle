@@ -94,10 +94,13 @@ scopes comes from the source tree. There is no table of accepted depths.
 
 The linked wrapper must load field zero of its own receiver, reborrow
 that value and pass the resulting local as the parser's sole argument.
-The checker resolves the referents and parser callee in that wrapper's
-type environment. The `complete_read` claim also requires every typed
-function in both crates to lower to a present definition in that same
-linked program.
+[The wrapper proof](Wrapper.antt) starts at that load in the linked MIR
+with arbitrary values in the other locals. Given the bytes produced by
+storing a valid action pointer, it decodes that pointer, executes the
+reborrow and reaches the actual parser call with that same pointer.
+The `complete_read` claim joins these proofs to the parser executions.
+It also requires every typed function in both crates to lower to a
+present definition in that same linked program.
 
 For example, two adjacent scopes in the default fixture both answer 41.
 At each call the parser reborrows the action pointer and the reader
@@ -116,14 +119,17 @@ reply history, and the handler depth of each event against the source.
 
 The parser proof accepts any valid pair of capture addresses at each
 depth and supplies the bytes that storing the arm pointer would produce.
-It does not prove the wrappers allocate those addresses, write those bytes
-or reach the parser. [The nested machine proof](README.md#from-nested-handlers-to-machine-execution)
+The general check does not prove that execution reaches the load,
+allocates those addresses or writes those bytes. [The nested machine proof](README.md#from-nested-handlers-to-machine-execution)
 checks those steps for the two three-scope clients. For charged readers
 this driver only checks the static claims. The separate charged proof
 handles their counter operations.
 
 Without file arguments the driver uses the six-scope example. The
-[native verdict](site-link-native.txt) checked 28 typed items. Adding
-the proof left the executable byte-identical. Use `--kernels` for
+[native verdict](site-link-native.txt) checked 28 typed items and
+123 claims, then rejected a same-reply adapter substitution, the wrong
+pointer and the wrong method witness. Replaying the linked verdict with
+the six wrapper proofs raised the count to 129 claims. Both binaries
+were byte-identical to the ordinary verdict. Use `--kernels` for
 independent replay. The earlier independent results above cover the
 standalone typed history proof only.

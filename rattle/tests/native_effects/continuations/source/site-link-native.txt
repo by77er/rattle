@@ -3,3 +3,6 @@ PASS rejected a same-reply adapter, wrong pointer operand and wrong FnMut witnes
 PASS rejected unsupported source item
 PASS rejected stale emitted bytes
 PASS rejected changed hidden arm against original native theorem
+
+With the per-wrapper load and operand proofs, reusing the same native theorems
+PASS 6 scopes, 28 typed items, 129 linked claims, unchanged binary, exit 0
