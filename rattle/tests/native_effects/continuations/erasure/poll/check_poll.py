@@ -29,7 +29,7 @@ def check_poll(work, kernels, fixture):
                        'FrameWorld', 'Cells', 'Replay', 'Physical', 'WorldTest',
                        'Placement', 'Geometry', 'Slots', 'CheckedSites', 'PollTypes', 'Cancellation', 'Allocated',
                        'DropHead', 'DropStore', 'DropInvoke', 'DropChain', 'DropOnce',
-                       'DropRefresh', 'DropReady', 'DropCycle', 'DropSlots'):
+                       'DropRefresh', 'DropReady', 'DropCycle', 'DropSlots', 'ParkedRegion', 'Overlay'):
             lib.write(f'pub mod {module}\n')
             file = f'{module}.antt'
             (src/file).write_text((HERE/'poll'/file).read_text())
@@ -71,7 +71,8 @@ def check_poll(work, kernels, fixture):
                   ('logged', 'padding', 'written', 'start', 'locate', 'read', 'write', 'parked')]
         goals += ['Rattle.Tag.route_as', 'Rattle.Nested.poll_as', 'Rattle.Cells.intact',
                   'Rattle.Cells.plan', 'Rattle.Cells.ready', 'Rattle.Replay.stores', 'Rattle.Replay.loads',
-                  'Rattle.Physical.decode', 'Rattle.Physical.cycle']
+                  'Rattle.Physical.decode', 'Rattle.Physical.publish', 'Rattle.Physical.cycle',
+                  'Rattle.Replay.reload', 'Rattle.Overlay.parked', 'Rattle.Overlay.handoff']
         goals += ['Rattle.Placement.' + name for name in
                   ('representation', 'hidden', 'first', 'placed', 'address', 'resolved')]
         goals += ['Rattle.Geometry.' + name for name in ('exclusive', 'fitting', 'valid', 'apart')]
@@ -93,6 +94,7 @@ def check_poll(work, kernels, fixture):
                 ('DropRefresh', ('preserve', 'refresh')),
                 ('DropReady', ('start', 'agrees', 'preserve', 'chain')),
                 ('DropCycle', ('complete',)),
+                ('ParkedRegion', ('selected', 'intact', 'widen', 'extend', 'recover', 'within')),
                 ('DropSlots', ('direct', 'pair', 'subfield'))):
             goals.extend('Rattle.' + module + '.' + name for name in names)
         if fixture:
@@ -104,7 +106,7 @@ def check_poll(work, kernels, fixture):
                        'Setter.destroy', 'Setter.finish', 'Setter.sequence', 'Setter.trivial',
                        'Digits.result', 'Digits.paths', 'Mark.checked', 'Mark.execute')]
             goals += ['Rattle.Child.' + name for name in
-                      ('checked', 'selected', 'supported', 'complete', 'stored', 'exclusive', 'descend')]
+                      ('checked', 'selected', 'supported', 'complete', 'stored', 'exclusive', 'descend', 'cancel')]
             goals += ['Rattle.DropCases.' + name for name in ('checked', 'first', 'second', 'repeated')]
             goals += ['Rattle.Sites.' + name for name in
                       ('checked', 'matched', 'ordinals', 'site1', 'site2', 'site3', 'eligible', 'covered')]
@@ -183,6 +185,14 @@ def check_poll(work, kernels, fixture):
         (nested, 'sample 2 M.skip))) ≡ false', 'sample 2 M.skip))) ≡ true', 'duplicate'),
         (nested, 'restore ctx types mem frames loads code changed',
          'restore ctx types mem [] loads code changed', 'poll_as'),
+        (src/'ParkedRegion.antt', 'resident a cells × a.payload ≡ none',
+         'resident a cells × a.payload ≡ some (λ _. RattleLanguage.Value.uninit)', 'selected'),
+        (src/'ParkedRegion.antt', 'bytes (clear ∙ found)', 'bytes found', 'recover'),
+        (src/'Overlay.antt', 'before memory start slot small', 'before W.empty start slot small', 'parked'),
+        (src/'Overlay.antt', '× W.Owns me id (P.span child) poll.0 memory',
+         '× W.Owns me id (P.span child) poll.0 W.empty', 'parked'),
+        (src/'Overlay.antt', 'K.outcome lang c m lowered checked i x at ctx a.p p',
+         'K.outcome lang c m lowered checked i x at ctx p p', 'handoff'),
         (src/'Physical.antt', '× next source ≡ env source', '× next source ≡ fresh source', 'cycle'),
         (src/'Physical.antt', 'steps later (run_body', '0 later (run_body', 'cycle'),
         (src/'FrameWorld.antt', 'perform_plain target me (store p n a bytes)',

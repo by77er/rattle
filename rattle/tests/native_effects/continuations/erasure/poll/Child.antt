@@ -18,6 +18,9 @@ use Rattle.Cancellation as K
 use Rattle.Scope as S
 use Rattle.DropChain as D
 use Rattle.DropCycle as X
+use Rattle.Overlay as Overlay
+use Rattle.ParkedRegion as Region
+use Rattle.Tag as T
 use Rattle.DropCases as Parent
 from RattleTrees.Tree use op, root, pure
 from RattleDenotation.Denotation use returning
@@ -28,7 +31,7 @@ from Rattle.FrameTypes use read
 from RattleDenotation.Context use Context, concrete, has_type
 from RattleDenotation.Denotation use run_body
 from RattleDenotation.Expressions use Locals, callee_too_deep, read_callee
-from RattleLanguage.Bytes use Range
+from RattleLanguage.Bytes use Range, is_inside
 use RattleLanguage.Syntax as M
 from RattleLanguage.Types use Concrete, GenericArgs, instance_of, scalar
 from RattleLanguage.Value use Value, Pointer, ptr, Callee, unit
@@ -38,7 +41,7 @@ from std.Bool use true, false, Bool, cond
 from std.List use List, [], ◌∷◌
 from std.Logic use inr, inl
 from std.Option use some, none, some-injective
-from std.Path use ◌≡◌, refl, sym, ap, ◌∙◌
+from std.Path use ◌≡◌, refl, sym, subst, ap, ◌∙◌
 
 pub checked : is_well_formed_coroutine lang release ≡ true
 checked = refl
@@ -165,6 +168,17 @@ mod _ (parent : Context) (target : Place → Callee) (address : Place → Pointe
   rest = cond b [ Parent.event parent target address Parent.extra 9, Parent.event parent target address Parent.tail 9 ]
                 [ Parent.event parent target address Parent.tail 9 ]
 
+  abbrev pub nested : World → Locals → Type 0
+  nested later fresh =
+      (d : M.Function) × (after : World) × (child : I.Trace) ×
+        (k : Value → I.Trace) × (l : Value → I.Trace) ×
+        (root source ≡ op (inr (call (target (variable n)) [ ptr base ] (scalar M.unit))) k ×
+         m.drop ≡ some d ×
+         Run.run ctx.declarations.target me loads later (run_body ctx (M.local_types d) d.body fresh)
+              ≡ some (after, child) ×
+         root child ≡ op (inr (call (target Parent.tail) [ ptr mark.p ] (scalar M.unit))) l ×
+         l unit ≡ pure (returning unit) × I.observes rest (k unit))
+
   pub descend : I.observes (Parent.calls parent target address n b) source
       → (published : World)
       → K.outcome lang release m lowered checked 0 site selected.0 ctx base tag expected
@@ -175,14 +189,7 @@ mod _ (parent : Context) (target : Place → Callee) (address : Place → Pointe
       → W.safe me block region later.history
       → (own : Concrete) → concrete ctx (C.mir_ty lang release 1) ≡ some own
       → method m lowered ctx mark.p (target Parent.tail)
-      → (d : M.Function) × (after : World) × (child : I.Trace) ×
-        (k : Value → I.Trace) × (l : Value → I.Trace) ×
-        (root source ≡ op (inr (call (target (variable n)) [ ptr base ] (scalar M.unit))) k ×
-         m.drop ≡ some d ×
-         Run.run ctx.declarations.target me loads later (run_body ctx (M.local_types d) d.body fresh)
-              ≡ some (after, child) ×
-         root child ≡ op (inr (call (target Parent.tail) [ ptr mark.p ] (scalar M.unit))) l ×
-         l unit ≡ pure (returning unit) × I.observes rest (k unit))
+      → nested later fresh
   descend observed published pending fields later fresh frame same safe own known called =
       let resident = stored m lowered ctx base expected scratch mark task fields in
       let child = complete m lowered ctx mark.p (target Parent.tail) base tag expected
@@ -191,3 +198,31 @@ mod _ (parent : Context) (target : Place → Callee) (address : Place → Pointe
       let sub = child.3.4 in
       (child.0, child.1, child.2, observed.0, sub.0,
        (observed.1.0, child.3.0, child.3.1, sub.1.0, sub.1.1, observed.1.1))
+
+
+  -- The child snapshot and subrange are supplied by Overlay.parked.
+  -- The only unchanged-block comparison is from parent publication
+  -- through the parent's reloads, not across its earlier stores.
+  pub cancel : I.observes (Parent.calls parent target address n b) source
+      → (published later : World) (outer : Range) (a : F.Cell)
+      → base ≡ a.p → region ≡ Region.span a
+      → (is_inside region outer ≡ true × W.Owns me block region published snapshot)
+      → get_elem? later.memory block ≡ get_elem? published.memory block
+      → W.safe me block outer later.history
+      → T.TagAt lang release ctx base tag
+      → F.fields lang release ctx (M.local_types m.poll) base expected site.kept cells
+      → F.legal block region cells (F.tag ctx tag site.state)
+      → (fresh : Locals) → fresh 0 ≡ some (ptr base)
+      → (own : Concrete) → concrete ctx (C.mir_ty lang release 1) ≡ some own
+      → method m lowered ctx mark.p (target Parent.tail)
+      → nested later fresh
+  cancel observed published later outer a address_eq region_eq held same safe slot fields legal
+      fresh frame own known called =
+      let held_in = λ (r : Range). is_inside r outer ≡ true × W.Owns me block r published
+                     (F.write block r (F.tag ctx tag site.state) (F.fold block r cells W.empty)) in
+      let ready = Overlay.handoff lang release m lowered checked 0 site selected.0 ctx a tag
+          expected me block cells outer published later
+          (subst held_in region_eq held) same safe (rw (← address_eq) slot) (grind_qf)
+          (rw (← address_eq) fields) (subst (λ r. F.legal block r cells (F.tag ctx tag site.state)) region_eq legal) in
+      descend observed later (rw (address_eq, region_eq) ready.0) fields later fresh frame refl
+          (subst (λ r. W.safe me block r later.history) (sym region_eq) ready.1) own known called

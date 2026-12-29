@@ -1,0 +1,108 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Re-evaluate the parent's Pending path with the child's physical
+-- snapshot still present. Both executions denote the same world.
+from Prim.Native.Nat use ℕ
+from Rattle.body.specs.Erasure use LangItems
+from Rattle.body.specs.Checking use is_well_formed_coroutine
+from Rattle.body.specs.Syntax use Coroutine, home_of, in_frame
+use Rattle.body.specs.Coroutines as C
+use Rattle.Coverage as V
+use Rattle.Physical as D
+use Rattle.Cancellation as K
+use Rattle.ParkedRegion as P
+use Rattle.DropSlots as U
+use Rattle.Restore as R
+use Rattle.Tag as T
+use Rattle.FrameWorld as W
+use Rattle.Cells as F
+use Rattle.Poll as Poll
+from Rattle.FrameTypes use read
+from Rattle.Scope use Site
+from RattleDenotation.Context use Context, concrete
+from RattleDenotation.Expressions use Locals
+from RattleLanguage.Bytes use Range, is_inside
+use RattleLanguage.Syntax as M
+from RattleLanguage.Types use Concrete
+from RattleLanguage.Value use Value, Pointer, ptr, aggregate, to_values
+from RattleMachine.World use World
+from native.List use length, get_elem?
+from std.Bool use true
+from std.List use List, []
+from std.Option use some, some-injective
+from std.Path use ◌≡◌, sym, ap, ◌∙◌, subst
+
+mod _ (lang : LangItems) (c : Coroutine) (m : C.StateMachine)
+    (lowered : C.lower_coroutine lang c ≡ some m)
+    (checked : is_well_formed_coroutine lang c ≡ true)
+    (ctx : Context) (types : List M.Ty) (i : ℕ) (x : Site)
+    (at : read (V.sites lang c) i ≡ some x)
+    (base p : Pointer) (expected : ℕ → Value) (me id : ℕ) (region : Range)
+    (cells : List F.Cell) where
+  abbrev xs : List ℕ
+  xs = C.with_flags lang c x.kept
+
+  abbrev saved : Locals → Concrete → Locals
+  saved env own = Poll.tagged ctx types env (C.local_of lang c x.polled) (C.tag lang c)
+                    (aggregate own 0 (to_values [])) 0
+
+  pub parked : (env : Locals) (child_type own : Concrete) (before : World)
+      → W.Owns me id region before W.empty
+      → T.TagAt lang c ctx base p → T.valid x.state → env 0 ≡ some (ptr base)
+      → R.fits ctx types (C.local_of lang c x.polled) (aggregate child_type 0 (to_values []))
+      → R.fits ctx types (C.tag lang c) (T.value 0)
+      → concrete ctx (C.mir_ty lang c c.poll) ≡ some own
+      → R.fits ctx types (C.local_of lang c (length (C.locals lang c))) (aggregate own 0 (to_values []))
+      → (fields : F.fields lang c ctx types base expected xs cells)
+      → F.legal id region cells (F.tag ctx p x.state)
+      → ((y : ℕ) → R.member y xs → saved env child_type (C.local_of lang c y) ≡ some (expected y))
+      → (poll : D.outcome lang c m lowered checked ctx types i x at base p expected me id region cells
+                    env child_type own before)
+      → (member : R.member x.future xs) → home_of c.function x.future ≡ some in_frame
+      → (memory : R.Snapshot)
+      → let child = U.at lang c ctx types base expected x.future xs cells member fields in
+        W.Owns me id (P.span child) before memory
+         → is_inside (P.span child) region ≡ true × W.Owns me id (P.span child) poll.0 memory
+  parked env child_type own before owner slot small frame child_fit zero_fit known result_fit fields
+      legal available poll member home memory snapshot =
+      let child = U.at lang c ctx types base expected x.future xs cells member fields in
+      let selected = P.selected lang c ctx types base expected x.future xs cells member fields home in
+      let tag = F.tag ctx p x.state in
+      let sub = P.within id region child cells tag selected.0 legal in
+      let start = P.extend id region me child memory sub before owner snapshot in
+      let run = D.publish lang c m lowered checked ctx types i x at base p expected me id region cells
+              env child_type own before memory start slot small frame child_fit zero_fit known
+              result_fit fields legal available in
+      let same = ap (λ pair. pair.0) (some-injective _ _ (sym run.1.0 ∙ poll.2.0)) in
+      let kept = P.recover id region me child memory sub before run.0 cells tag snapshot
+              selected.0 selected.1 legal run.1.1 in
+      (sub, subst (λ after. W.Owns me id (P.span child) after memory) same kept)
+
+-- Re-establish the child's cancellation continuation at the post-parent
+-- world, rather than comparing it with the pre-parent block.
+mod _ (lang : LangItems) (c : Coroutine) (m : C.StateMachine)
+    (lowered : C.lower_coroutine lang c ≡ some m)
+    (checked : is_well_formed_coroutine lang c ≡ true)
+    (i : ℕ) (x : Site) (at : read (V.sites lang c) i ≡ some x)
+    (ctx : Context) (a : F.Cell) (p : Pointer) (expected : ℕ → Value)
+    (me id : ℕ) (cells : List F.Cell) where
+  pub handoff : (outer : Range) (published after : World)
+      → let region = P.span a in
+        let tag = F.tag ctx p x.state in
+        let final = F.write id region tag (F.fold id region cells W.empty) in
+        (is_inside region outer ≡ true × W.Owns me id region published final)
+      → get_elem? after.memory id ≡ get_elem? published.memory id
+      → W.safe me id outer after.history
+      → T.TagAt lang c ctx a.p p → T.valid x.state
+      → F.fields lang c ctx (M.local_types m.poll) a.p expected (C.with_flags lang c x.kept) cells
+      → F.legal id region cells tag
+      → K.outcome lang c m lowered checked i x at ctx a.p p expected me id region cells after
+          × W.safe me id region after.history
+  handoff outer published after held unchanged safe slot small fields legal =
+      let seen : W.safe me id (P.span a) after.history =
+          λ r w inside. safe r w (grind_qf only (held.0, inside)) in
+      let tag = F.tag ctx p x.state in
+      let final = F.write id (P.span a) tag (F.fold id (P.span a) cells W.empty) in
+      let owner = W.parked me id (P.span a) published after final held.1
+                  (unchanged ∙ held.1.found) seen in
+      (K.replay lang c m lowered checked i x at ctx a.p p expected me id (P.span a) cells
+          after owner slot small fields legal, seen)

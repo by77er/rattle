@@ -240,8 +240,28 @@ separation to the mark stored inside its child. `Child.descend` takes
 the first call in either parent trace, starts the child's emitted drop
 with that receiver, replays its world reads and observes one mark call.
 It checks that a unit reply returns unit from the child. The parent
-then continues on its original conditional path. This requires an
-independently replayable child publication at the point of the call.
+then continues on its original conditional path.
+
+The child frame sits inside the parent allocation. The parent writes
+its own tag **after** the child returns Pending. Comparing the whole
+allocation with the child's earlier publication would fail even if
+the child stayed untouched.
+
+* `ParkedRegion.selected` identifies the retained child cell. An
+  in-frame child has no spill payload. `intact` uses the legal save
+  schedule to show that every positive-width read inside that cell
+  misses all stores, including the tag. Empty reads inspect no bytes.
+* `Physical.publish` accepts any accurate starting snapshot.
+  `Overlay.parked` starts it with the child's saved fields and tag.
+  The resulting world equals the world produced by the ordinary
+  Pending path because both evaluate the same MIR requests from the
+  same initial world. `ParkedRegion.recover` recovers the child's
+  snapshot and conflict history from that world.
+* `Replay.reload` and `DropCycle.complete` prove that restoration
+  leaves memory unchanged even as the history grows. `Overlay.handoff`
+  restricts the parent's history guarantee to the child's range.
+  `Child.cancel` uses that snapshot to select and execute the child's
+  cancellation arm.
 
 ## What a mark does
 
@@ -300,11 +320,14 @@ occupants are excluded. The geometry argument does not cover zero-sized
 fields, which can share an address. Resident slots retain addresses
 without inspecting their payloads.
 
-While parked, the **entire containing allocation** must remain identical.
-Other blocks and event history may change. The polling thread must
-again have seen all earlier conflicting accesses to this frame region.
-This permits unrelated activity but excludes unsynchronized handoff,
-reuse of the allocation and unrelated writes within the same block.
+From the parent's publication to its next poll or cancellation, the
+containing block must remain identical. Other blocks and event history
+may change. The polling thread must again have seen all conflicting
+accesses to this frame region. For nesting, the child's earlier
+snapshot must already be accurate in the resident child slot when the
+parent starts its stores. The proof admits those stores within the same
+block. Other same-block activity and unsynchronized handoff remain
+outside the proof.
 
 The poll proof stops at the next child call. Child method lookup,
 depth and response are supplied at call boundaries. Ready requires
@@ -335,7 +358,7 @@ and the core interfaces.
 Omit `--fixture` to check just the general proofs and MIR controls.
 
 The script uses the parent erasure project's compiler specification
-slice, an empty temporary cache and both independent kernels. Sixty-seven
+slice, an empty temporary cache and both independent kernels. Seventy-two
 negative controls include dropping reloads, passing the frame as
 context, losing an enclosing continuation, omitting loop reinstatement,
 forgetting the initial label, hiding a stack local, accepting a duplicate
@@ -358,7 +381,10 @@ from `replace`. Setter controls skip the old-value write, substitute
 the cell as drop or free target, or read the pre-write snapshot.
 Child controls retain the moved parameter, pass the whole child
 instead of its mark or resume the parent in place of the child's
-continuation. Each must fail in the named theorem.
+continuation. The shared-block controls give a resident slot a spill
+payload, skip the byte-preservation proof, discard the child snapshot
+or use the tag address as the frame base. Each must fail in the named
+theorem.
 
 For linked lookup run the following from the Rattle project directory.
 

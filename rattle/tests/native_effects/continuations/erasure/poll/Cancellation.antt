@@ -86,7 +86,7 @@ mod _ (lang : LangItems) (c : Coroutine) (m : C.StateMachine)
               → get_elem? later.memory block ≡ get_elem? published.memory block
               → W.safe me block region later.history
               → (next : Locals) ×
-                (Run.sim ctx.declarations.target me block region later final
+                (Run.readonly ctx.declarations.target me block region later final
                     (run_body ctx types ((actions +++ M.skip) +++ C.return_unit) next)
                     (Run.run ctx.declarations.target me count later (run_body ctx (M.local_types d) d.body fresh))
                   × next 0 ≡ some (ptr base) ×
@@ -123,6 +123,6 @@ mod _ (lang : LangItems) (c : Coroutine) (m : C.StateMachine)
           let reads = F.count lang c ctx types base expected xs final (W.physical final) in
           let observed : R.advance (W.physical final) count start ≡ some stop =
               rw (same, reads, ← correct) got.2.2 in
-          (next, (Run.loads ctx.declarations.target me block region count later final start stop
+          (next, (Run.reload ctx.declarations.target me block region count later final start stop
                           continued observed,
                   got.2.3, λ y member. (got.2.4 y member).1))))

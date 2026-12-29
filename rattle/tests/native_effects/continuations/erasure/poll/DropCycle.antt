@@ -67,7 +67,7 @@ mod _ (lang : LangItems) (c : Coroutine) (m : C.StateMachine)
             → let events = D.events lang c resolve x.cleanup env in
               I.observes events trace × U.unique lang c events ×
               O.ordered lang c x.cleanup (D.snapshots lang c resolve x.cleanup env)
-                ≡ some (map (λ e. (e.place, e.witness)) events)))
+                ≡ some (map (λ e. (e.place, e.witness)) events)) × after.memory ≡ later.memory)
   complete published cancellation nonlinear fields later fresh frame same safe =
       let chosen = cancellation nonlinear in
       let run = chosen.2.3 later fresh frame same safe in
@@ -82,4 +82,4 @@ mod _ (lang : LangItems) (c : Coroutine) (m : C.StateMachine)
                 (run.1.1, λ n member p value. run.1.2 n member ∙ ap some value) supported in
             (D.run lang c resolve ctx m lowered x.cleanup env chosen.1 ready chosen.2.2,
              U.once lang c m lowered resolve ctx x.cleanup env ready,
-             D.ordered lang c resolve ctx x.cleanup env ready)))
+             D.ordered lang c resolve ctx x.cleanup env ready), sim.1.3))

@@ -205,7 +205,7 @@ mod _ (me id : ℕ) (region : Range) where
       (n a : ℕ) (bytes : Bytes)
       → Owns world m → m p n a ≡ some bytes
       → (after : World) × (perform_plain target me (load p n a) tt world ≡ done (padded n bytes, after)
-          × Owns after m × after.trace ≡ world.trace)
+          × Owns after m × after.trace ≡ world.trace × after.memory ≡ world.memory)
   read target world m p n a bytes h visible =
       let ok = h.exact p n a bytes visible in
       let located = locate world m h p n a ok.0 in
@@ -215,7 +215,7 @@ mod _ (me id : ℕ) (region : Range) where
           rw (located.2, located.3) (empty_case n (from_offset p.address h.block.contents) bytes ok.1) in
       (after, (rw (got, located.0, update.1.0) refl,
         record { block = h.block; found = h.found; live = h.live; writable = h.writable;
-                 contains = h.contains; intact = h.intact; ordered = update.1.1; exact = h.exact }, refl))
+                 contains = h.contains; intact = h.intact; ordered = update.1.1; exact = h.exact }, refl, refl))
     where
       empty_case : (size : ℕ) (physical stored : Bytes) → Agree size physical stored
           → cond (eqb size 0) (done (λ _. uninit)) (done (padded size physical)) ≡ done (padded size stored)

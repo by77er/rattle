@@ -105,6 +105,43 @@ mod _ (lang : LangItems) (c : Coroutine) (m : C.StateMachine)
                     × ((y : ℕ) → R.member y xs →
                          next (C.local_of lang c y) ≡ saved env child_type (C.local_of lang c y)))))
 
+    -- Interpret the Pending path on any accurate initial snapshot.
+    -- Child bytes can stay visible even though the parent starts a
+    -- new set of stores in the same allocation.
+    pub publish : (env : Locals) (child_type own : Concrete) (before : World) (initial : R.Snapshot)
+        → W.Owns me id region before initial
+        → T.TagAt lang c ctx base p → T.valid x.state → env 0 ≡ some (ptr base)
+        → R.fits ctx types (C.local_of lang c x.polled) (aggregate child_type 0 (to_values []))
+        → R.fits ctx types (C.tag lang c) (T.value 0)
+        → concrete ctx (C.mir_ty lang c c.poll) ≡ some own
+        → R.fits ctx types (C.local_of lang c (length (C.locals lang c))) (aggregate own 0 (to_values []))
+        → F.fields lang c ctx types base expected xs cells
+        → F.legal id region cells (F.tag ctx p x.state)
+        → ((y : ℕ) → R.member y xs → saved env child_type (C.local_of lang c y) ≡ some (expected y))
+        → let written = F.write id region (F.tag ctx p x.state) (F.fold id region cells initial) in
+          Run.sim target me id region before written (pure (returning (aggregate own 0 (to_values []))))
+            (Run.run target me steps before (resume env (aggregate child_type 0 (to_values []))))
+    publish env child_type own before initial owner slot small frame child_fit zero_fit
+        known result_fit fields legal available =
+        let tag = F.tag ctx p x.state in
+        let mid = F.fold id region cells initial in
+        let final = F.write id region tag mid in
+        let write = W.put id region in
+        let plan = F.plan lang c ctx types base expected id region xs cells tag initial fields legal in
+        let allowed = F.last_valid id region cells tag legal in
+        let tag_bytes = T.bytes ctx x.state in
+        let stored : write mid p 4 (T.layout ctx).align tag_bytes ≡ some final = rw (allowed) refl in
+        let pending = P.pending lang c ctx types x.dest x.future x.polled x.witness x.state x.kept
+            located.2 located.3.0 env located.0 child_type own base p write initial mid final final
+            expected child_fit zero_fit slot small frame plan available stored known result_fit in
+        let v = aggregate child_type 0 (to_values []) in
+        let bare = P.respond lang c ctx types x.dest x.future x.polled x.witness x.state x.kept
+            located.2 located.3.0 env located.0 v in
+        let saved_once = N.suspend ctx types located.1 write steps initial final bare
+            (aggregate own 0 (to_values [])) pending in
+        Run.stores target me id region steps before initial final
+            (resume env v) (pure (returning (aggregate own 0 (to_values [])))) owner saved_once
+
     pub cycle : (env : Locals) (child_type own : Concrete) (scope : List ℕ) (depth : ℕ) (before : World)
         → W.Owns me id region before W.empty
         → is_statement lang c.function true scope depth
@@ -124,22 +161,12 @@ mod _ (lang : LangItems) (c : Coroutine) (m : C.StateMachine)
         let keeper = retained lang c scope x.future x.dest x.polled x.witness x.state x.kept x.cleanup
                          depth eligible in
         let tag = F.tag ctx p x.state in
-        let write = W.put id region in
         let plan = F.plan lang c ctx types base expected id region xs cells tag W.empty fields legal in
         let allowed = F.last_valid id region cells tag legal in
         let tag_bytes = T.bytes ctx x.state in
-        let stored : write mid p 4 (T.layout ctx).align tag_bytes ≡ some final = rw (allowed) refl in
         let visible = W.visible id region mid p 4 (T.layout ctx).align tag_bytes allowed in
-        let pending = P.pending lang c ctx types x.dest x.future x.polled x.witness x.state x.kept
-            located.2 located.3.0 env located.0 child_type own base p write W.empty mid final final
-            expected child_fit zero_fit slot small frame plan available stored known result_fit in
-        let v = aggregate child_type 0 (to_values []) in
-        let bare = P.respond lang c ctx types x.dest x.future x.polled x.witness x.state x.kept
-            located.2 located.3.0 env located.0 v in
-        let saved_once = N.suspend ctx types located.1 write steps W.empty final bare
-            (aggregate own 0 (to_values [])) pending in
-        let ran = Run.stores target me id region steps before W.empty final
-            (resume env v) (pure (returning (aggregate own 0 (to_values [])))) owner saved_once in
+        let ran = publish env child_type own before W.empty owner slot small frame child_fit zero_fit
+                    known result_fit fields legal available in
         let ready = F.ready lang c ctx types base expected id region xs W.empty mid final plan in
         (ran.0, ran.1.1, (ran.1.0, ran.1.2, λ later fresh restarted unchanged safe.
           let continued = W.parked me id region ran.0 later final ran.1.1 unchanged safe in

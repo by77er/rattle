@@ -1,0 +1,139 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- A suspended child can share the parent's allocation. Saving the
+-- parent changes the block but cannot change the child's resident slot.
+from Prim.Native.Nat use ℕ, ◌<◌, zero, suc
+use Rattle.FrameWorld as W
+use Rattle.Cells as F
+use Rattle.Restore as R
+use Rattle.DropSlots as U
+from Rattle.body.specs.Erasure use LangItems
+from Rattle.body.specs.Syntax use Coroutine, home_of, in_frame
+from RattleDenotation.Context use Context
+from RattleLanguage.Bytes use Range, range, is_inside, Bytes, from_offset
+from RattleLanguage.Proofs.Bytes use Agree
+use RattleLanguage.Syntax as M
+from RattleLanguage.Value use Pointer, Value
+from RattleMachine.World use World
+from std.Bool use true
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use some, none, some-injective
+from std.Path use refl, ◌≡◌, sym, ◌∙◌
+
+abbrev pub span : F.Cell → Range
+span a = range a.p.address a.size
+
+abbrev pub resident : F.Cell → List F.Cell → Type 0
+resident _ [] = ⊥
+resident a (b ∷ bs) = (a ≡ b) ⊎ resident a bs
+
+pub selected : (lang : LangItems) (c : Coroutine) (ctx : Context) (types : List M.Ty)
+    (base : Pointer) (expected : ℕ → Value) (x : ℕ) (xs : List ℕ) (cells : List F.Cell)
+    (member : R.member x xs) (cert : F.fields lang c ctx types base expected xs cells)
+    → home_of c.function x ≡ some in_frame
+    → let a = U.at lang c ctx types base expected x xs cells member cert in
+      resident a cells × a.payload ≡ none
+selected _ _ _ _ _ _ _ [] _ h _ _ = absurd h
+selected _ _ _ _ _ _ _ (_ ∷ _) [] _ cert _ = absurd cert
+selected lang c ctx types base expected x (y ∷ _) (a ∷ _) (inl same) cert home =
+    let mode : home_of c.function y ≡ some in_frame = rw (← same) home in
+    let save = rw (mode) at cert.0.stored in
+    (inl refl, save.1)
+selected lang c ctx types base expected x (_ ∷ xs) (_ ∷ cells) (inr h) cert home =
+    let ok = selected lang c ctx types base expected x xs cells h cert.1 home in
+    (inr ok.0, ok.1)
+
+-- A positive-width observation inside a protected cell also misses
+-- each cell the layout separated from that cell.
+abbrev inside : F.Cell → F.Cell → Type 0
+inside q a = is_inside (span q) (span a) ≡ true × 0 < q.size
+
+narrow : (q a b : F.Cell) → inside q a → F.apart a b → F.apart q b
+narrow q a b ok disjoint =
+    (grind_qf only (ok.0, disjoint.0), grind_qf only (ok.0, ok.1, disjoint.0))
+
+tail : (q a : F.Cell) (cells : List F.Cell) (tag : F.Cell)
+    → inside q a → F.disjoint a cells tag → F.disjoint q cells tag
+tail q a [] tag ok h = narrow q a tag ok h
+tail q a (b ∷ bs) tag ok h = (narrow q a b ok h.0, tail q a bs tag ok h.1)
+
+earlier : (q a b : F.Cell) (cells : List F.Cell) (tag : F.Cell)
+    → inside q a → resident a cells → F.disjoint b cells tag → F.apart q b
+earlier q a b [] tag ok h _ = absurd h
+earlier q a b (x ∷ _) tag ok (inl same) free =
+    let sep = rw (← same) at free.0.0 in
+    (grind_qf only (ok.0, sep), grind_qf only (ok.0, ok.1, sep))
+earlier q a b (_ ∷ xs) tag ok (inr h) free = earlier q a b xs tag ok h free.1
+
+mod _ (id : ℕ) (region : Range) where
+  pub intact : (q a : F.Cell) (cells : List F.Cell) (tag : F.Cell) (m : R.Snapshot)
+      → inside q a → resident a cells → a.payload ≡ none
+      → F.valid id region q → F.legal id region cells tag
+      → F.write id region tag (F.fold id region cells m) q.p q.size q.align ≡ m q.p q.size q.align
+  intact q a [] tag m ok h _ _ _ = absurd h
+  intact q a (b ∷ bs) tag m ok (inl same) resident_only valid legal =
+      let skip : F.write id region b m ≡ m = rw (← same, resident_only) refl in
+      let clear = tail q a bs tag ok (rw (same) legal.1) in
+      rw (skip) (F.intact id region q bs tag m valid clear)
+  intact q a (b ∷ bs) tag m ok (inr h) resident_only valid legal =
+      let head : F.write id region b m q.p q.size q.align ≡ m q.p q.size q.align =
+          skip b.payload refl in
+      intact q a bs tag (F.write id region b m) ok h resident_only valid legal.2 ∙ head
+    where
+      skip : (payload : std.Option.Option Bytes) → b.payload ≡ payload →
+          F.write id region b m q.p q.size q.align ≡ m q.p q.size q.align
+      skip none eq = rw (eq) refl
+      skip (some bytes) eq =
+          let free = earlier q a b bs tag ok h legal.1 in
+          rw (eq) (W.preserved id region m b.p b.size b.align bytes q.p q.size q.align valid free.1 free.0)
+
+  pub widen : (small : Range) → is_inside small region ≡ true
+      → (q : F.Cell) → F.valid id small q → F.valid id region q
+  widen small sub q h =
+      grind_qf only (sub, h)
+
+  mod _ (me : ℕ) (a : F.Cell) (m : R.Snapshot) (sub : is_inside (span a) region ≡ true) where
+    pub extend : (before : World)
+        → W.Owns me id region before W.empty → W.Owns me id (span a) before m
+        → W.Owns me id region before m
+    extend before parent child =
+        let same = some-injective _ _ (sym parent.found ∙ child.found) in
+        record { block = parent.block; found = parent.found; live = parent.live; writable = parent.writable;
+          contains = parent.contains; intact = parent.intact; ordered = parent.ordered;
+          exact = λ p n align bytes found.
+              let read = child.exact p n align bytes found in
+              let q : F.Cell = record { p = p; size = n; align = align; payload = none } in
+              (widen (span a) sub q read.0, rw (same) read.1)
+        }
+
+    -- No child load consults a byte of an empty field. For positive
+    -- reads, retain exactly the bytes covered by the child's snapshot.
+    pub recover : (before after : World) (cells : List F.Cell) (tag : F.Cell)
+        → W.Owns me id (span a) before m
+        → resident a cells → a.payload ≡ none → F.legal id region cells tag
+        → W.Owns me id region after (F.write id region tag (F.fold id region cells m))
+        → W.Owns me id (span a) after m
+    recover before after cells tag child h resident_only legal saved = record {
+        block = saved.block; found = saved.found; live = saved.live; writable = saved.writable;
+        contains = grind_qf only (sub, saved.contains); intact = saved.intact;
+        ordered = λ r w inside. saved.ordered r w (grind_qf only (sub, inside));
+        exact = λ p n align bytes found.
+            let valid = (child.exact p n align bytes found).0 in
+            (valid, transfer p n align bytes valid found)
+      }
+      where
+        transfer : (p : Pointer) (n align : ℕ) (bytes : Bytes)
+            → W.valid id (span a) p n align ≡ true → m p n align ≡ some bytes
+            → Agree n (from_offset p.address saved.block.contents) bytes
+        transfer p zero align bytes valid found = λ i lt. absurd (grind_qf only lt)
+        transfer p (suc n) align bytes valid found =
+            let q : F.Cell = record { p = p; size = suc n; align = align; payload = none } in
+            let clear = intact q a cells tag m (grind_qf only valid, grind_qf) h resident_only
+                                (widen (span a) sub q valid) legal in
+            (saved.exact p (suc n) align bytes (clear ∙ found)).1
+
+  pub within : (a : F.Cell) (cells : List F.Cell) (tag : F.Cell)
+      → resident a cells → F.legal id region cells tag → is_inside (span a) region ≡ true
+  within a [] tag h _ = absurd h
+  within a (b ∷ _) tag (inl same) legal = rw (same) (grind_qf only legal.0)
+  within a (_ ∷ cells) tag (inr h) legal = within a cells tag h legal.2
