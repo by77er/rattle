@@ -15,7 +15,8 @@ from Rattle.body.specs.Meaning use body_at, place_of
 from Rattle.body.types use
     function-Tables as Tables, function-Home as Home, place-Step as Step,
     statement-Operand as Operand, statement-Statement as Statement, statement-Rvalue as Rvalue,
-    statement-Callee as Callee, statement-Note as Note, statement-BinaryOp as BinaryOp
+    statement-Callee as Callee, statement-Note as Note, statement-BinaryOp as BinaryOp,
+    statement-UnaryOp as UnaryOp
 from Rattle.typed_link.specs.Build use extent, node, points, ty, var, place
 from Rattle.typed_link.specs.Known use Known
 from Rattle.typed_link.specs.Lowers use typed_coroutine_with, listing
@@ -26,10 +27,10 @@ from Rattle.types.specs.Table use node_at
 from Rattle.types.types use head-Head as Head, head-Scalar as Scalar, head-IntTy as IntTy,
     head-Lifetime as Lifetime, head-Access as Access, item-parameters-Outlives as Outlives,
     item-parameters-Parameter as Parameter,
-    lang-LangItem as LangItem
+    lang-LangItem as LangItem, definition-Variance as Variance
 use Rattle.typed_link.specs.Quoted as Q
 from native.Bool use eqb
-from std.Bool use false, true, ◌||◌
+from std.Bool use false, true, ◌||◌, cond
 from std.List use [], ◌∷◌
 from std.Option use none, some
 from std.Path use refl, ◌≡◌
@@ -72,12 +73,13 @@ def type_table(entries):
         if kind == 'scalar':
             scalar = {'Unit':'Scalar.Unit', 'Bool':'Scalar.Bool',
                       'Int(U8)':'(Scalar.Int IntTy.U8)', 'Int(U16)':'(Scalar.Int IntTy.U16)',
-                      'Int(U32)':'(Scalar.Int IntTy.U32)'}[value]
+                      'Int(U32)':'(Scalar.Int IntTy.U32)', 'Int(U64)':'(Scalar.Int IntTy.U64)',
+                      'Int(Usize)':'(Scalar.Int IntTy.Usize)'}[value]
             head = f'Head.Scalar {scalar}'
         elif kind == 'bound':
             head = f'Head.Bound true 0 {value}'
-        elif kind == 'parameter':
-            head = f'Head.Parameter {value}'
+        elif kind in ('parameter', 'number', 'part', 'apply'):
+            head = f'Head.{kind.title()} {value}'
         elif kind == 'tuple':
             head = 'Head.Tuple'
         elif kind == 'function':
@@ -126,6 +128,8 @@ def places(rows):
 def body_tables(rows):
     variables, names, lives, callees, operands, types = [], [], [], [], [], []
 
+    arms, keys = [], []
+
     def site(start, size, label):
         name = push(names, text(label))
         return f'record {{ span = record {{ start = {start}; len = {size} }}; name = {name} }}'
@@ -139,8 +143,30 @@ def body_tables(rows):
             words.append(operand(args))
         return 'record { field-0 = ' + push(operands, words) + ' }'
 
-    def statement(op, x, *args):
+    def statement(op, x=None, *args):
         args = list(args)
+        if op in ('block', 'loop'):
+            return f'{op.title()} (points {x} {args[0]})'
+        if op == 'exit':
+            return f'Exit {x}'
+        if op == 'unpack':
+            return f'Unpack (place {x}) {args[0]}'
+        if op == 'freeze':
+            return f'Note (Note.Freeze (var {x}) (place {args[0]}))'
+        if op == 'unreachable':
+            return 'Unreachable'
+        if op == 'switch':
+            start, end, *rest = args
+            entries = []
+            while rest:
+                first, last, values, *rest = rest
+                extent = push(keys, values[1:-1].split(',')[:-1])
+                entries.append(f'record {{ keys = {extent}; body = points {first} {last} }}')
+            return (f'Switch (place {x}) (record {{ field-0 = {push(arms, entries)} }}) '
+                    f'(points {start} {end})')
+        if op == 'ascribe':
+            variance, ty = args
+            return f'Note (Note.Ascribe (place {x}) Variance.{variance} (ty {ty}))'
         if op == 'scope':
             return f'Scope ({vars_of(args[1:])}) (points {x} {args[0]})'
         if op == 'branch':
@@ -157,18 +183,26 @@ def body_tables(rows):
             return f'Assign (var {x}) (Rvalue.Construct {args[0]} ({operands_of(args[1:])}))'
         if op == 'cast':
             return f'Assign (var {x}) (Rvalue.Cast ({operand(args)}))'
-        if op == 'add':
-            return (f'Assign (var {x}) (Rvalue.Binary BinaryOp.Add '
+        if op == 'unary':
+            return f'Assign (var {x}) (Rvalue.Unary UnaryOp.{args.pop(0)} ({operand(args)}))'
+        if op in ('binary', 'add'):
+            operation = 'Add' if op == 'add' else args.pop(0)
+            return (f'Assign (var {x}) (Rvalue.Binary BinaryOp.{operation} '
                     f'({operand(args)}) ({operand(args)}))')
-        if op == 'call':
-            target, lifetimes_arg, *rest = args
+        if op in ('call', 'method'):
+            if op == 'method':
+                witness, trait, index, lifetimes_arg, *rest = args
+                target = f'Method (ty {witness}) {trait} {index}'
+            else:
+                function, lifetimes_arg, *rest = args
+                target = f'Function {function}'
             caller = push(lives, lifetimes(lifetimes_arg))
             callee = len(callees)
             terms = []
             if rest and rest[0].startswith('['):
                 terms = rest.pop(0)[1:-1].split(',')[:-1]
             term_slice = push(types, ('ty ' + t for t in terms))
-            callees.append(f'Callee.Function {target} (record {{ lifetimes = {caller}; terms = {term_slice} }})')
+            callees.append(f'Callee.{target} (record {{ lifetimes = {caller}; terms = {term_slice} }})')
             return f'Call (var {x}) (record {{ field-0 = {callee} }}) ({operands_of(rest)})'
         if op == 'return':
             return f'Return ({operand([x, *args])})'
@@ -197,21 +231,27 @@ def body_tables(rows):
     sites = listing(site(*row[1:4]) for row in rows['stmt'])
     return f'''record {{
   nodes = {nodes}; sites = {sites}; declarations = {declarations};
-  places = {places(rows)}; arms = []; keys = [];
+  places = {places(rows)}; arms = {listing(arms)}; keys = {listing(keys)};
   operands = {listing(operands)}; variables = {listing(variables)}; types = {listing(types)};
   lifetimes = {listing(lives)}; callees = {listing(callees)}; written_levels = no_levels;
   names = {listing(names)}; flagged = {listing('place ' + p for p, in rows['flag'])};
-  must_move = {listing('place ' + p for p, in rows['linear'])}; has_freezes = false
+  must_move = {listing('place ' + p for p, in rows['linear'])}; has_freezes = {rows['freezes'][0][0] if rows['freezes'] else 'false'}
 }}'''
 
 
-def raw(rows, *, impl_shows='λ _. none', own_method='λ _ _ _. none'):
+def raw(rows, *, impl_shows=None, own_method='λ _ _ _. none'):
     [(id, count, result, frame, poll, linear, lo, hi, cancel, end)] = rows['frame']
     if hi != cancel or int(end) != len(rows['stmt']):
         raise ValueError('expected cancellation immediately after the body')
     # For type numbering the supported fragment uses the bare-pointer IDs
-    # and marker predicate. The reader rejects impls of marker traits.
+    # and marker predicate, including explicit impls of marker traits.
     markers = {x for kind, x, *_ in rows['type'] if kind == 'marker'}
+    markers.update(trait for trait, in rows['marker_trait'])
+    if impl_shows is None:
+        shows = 'none'
+        for impl, trait in dict(rows['implements']).items():
+            shows = f'(cond (eqb x {impl}) (some {trait}) {shows})'
+        impl_shows = 'λ x. ' + shows
     marker = ' || '.join([*(f'eqb x {m}' for m in sorted(markers)), 'false'])
     lang = ' '.join(f'LangItem.{key} ↦ some {value} |' for key,value in rows['lang'])
     parameters = listing(f'Parameter.«Type» {listing(text(value))}' if kind == 'type'

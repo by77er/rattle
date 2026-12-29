@@ -25,16 +25,17 @@ The result contains `Syntax.Coroutine` and `Erasure.LangItems` definitions
 which the companion can lower and compare to the linked program.
 
 The quoted functions can take lifetime and type arguments with direct
-`Drop` bounds. They can call written functions with type arguments across
-crate boundaries. The reader
-also looks up generated closure and coroutine items local to the function.
+trait bounds. They can call written functions across crates and invoke
+methods through a witness. The reader also looks up generated closure and
+coroutine items local to the function.
 It handles named types, references, tuples, safe function types, a few
-scalars, direct impl witnesses and built-in markers.
+scalars, associated type families and explicit or built-in markers.
 For `parse`, the quotation retains the outlives bound between the mutable
 borrow and the channel lifetime. Marker witnesses stay in the source type
 table even though they need no MIR term. The method table only covers the
 quoted witnesses. There is no intrinsic expansion. Unsupported forms such
-as indirect calls, const parameters and higher-ranked bounds are rejected.
+as indirect calls, const parameters, marker bounds and higher-ranked
+bounds are rejected.
 
 ## Checking how the compiler reads the body
 
@@ -108,3 +109,36 @@ impl and the complete result of `Lowers.coroutine_lowering` against the
 standalone renderer. The negative test puts `finish` in the renderer's
 `poll` slot and requires the slot equality to fail. This still relies on
 the extracted headers and covers only the items visible to these bodies.
+
+
+## Whole-crate inventory
+
+Run `inventory.py` to read every coroutine in each selected fixture. The
+default inventory covers 36 applications and libraries with 111 coroutine
+bodies. With `--repos` it also builds interfaces for the pinned
+`rattle-async` and `rattle-service` sources and quotes the four middleware
+coroutines. Pass the directory containing both repositories.
+
+```sh
+quote=tests/native_effects/continuations/erasure/quote
+python3 -B "$quote/inventory.py"
+python3 -B "$quote/inventory.py" --check resumable/producer resumable/instances
+python3 -B "$quote/inventory.py" --repos /workspace --check workload/main
+```
+
+The inventory checks expected counts and renders both stored and normalized
+terms. Use `--check` for compiler agreement on the selected cases, with
+`--headers` as above if needed. This does not run the linked verdict or prove
+the original source. The multishot fixture starts with the five invocation
+modes expected by its own suite. The three settlement programs assemble
+the refund stage with their normal driver.
+
+| Fixture | Construct the earlier reader or renderer missed |
+| --- | --- |
+| `disposal/main` | Type ascriptions on places |
+| `resumable/instances` | Match arms, their ordered keys and the fallback body |
+| `resumable/capture` | Boolean negation and compiler-generated names ending in `!` |
+| `resumable/producer` | Generic method calls and comparisons |
+| `resumable/transfer` | 64-bit arithmetic and bitwise operators |
+| `importer/effects` | Explicit marker implementations |
+| `workload/main` | Associated type families, numeric type arguments, block exits, unpacking and freeze notes |

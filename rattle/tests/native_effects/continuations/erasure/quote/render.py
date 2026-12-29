@@ -30,7 +30,7 @@ def seq(values):
 
 
 def site(start, length, name):
-    if not re.fullmatch(r'"\w*"', name):
+    if not re.fullmatch(r'"\w*!?"', name):
         raise ValueError('unsupported site name')
     return f'record {{ start = {start}; length = {length}; name = {name} }}'
 
@@ -56,14 +56,18 @@ def quote(rows):
         methods = f'(cond (eqb x {impl} && eqb i {index}) (some {member}) {methods})'
 
     # Order.antt lists distinct source terms, including those that erase alike.
-    # A built-in marker stays in the typed table but needs no MIR term.
+    # A marker stays in the typed table but needs no MIR term.
     # It also contributes no edges to the traversal.
+    marker_traits = {trait for trait, in rows['marker_trait']}
+    marker_impls = {impl for impl, trait in rows['implements'] if trait in marker_traits}
     used = []
     def visit(t):
         if t in used or table[int(t)][0] in ('marker', 'parameter'):
             return
         head, ident, _, *children = table[int(t)]
-        if head in ('impl', 'tuple') or (head == 'named' and ident not in bare):
+        if head == 'impl' and ident in marker_impls:
+            return
+        if head in ('impl', 'tuple', 'part', 'apply') or (head == 'named' and ident not in bare):
             for child in children:
                 visit(child)
         used.append(t)
@@ -80,22 +84,25 @@ def quote(rows):
         return target, params, terms, args
 
     # Bounds on the generated frame contribute their argument types before
-    # any use in the ordinary function. Only direct Drop bounds are supported.
+    # any use in the ordinary function.
     params = rows['parameter']
     for kind, index in params:
         if kind == 'witness':
             head, trait, lives, *children = table[int(index)]
-            if head != 'bound' or trait != lang['Drop'] or lives != '[]' or len(children) != 1:
-                raise ValueError('expected direct Drop witness')
-            visit(children[0])
+            if head != 'bound' or not children:
+                raise ValueError('expected direct witness')
+            for child in children:
+                visit(child)
     value(result)
     for t, *_ in rows['place']:
         value(t)
     for _, _, _, _, op, *args in rows['stmt']:
         if op == 'await':
             visit(args[3])
-        elif op == 'call':
-            for t in call_args(args[1:])[2]:
+        elif op in ('call', 'method'):
+            if op == 'method':
+                visit(args[1])
+            for t in call_args(args[3:] if op == 'method' else args[1:])[2]:
                 visit(t)
         elif op == 'drop':
             visit(args[1])
@@ -114,9 +121,9 @@ def quote(rows):
         if kind == 'type':
             return f'(T.type_parameter {x})'
         if kind == 'witness':
-            _, trait, _, arg = table[int(x)]
-            return (f'(T.witness_parameter (record {{ binds = 0; trait = {trait}; lifetimes = []; '
-                    f'arguments = ({num(arg)} ∷ []); bindings = [] }}))')
+            _, trait, life, *args = table[int(x)]
+            return (f'(T.witness_parameter (record {{ binds = 0; trait = {trait}; '
+                    f'lifetimes = {seq(lifetimes(life))}; arguments = {seq(map(num,args))}; bindings = [] }}))')
         raise ValueError(kind)
 
     def term(t):
@@ -129,12 +136,22 @@ def quote(rows):
         if head == 'marker':
             first, *rest = children
             return f'(T.built_in_marker {name} {num(first)} {seq(map(num, rest))})'
+        if head == 'number':
+            return f'(T.number {name})'
+        if head == 'part':
+            [witness] = children
+            return f'(T.part {num(witness)} {name})'
+        if head == 'apply':
+            witness, *arguments = children
+            return (f'(T.apply {num(witness)} {name} (record {{ lifetimes = {seq(lives)}; '
+                    f'terms = {seq(map(num, arguments))} }}))')
         if head == 'function':
             result, *args = children
             return f'(T.function_type {name} {seq(map(num, args))} {num(result)})'
         if head == 'scalar':
             scalar = {'Unit':'M.unit', 'Int(U8)':'(M.int M.u8)', 'Int(U16)':'(M.int M.u16)',
-                      'Int(U32)':'(M.int M.u32)', 'Bool':'M.bool'}[name]
+                      'Int(U32)':'(M.int M.u32)', 'Int(U64)':'(M.int M.u64)',
+                      'Int(Usize)':'M.usize', 'Bool':'M.bool'}[name]
             return f'(T.scalar {scalar})'
         if head == 'reference':
             [life], [child] = lives, children
@@ -143,6 +160,8 @@ def quote(rows):
             head = 'named'
         if head not in ('named', 'impl'):
             raise ValueError(head)
+        if head == 'impl' and name in marker_impls:
+            head = 'impl_marker'
         return f'(T.{head} {name} (record {{ lifetimes = {seq(lives)}; terms = {seq(map(num, children))} }}))'
 
     home = {'InLocal':'in_local', 'InFrame':'in_frame', 'OnStack':'on_stack'}
@@ -176,7 +195,27 @@ def quote(rows):
             yield operand(*words[:width])
             words = words[width:]
 
-    def statement(op, x, *a):
+    def statement(op, x=None, *a):
+        a = list(a)
+        if op in ('block', 'loop'):
+            return f'S.{op} {body(x,a[0])}'
+        if op == 'exit':
+            return f'S.exit {x}'
+        if op == 'unpack':
+            return f'S.unpack {places[x]} {a[0]}'
+        if op == 'freeze':
+            return f'S.note (S.freeze {x} {places[a[0]]})'
+        if op == 'unreachable':
+            return 'S.unreachable'
+        if op == 'switch':
+            arms = f'(S.otherwise {body(*a[:2])})'
+            for i in reversed(range(2, len(a), 3)):
+                first, last, keys = a[i:i+3]
+                arms = f'(S.arm {seq(keys[1:-1].split(",")[:-1])} {body(first,last)} {arms})'
+            return f'S.switch {places[x]} {arms}'
+        if op == 'ascribe':
+            variance, ty = a
+            return f'S.note (S.ascribe {places[x]} T.{variance.lower()} {num(ty)})'
         if op == 'scope':
             return f'S.scope {seq(a[1:])} {body(x,a[0])}'
         if op == 'borrow':
@@ -192,15 +231,25 @@ def quote(rows):
             return f'S.assign {x} (S.construct {a[0]} {seq(operands(a[1:]))})'
         if op == 'cast':
             return f'S.assign {x} (S.cast {operand(*a)})'
-        if op == 'add':
+        if op == 'unary':
+            operation, *args = a
+            unary = {'Not':'M.UnaryOp.not', 'Neg':'M.neg'}[operation]
+            return f'S.assign {x} (S.unary {unary} {operand(*args)})'
+        if op in ('binary', 'add'):
+            operation = 'Add' if op == 'add' else a.pop(0)
             left, right = operands(a)
-            return f'S.assign {x} (S.binary (M.add M.strict) {left} {right})'
+            if operation in ('Add', 'Sub', 'Mul', 'Div', 'Rem', 'Shl', 'Shr'):
+                binary = f'(M.{operation.lower()} M.strict)'
+            else:
+                binary = 'M.' + operation.replace('Bit', 'Bit_').lower()
+            return f'S.assign {x} (S.binary {binary} {left} {right})'
         if op == 'write':
             return f'S.write {places[x]} {operand(*a)}'
-        if op == 'call':
-            target, params, terms, args = call_args(a)
+        if op in ('call', 'method'):
+            target, params, terms, args = call_args(a[2:] if op == 'method' else a)
+            callee = f'S.method {num(a[0])} {a[1]} {target}' if op == 'method' else f'S.function {target}'
             lives = lifetimes(params)
-            return (f'S.call {x} (S.function {target} (record {{ lifetimes = {seq(lives) if lives else "[]"}; '
+            return (f'S.call {x} ({callee} (record {{ lifetimes = {seq(lives) if lives else "[]"}; '
                     f'terms = {seq(map(num, terms)) if terms else "[]"} }})) {seq(operands(args)) if args else "[]"}')
         if op == 'branch':
             return f'S.branch {operand(*a[3:])} {body(x,a[0])} {body(*a[1:3])}'
@@ -286,17 +335,17 @@ def render(text):
     return PRELUDE + ''.join(map(quote, bodies(text)))
 
 
-def collect(source, *, tool=None, crate="app", dependencies=()):
+def collect(source, *, tool=None, crate="app", dependencies=(), std=False):
     """Read one crate using the specified .rti/.rtc stems and return its raw records."""
     binary = tool or os.environ.get('TYPED_QUOTE', TOOL)
-    core = ROOT / 'bazel-bin/library/core/core'
+    libs = ['core', 'os', 'access', 'global', 'alloc', 'heap', 'std'] if std else ['core']
     headers = []
-    for stem in [core, *dependencies]:
+    for stem in [*(ROOT / 'bazel-bin/library' / lib / lib for lib in libs), *dependencies]:
         headers.extend(['--interface', f'{stem}.rti', '--codegen-interface', f'{stem}.rtc'])
     with tempfile.TemporaryDirectory(prefix='quote-body-') as directory:
         facts = Path(directory) / 'body'
         subprocess.run([binary, 'mir', '--threads', '1', '--crate-name', crate,
-                        '--library-crates', 'core', *headers, '--output', facts, source],
+                        '--library-crates', ','.join(libs), *headers, '--output', facts, source],
                        check=True)
         return facts.read_text()
 

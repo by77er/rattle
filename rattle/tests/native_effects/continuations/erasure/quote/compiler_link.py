@@ -52,7 +52,7 @@ from std.List use List
 def compiler_quote(facts, mutate=False):
     # Compiler contracts keep text_of opaque. Use their interpretation
     # of the names for this check instead of the verdict's string literals.
-    quoted = re.sub(r'"\w*"', r'(text_of (codes \g<0>))', render(facts))
+    quoted = re.sub(r'"\w*!?"', r'(text_of (codes \g<0>))', render(facts))
     if mutate:
         quoted, count = re.subn(r'T\.inferred', '(T.declared 0)', quoted, count=1)
         if not count:
