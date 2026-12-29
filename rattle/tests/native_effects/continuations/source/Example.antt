@@ -11,6 +11,7 @@ use effects.Continuations as E
 use effects.Observations as Obs
 use direct.OneShot as Action
 use direct.DirectAction as DA
+use direct.ActionMixed as AM
 from std.Path use refl, ◌≡◌
 from direct.Witness use checked
 from direct.Service use Bit, source, target, body, plan, aligned, satisfies, post, resume
@@ -152,3 +153,24 @@ action_contract wait =
       (body (target checked)) (λ _. none) 0 (after request 0) (plan (source checked))
       (reserve request) (aligned checked) budget (λ _ _ _. refl)
       (satisfies step (target checked) (λ _. none) 0 (after request 0) (refl, refl))
+
+abbrev pub prefix : Wait → Point → ℕ → ℕ → ℕ → Type 1
+prefix wait = AM.Path Bit Bit Bit Bit step price (λ _ _. Unit) (post step)
+    reserve drop before after owns released 9 result canceled wait held 0 8 0
+
+-- Waiting spends nothing. Service consumes the eight reserved units.
+pub polled : (wait : Wait) → prefix wait (S.running (done (some false))) 8 8 8
+polled wait =
+    AM.next (AM.poll request [ true ] done 0 8 0)
+      (AM.next (AM.dispatch request [ true ] done 0 0 0
+        (body (target checked)) (λ _. none) (plan (source checked)) (aligned checked) budget
+        (λ _. satisfies step (target checked) (λ _. none) 0 (after request 0) (refl, refl))
+        _ _ _ (actions wait))
+        (AM.here _ _ _ _))
+
+-- Cancellation keeps the reservation, charging just one disposal.
+pub abandoned : (wait : Wait) → prefix wait (S.dropping []) 1 9 1
+abandoned wait =
+    AM.next (AM.poll request [ true ] done 0 8 0)
+      (AM.next (AM.abort request [ true ] done 0 8 0)
+        (AM.next (AM.dispose true [] 0 8 0) (AM.here _ _ _ _)))

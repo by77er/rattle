@@ -151,7 +151,26 @@ The caller can resume with the observed result and that counter.
 `action_prefix` also checks a path that stops inside a method.
 
 [Focused evidence](direct-action-evidence.txt) includes both kernels on
-7,061 items and 33 statements without axiom dependencies. All 25 source
+7,110 items and 40 statements without axiom dependencies. All 29 source
 and action mutations and seven linked controls failed. The native
 verdict preserved the executable. Independent replay of the new linked
 claims is pending.
+
+### Suspended callers
+
+[ActionMixed](ActionMixed.antt) runs the direct body when a caller is
+parked. The evaluator supplies the reply, updated state and event log.
+The cost is the sum of the fees for operations published in that log.
+`project_path` maps each finite execution to the suspension model,
+preserving both endpoints and both balances. `reflect_path` constructs
+a matching execution for every model path. Under the method contracts,
+`verified` bounds the work by the reservation and the reservation by
+the cap, even partway through cleanup.
+
+In [Example](Example.antt), polling leaves eight units reserved and
+zero spent. Serving the request spends eight. Canceling instead spends
+one unit on cleanup and raises the total reserved to nine. The proof
+rejects charging for a poll, skipping the cleanup charge, restoring stale
+state or erasing the cost of service. Dispatch here is atomic. This
+model does not establish how an arbitrary compiled caller stores its
+state between instructions.

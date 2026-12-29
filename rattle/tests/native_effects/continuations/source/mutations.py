@@ -90,6 +90,21 @@ def exercise(root):
         print('rejected', label)
         action.write_text(original)
 
+    mixed = src / 'ActionMixed.antt'
+    original = mixed.read_text()
+    for label, before, after in [
+            ('charge a poll', 'b (parked q gs k) s n b', 'b (parked q gs k) s n (b + 1)'),
+            ('lose disposal charge', '(b + (drop g s).1)', 'b'),
+            ('reuse pre-dispatch state', '(running (k r)) t (n + reserve q)', '(running (k r)) s (n + reserve q)'),
+            ('erase dispatch cost', '(b + cost (log []))', 'b')]:
+        check.need(original.count(before) == 1, f'stale edit {label}')
+        mixed.write_text(original.replace(before, after))
+        result, log = elaborate()
+        check.need(result.returncode and 'in `project`' in log,
+                   f'expected mixed projection failure for {label}\n{log[:1200]}')
+        print('rejected', label)
+        mixed.write_text(original)
+
     for name, data in variants(observed):
         check.need(data != observed, f'stale edit {name}')
         (src / 'Witness.antt').write_text(check.witness(ast, data))

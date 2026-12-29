@@ -749,6 +749,11 @@ changing a resume target without changing the final output.
   Both kernels checked 7,061 items and 33 axiom-free statements.
   The linked verdict joins the caller's resume condition to the
   observed action result and all eight reads at one placement.
+- [x] [Mixed paths](../../rattle/tests/native_effects/continuations/source/Service.md#suspended-callers)
+  preserve reservations and actual spending in both directions between
+  the action evaluator and the suspension model. Both kernels checked
+  7,110 items and 40 axiom-free statements. Four new mutations failed.
+  A direct handler still runs as a single step in this model.
 - [ ] Discharge the C3 input assumptions for each reachable arm. Relate
   the compiler's move analysis to dynamic initialization, prove untouched
   flags survive intervening instructions, and derive the storage premises

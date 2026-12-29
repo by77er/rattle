@@ -1,0 +1,140 @@
+-- SPDX-License-Identifier: Apache-2.0
+from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌
+from std.List use List, [], ◌∷◌
+from std.Path use ◌≡◌, subst, sym, ◌∙◌
+from std.Logic use ◌⊎◌, inl, inr
+from effects.Direct use Outline, requires
+from effects.Source use Code as Plan, lower as plan
+from effects.Budget use summary
+from effects.Trees use stateful, ask, done
+from effects.Lower use Expr, Env, Op, Answer, lower
+from effects.Suspension use dropping, Steps, checked as accepted, lower as compile, Expr as Program, Env as Table
+from effects.Suspension use Op as Request, Reply, Code, safe, parked, running
+
+use effects.Continuations as E
+use effects.Mixed as M
+use direct.DirectAction as DA
+use direct.OneShot as O
+use direct.Ledger as L
+from effects.Observations use response
+
+-- A synchronous handler services one parked request. The inner dictionary
+-- may use a different family of operations. Both programs share state.
+mod _ {I J G S A B : Type 0} (R D : I → Type 0) (U V : J → Type 0)
+    (step : (q : Op R D) → S → Answer R D q × S) (fee : I → ℕ)
+    (pre : Op R D → S → Type 0)
+    (post : (q : Op R D) → S → Answer R D q → S → Type 0)
+    (reserve : Request U V G → ℕ) (drop : G → S → S × ℕ)
+    (before : Request U V G → S → Type 0)
+    (after : (q : Request U V G) → S → Reply U V G q → S → Type 0)
+    (owns : G → S → Type 0) (released : G → S → S → Type 0)
+    (cap : ℕ) (result : A → S → ℕ → Type 0) (canceled : S → ℕ → Type 0) where
+
+  abbrev Response : (Op R D ⊎ Request U V G) → Type 0
+  Response = response {G = G} {S = S} R D U V
+  abbrev free : G → S → S
+  free = λ (g : G) (t : S). (drop g t).0
+  abbrev Point : Type 0
+  Point = M.Point R D U V step fee pre post reserve drop before after owns released cap result canceled
+  abbrev Model : Point → S → ℕ → ℕ → Point → S → ℕ → ℕ → Type 1
+  Model = M.Action R D U V step fee pre post reserve drop before after owns released cap result canceled
+  abbrev Events : Type 0
+  Events = List (E.Event Response G S)
+  abbrev cost : Events → ℕ
+  cost = L.issued Response G S (DA.price {B = B} R D U V step free fee reserve)
+  abbrev Out : Type 0 → Type 0 → Type 0
+  Out = O.Out Response G S free
+  abbrev dest : (q : Request U V G) → List G → (Reply U V G q → Code U V G A) → Reply U V G q ⊎ B → Point
+  dest _ _ k (inl r) = running (k r)
+  dest _ gs _ (inr _) = dropping gs
+
+  mod _ (waiter : (q : Request U V G) → List G → O.World Response G S free → Out (Reply U V G q) B) where
+    abbrev runBody : (q : Request U V G) → Expr R D (Reply U V G q) → Env R D → S → Out (Reply U V G q) B
+    runBody q body env s =
+        O.eval Response G S free (DA.embed {B = B} R D U V step free (lower R D body env))
+          (DA.table R D U V step free waiter) (s, λ xs. xs)
+
+    -- Dispatch consumes precisely the observed reply and state. Count
+    -- publications even if the caller ignores the answer.
+    pub data Action : Point → S → ℕ → ℕ → Point → S → ℕ → ℕ → Type 1 where
+      publish : (q : Request U V G) (gs : List G) (k : Reply U V G q → Code U V G A)
+          (s : S) (n b : ℕ) →
+          Action (running (ask (q, gs) k)) s n b (parked q gs k) s (n + reserve q) b
+      poll : (q : Request U V G) (gs : List G) (k : Reply U V G q → Code U V G A)
+          (s : S) (n b : ℕ) →
+          Action (parked q gs k) s n b (parked q gs k) s n b
+      abort : (q : Request U V G) (gs : List G) (k : Reply U V G q → Code U V G A)
+          (s : S) (n b : ℕ) →
+          Action (parked q gs k) s n b (dropping gs) s n b
+      dispose : (g : G) (gs : List G) (s : S) (n b : ℕ) →
+          Action (dropping (g ∷ gs)) s n b (dropping gs) (drop g s).0
+              (n + (drop g s).1) (b + (drop g s).1)
+      dispatch : (q : Request U V G) (gs : List G) (k : Reply U V G q → Code U V G A)
+          (s : S) (n b : ℕ) (body : Expr R D (Reply U V G q)) (env : Env R D) (x : Plan I)
+          → Outline R D body x
+          → (summary (plan fee (λ _. 1) x)).0 ≤ reserve q
+          → (before q s → requires R D pre post body env (after q s) s)
+          → (r : Reply U V G q) (t : S) (log : Events → Events)
+          → runBody q body env s ≡ (inl r, (t, log))
+          → Action (parked q gs k) s (n + reserve q) b (running (k r)) t (n + reserve q) (b + cost (log []))
+
+    pub data Path : Point → S → ℕ → ℕ → Point → S → ℕ → ℕ → Type 1 where
+      here : (p : Point) (s : S) (n b : ℕ) → Path p s n b p s n b
+      next : {p q u : Point} {s t w : S} {n m l b c d : ℕ} →
+          Action p s n b q t m c → Path q t m c u w l d → Path p s n b u w l d
+
+    -- Transport along the evaluator equality, including its event suffix.
+    -- The inr arm of dest is unreachable by DA.tree.
+    pub project : {p : Point} {s : S} {n b : ℕ} {q : Point} {t : S} {m c : ℕ} →
+        Action p s n b q t m c → Model p s n b q t m c
+    project (publish q gs k s n b) = M.publish q gs k s n b
+    project (poll q gs k s n b) = M.poll q gs k s n b
+    project (abort q gs k s n b) = M.abort q gs k s n b
+    project (dispose g gs s n b) = M.dispose g gs s n b
+    project (dispatch q gs k s n b body env x shape fits handler r t log observed) =
+        let tree = lower R D body env in
+        let eq = DA.tree R D U V step free waiter tree s (λ xs. xs) in
+        let price = DA.paid {B = B} R D U V step free fee reserve tree s [] in
+        let out = stateful step tree s in
+        subst (λ (o : Out (Reply U V G q) B). Model (parked q gs k) s (n + reserve q) b
+          (dest q gs k o.0) o.1.0 (n + reserve q) (b + cost (o.1.1 []))) (sym eq ∙ observed)
+          (subst (λ z. Model (parked q gs k) s (n + reserve q) b
+            (running (k out.0)) out.1 (n + reserve q) (b + z)) (sym (price ∙ omega))
+            (M.dispatch q gs k s n b body env x shape fits handler))
+
+    pub project_path : {p : Point} {s : S} {n b : ℕ} {q : Point} {t : S} {m c : ℕ} →
+        Path p s n b q t m c → M.Path R D U V step fee pre post reserve drop before after owns released cap result canceled p s n b q t m c
+    project_path (here p s n b) = M.here p s n b
+    project_path (next a rest) = M.next (project a) (project_path rest)
+
+    -- Construct an evaluator witness for every permitted model dispatch.
+    pub reflect : {p : Point} {s : S} {n b : ℕ} {q : Point} {t : S} {m c : ℕ} →
+        Model p s n b q t m c → Action p s n b q t m c
+    reflect (M.publish q gs k s n b) = publish q gs k s n b
+    reflect (M.poll q gs k s n b) = poll q gs k s n b
+    reflect (M.abort q gs k s n b) = abort q gs k s n b
+    reflect (M.dispose g gs s n b) = dispose g gs s n b
+    reflect (M.dispatch q gs k s n b body env x shape fits handler) =
+        let tree = lower R D body env in
+        let eq = DA.tree R D U V step free waiter tree s (λ xs. xs) in
+        let price = DA.paid {B = B} R D U V step free fee reserve tree s [] in
+        let out = stateful step tree s in
+        subst (λ z. Action (parked q gs k) s (n + reserve q) b
+          (running (k out.0)) out.1 (n + reserve q) (b + z)) (price ∙ omega)
+          (dispatch q gs k s n b body env x shape fits handler _ _ _ eq)
+
+    pub reflect_path : {p : Point} {s : S} {n b : ℕ} {q : Point} {t : S} {m c : ℕ} →
+        M.Path R D U V step fee pre post reserve drop before after owns released cap result canceled p s n b q t m c → Path p s n b q t m c
+    reflect_path (M.here p s n b) = here p s n b
+    reflect_path (M.next a rest) = next (reflect a) (reflect_path rest)
+
+    mod _ (law : (op : Op R D) (t : S) → pre op t → post op t (step op t).0 (step op t).1) where
+      pub verified : (body : Program U V G A) (env : Table U V G) (s : S)
+          → accepted U V G reserve drop before after owns released cap result canceled body env s
+          → (p : Point) (t : S) (m c : ℕ)
+          → Path (running (compile U V G body env [] done)) s 0 0 p t m c
+          → Steps U V G reserve drop before after owns released cap result canceled
+              (running (compile U V G body env [] done)) s 0 p t m ×
+            (c ≤ m × (m ≤ cap × safe U V G reserve drop before after owns released cap result canceled p t m))
+      verified body env s ok p t m c path =
+          M.verified R D U V step fee pre post reserve drop before after owns released cap result canceled law body env s ok p t m c (project_path path)

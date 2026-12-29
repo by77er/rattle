@@ -63,7 +63,7 @@ mod _ {I J G S B : Type 0} (R D : I → Type 0) (U V : J → Type 0)
   -- Retain arbitrary prices for operations in the suspended part of the
   -- program. The direct prefix cannot spend or release their resources.
   mod _ (fee : I → ℕ) (reserve : Request U V G → ℕ) where
-    abbrev price : Key → ℕ
+    abbrev pub price : Key → ℕ
     price (inl i) = fee i.0
     price (inr q) = reserve q
 
