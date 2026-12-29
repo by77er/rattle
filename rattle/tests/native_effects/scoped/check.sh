@@ -8,6 +8,7 @@ trap 'rm -rf -- "$out"' EXIT
 check=(python3 -B compiler/cli/scoped/check.py --core)
 python3 -B compiler/cli/scoped/test_lower.py
 python3 -B -m unittest discover -s compiler/cli/scoped -p test_ports.py
+python3 -B -m unittest discover -s compiler/cli/scoped -p test_suspendcheck.py
 for test in clock instances higher annotations; do
     "${check[@]}" app="$dir/$test.rt" -o "$out/$test"
 done
