@@ -757,6 +757,14 @@ changing a resume target without changing the final output.
   the action evaluator and the suspension model. Both kernels checked
   7,110 items and 40 axiom-free statements. Four new mutations failed.
   A direct handler still runs as a single step in this model.
+- [x] [Interrupted methods](../../rattle/tests/native_effects/continuations/source/Service.md#inside-a-direct-method)
+  refine that dispatch into publication, mutation and reply. Both kernels
+  checked 7,209 items and 51 axiom-free statements. All 32 source controls
+  and seven linked controls failed. The native proof matches the meter
+  to a source cursor on every prefix at one placement.
+- [x] `72e0c9971` instantiates the proof for freight stock updates. Both
+  kernels checked 6,446 items and 27 axiom-free statements. The model
+  retains one outstanding charge after mutation and before reply.
 - [ ] Discharge the C3 input assumptions for each reachable arm. Relate
   the compiler's move analysis to dynamic initialization, prove untouched
   flags survive intervening instructions, and derive the storage premises

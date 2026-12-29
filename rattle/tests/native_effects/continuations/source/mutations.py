@@ -90,12 +90,29 @@ def exercise(root):
         print('rejected', label)
         action.write_text(original)
 
+    steps = src / 'DirectSteps.antt'
+    original = steps.read_text()
+    for label, before, after, claim in [
+            ('restore stale method state', '(changed i k (step i s).0 (step i s).1)',
+             '(changed i k (step i s).0 s)', 'advance'),
+            ('publish again instead of replying', '(E.reply (inl i) r) (ready',
+             '(E.publish (inl i)) (ready', 'advance'),
+            ('clear outstanding before reply', 'outstanding (changed i _ _ _) = fee i.0',
+             'outstanding (changed i _ _ _) = 0', 'balance')]:
+        check.need(original.count(before) == 1, f'stale edit {label}')
+        steps.write_text(original.replace(before, after))
+        result, log = elaborate()
+        check.need(result.returncode and f'in `{claim}`' in log,
+                   f'expected method step failure for {label}\n{log[:1200]}')
+        print('rejected', label)
+        steps.write_text(original)
+
     mixed = src / 'ActionMixed.antt'
     original = mixed.read_text()
     for label, before, after in [
             ('charge a poll', 'b (parked q gs k) s n b', 'b (parked q gs k) s n (b + 1)'),
             ('lose disposal charge', '(b + (drop g s).1)', 'b'),
-            ('reuse pre-dispatch state', '(running (k r)) t (n + reserve q)', '(running (k r)) s (n + reserve q)'),
+            ('reuse pre-dispatch state', '(running (k r)) t (n + reserve q) (b + cost (log', '(running (k r)) s (n + reserve q) (b + cost (log'),
             ('erase dispatch cost', '(b + cost (log []))', 'b')]:
         check.need(original.count(before) == 1, f'stale edit {label}')
         mixed.write_text(original.replace(before, after))

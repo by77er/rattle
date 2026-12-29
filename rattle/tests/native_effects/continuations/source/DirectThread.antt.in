@@ -1,4 +1,8 @@
 -- SPDX-License-Identifier: Apache-2.0
+use TreeBudget.Steps as Method
+use TreeBudget.DirectSteps as DS
+use TreeBudget.Suspension as Suspend
+use TreeBudget.Trees as Trees
 use TreeBudget.Continuations as EC
 from std.Logic use inl, inr
 use TreeBudget.Protocol as Protocol
@@ -390,3 +394,79 @@ action_dispatch wait u tr run =
     (ap (λ x. x.0) (Caller.actions wait) ∙ ap inl (sym reply),
      ap (λ x. x.1.0) (Caller.actions wait) ∙ sym paid,
      action_returns wait u tr run, deliver u tr run)
+
+abbrev visible_read : EC.Event Caller.Response Bool ℕ → Option ReadEvent
+visible_read (EC.publish (inl op)) = some (issued op.0)
+visible_read (EC.reply (inl op) r) = some (answered op.0 r)
+visible_read (EC.mutation _ _) = none
+visible_read _ = some unmatched
+
+-- Every prefix of machine execution has a reachable method cursor.
+-- Ghost mutations are hidden, so the cursor need not be unique.
+pub cursor_prefix : (end : State)
+    (run : Steps linked (running [ new_thread (T.main linked) ] begin) end) →
+    (q : Caller.Cursor) × (es : Caller.Events) ×
+    DS.Path Service.Bit Service.Bit Service.Bit Service.Bit Caller.step Caller.start es q ×
+    Caller.expose ReadEvent visible_read es ≡ observe (F.events linked (byte 0) run []) × Caller.covered q es
+cursor_prefix end run =
+    let h = trace_prefix end run in Caller.recover ReadEvent visible_read _ h.0 h.1
+
+pub cursor_return : (wait : Caller.Wait) (u : Value) (tr : List Platform)
+    (run : Steps linked (running [ new_thread (T.main linked) ] begin) (halted (returned u) tr)) →
+    let used = Meter.charge cost (F.events linked (byte 0) run []) in
+    Caller.prefix wait (Suspend.running (Trees.done (decode u))) used 8 used
+cursor_return wait u tr run =
+    let reply : decode u ≡ some false = ap decode (every_return u tr run).0 in
+    let paid : Meter.charge cost (F.events linked (byte 0) run []) ≡ 8 =
+        ap (Meter.charge cost) (all_paths.3 u tr run) in
+    subst (λ v. Caller.prefix wait (Suspend.running (Trees.done v)) (Meter.charge cost (F.events linked (byte 0) run [])) 8 (Meter.charge cost (F.events linked (byte 0) run []))) (sym reply)
+      (subst (λ n. Caller.prefix wait (Suspend.running (Trees.done (some false))) n 8 n)
+        (sym paid) (Caller.polled wait))
+
+abbrev read_fee : ReadEvent → ℕ
+read_fee (issued _) = 1
+read_fee _ = 0
+
+entry_cost : (x y : Bool) →
+    Protocol.bill ReadEvent read_fee (cond x [ issued "clock" ] (cond y [ issued "price" ] [])) ≡
+    cond x 1 (cond y 1 0)
+entry_cost true _ = refl
+entry_cost false true = refl
+entry_cost false false = refl
+
+exit_cost : (x y : Bool) (r : Option Bool) →
+    Protocol.bill ReadEvent read_fee (cond x [ answered "clock" r ] (cond y [ answered "price" r ] [])) ≡ 0
+exit_cost true _ _ = refl
+exit_cost false true _ = refl
+exit_cost false false _ = refl
+
+entry_paid : (c : Invocation) → Protocol.bill ReadEvent read_fee (entering c) ≡ cost c
+entry_paid (call k _ _) = entry_cost (eqb k.id clock.id) (eqb k.id read.id)
+
+exit_free : (c : Option Invocation) (v : Value) → Protocol.bill ReadEvent read_fee (leaving c v) ≡ 0
+exit_free none _ = refl
+exit_free (some (call k _ _)) v = exit_cost (eqb k.id clock.id) (eqb k.id read.id) (decode v)
+
+visible_cost : (xs : List Event) → Meter.charge cost (F.visible xs) ≡ Meter.charge cost xs
+visible_cost [] = refl
+visible_cost (Method.invoke c ∷ xs) = ap (λ n. cost c + n) (visible_cost xs)
+visible_cost (Method.reply _ ∷ xs) = visible_cost xs
+visible_cost (Method.access _ _ ∷ xs) = visible_cost xs
+
+pub cursor_cost : {p : Caller.Cursor} {es : Caller.Events} {q : Caller.Cursor} →
+    DS.Path Service.Bit Service.Bit Service.Bit Service.Bit Caller.step p es q →
+    Caller.amount es ≡ Protocol.bill ReadEvent read_fee (Caller.expose ReadEvent visible_read es)
+cursor_cost (DS.stop _) = refl
+cursor_cost (DS.more (DS.enter _ _ _) tail) = omega (cursor_cost tail)
+cursor_cost (DS.more (DS.change _ _ _) tail) = cursor_cost tail
+cursor_cost (DS.more (DS.send _ _ _ _) tail) = omega (cursor_cost tail)
+
+pub cursor_meter : (end : State)
+    (run : Steps linked (running [ new_thread (T.main linked) ] begin) end) →
+    let cut = cursor_prefix end run in
+    Caller.amount cut.1 ≡ Meter.charge cost (F.events linked (byte 0) run [])
+cursor_meter end run =
+    let cut = cursor_prefix end run in
+    let xs = F.events linked (byte 0) run [] in
+    cursor_cost cut.2 ∙ ap (Protocol.bill ReadEvent read_fee) cut.3 ∙
+      Protocol.metered ReadEvent entering leaving read_fee cost entry_paid exit_free [] xs ∙ visible_cost xs

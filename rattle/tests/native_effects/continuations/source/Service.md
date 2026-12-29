@@ -151,7 +151,7 @@ The caller can resume with the observed result and that counter.
 `action_prefix` also checks a path that stops inside a method.
 
 [Focused evidence](direct-action-evidence.txt) includes both kernels on
-7,110 items and 40 statements without axiom dependencies. All 29 source
+7,209 items and 51 statements without axiom dependencies. All 32 source
 and action mutations and seven linked controls failed. The native
 verdict preserved the executable. Independent replay of the new linked
 claims is pending.
@@ -174,3 +174,25 @@ rejects charging for a poll, skipping the cleanup charge, restoring stale
 state or erasing the cost of service. Dispatch here is atomic. This
 model does not establish how an arbitrary compiled caller stores its
 state between instructions.
+
+### Inside a direct method
+
+[DirectSteps](DirectSteps.antt) separates publication, receiver mutation
+and reply. A pause after mutation leaves the new state and computed reply
+in the cursor. Continuing sends that reply without running the method
+again. Each transition shortens the remaining event list, including
+zero-price calls. At any cut, the following equations hold.
+
+```text
+issued = resolved + outstanding
+issued + remaining cost = total cost ≤ reservation
+```
+
+`ActionMixed.execute` converts a completed path to the caller's dispatch
+step. In the linked eight-read example, `cursor_prefix` recovers a reachable
+cursor for every finite machine path. `cursor_meter` proves that its issued
+cost equals the number of method entries observed on that same path.
+`cursor_return` shows that a modeled caller can resume with the decoded
+machine result and exact cost. The poll in that caller is a modeled wait.
+The executable only runs the direct service. Its trace hides ghost counter
+updates, so there can be more than one compatible cursor at a pause.

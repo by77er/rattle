@@ -14,6 +14,7 @@ from effects.Suspension use Op as Request, Reply, Code, safe, parked, running
 use effects.Continuations as E
 use effects.Mixed as M
 use direct.DirectAction as DA
+use direct.DirectSteps as DS
 use direct.OneShot as O
 use direct.Ledger as L
 from effects.Observations use response
@@ -82,6 +83,24 @@ mod _ {I J G S A B : Type 0} (R D : I → Type 0) (U V : J → Type 0)
       here : (p : Point) (s : S) (n b : ℕ) → Path p s n b p s n b
       next : {p q u : Point} {s t w : S} {n m l b c d : ℕ} →
           Action p s n b q t m c → Path q t m c u w l d → Path p s n b u w l d
+
+    -- Collapse a completed sequence of method entries, mutations and
+    -- replies. Only the terminal cursor can return control to the caller.
+    pub execute : (q : Request U V G) (gs : List G) (k : Reply U V G q → Code U V G A)
+        (s : S) (n b : ℕ) (body : Expr R D (Reply U V G q)) (env : Env R D) (x : Plan I)
+        → Outline R D body x
+        → (summary (plan fee (λ _. 1) x)).0 ≤ reserve q
+        → (before q s → requires R D pre post body env (after q s) s)
+        → (r : Reply U V G q) (t : S) (xs : Events)
+        → DS.Path R D U V step (DS.ready (lower R D body env) s) xs (DS.ready (done r) t)
+        → Action (parked q gs k) s (n + reserve q) b (running (k r)) t (n + reserve q) (b + cost xs)
+    execute q gs k s n b body env x shape fits handler r t xs path =
+        let tree = lower R D body env in
+        subst (λ out. Action (parked q gs k) s (n + reserve q) b
+            (running (k out.0.0)) out.0.1 (n + reserve q) (b + cost out.1))
+          (DS.finished R D U V step tree s xs r t path)
+          (dispatch q gs k s n b body env x shape fits handler _ _ _
+            (DA.tree R D U V step free waiter tree s (λ ys. ys)))
 
     -- Transport along the evaluator equality, including its event suffix.
     -- The inr arm of dest is unreachable by DA.tree.

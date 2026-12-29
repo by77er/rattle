@@ -555,6 +555,10 @@ one placement. Its caller and counter remain modeled.
 The [caller proof](rattle/tests/native_effects/continuations/source/ActionMixed.antt)
 matches finite paths in both directions, including cancellation during
 a wait. It preserves the reply, state and budgets at dispatch boundaries.
+The [method proof](rattle/tests/native_effects/continuations/source/Service.md#inside-a-direct-method)
+separates publication, mutation and reply. For the eight-read service,
+the native verdict matches a reachable cursor and exact charge at every
+cut. Independent replay of the linked cursor proof is pending.
 
 The [direct service proof](rattle/tests/native_effects/continuations/source/Service.md)
 connects inferred helper arguments to a parked caller in the C1 semantics.

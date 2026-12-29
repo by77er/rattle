@@ -5,13 +5,15 @@ from Prim.Native.String use String
 from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌
 from std.Bool use Bool, false, true
 from std.Option use Option, some, none
-from std.List use List, [], ◌∷◌
+from std.List use List, [], ◌∷◌, ◌++◌
 from std.Logic use inl, ◌⊎◌
 use effects.Continuations as E
 use effects.Observations as Obs
 use direct.OneShot as Action
 use direct.DirectAction as DA
 use direct.ActionMixed as AM
+use direct.DirectSteps as DS
+use direct.Ledger as Ledger
 from std.Path use refl, ◌≡◌
 from direct.Witness use checked
 from direct.Service use Bit, source, target, body, plan, aligned, satisfies, post, resume
@@ -25,7 +27,7 @@ from effects.Trees use stateful, done, Tree
 abbrev pub request : S.Op Bit Bit Bool
 request = ("quote", none)
 
-abbrev step : L.Op Bit Bit → ℕ → Option Bool × ℕ
+abbrev pub step : L.Op Bit Bit → ℕ → Option Bool × ℕ
 step op h = (op.1, h + 1)
 
 abbrev price : String → ℕ
@@ -162,10 +164,11 @@ prefix wait = AM.Path Bit Bit Bit Bit step price (λ _ _. Unit) (post step)
 pub polled : (wait : Wait) → prefix wait (S.running (done (some false))) 8 8 8
 polled wait =
     AM.next (AM.poll request [ true ] done 0 8 0)
-      (AM.next (AM.dispatch request [ true ] done 0 0 0
+      (AM.next (AM.execute Bit Bit Bit Bit step price (λ _ _. Unit) (post step)
+        reserve drop before after owns released 9 result canceled wait request [ true ] done 0 0 0
         (body (target checked)) (λ _. none) (plan (source checked)) (aligned checked) budget
         (λ _. satisfies step (target checked) (λ _. none) 0 (after request 0) (refl, refl))
-        _ _ _ (actions wait))
+        _ _ _ (DS.finish Bit Bit Bit Bit step tree 0))
         (AM.here _ _ _ _))
 
 -- Cancellation keeps the reservation, charging just one disposal.
@@ -174,3 +177,37 @@ abandoned wait =
     AM.next (AM.poll request [ true ] done 0 8 0)
       (AM.next (AM.abort request [ true ] done 0 8 0)
         (AM.next (AM.dispose true [] 0 8 0) (AM.here _ _ _ _)))
+
+abbrev pub Cursor : Type 0
+Cursor = DS.Cursor {G = Bool} {A = Option Bool} Bit Bit Bit Bit step
+
+abbrev pub start : Cursor
+start = DS.ready tree 0
+
+abbrev pub amount : Events → ℕ
+amount = Ledger.issued Response Bool ℕ (DA.price {B = Bool} Bit Bit Bit Bit step release price reserve)
+
+abbrev pub settled : Events → ℕ
+settled = Ledger.resolved Response Bool ℕ (DA.price {B = Bool} Bit Bit Bit Bit step release price reserve)
+
+abbrev pub covered : Cursor → Events → Type 0
+covered q es =
+    let out = DS.outcome Bit Bit Bit Bit step q in
+    after request 0 out.0 out.1 ×
+    amount es + DS.future Bit Bit Bit Bit step price reserve release q ≤ 8 ×
+    settled es + DS.outstanding Bit Bit Bit Bit step price reserve release q ≡ amount es
+
+mod _ (X : Type 0) (view : E.Event Response Bool ℕ → Option X) where
+  abbrev pub expose : Events → List X
+  expose = DS.observe {A = Option Bool} Bit Bit Bit Bit step X view
+
+  pub recover : (xs ys : List X) → xs ++ ys ≡ expose events →
+      (q : Cursor) × (es : Events) × DS.Path Bit Bit Bit Bit step start es q ×
+      expose es ≡ xs × covered q es
+  recover xs ys eq =
+      let cut = DS.recover Bit Bit Bit Bit step X view (DS.finish Bit Bit Bit Bit step tree 0) xs ys eq in
+      (cut.0, cut.1, cut.2, cut.3,
+        DS.checked Bit Bit Bit Bit step price reserve release (λ _ _. Unit) (post step)
+          (body (target checked)) (λ _. none) 0 (after request 0) (plan (source checked))
+          (reserve request) (aligned checked) budget (λ _ _ _. refl)
+          (satisfies step (target checked) (λ _. none) 0 (after request 0) (refl, refl)) cut.2)

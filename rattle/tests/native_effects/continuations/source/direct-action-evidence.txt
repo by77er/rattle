@@ -1,6 +1,6 @@
 kernel: new
 kernel: proved
-checked: 7110 items
+checked: 7209 items
 -- content hash of the statement of "direct.Rows.precise": c3c9d01eac804a7c9c93f6f786a94ec52a737144217b11601833d46572ac1945; 0 level parameters
 -- it rests on 69 other items; items that took an answer from native code: 28; axioms: none
 -- content hash of the statement of "direct.Projection.nearest": 92c632d3943b3710c75937952552e1bd27570beaef76c28411f9b071a087b323; 0 level parameters
@@ -39,6 +39,26 @@ checked: 7110 items
 -- it rests on 159 other items; items that took an answer from native code: 7; axioms: none
 -- content hash of the statement of "direct.DirectAction.checked": 1791fd6a2a775c121f689cb51fa8031dd43394c40780988500b23ba0aefd30b3; 0 level parameters
 -- it rests on 1368 other items; items that took an answer from native code: 108; axioms: none
+-- content hash of the statement of "direct.DirectSteps.advance": 5f63ee29494f651bb62da9163a1fd324b5abd88f3557f56ac65befe4a04ea317; 0 level parameters
+-- it rests on 27 other items; items that took an answer from native code: 1; axioms: none
+-- content hash of the statement of "direct.DirectSteps.split": 2cc9fe6f5daa46f2a0e8f5b050b38b61a9d633280eec3529edfd9f627a6ebf17; 0 level parameters
+-- it rests on 34 other items; items that took an answer from native code: 1; axioms: none
+-- content hash of the statement of "direct.DirectSteps.finish": 073b44f239a347e4ee4d184556c36027de8cc2fa01c700f7b159f2ffc0c3c216; 0 level parameters
+-- it rests on 24 other items; items that took an answer from native code: 1; axioms: none
+-- content hash of the statement of "direct.DirectSteps.complete": 3e8b36f1b5ea0dc037bd25b6c65768003d6158e02ac1c83fc1f443d7b1a46884; 0 level parameters
+-- it rests on 28 other items; items that took an answer from native code: 1; axioms: none
+-- content hash of the statement of "direct.DirectSteps.progress": 60434310bb6c91ed324bf66699ebdeee983c0eff1375eb62d7d67056f1431de6; 0 level parameters
+-- it rests on 32 other items; items that took an answer from native code: 4; axioms: none
+-- content hash of the statement of "direct.DirectSteps.balance": 003baffa54fa8ea320c39712b6f0fd3ac0a8238707df849deda523667d911be6; 0 level parameters
+-- it rests on 169 other items; items that took an answer from native code: 15; axioms: none
+-- content hash of the statement of "direct.DirectSteps.checked": a7ade5f3e8c1c5fc9f3f8e61ed77cab6bb18a23b9f58c36b7708748b555536b0; 0 level parameters
+-- it rests on 1351 other items; items that took an answer from native code: 111; axioms: none
+-- content hash of the statement of "direct.DirectSteps.finished": 4db94204f778dc8db4aea840ac8e93e761c94f238a01294ccc457ccf99427a76; 0 level parameters
+-- it rests on 40 other items; items that took an answer from native code: 1; axioms: none
+-- content hash of the statement of "direct.DirectSteps.recover": 914e085f80ac4aa6b959be187939b7241a8853dcefd9f7f3668da5c41ed91d91; 0 level parameters
+-- it rests on 47 other items; items that took an answer from native code: 1; axioms: none
+-- content hash of the statement of "direct.ActionMixed.execute": bec1ab74bdbedf3f9e0d1490055f0f6413986cd5de4795291e0a519348fe2e3d; 0 level parameters
+-- it rests on 113 other items; items that took an answer from native code: 18; axioms: none
 -- content hash of the statement of "direct.ActionMixed.project": 26f6d92765f270dfd660bbec51e345a498c721b17e24f2b3806fcd88e2a94c79; 0 level parameters
 -- it rests on 228 other items; items that took an answer from native code: 25; axioms: none
 -- content hash of the statement of "direct.ActionMixed.reflect": d2de2537faeebae4d1511be948aa8604d940fec2a884bcc9e1d5e3551a935108; 0 level parameters
@@ -78,14 +98,19 @@ checked: 7110 items
 -- content hash of the statement of "direct.Example.action_contract": 699c992790dce0c36c4a4a7346acd1f90bf4ed83a20629c74b5c5c0173d9750e; 0 level parameters
 -- it rests on 1615 other items; items that took an answer from native code: 263; axioms: none
 -- content hash of the statement of "direct.Example.polled": 10fec0a96dcd4da0963e7a89b3498013224b7b436b64a3c8a18547d2677502d3; 0 level parameters
--- it rests on 385 other items; items that took an answer from native code: 182; axioms: none
+-- it rests on 406 other items; items that took an answer from native code: 181; axioms: none
 -- content hash of the statement of "direct.Example.abandoned": 617a3f2ccf85aa509e973b3f323e09c521bf0946d0585f2a3b2dbfe855174984; 0 level parameters
 -- it rests on 118 other items; items that took an answer from native code: 42; axioms: none
+-- content hash of the statement of "direct.Example.recover": b9720c6e5009045fba323f4603c74ea0904bd3f560673f4a60befeb8f0dacbdd; 0 level parameters
+-- it rests on 1624 other items; items that took an answer from native code: 271; axioms: none
 passed
 rejected drop mutation
 rejected stale receiver
 rejected duplicate direct reply
 rejected lose caller history
+rejected restore stale method state
+rejected publish again instead of replying
+rejected clear outstanding before reply
 rejected charge a poll
 rejected lose disposal charge
 rejected reuse pre-dispatch state
