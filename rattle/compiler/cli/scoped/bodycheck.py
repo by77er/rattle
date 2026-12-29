@@ -20,6 +20,40 @@ def bodies(nodes, namespace=''):
         i += 1
 
 
+def validate_targets(program, fn):
+    """Check planned call paths and argument boundaries before deriving routes."""
+    # Neither matching receiver lists nor matching output tokens suffice.
+    # The emitter copies the original spelling even if site.target points
+    # to another function with the same row. Check empty rows as well.
+    targets = {}
+    for site in fn.sites:
+        if not site.operation:
+            if site.node.start in targets:
+                program.fail(site.node, 'duplicate direct call')
+            targets[site.node.start] = site
+
+    def walk(nodes):
+        for i, node in enumerate(nodes):
+            site = targets.pop(node.start, None)
+            if site is not None:
+                spelling, end = path(nodes, i)
+                if (site.node != node or word(nodes, i-1) in ('.', '::')
+                        or site.target != program.resolve(fn.name, spelling)):
+                    program.fail(node, 'direct target mismatch')
+                if site.callback_end is not None:
+                    if site.args != node or site.callback_end != nodes[end-1].end or word(nodes, end) == '(':
+                        program.fail(node, 'callback extent mismatch')
+                elif word(nodes, end) != '(' or site.args != nodes[end]:
+                    program.fail(node, 'direct arguments mismatch')
+            if node.kids:
+                walk(node.kids)
+
+    if targets:
+        walk(fn.body.kids)
+    if targets:
+        program.fail(fn.body, 'extra direct call')
+
+
 def callback(program, site, receivers):
     # Check the entire adapter, including the type and position of each
     # forwarded user argument. No arbitrary code may enter its body.

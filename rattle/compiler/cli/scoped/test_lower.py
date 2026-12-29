@@ -39,6 +39,41 @@ class ScopeTests(unittest.TestCase):
         with self.assertRaisesRegex(Diagnostic, 'direct request mismatch'):
             p.emit()
 
+    def test_same_row_direct_target_substitution(self):
+        dep = Program(CLOCK + READ + READ.replace('read', 'peek'), 'data')
+        for expression in ('now()', 'apply(&now)', '{ let task = data::read; task() }'):
+            with self.subTest(expression=expression):
+                p = Program("""
+                    use data::read as now;
+                    fn apply<F: Fn() -> u8>(f: &F) -> u8 { f() }
+                    fn caller() -> u8 { """ + expression + " }", 'app', [dep.summary()])
+                p.emit()
+                # The generated call still spells the source name, while
+                # an incorrect route would identify data::peek as its target.
+                site, = [s for s in p.functions['caller'].sites if s.target == 'data::read']
+                site.target = 'data::peek'
+                with self.assertRaisesRegex(Diagnostic, 'direct target mismatch'):
+                    p.emit()
+
+    def test_empty_row_direct_target_substitution(self):
+        p = Program('fn one() -> u8 { 1 } fn two() -> u8 { 2 } fn f() -> u8 { one() }')
+        p.functions['f'].sites[0].target = 'two'
+        with self.assertRaisesRegex(Diagnostic, 'direct target mismatch'):
+            p.emit()
+
+    def test_direct_argument_group_substitution(self):
+        p = Program(CLOCK + READ + ' fn f() { read(); read(); }')
+        a, b = p.functions['f'].sites
+        a.args, b.args = b.args, a.args
+        with self.assertRaisesRegex(Diagnostic, 'direct arguments mismatch'):
+            p.emit()
+
+    def test_callback_path_extent(self):
+        p = Program(CLOCK + READ + ' fn f() { let task = crate::read; task(); }')
+        p.functions['f'].sites[0].callback_end -= 1
+        with self.assertRaisesRegex(Diagnostic, 'callback extent mismatch'):
+            p.emit()
+
     def test_body_relation(self):
         import receivers
         p = Program((CASES/'forward.rt').read_text())
