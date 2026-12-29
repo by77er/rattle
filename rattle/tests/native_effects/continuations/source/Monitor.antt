@@ -1,0 +1,58 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- A prefix can stop with a nonempty call stack. Only the complete
+-- history runs the final check. A transition may observe memory.
+from Prim.Native.Nat use ℕ, ◌+◌
+from RattleDenotation.Program use Program
+from RattleLanguage.Value use Value
+from RattleMachine.Machine use State, Steps
+from std.List use List, [], ◌∷◌, ◌++◌
+from std.Path use ◌≡◌, refl, ap, ◌∙◌
+use Rattle.Steps as T
+use Rattle.Forced as F
+use Rattle.Protocol as P
+
+mod _ (S A : Type 0) (step : S → T.Event → S × List A) where
+  abbrev pub scan : (S → List A) → S → List T.Event → List A
+  scan close s [] = close s
+  scan close s (x ∷ xs) = (step s x).1 ++ scan close (step s x).0 xs
+
+  abbrev pub pending : S → List T.Event → List A
+  pending = scan (λ _. [])
+
+  join : (a b c : List A) → (a ++ b) ++ c ≡ a ++ (b ++ c)
+  join [] _ _ = refl
+  join (x ∷ xs) b c = rw (join xs b c) refl
+
+  mod _ (close : S → List A) where
+    pub split : (s : S) (xs ys : List T.Event) →
+        (q : S) × pending s xs ++ scan close q ys ≡ scan close s (xs ++ ys)
+    split s [] ys = (s, refl)
+    split s (x ∷ xs) ys =
+        let h = split (step s x).0 xs ys in
+        (h.0, join (step s x).1 (pending (step s x).0 xs) (scan close h.0 ys) ∙
+            ap (λ t. (step s x).1 ++ t) h.1)
+
+    pub prefix : (p : Program) (v : Value) {a b : State} (run : Steps p a b)
+        (s : S) (ys : List T.Event) (source : List A) →
+        scan close s (F.history p v run ys) ≡ source →
+        (q : S) × pending s (F.history p v run []) ++ scan close q ys ≡ source ×
+        ((fee : A → ℕ) → P.bill A fee (pending s (F.history p v run [])) +
+          P.bill A fee (scan close q ys) ≡ P.bill A fee source)
+    prefix p v run s ys source same =
+        let h = split s (F.history p v run []) ys in
+        let eq = h.1 ∙ ap (scan close s) (F.extends p v run ys) ∙ same in
+        (h.0, eq, λ fee. P.additive A fee (pending s (F.history p v run []))
+            (scan close h.0 ys) ∙ ap (P.bill A fee) eq)
+
+    -- A checked family supplies the completion for the choices of the
+    -- actual path, including a prefix ending in resource exhaustion.
+    pub covered : (p : Program) (v : Value) {a b : State} (run : Steps p a b)
+        (s : S) (xs : List T.Event) (n : ℕ) (source : List A) →
+        F.full p v n xs (F.choices p v run) a → scan close s xs ≡ source →
+        (rest : List A) × pending s (F.history p v run []) ++ rest ≡ source ×
+        ((fee : A → ℕ) → P.bill A fee (pending s (F.history p v run [])) +
+          P.bill A fee rest ≡ P.bill A fee source)
+    covered p v run s xs n source ok same =
+        let h = F.exact p v n run xs ok in
+        let k = prefix p v run s h.2 source (ap (scan close s) h.3 ∙ same) in
+        (scan close k.0 h.2, k.1, k.2)

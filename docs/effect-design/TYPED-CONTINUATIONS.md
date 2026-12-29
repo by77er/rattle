@@ -619,8 +619,8 @@ changing a resume target without changing the final output.
   items with 22 axiom-free statements.
 - [x] The cross-crate read now follows the actual allocation choices
   on every machine path. [Both kernels](../../rattle/tests/native_effects/continuations/source/world-evidence.txt)
-  checked the allocation and path arguments on 8,973 items with 43
-  axiom-free statements. All 30 controls failed as expected. The
+  checked the allocation and path arguments on 8,989 items with 46
+  axiom-free statements. All 31 controls failed as expected. The
   compiler accepted `safety` and `every_return` on eight linked bodies
   with an unchanged executable. Independent linked replay is pending.
   The native verdict also checks a uniform non-pause step bound for
@@ -675,6 +675,11 @@ changing a resume target without changing the final output.
   guard decisions against generated async derivations. `418f31d1c`
   numbers the child visits and checks the prefix balance.
   This is one schedule and placement. Linked kernel replay is pending.
+- [x] [Monitor](../../rattle/tests/native_effects/continuations/source/Monitor.antt)
+  splits a stateful observation at any machine prefix. The suffix
+  conserves cost for every pricing function. Both kernels checked the
+  split and its application to a checked family of paths in the world
+  suite. Forgetting the state after an event failed the check.
 - [x] The [cache client](../../rattle/tests/native_effects/continuations/source/forward/README.md)
   matches fourteen typed functions to the linked program. One machine
   execution covers a successful lookup, local cancellation and parent

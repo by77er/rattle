@@ -116,6 +116,12 @@ checks recovery of a borrowed receiver across suspension and completion
 of the refused request's destructor before release. Each native check
 rejected five incorrect histories or counts. Independent replay is pending.
 
+[Partial executions](rattle/tests/native_effects/continuations/source/Monitor.antt)
+can stop inside an operation. Both kernels checked that the observed
+prefix and remaining events account for the complete cost at every
+price, given a matching execution. This includes observers that inspect
+stores as well as calls and replies.
+
 ## Next acceptance work
 
 1. Complete [E24-P, continuation preservation](#e24-p--continuation-preservation). Generalize the E24 proofs from typed direct expressions, checked coroutine arms, the nested capture proof and the reservation client to the executable frontend. Direct parameters and installed locals now have linked operand equations. The remaining work includes proving completeness of the source projection, establishing that the static capture and spill equations describe live values on every resume path, and deriving a path and cost bound for each producer.

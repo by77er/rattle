@@ -1,6 +1,6 @@
 kernel: new
 kernel: proved
-checked: 8973 items
+checked: 8989 items
 -- content hash of the statement of "Rattle.World.run": ddfcdfddceb0bae043bc5d17ba53c4b433cfdf375623eb2f23de79eac4c2e370; 0 level parameters
 -- it rests on 369 other items; items that took an answer from native code: 102; axioms: none
 -- content hash of the statement of "Rattle.World.retired": 8914c0a7a4b634f1b11d2043f93787616d6db09223b7e8d66e9a1e6645881f9b; 0 level parameters
@@ -39,6 +39,12 @@ checked: 8973 items
 -- it rests on 1043 other items; items that took an answer from native code: 491; axioms: none
 -- content hash of the statement of "Rattle.SourceRun.charged": d6653231eeec8a732349ed185e198af6aea6285df7617afdff00565aacda6f72; 0 level parameters
 -- it rests on 205 other items; items that took an answer from native code: 19; axioms: none
+-- content hash of the statement of "Rattle.Monitor.split": f8f05abdc0c970718896460dd359fcbaa899194240f1b5ed9db98deeaddd43cf; 0 level parameters
+-- it rests on 39 other items; items that took an answer from native code: 15; axioms: none
+-- content hash of the statement of "Rattle.Monitor.prefix": 62b79f850b6e44e5cf43035a7781a7d1c1dc533c4d093edf725e425df64a71dc; 0 level parameters
+-- it rests on 1013 other items; items that took an answer from native code: 465; axioms: none
+-- content hash of the statement of "Rattle.Monitor.covered": b05c38f1f82ea17c0c688d901ae5543dd031afff45b3e21133dcb9060f2a617b; 0 level parameters
+-- it rests on 1083 other items; items that took an answer from native code: 491; axioms: none
 -- content hash of the statement of "Rattle.Protocol.split": 5bc15c2b4dbd442766543e4ba007a82a0897a030a1fa703313be79005c8a90d9; 0 level parameters
 -- it rests on 38 other items; items that took an answer from native code: 15; axioms: none
 -- content hash of the statement of "Rattle.Protocol.prefix": 751dec59bf17fa24711b5dd97c7ab809f55ce60de87fb0c370b137c6b2e663c0; 0 level parameters
@@ -96,6 +102,7 @@ rejected stale action read
 rejected wrong provenance
 rejected double free
 rejected missing zero-size free
+rejected forget monitor state
 rejected erase history
 rejected missing invocation
 rejected missing reply
