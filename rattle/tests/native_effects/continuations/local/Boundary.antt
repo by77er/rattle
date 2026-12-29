@@ -4,16 +4,16 @@ from RattleLanguage.Types use Concrete, Declarations
 from RattleLanguage.Syntax use Function, local_types, type_overflow
 from RattleDenotation.Operations use Op, Call, call
 from RattleDenotation.Context use Context, have_types
-from RattleDenotation.Denotation use context_of, denotation, prologue, run_function, goes_on, check_result,
+from RattleDenotation.Denotation use context_of, denotation, prologue, run_function, goes_on, can_start, check_result,
     aborting, or_fault, returned_value, run_body
 from RattleDenotation.Program use Program, enter
 from RattleTrees.Tree use Tree, ◌⊕◌, ◌>>=◌
 from RattleTrees.Proofs.Tree use pure-bind
 from std.List use List
-from std.Option use some
+from std.Option use Option, some, none
 from std.Bool use true, cond
 from native.List use get_elem?
-from std.Path use ◌≡◌, ◌∙◌, ap
+from std.Path use refl, ◌≡◌, ◌∙◌, ap
 
 abbrev pub inside : Context → Function → List Value → Tree (Op ⊕ Call) Value
 inside ctx f args =
@@ -51,3 +51,40 @@ pub linked : (p : Program) (f : Function) (callee : Callee) (args : List Value)
     → enter p (call callee args result) ≡ prologue f (inside ctx f args)
 linked p f callee args result ctx found table room checked supplied =
     rw (found) (entry p.declarations f callee args result ctx table room checked supplied)
+
+-- These checks do not depend on any runtime pointer. The function table
+-- must hold the requested implementation, with a concrete entry context.
+abbrev pub prepared : Declarations → Option Function → Context → Callee → Concrete → Type 0
+prepared d (some f) ctx callee result =
+    context_of d f callee.generic_args ≡ some ctx × can_start ctx f ≡ true × check_result ctx f result ≡ some tt
+prepared _ none _ _ _ = ⊥
+
+abbrev pub starts : Declarations → Option Function → Context → Callee → List Value → Concrete → Type 0
+starts d (some f) ctx callee args result =
+    denotation d f callee.generic_args args result ≡ prologue f (run_function ctx f args)
+starts _ none _ _ _ _ = ⊥
+
+pub begin : (d : Declarations) (f : Option Function) (ctx : Context) (callee : Callee)
+    (args : List Value) (result : Concrete) →
+    prepared d f ctx callee result → starts d f ctx callee args result
+begin d none ctx callee args result bad = bad
+begin d (some f) ctx callee args result ok =
+    let valid : start d f callee args result ctx ≡ run_function ctx f args =
+          rw (ok.1, ok.2) (pure-bind tt (λ _. run_function ctx f args)) in
+    rw (ok.0) (ap (prologue f) (pure-bind ctx (start d f callee args result) ∙ valid))
+
+abbrev pub into_body : Declarations → Option Function → Context → Callee → List Value → Concrete → Type 0
+into_body d (some f) ctx callee args result =
+    denotation d f callee.generic_args args result ≡ prologue f (inside ctx f args)
+into_body _ none _ _ _ _ = ⊥
+
+abbrev pub arguments : Option Function → Context → List Value → Type 0
+arguments (some f) ctx args = have_types ctx args f.parameters ≡ true
+arguments none _ _ = ⊥
+
+pub body : (d : Declarations) (f : Option Function) (ctx : Context) (callee : Callee)
+    (args : List Value) (result : Concrete) →
+    prepared d f ctx callee result → arguments f ctx args → into_body d f ctx callee args result
+body _ none _ _ _ _ bad _ = bad
+body d (some f) ctx callee args result ok typed =
+    entry d f callee args result ctx ok.0 (rw (ok.1) refl) ok.2 typed

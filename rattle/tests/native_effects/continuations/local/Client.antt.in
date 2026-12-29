@@ -1,0 +1,113 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- All names here refer to the lookup table in the native verdict.
+abbrev adapter : Option M.Function
+adapter = linked.functions 210305414965559801
+abbrev shared : Option M.Function
+shared = linked.functions 347262102031846756
+abbrev clause : Option M.Function
+clause = linked.functions 10294421056709116343
+
+pub captures : F.checked linked.declarations
+captures = (refl, refl, (refl, refl, refl, refl, refl, refl, refl),
+                        (refl, refl, refl, refl, refl, refl, refl))
+
+abbrev state : I.Frame linked.declarations → C.State
+state s = H.state linked.declarations s adapter shared clause
+
+pub valid : (s : I.Frame linked.declarations) → C.Valid (state s)
+valid s =
+    let d = linked.declarations in
+    let x = state s in
+    let stored = (install d s).1 x.b refl refl in
+    record {
+      memory = stored.0;
+      adapter_self = refl;
+      adapter_pointer = I.address_valid x.a s.base s.base_ok;
+      adapter_args = refl; adapter_type = refl; adapter_result = refl;
+      shared_pointer = I.address_valid x.b s.base s.base_ok;
+      shared_args = refl; shared_self = refl; shared_tuple = refl;
+      shared_arg = refl; shared_type = refl; shared_result = refl;
+      option_in = refl; shared_input = refl;
+      arm_pointer = I.address_valid x.c s.block s.block_ok;
+      arm_tuple = refl; arm_type = refl; arm_result = refl
+    }
+
+pub client : (block base caller : Pointer) →
+    (a : I.Address linked.declarations.target block) →
+    (b : I.Address linked.declarations.target base) →
+    (c : I.Address linked.declarations.target caller) →
+    let s = F.frame linked.declarations captures block base caller a b c in
+    H.execution linked.declarations s adapter shared clause (valid s)
+        (linked.functions 12930405624297993497) (linked.functions 14704648383345694918)
+        (linked.functions parser) (linked.functions reader)
+unfolding TreeBudget.base.specs.Item.child_id
+client block base caller a b c =
+    let d = linked.declarations in
+    let s = F.frame d captures block base caller a b c in
+    let steps = walk s.base s.block (H.inputs d s layouts) (valid s) in
+    ((install d s).0, wrapper d s, steps.0, steps.1)
+
+-- Rattle checks the expected result and every local before entering
+-- a body, even if an abstract call has a valid contract.
+pub main_ready : D.prepared linked.declarations (linked.functions 12930405624297993497)
+    (I.main linked.declarations) (C.callee 12930405624297993497) B.byte
+main_ready = (refl, refl, refl)
+
+pub wrapper_ready : D.prepared linked.declarations (linked.functions 14704648383345694918)
+    (I.client linked.declarations) (C.callee 14704648383345694918) I.result
+wrapper_ready = (refl, refl, refl)
+
+pub parser_ready : D.prepared linked.declarations (linked.functions parser)
+    (B.ctx linked.declarations B.parser) B.target (B.result B.word)
+unfolding TreeBudget.base.specs.Item.child_id
+parser_ready = (refl, refl, refl)
+
+pub reader_ready : D.prepared linked.declarations (linked.functions reader)
+    (B.ctx linked.declarations B.reader) B.next (B.result B.byte)
+unfolding TreeBudget.base.specs.Item.child_id
+reader_ready = (refl, refl, refl)
+
+pub adapter_ready : D.prepared linked.declarations adapter (H.context linked.declarations adapter)
+    P.adapter (B.result B.byte)
+adapter_ready = (refl, refl, refl)
+
+pub shared_ready : D.prepared linked.declarations shared (H.context linked.declarations shared)
+    (C.callee 347262102031846756) (B.result B.byte)
+shared_ready = (refl, refl, refl)
+
+pub arm_ready : D.prepared linked.declarations clause (H.context linked.declarations clause)
+    (C.callee 10294421056709116343) (instance_of 17723169604853152851 (to_args [ B.byte ]))
+arm_ready = (refl, refl, refl)
+
+-- Reconcile the top-level run_function traces and the two inner body
+-- traces with the denotations selected by the program's function table.
+pub opened : (s : I.Frame linked.declarations) →
+    let d = linked.declarations in
+    let x = state s in
+    let args = [ ptr s.base ] in
+    D.starts d (linked.functions 12930405624297993497) (I.main d) (C.callee 12930405624297993497) [] B.byte ×
+    D.starts d (linked.functions 14704648383345694918) (I.client d)
+        (C.callee 14704648383345694918) (I.arguments d s) I.result ×
+    D.into_body d (linked.functions parser) (B.ctx d B.parser) B.target args (B.result B.word) ×
+    D.into_body d (linked.functions reader) (B.ctx d B.reader) B.next args (B.result B.byte) ×
+    D.starts d adapter x.a P.adapter [ ptr s.base, W.request ] (B.result B.byte) ×
+    D.starts d shared x.b (C.callee 347262102031846756) [ ptr s.base, W.request ] (B.result B.byte) ×
+    D.starts d clause x.c (C.callee 10294421056709116343) [ ptr s.block, C.tuple x.tuple_ty ] x.option_ty
+unfolding TreeBudget.base.specs.Item.child_id
+opened s =
+    let d = linked.declarations in
+    let x = state s in
+    let args = [ ptr s.base ] in
+    (D.begin d (linked.functions 12930405624297993497) (I.main d)
+       (C.callee 12930405624297993497) [] B.byte main_ready,
+     D.begin d (linked.functions 14704648383345694918) (I.client d)
+       (C.callee 14704648383345694918) (I.arguments d s) I.result wrapper_ready,
+     D.body d (linked.functions parser) (B.ctx d B.parser) B.target args (B.result B.word)
+       parser_ready (rw (I.address_valid (B.ctx d B.parser) s.base s.base_ok) refl),
+     D.body d (linked.functions reader) (B.ctx d B.reader) B.next args (B.result B.byte)
+       reader_ready (rw (I.address_valid (B.ctx d B.reader) s.base s.base_ok) refl),
+     D.begin d adapter x.a P.adapter [ ptr s.base, W.request ] (B.result B.byte) adapter_ready,
+     D.begin d shared x.b (C.callee 347262102031846756)
+       [ ptr s.base, W.request ] (B.result B.byte) shared_ready,
+     D.begin d clause x.c (C.callee 10294421056709116343)
+       [ ptr s.block, C.tuple x.tuple_ty ] x.option_ty arm_ready)

@@ -531,6 +531,17 @@ changing a resume target without changing the final output.
   kernels). `5daab7da7` derives flags for six fresh and eight resumed paths
   (10,102 items). The tag load still needs agreement over the stored byte
   range. The abstract byte functions can differ outside that range.
+- [x] `8d84bd3b9` proves frame stores, tag publication and physical reload
+  under synchronized access and an unchanged containing allocation. Use
+  layout soundness over the stored range, including padded loads. Both
+  kernels checked 12,178 items, 74 statements with no axioms and 24
+  rejected mutations. `12dcc127e` checks the guarded constructor and
+  physical tag dispatch (11,101 items, 32 rejected mutations).
+- [x] `bdacd2d04` and the [client check](../../rattle/tests/native_effects/continuations/local/README.md#checking-the-concrete-client)
+  derive both capture layouts from linked declarations. The verdict
+  checks the seven entry contexts and uses the installed capture bytes
+  for the callback. Keep actual allocation and readback as explicit
+  obligations. Replay the composed verdict after adding the return path.
 - [ ] Discharge the C3 input assumptions for each reachable arm. Relate
   the compiler's move analysis to dynamic initialization, prove untouched
   flags survive intervening instructions, and derive the storage premises

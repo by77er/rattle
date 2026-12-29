@@ -1,0 +1,68 @@
+-- SPDX-License-Identifier: Apache-2.0
+use Rattle.Walk as W
+use Rattle.Install as I
+use Rattle.Callback as C
+use Rattle.Bindings as B
+use RattleLanguage.Syntax as M
+from RattleLanguage.Types use Declarations
+from RattleLanguage.Value use ptr, aggregate, to_values
+from RattleDenotation.Context use Context, has_type
+from RattleDenotation.Denotation use context_of, run_function
+from Rattle.Boundary use inside
+from std.Bool use true
+from std.List use [], ◌∷◌
+from std.Option use some, none, Option
+from std.Path use ◌≡◌
+
+abbrev pub entry : Declarations → Option M.Function → Type 0
+entry d (some f) = context_of d f [] ≡ some (I.main d)
+entry _ none = ⊥
+
+mod _ (d : Declarations) where
+  abbrev read : Context
+  read = B.ctx d B.reader
+  abbrev parse : Context
+  parse = B.ctx d B.parser
+
+  -- All layout checks here are independent of addresses. The dynamic
+  -- pointer checks follow from the three addresses in the installed frame.
+  pub record Layouts : Type 0 where
+    pub tag : has_type read (aggregate B.operation 0 (to_values [])) (M.generic 6) ≡ true
+    pub tuple : has_type read W.request (M.generic 8) ≡ true
+    pub from_handler : has_type read W.response (M.generic 5) ≡ true
+    pub from_reader : has_type parse W.response (M.generic 7) ≡ true
+    pub final : has_type parse W.answer (M.generic 5) ≡ true
+
+  pub inputs : (s : I.Frame d) → Layouts → W.Valid d s.base
+  inputs s layouts = record {
+    parse_pointer = I.address_valid parse s.base s.base_ok;
+    read_pointer = I.address_valid read s.base s.base_ok;
+    tag = layouts.tag; tuple = layouts.tuple;
+    from_handler = layouts.from_handler; from_reader = layouts.from_reader;
+    final = layouts.final
+  }
+
+-- Package the five executing bodies with the two installation prefixes.
+-- The proof is indexed by the actual allocated addresses. Both callbacks
+-- use the same capture bytes that the main function wrote.
+abbrev pub context : Declarations → Option M.Function → Context
+context d (some f) = W.take d (context_of d f [])
+context d none = B.ctx d []
+
+abbrev pub state : (d : Declarations) → I.Frame d →
+    Option M.Function → Option M.Function → Option M.Function → C.State
+state d s a b c = W.callback s.base s.block (context d a) (context d b) (context d c)
+
+abbrev pub execution : (d : Declarations) (s : I.Frame d)
+    (a b c : Option M.Function) → C.Valid (state d s a b c) →
+    Option M.Function → Option M.Function → Option M.Function → Option M.Function → Type 0
+execution d s (some a) (some b) (some c) h (some main) (some wrapper) (some p) (some r) =
+    let x = state d s (some a) (some b) (some c) in
+    let args = [ ptr s.base ] in
+    I.reaches (I.events d s) (I.wrapper_call d s) (run_function (I.main d) main []) ×
+    I.reaches (I.wrapper_events d s) (I.parser_call d s) (run_function (B.ctx d B.client) wrapper (I.arguments d s)) ×
+    W.Steps d s.base (inside (B.ctx d B.parser) p args) (inside (B.ctx d B.reader) r args) ×
+    C.Outcome x h (run_function x.a a [ ptr s.base, W.request ])
+        (run_function x.b b [ ptr s.base, W.request ])
+        (run_function x.c c [ ptr s.block, C.tuple x.tuple_ty ])
+execution _ _ _ _ _ _ _ _ _ _ = ⊥

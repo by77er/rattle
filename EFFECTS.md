@@ -516,8 +516,11 @@ nested and cross-crate clients. The cross-crate check also matches the
 request and both helper calls to source-derived spans. Under typed entry
 and layout conditions the [reader](rattle/tests/native_effects/continuations/local/Publication.antt)
 calls the linked adapter and forwards either reply. The parser increments
-a successful byte and propagates cancellation. P1–P6 remain open until the
-caller, storage and source proofs compose across the accepted language.
+a successful byte and propagates cancellation. The [client proof](rattle/tests/native_effects/continuations/local/Client.antt.in)
+now checks the seven entry contexts and both closure layouts. The
+[physical poll proof](rattle/tests/native_effects/continuations/erasure/poll/Physical.antt)
+uses synchronized world memory through a save and reload. P1–P6 remain
+open until these results compose across the accepted language.
 
 Current evidence includes the [translation audit](rattle/compiler/cli/scoped/suspendcheck.py),
 [linked channels](rattle/compiler/cli/requests/Channels.antt.in),

@@ -22,7 +22,7 @@ from std.Logic use inr
 from std.Option use Option, none, some
 from std.Path use refl, ◌≡◌
 
-abbrev types : List M.Ty
+abbrev pub types : List M.Ty
 types = [ M.non_null, M.generic 5, M.int M.u8, M.generic 5, M.unit, M.non_null, M.generic 6,
           M.generic 8, M.int M.u8, M.generic 0, M.generic 5, M.non_null, M.non_null,
           M.usize, M.int M.u32, M.unit, M.raw_pointer, M.non_null, M.non_null ]
@@ -36,11 +36,11 @@ Execution = Tree (Op ⊕ Call) Value
 abbrev end : Context → Flow → Execution
 end ctx flow = or_fault (returned_value ctx (M.generic 5) flow)
 
-abbrev request : Value
+abbrev pub request : Value
 request = C.request B.pair B.operation
-abbrev response : Value
+abbrev pub response : Value
 response = C.ok41 (B.result B.byte)
-abbrev answer : Value
+abbrev pub answer : Value
 answer = Q.answer (B.result B.word) 0 (Q.word 42)
 
 mod _ (d : Declarations) (address : Pointer) where
@@ -101,7 +101,7 @@ mod _ (d : Declarations) (address : Pointer) where
 
 -- The three callback functions have no generic arguments. Obtain their
 -- environments from the actual definitions. A missing environment fails.
-abbrev callback : Pointer → Pointer → Context → Context → Context → C.State
+abbrev pub callback : Pointer → Pointer → Context → Context → Context → C.State
 callback base target a b c = record {
     a = a; b = b; c = c; base = base; target = target; tag = B.operation; pair = B.pair;
     tuple_ty = instance_of 17940755541278097690 (to_args [ B.cancel ]);
@@ -109,7 +109,7 @@ callback base target a b c = record {
     result_ty = B.result B.byte; action_ty = B.action; arm_ty = instance_of 15480262281146988693 no_args
 }
 
-abbrev five : Declarations → M.Function → M.Function → M.Function → M.Function → M.Function →
+abbrev pub five : Declarations → M.Function → M.Function → M.Function → M.Function → M.Function →
     Context → Context → Context → Type 0
 five d p r a b c x y z =
     (base target : Pointer) → Valid d base →
@@ -119,7 +119,7 @@ five d p r a b c x y z =
     C.Outcome s h (run_function x a [ ptr base, request ]) (run_function y b [ ptr base, request ])
         (run_function z c [ ptr target, C.tuple s.tuple_ty ])
 
-abbrev ready : Declarations → M.Function → M.Function → M.Function → M.Function → M.Function →
+abbrev pub ready : Declarations → M.Function → M.Function → M.Function → M.Function → M.Function →
     Option Context → Option Context → Option Context → Type 0
 ready d p r a b c (some x) (some y) (some z) = five d p r a b c x y z
 ready _ _ _ _ _ _ _ _ _ = ⊥
@@ -149,7 +149,7 @@ checks d (some p) (some r) (some a) (some b) (some c) =
     Q.shaped (some p) × shape r × present (context_of d a []) × present (context_of d b []) × present (context_of d c [])
 checks _ _ _ _ _ _ = ⊥
 
-abbrev take : Declarations → Option Context → Context
+abbrev pub take : Declarations → Option Context → Context
 take _ (some x) = x
 take d none = B.ctx d []
 

@@ -1,0 +1,50 @@
+kernel: new
+"bazel-bin/bazel/checked_linux_logic": 1564 modules checked; not checked: 0 files with statements alone, 0 second files with the same items; not read: 4 other files, the folder "bazel-bin/bazel/checked_linux_logic/carried", the folder "bazel-bin/bazel/checked_linux_logic/records"
+"bazel-bin/library/core/core.contracts.cache": 599 modules checked; not checked: 0 files with statements alone, 0 second files with the same items; not read: 0 other files
+"bazel-bin/library/core/core.theorem.cache": 1260 modules checked; not checked: 0 files with statements alone, 0 second files with the same items; not read: 0 other files
+"/dev/shm/stack-c6/nested.theorem.cache": 58 modules checked; not checked: 0 files with statements alone, 0 second files with the same items; not read: 0 other files
+"/dev/shm/stack-c6/checked-nested/checked.cache": 37 modules checked; not checked: 0 files with statements alone, 0 second files with the same items; not read: 1 other file, the folder "/dev/shm/stack-c6/checked-nested/checked.cache/records"
+kernel: proved
+"bazel-bin/bazel/checked_linux_logic": 1564 modules checked; not checked: 0 files with statements alone, 0 second files with the same items; not read: 4 other files, the folder "bazel-bin/bazel/checked_linux_logic/carried", the folder "bazel-bin/bazel/checked_linux_logic/records"
+"bazel-bin/library/core/core.contracts.cache": 599 modules checked; not checked: 0 files with statements alone, 0 second files with the same items; not read: 0 other files
+"bazel-bin/library/core/core.theorem.cache": 1260 modules checked; not checked: 0 files with statements alone, 0 second files with the same items; not read: 0 other files
+"/dev/shm/stack-c6/nested.theorem.cache": 58 modules checked; not checked: 0 files with statements alone, 0 second files with the same items; not read: 0 other files
+"/dev/shm/stack-c6/checked-nested/checked.cache": 37 modules checked; not checked: 0 files with statements alone, 0 second files with the same items; not read: 1 other file, the folder "/dev/shm/stack-c6/checked-nested/checked.cache/records"
+checked: 799284 items
+-- content hash of the statement of "Program.theorem": 0f8246b5dab08c4e8865107d3b7916c486b8318e08a35d00e295788ddd51e607; 1 level parameter
+-- it rests on 28141 other items; items that took an answer from native code: 14054; axioms: none
+-- content hash of the statement of "TreeBudget.Coverage.functions": fde22fc209efb8c06f9eff7f9b7745324535f95ae97eafc541689b0de3ac6a52; 0 level parameters
+-- it rests on 98 other items; items that took an answer from native code: 64; axioms: none
+-- content hash of the statement of "TreeBudget.Coverage.statics": ef384bcf211742518e54dad81714acac69d3ed0117b2d92c451409b3f31b2c45; 0 level parameters
+-- it rests on 98 other items; items that took an answer from native code: 64; axioms: none
+-- content hash of the statement of "TreeBudget.Coverage.linked_11714062306468560231": 9b53582f5efd8ec80fd04891ec3d9ee7b59ae95d912dbcde76c4a02aa125856f; 0 level parameters
+-- it rests on 28297 other items; items that took an answer from native code: 14146; axioms: none
+-- content hash of the statement of "TreeBudget.Coverage.linked_1650612289719046960": cb5fec39b36f9c214e27864e8b9b6c2ffdc714a6eb34b74ae869ff56e8be6868; 0 level parameters
+-- it rests on 28297 other items; items that took an answer from native code: 14146; axioms: none
+-- content hash of the statement of "TreeBudget.Coverage.linked_3290510252816908753": 6c53d6879befa9bc7f60996fbace953ce7c7273505919cdc461d64c6bbf860fe; 0 level parameters
+-- it rests on 28297 other items; items that took an answer from native code: 14146; axioms: none
+-- content hash of the statement of "TreeBudget.Coverage.linked_14389736101139928459": 3ee29837e78b5e75bd6f281aca77e9f5de2e71528b6866903485d8a0c6207286; 0 level parameters
+-- it rests on 28297 other items; items that took an answer from native code: 14146; axioms: none
+-- content hash of the statement of "TreeBudget.Coverage.linked_11753102404703045402": ed64c76ee4ef680e1c20d1dc3c74eb8f4dc1b35d68a736fb8377f3e354e208ef; 0 level parameters
+-- it rests on 28297 other items; items that took an answer from native code: 14146; axioms: none
+-- content hash of the statement of "TreeBudget.Coverage.linked_844022525975489153": a06a0a5a9786619045070b0458c87c11272621e0e419c5fd414e70d5239108b2; 0 level parameters
+-- it rests on 28297 other items; items that took an answer from native code: 14146; axioms: none
+-- content hash of the statement of "TreeBudget.Coverage.linked_10575826492489023228": b17b52a62ce2650fe4e0bb68a806a818fa144a38708b1e8ae78744bf8a19d11a; 0 level parameters
+-- it rests on 28297 other items; items that took an answer from native code: 14146; axioms: none
+-- content hash of the statement of "TreeBudget.Coverage.linked_16040345695072551586": 8b37f77c4778e323e5f7541cbaf05f9ab7c6f98ccdbcd4fdc6a5a5088be84f07; 0 level parameters
+-- it rests on 28297 other items; items that took an answer from native code: 14146; axioms: none
+-- content hash of the statement of "TreeBudget.Coverage.linked_2337988396834408805": 339417d401f8dfb7c7b84de4ae7ba46192db7d62c7b6ecf0a7348b385f83d03f; 0 level parameters
+-- it rests on 28297 other items; items that took an answer from native code: 14146; axioms: none
+-- content hash of the statement of "TreeBudget.Coverage.linked_15285198470653769437": 9d769ed4a014d49e9f8c3aaeff9e025566f79d4a1b707f4a820d8d8ca4c6f017; 0 level parameters
+-- it rests on 28297 other items; items that took an answer from native code: 14146; axioms: none
+-- content hash of the statement of "TreeBudget.Coverage.linked_12106934327002009992": 2ce578f58ba50d365223f4992e90fb3a4b865c804b2d069151f0d2a7aaa500a6; 0 level parameters
+-- it rests on 28297 other items; items that took an answer from native code: 14146; axioms: none
+-- content hash of the statement of "TreeBudget.Coverage.linked_9793690623749582523": 7cbd2cafab0669934a4c0bc95901858c63813cd84d211ee025c8b8b668b72949; 0 level parameters
+-- it rests on 28297 other items; items that took an answer from native code: 14146; axioms: none
+-- content hash of the statement of "TreeBudget.Coverage.linked_694080105708528618": 9fa9f8dc918829843876a04ee0cb1039aaad1930ffa5feee3cf3a5b7a176e412; 0 level parameters
+-- it rests on 28297 other items; items that took an answer from native code: 14146; axioms: none
+-- content hash of the statement of "TreeBudget.Coverage.linked_13415703405078423658": fcedf82e9d2a591dd7d1394df5d9029c3ec076bc1f67cc98bc8130ff4090d175; 0 level parameters
+-- it rests on 28297 other items; items that took an answer from native code: 14146; axioms: none
+-- content hash of the statement of "TreeBudget.Coverage.linked_12930405624297993497": 4cb8a10f67a7418a865a1b8ff5280fd27cc4715d1a7cbd81d52cfd865f8516c8; 0 level parameters
+-- it rests on 28297 other items; items that took an answer from native code: 14146; axioms: none
+passed

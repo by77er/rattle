@@ -185,3 +185,21 @@ items and 16 equations. The [refund verdict replay](results/71db8125d/full-kerne
 checked 801,271 items and 37 statements. The selected statements in these
 three runs reported no axioms. The refund run checks definitions and
 placement. It does not apply this five-function execution proof to payments.
+
+## Checking the concrete client
+
+With `--source`, [the verdict companion](Client.antt.in) also checks the
+[installation](../source/Install.antt) and [frame layouts](../source/Frame.antt).
+Given three valid allocation addresses, it constructs the two capture
+layouts from the linked declarations. The field offsets, encoded bytes,
+callback environments and all aggregate type checks follow from those
+declarations and the installation proof. The seven entry checks include
+local layouts, generic arguments and expected results. The code retains
+Rattle's frame and table reservations.
+
+The [reader lookup replay](lookup-kernels.txt) checked 799,231 items and
+the [nested placement replay](nested-kernels.txt) checked 799,284. These
+record the earlier checks before the full installation and entry proofs.
+The latter proofs require a fresh replay. The installation trace describes
+the memory requests and their expected answers. It does not prove that the
+allocator succeeds or that arbitrary interference preserves those answers.

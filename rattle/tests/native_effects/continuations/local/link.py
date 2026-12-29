@@ -66,7 +66,7 @@ def with_source(src, originals, emitted, libraries, groups):
     from walk import entries
     if [n for n, _ in libraries] != ['input']:
         raise ValueError('source witness requires input and app')
-    provider, app = [p.read_text() for p in originals]
+    provider, app = [p.read_bytes().decode() for p in originals]
     program = LocalProgram(provider, 'input')
     client = LocalProgram(app, 'app', [program.summary()])
     if [program.emit().encode(), client.emit().encode()] != [p.read_bytes() for p in emitted]:
@@ -75,9 +75,9 @@ def with_source(src, originals, emitted, libraries, groups):
     modules['Spans'] = (HERE/'Spans.antt').read_text()
     modules['Receivers'] = (HERE.parent/'source/Receivers.antt').read_text()
     modules['Call'] = (HERE.parent/'erasure/poll/Call.antt').read_text()
-    for module in ('Parse', 'Callback'):
+    for module in ('Parse', 'Callback', 'Install', 'Frame'):
         modules[module] = (HERE.parent/'source'/(module+'.antt')).read_text().replace('Rattle.', 'TreeBudget.')
-    for module in ('Reply', 'Publication', 'Boundary', 'Bindings', 'Walk'):
+    for module in ('Reply', 'Publication', 'Boundary', 'Bindings', 'Walk', 'Witness'):
         modules[module] = (HERE/(module+'.antt')).read_text().replace('Rattle.', 'TreeBudget.')
     with (src/'Lib.antt').open('a') as lib:
         for name, body in modules.items():
@@ -118,6 +118,20 @@ pub parse_result : Q.parses (linked.functions parser)
 unfolding TreeBudget.base.specs.Item.child_id
 parse_result = Q.verified (linked.functions parser) (refl, refl, refl)
 
+pub main_environment : H.entry linked.declarations (linked.functions 12930405624297993497)
+main_environment = refl
+
+pub install : I.starts (linked.functions 12930405624297993497)
+install = I.verified (linked.functions 12930405624297993497) (refl, refl, refl)
+
+pub wrapper : I.enters (linked.functions 14704648383345694918)
+wrapper = I.wrapper_verified (linked.functions 14704648383345694918) (refl, refl, refl)
+
+pub layouts : H.Layouts linked.declarations
+layouts = record {{
+    tag = refl; tuple = refl; from_handler = refl; from_reader = refl; final = refl
+}}
+
 pub environments : B.instantiated linked
 environments = (refl, refl, refl, refl)
 
@@ -135,7 +149,7 @@ bodies = ((refl, refl, refl), (refl, refl, refl), tt, tt, tt)
 
 pub walk : W.success linked.declarations {calls}
 walk = W.verified linked.declarations {calls} bodies dispatch callback
-"""
+""" + (HERE/'Client.antt.in').read_text()
 
 
 def linked(work, source, theorem, binary, deps=(), *, kernels=False, providers=(), originals=(),
@@ -165,6 +179,13 @@ def linked(work, source, theorem, binary, deps=(), *, kernels=False, providers=(
                  'use TreeBudget.Parse as Q\n'
                  'use TreeBudget.Bindings as B\n'
                  'use TreeBudget.Walk as W\n'
+                 'use TreeBudget.Install as I\n'
+                 'use TreeBudget.Frame as F\n'
+                 'from RattleLanguage.Value use Pointer\n'
+                 'use TreeBudget.Witness as H\n'
+                 'use TreeBudget.Boundary as D\n'
+                 'from RattleLanguage.Value use ptr\n'
+                 'from RattleLanguage.Types use instance_of, to_args\n'
                  'use TreeBudget.Callback as C\n'
                  'from TreeBudget.Receivers use paths\n'
                  'use TreeBudget.Publication as P\n'
