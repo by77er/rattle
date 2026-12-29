@@ -42,6 +42,24 @@ merge_homes (Statement.cond bit (label n ⨾ restored) skip ⨾ poll_step ⨾ di
 merge_homes (s ⨾ rest) = s ⨾ merge_homes rest
 merge_homes skip = skip
 
+-- Keep every home distinct but change both sides of each transfer to
+-- the same value local. Pairwise matching alone accepts this edit.
+abbrev pub merged_values : Body → Body
+merged_values skip = skip
+merged_values (assign _ (load p) ⨾ rest) =
+    assign 123 (load p) ⨾ merged_values rest
+merged_values (store (deref a ty) (copy _) ⨾ rest) =
+    store (deref a ty) (copy 123) ⨾ merged_values rest
+merged_values (s ⨾ rest) = s ⨾ merged_values rest
+
+abbrev pub merge_locals : Body → Body
+merge_locals (Statement.cond bit (label n ⨾ restored) skip ⨾ poll_step ⨾ discriminant
+             ⨾ switch test (arm keys pending (otherwise skip)) ⨾ more) =
+    Statement.cond bit (label n ⨾ merged_values restored) skip ⨾ poll_step ⨾ discriminant
+    ⨾ switch test (arm keys (merged_values pending) (otherwise skip)) ⨾ more
+merge_locals (s ⨾ rest) = s ⨾ merge_locals rest
+merge_locals skip = skip
+
 abbrev pub recompute : Option Function → (Body → Body) → Type 0
 recompute (some f) edit =
     elim f.body [
@@ -78,6 +96,8 @@ pub {name} : recompute (executable_program.functions {COMBINE}) (change {edit})
     proof += f"""
 pub aliasing : recompute (executable_program.functions {COMBINE}) merge_homes
 aliasing = {PROOF}
+pub clobber : recompute (executable_program.functions {COMBINE}) merge_locals
+clobber = {PROOF}
 """
     proof += """
 pub duplicate : valid_labels 4 (1 ∷ 1 ∷ 3 ∷ []) ≡ true
@@ -119,16 +139,16 @@ missing_drop_{state} = refl
     expected = ['change (λ x. suc x) same_index same_index',
                 'change same_index (λ x. suc x) same_index',
                 'change same_index same_index (λ x. suc x)',
-                'merge_homes',
+                'merge_homes', 'merge_locals',
                 'valid_labels 4 (1 ∷ 1 ∷ 3 ∷ [])',
                 'valid_labels 4 (1 ∷ 2 ∷ [])']
-    if (not result.returncode or output.exists() or 'found 8 errors' not in errors or
+    if (not result.returncode or output.exists() or 'found 9 errors' not in errors or
             errors.count('error: expected type `false ≡ true`') != 2 or
-            errors.count('expected type `◌≡◌ {0} {A = Bool} (valid_labels') != 4 or
+            errors.count('expected type `◌≡◌ {0} {A = Bool} (valid_labels') != 5 or
             any(fragment not in errors for fragment in expected)):
         raise RuntimeError('expected transition proof failures: ' + errors[-3600:])
     print('PASS linked cleanup rejected missing initial and suspended cancellation arms')
-    print('PASS linked poll rejected mismatched tag, home, local, aliased fields and duplicate or missing labels')
+    print('PASS linked poll rejected mismatched tag, home, local, aliased fields or locals and duplicate or missing labels')
 
 
 if __name__ == '__main__':

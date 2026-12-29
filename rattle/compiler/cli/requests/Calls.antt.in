@@ -79,6 +79,13 @@ home_unused f (assign _ (address_of (field_of (deref (copy zero) _) zero (suc g)
     cond (eqb f g) false (home_unused f rest)
 home_unused f (_ ⨾ rest) = home_unused f rest
 
+-- The cursor may be reused to address successive fields. A restored
+-- value or resident pointer must survive the remaining assignments.
+abbrev pub local_unused : ℕ → Body → Bool
+local_unused _ skip = true
+local_unused x (assign y _ ⨾ rest) = cond (eqb x y) false (local_unused x rest)
+local_unused _ _ = false
+
 -- frame.rt emits one resume-only branch immediately before each poll.
 -- In restore order each live value either stays in the frame (just
 -- reborrow its address) or moves back to the same local that was saved
@@ -90,10 +97,10 @@ transfers_match n
     (assign p (address_of (field_of (deref (copy zero) _) zero (suc g)))
      ⨾ store (deref (copy q) _) (copy y) ⨾ rest) =
     eqb a b && eqb p q && eqb x y && eqb f g
-      && home_unused f more && transfers_match n more rest
+      && local_unused x more && home_unused f more && transfers_match n more rest
 transfers_match n
-    (assign _ (address_of (field_of (deref (copy zero) _) zero (suc f))) ⨾ more) saved =
-    home_unused f more && transfers_match n more saved
+    (assign x (address_of (field_of (deref (copy zero) _) zero (suc f))) ⨾ more) saved =
+    local_unused x more && home_unused f more && transfers_match n more saved
 transfers_match n skip
     (store (field_of (deref (copy zero) _) zero zero) (constant (int_ty u32) tag)
      ⨾ assign d (construct _ zero []) ⨾ return (copy r) ⨾ skip) =
