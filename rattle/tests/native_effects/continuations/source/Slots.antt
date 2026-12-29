@@ -1,0 +1,27 @@
+-- SPDX-License-Identifier: Apache-2.0
+from Prim.Native.Nat use ℕ, ◌+◌, ◌*◌
+from RattleLanguage.Bytes use Bytes, overwrite, range, number_bytes
+from RattleLanguage.Target use little_endian
+from RattleLanguage.Value use Pointer
+from RattleMemory.Memory use pointer_into
+use TreeBudget.Install as I
+
+-- Stack blocks are fresh in allocation order. Each wrapper receives
+-- a pointer to its action, which contains a pointer to the arm.
+abbrev pub Cells : Type 0
+Cells = ℕ → ℕ
+
+abbrev pub regular : Cells
+regular i = (i + 1) * 4096
+
+abbrev pub address : Cells → ℕ → Pointer
+address p i = pointer_into i (p i)
+
+abbrev pub action : Cells → ℕ → Pointer
+action p i = address p (i + 1)
+
+abbrev pub wrapper : Cells → ℕ → Pointer
+wrapper p i = address p (i + 2)
+
+abbrev pub bytes : Pointer → Bytes
+bytes p = overwrite (range 0 8) (number_bytes little_endian 8 p.address p.provenance) I.padding
