@@ -1,0 +1,148 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Identify the two halves of each split by the enclosing function and
+-- the split result local. Closure fields carry individual endpoints.
+pub data Endpoint : Type 0 where
+  unknown_end : Endpoint
+  send_end handle_end : ℕ → ℕ → Endpoint
+
+pub data ChannelValue : Type 0 where
+  single_end : Endpoint → ChannelValue
+  resident_end : ℕ → Endpoint → ChannelValue
+  grouped_ends : List Endpoint → ChannelValue
+
+abbrev pub endpoint : ChannelValue → Endpoint
+endpoint (single_end e) = e
+endpoint (resident_end _ e) = e
+endpoint _ = unknown_end
+
+-- Refreshing the address of a resident port preserves its provenance
+-- only when the address denotes the very same frame field.
+abbrev pub refresh_channel : ℕ → ChannelValue → ChannelValue
+refresh_channel f (resident_end g e) = resident_end f (cond (eqb f g) e unknown_end)
+refresh_channel f _ = resident_end f unknown_end
+
+abbrev pub write_channel : ChannelValue → ChannelValue → ChannelValue
+write_channel (resident_end f _) x = resident_end f (endpoint x)
+write_channel _ x = x
+
+abbrev pub read_channel : ChannelValue → ChannelValue
+read_channel (resident_end _ e) = single_end e
+read_channel x = x
+
+abbrev pub end_at : List Endpoint → ℕ → Endpoint
+end_at [] _ = unknown_end
+end_at (e ∷ _) zero = e
+end_at (_ ∷ es) (suc i) = end_at es i
+
+abbrev pub extract_end : ChannelValue → ℕ → ChannelValue
+extract_end (grouped_ends es) i = single_end (end_at es i)
+extract_end _ _ = single_end unknown_end
+
+abbrev pub no_channel : ℕ → ChannelValue
+no_channel _ = single_end unknown_end
+
+abbrev pub set_channel : (ℕ → ChannelValue) → ℕ → ChannelValue → ℕ → ChannelValue
+set_channel env d value i = cond (eqb d i) value (env i)
+
+abbrev pub channel_arg : (ℕ → ChannelValue) → Operand → ChannelValue
+channel_arg env (copy i) = env i
+channel_arg _ _ = single_end unknown_end
+
+abbrev pub channel_fields : (ℕ → ChannelValue) → List Operand → List Endpoint
+channel_fields _ [] = []
+channel_fields env (x ∷ xs) = endpoint (channel_arg env x) ∷ channel_fields env xs
+
+abbrev pub channel_args : (ℕ → ChannelValue) → List Operand → List ChannelValue
+channel_args _ [] = []
+channel_args env (x ∷ xs) = channel_arg env x ∷ channel_args env xs
+
+-- Inspect assignments along the static call traversal. Child bodies
+-- inherit the enclosing bindings. Their temporaries do not escape.
+abbrev mutual
+  pub channels : ℕ → ℕ → Body → (ℕ → ChannelValue) → List (List ChannelValue)
+  channels _ _ skip _ = []
+  channels o s (assign d (operand (copy i)) ⨾ rest) env =
+    channels o s rest (set_channel env d (read_channel (env i)))
+  channels o s (assign d (address_of (deref (copy i) _)) ⨾ rest) env =
+    channels o s rest (set_channel env d (read_channel (env i)))
+  channels o s (assign d (load (deref (copy i) _)) ⨾ rest) env =
+    channels o s rest (set_channel env d (read_channel (env i)))
+  channels o s (assign d (extract (copy i) zero f) ⨾ rest) env =
+    channels o s rest (set_channel env d (extract_end (env i) f))
+  channels o s (assign d (construct _ zero xs) ⨾ rest) env =
+    channels o s rest (set_channel env d (grouped_ends (channel_fields env xs)))
+  channels o s (store (deref (copy d) _) (copy i) ⨾ rest) env =
+    channels o s rest (set_channel env d (write_channel (env d) (env i)))
+  channels o s (assign d (address_of (field_of (deref (copy zero) _) zero (suc f))) ⨾ rest) env =
+    channels o s rest (set_channel env d (refresh_channel f (env d)))
+  channels o s (bulk d _ _ ⨾ rest) env =
+    channels o s rest (set_channel env d (single_end unknown_end))
+  channels o s (vector d _ ⨾ rest) env =
+    channels o s rest (set_channel env d (single_end unknown_end))
+  channels o s (read_constant d _ _ _ ⨾ rest) env =
+    channels o s rest (set_channel env d (single_end unknown_end))
+  channels o s (assign d _ ⨾ rest) env =
+    channels o s rest (set_channel env d (single_end unknown_end))
+  channels o s (call d (function id _) args ⨾ rest) env =
+    let value = cond (eqb s id) (grouped_ends (send_end o d ∷ handle_end o d ∷ [])) (single_end unknown_end) in
+    (value ∷ channel_args env args) ∷ channels o s rest (set_channel env d value)
+  channels o s (call d (method _ _ _ _) args ⨾ rest) env =
+    [] ∷ channels o s rest (set_channel env d (single_end unknown_end))
+  channels o s (block b ⨾ rest) env = channels o s b env ++ channels o s rest env
+  channels o s (loop b ⨾ rest) env = channels o s b env ++ channels o s rest env
+  channels o s (with_storage _ _ b ⨾ rest) env = channels o s b env ++ channels o s rest env
+  channels o s (Statement.cond _ a b ⨾ rest) env =
+    channels o s a env ++ (channels o s b env ++ channels o s rest env)
+  channels o s (switch _ arms ⨾ rest) env =
+    channel_arms o s arms env ++ channels o s rest env
+  channels o s (_ ⨾ rest) env = channels o s rest env
+
+  pub channel_arms : ℕ → ℕ → Arms → (ℕ → ChannelValue) → List (List ChannelValue)
+  channel_arms o s (otherwise b) env = channels o s b env
+  channel_arms o s (arm _ b rest) env = channels o s b env ++ channel_arms o s rest env
+
+abbrev pub channel_slot : List ChannelValue → ℕ → ChannelValue
+channel_slot [] _ = single_end unknown_end
+channel_slot (x ∷ _) zero = x
+channel_slot (_ ∷ xs) (suc n) = channel_slot xs n
+
+abbrev pub channel_call : List (List ChannelValue) → ℕ → ℕ → ChannelValue
+channel_call [] _ _ = single_end unknown_end
+channel_call (xs ∷ _) zero i = channel_slot xs i
+channel_call (_ ∷ rest) (suc n) i = channel_call rest n i
+
+abbrev pub channel_root : ℕ → ℕ → Option Function → List (List ChannelValue)
+channel_root o s (some fn) = channels o s fn.body no_channel
+channel_root _ _ _ = []
+
+abbrev pub channel_child : ℕ → ℕ → Option Function → Option Function → ChannelValue → List (List ChannelValue)
+channel_child o s (some ctor) (some poll) fields =
+  elim poll.body [
+    (assign _ _ ⨾ switch _ arms ⨾ skip) ↦
+      elim (initial_body arms) [
+        (assign a (address_of (field_of (deref (copy zero) _) zero (suc f)))
+         ⨾ assign d (load (deref (copy b) _)) ⨾ rest) ↦
+          elim (initial_port ctor.body (initial_body arms) (some d)) [
+            (some zero) ↦ channels o s rest (set_channel no_channel d fields)
+          | _ ↦ []
+          ]
+      | _ ↦ []
+      ]
+  | _ ↦ []
+  ]
+channel_child _ _ _ _ _ = []
+
+abbrev pub channel_poll_root : ℕ → ℕ → Option Function → List (List ChannelValue)
+channel_poll_root o s (some fn) =
+  elim fn.body [
+    (assign _ _ ⨾ switch _ arms ⨾ skip) ↦ channels o s (initial_body arms) no_channel
+  | _ ↦ []
+  ]
+channel_poll_root _ _ _ = []
+
+-- Unknown endpoints never witness a successful match.
+abbrev pub paired_ends : ChannelValue → ChannelValue → ChannelValue → Bool
+paired_ends (grouped_ends (send_end a b ∷ handle_end c d ∷ []))
+            (single_end (send_end e f)) (single_end (handle_end g h)) =
+  eqb a c && eqb a e && eqb a g && eqb b d && eqb b f && eqb b h
+paired_ends _ _ _ = false

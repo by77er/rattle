@@ -1,0 +1,104 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Check split, capture and handler operands on the linked coroutine bodies."""
+from collections import defaultdict
+from pathlib import Path
+
+from routeproof import qualified
+
+
+POLL = '::future::impl-Future::poll'
+
+
+def checks(rows, routes, events):
+    # Each generated async block corresponds to one nonempty handler
+    # frame. A use nested inside it also supplies all its ancestors.
+    scopes = defaultdict(dict)
+    uses = defaultdict(list)
+    for index, route in enumerate(routes):
+        if not route.get('suspension'):
+            continue
+        root = qualified(route['crate'], route['function'])
+        parent = None
+        for frame in reversed(route['frames'][:-1]):
+            ports = tuple(local for _, _, local in frame)
+            if scopes[root].setdefault(ports, parent) != parent:
+                raise ValueError('inconsistent enclosing handler')
+            parent = ports
+        if parent and route['receiver'].endswith('_borrow'):
+            uses[root, parent].append((index, route))
+    if not scopes:
+        return ''
+    functions = {row[2]: row[1] for row in rows if row[0] == 'fn'}
+    names = {key: name for name, key in functions.items()}
+
+    def runtime(stem, method):
+        result, = [key for name, key in functions.items()
+                   if name.startswith(f'resumable::impl-{stem}-') and name.endswith('::'+method)]
+        return result
+
+    split = runtime('Channel', 'split')
+    handle = runtime('Handler', 'handle')
+    relay = runtime('Handler', 'relay')
+    proof = [Path(__file__).with_name('Channels.antt.in').read_text()]
+
+    def trace(owner, expression):
+        proof.append(f'abbrev pub wiring_{owner} : List (List ChannelValue)\nwiring_{owner} = {expression}\n')
+
+    def call(owner, site, slot):
+        return f'(channel_call wiring_{owner} {site} {slot})'
+
+    for root, parents in scopes.items():
+        path = root + POLL if root + POLL in functions else root
+        first = functions[path]
+        mode = 'channel_root' if path == root else 'channel_poll_root'
+        trace(first, f'{mode} {first} {split} (executable_program.functions {first})')
+        owners = {None: first}
+        bindings = {}
+        # Iterating parents before their children also makes each generated
+        # trace depend only on a previously declared capture.
+        for parent in [None, *parents]:
+            owner = owners[parent]
+            targets = [(n, key) for n, (kind, key, _) in enumerate(events[owner]) if kind == 'call']
+            starts = [n for n, key in targets if key == split]
+            handlers = [n for n, key in targets if key in (handle, relay)]
+            children = [(n, key) for n, key in targets if names.get(key, '').endswith('::async-block')]
+            frames = [f for f, outer in parents.items() if outer == parent]
+            labels = [label for frame in frames for label in frame]
+            if len(children) != len(frames) or len(starts) != len(labels) or len(handlers) != len(labels):
+                raise ValueError(f'incomplete channel wiring in {names[owner]}')
+            for label, start, end in zip(labels, starts, handlers):
+                bindings[label] = call(owner, start, 0), call(owner, end, 1)
+            for frame, (ordinal, ctor) in zip(frames, children):
+                child = functions[names[ctor] + POLL]
+                owners[frame] = child
+                trace(child, f'channel_child {child} {split} (executable_program.functions {ctor}) '
+                             f'(executable_program.functions {child}) {call(owner, ordinal, 1)}')
+
+            sites = {}
+            cursor = 0
+            for index, route in sorted(uses[root, parent], key=lambda p: p[1]['call_end'] or p[1]['offset']):
+                slot = route['slot']
+                if slot == 0:
+                    target = runtime('Port', route['method'])
+                elif slot == 1:
+                    target = relay
+                else:
+                    target = functions[qualified(route['crate'], route['target'])]
+                site = route['offset'], route['method']
+                if site not in sites:
+                    while cursor < len(targets) and targets[cursor][1] != target:
+                        cursor += 1
+                    if cursor == len(targets):
+                        raise ValueError(f"missing channel use for {route['key']} in {names[owner]}")
+                    sites[site] = targets[cursor][0]
+                    cursor += 1
+                ordinal = sites[site]
+                args = events[owner][ordinal][2]
+                position = slot if slot >= 0 else len(args) + slot
+                if not 0 <= position < len(args):
+                    raise ValueError('missing channel argument')
+                source, sink = bindings[route['receiver']]
+                name = f'channel_pair_{index}'
+                proof.append(f'pub {name} : paired_ends {source} {call(owner, ordinal, position+1)} '
+                             f'{sink} ≡ true\n{name} = refl\n')
+    return '\n'.join(proof)

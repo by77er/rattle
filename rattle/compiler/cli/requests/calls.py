@@ -136,7 +136,12 @@ sites_{owner} = refl
         output.append(routeproof.links(routes, rows, events, plans))
         import captures
         output.append(captures.checks(routes, rows, events))
-        output.append(suspended.checks(events))
+        import channelproof
+        channels = channelproof.checks(rows, routes, events)
+        if channels or suspended.uses:
+            output.append(Path(__file__).with_name("Ports.antt.in").read_text())
+            output.append(suspended.checks(events))
+            output.append(channels)
     return '\n'.join(output)
 
 

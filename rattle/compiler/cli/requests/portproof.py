@@ -1,7 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 """Link incoming operation ports to the initial poll or elided forwarder."""
 from collections import defaultdict
-from pathlib import Path
 
 from routeproof import lookup, qualified, sequence
 
@@ -42,7 +41,7 @@ class Parameters:
     def checks(self, events):
         if not self.uses:
             return ''
-        proofs = [Path(__file__).with_name('Ports.antt.in').read_text()]
+        proofs = []
         # A nested payload runs before its enclosing call. Select calls
         # by evaluation order, never by the receiver we want to prove.
         # All hidden arguments at one site must belong to the same call.
