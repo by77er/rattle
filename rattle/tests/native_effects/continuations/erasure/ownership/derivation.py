@@ -17,7 +17,7 @@ def check(work, kernels=False):
     text = control.read_text()
     local = work / control.name
     files[files.index(f'Derivation.antt={control}')] = f'Derivation.antt={local}'
-    for module in ('TransferRules.antt', 'ParkedCopies.antt', 'EntryRules.antt'):
+    for module in ('TransferRules.antt', 'ParkedCopies.antt', 'EntryRules.antt', 'ReleaseRules.antt'):
         source = HERE / module
         scratch = work / module
         scratch.write_text(source.read_text())
@@ -78,9 +78,14 @@ def check(work, kernels=False):
         ranges = {}
         for name, (old, new) in faults.items():
             begin = original.index(f'pub {name} ')
-            if original[begin:].count(old) != 1:
+            # Two slot proofs can have identical prefixes. Restrict the
+            # mutation to its declaration, including the proof body.
+            following = re.search(r'^ *pub ', original[begin + 1:], re.MULTILINE)
+            end = begin + 1 + following.start() if following else len(original)
+            declaration = original[begin:end]
+            if declaration.count(old) != 1:
                 raise ValueError(f'stale mutation for {name}')
-            original = original[:begin] + original[begin:].replace(old, new)
+            original = original[:begin] + declaration.replace(old, new) + original[end:]
             lines = original.splitlines()
             start = next(i for i, line in enumerate(lines, 1) if line.lstrip().startswith(name + ' '))
             stop = next((i for i, line in enumerate(lines, 1)
@@ -108,6 +113,12 @@ def check(work, kernels=False):
     reject('EntryRules', {
         'exchange-poll': ('[ ptr frame_ptr, ptr context_ptr ]', '[ ptr context_ptr, ptr frame_ptr ]'),
         'exchange-drop': ('[ ptr frame_ptr ]', '[]'),
+    })
+
+    reject('ReleaseRules', {
+        'slot': ('get_elem? (own_slots e parent) 7', 'get_elem? (own_slots e parent) 6'),
+        'clear': ('free 0 refl', 'free 3 refl'),
+        'inner': ('free 2 refl', 'free 3 refl'),
     })
 
 

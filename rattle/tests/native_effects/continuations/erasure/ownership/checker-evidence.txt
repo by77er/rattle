@@ -7,7 +7,9 @@ eeaae7dcb2a071323c1d20c9e89b950165b7c3408f8baf635ec1a1262f391253  antt-core
 b660693c316d2ef75186cae99746c87af8879be71cc41e2df816d7c78ac69173  TransferRules.antt
 dc071a018927555b3b401d4703cf4d0d926f091d163f4954280cb2927cd01fc6  ParkedCopies.antt
 b7ecf6b1b163b483942e5d51087c75c0e84e6b84d7cf3ee4b71274451220b757  FirstContext.antt
-a19bec9e862e7b19f416b037979b4480c7ff746424c48f0299cd993bc2d166a0  EntryRules.antt
+d2f1d892d9a06b2cf6a89486526a7debc5c1799c18965870123cfc3d2ef0ab06  EntryRules.antt
+ad7790212bf6000be2213ccf892b06e53bd22f94ef0e6583773bf4a8ebc7edf6  Reclaimed.antt
+060967f1a26eeecd4dc90768f8c4f5bf4de9217e9a6ec34347367363dcc65c2b  ReleaseRules.antt
 88cfc1b49c29f35cdd3ff685f1fbb1fdff87d1b32d7be5ef60c1fe32b6a97bee  Derivation.antt
 
 python3 -B tests/native_effects/continuations/erasure/ownership/derivation.py --kernels
@@ -16,12 +18,12 @@ PASS actual checker derivations
 kernel: new
 "bazel-bin/bazel/checked_logic": 1554 modules checked; not checked: 0 files with statements alone, 0 second files with the same items; not read: 4 other files, the folder "bazel-bin/bazel/checked_logic/carried", the folder "bazel-bin/bazel/checked_logic/records"
 "bazel-bin/library/core/core.contracts.cache": 599 modules checked; not checked: 0 files with statements alone, 0 second files with the same items; not read: 0 other files
-"<work>/app.theorem.cache": 47 modules checked; not checked: 0 files with statements alone, 0 second files with the same items; not read: 0 other files
+"<work>/app.theorem.cache": 49 modules checked; not checked: 0 files with statements alone, 0 second files with the same items; not read: 0 other files
 kernel: proved
 "bazel-bin/bazel/checked_logic": 1554 modules checked; not checked: 0 files with statements alone, 0 second files with the same items; not read: 4 other files, the folder "bazel-bin/bazel/checked_logic/carried", the folder "bazel-bin/bazel/checked_logic/records"
 "bazel-bin/library/core/core.contracts.cache": 599 modules checked; not checked: 0 files with statements alone, 0 second files with the same items; not read: 0 other files
-"<work>/app.theorem.cache": 47 modules checked; not checked: 0 files with statements alone, 0 second files with the same items; not read: 0 other files
-checked: 272968 items
+"<work>/app.theorem.cache": 49 modules checked; not checked: 0 files with statements alone, 0 second files with the same items; not read: 0 other files
+checked: 273056 items
 -- content hash of the statement of "Rattle-app-crate-proofs.Derivation.exchange": e9a3afe4940b4ee2829a6cae28508fd89a8387b0dd05bbb5d6f571c178bcf288; 1 level parameter
 -- it rests on 994 other items; items that took an answer from native code: 502; axioms: none
 -- content hash of the statement of "Rattle-app-crate-proofs.Derivation.scratch": 313cd916f87a27c0c3daf8ebf25d252ab9d026a1759034c5dd2f9be099de9efc; 1 level parameter
@@ -128,18 +130,71 @@ checked: 272968 items
 -- it rests on 20425 other items; items that took an answer from native code: 10247; axioms: none
 -- content hash of the statement of "Rattle-app-crate-proofs.EntryRules.exchange-drop": 624dd5e74c885ee53b83724d9916586f5070106c4c4dc560b895d1f65c41d252; 1 level parameter
 -- it rests on 19917 other items; items that took an answer from native code: 9947; axioms: none
+-- content hash of the statement of "Rattle-app-crate-proofs.Reclaimed.storage": d1b0bb60ef4f4e4d02aa3d784de0c40ab7814b77206b200b2fb6869d3be08aaf; 1 level parameter
+-- it rests on 4376 other items; items that took an answer from native code: 2019; axioms: none
+-- content hash of the statement of "Rattle-app-crate-proofs.Reclaimed.within": f4447cad35a2af20e4fa4ef8f7ea030c8cbab02f02181624685007f22658f2af; 1 level parameter
+-- it rests on 937 other items; items that took an answer from native code: 330; axioms: none
+-- content hash of the statement of "Rattle-app-crate-proofs.Reclaimed.claim": 087b1fa8fd389896ed6f741950f12b0986fe01c83fc63df5e2832fa9a1999ef4; 1 level parameter
+-- it rests on 933 other items; items that took an answer from native code: 328; axioms: none
+-- content hash of the statement of "Rattle-app-crate-proofs.Reclaimed.disjoint": 3b5da3a384d3cbe05b1626d091413dd0326174f037f75822bde7057f14bbb9dd; 1 level parameter
+-- it rests on 1060 other items; items that took an answer from native code: 374; axioms: none
+-- content hash of the statement of "Rattle-app-crate-proofs.Reclaimed.tag_width": a1532b5255fdde9f8e0d0d2b8c4a2b89ad86e272e7d6abf4c795a5e354524dd3; 1 level parameter
+-- it rests on 764 other items; items that took an answer from native code: 290; axioms: none
+-- content hash of the statement of "Rattle-app-crate-proofs.Reclaimed.no_tag": 7baa3a2c2b75a229c28c8ef5065104e07fe021bc20a93898e88270350416cf85; 1 level parameter
+-- it rests on 1351 other items; items that took an answer from native code: 484; axioms: none
+-- content hash of the statement of "Rattle-app-crate-proofs.Reclaimed.tag_owned": c55a4b6b38d629ae3936bc11efd1a3ada18140f210356802a4691d1627cf9766; 1 level parameter
+-- it rests on 1234 other items; items that took an answer from native code: 441; axioms: none
+-- content hash of the statement of "Rattle-app-crate-proofs.Reclaimed.pending": a81e09a92e4c710a8e2fad3d17484f3fa782b76fcef070a78555457b397913c5; 1 level parameter
+-- it rests on 1703 other items; items that took an answer from native code: 714; axioms: none
+-- content hash of the statement of "Rattle-app-crate-proofs.Reclaimed.occupied": 9454915a682897a926801f702b5de015a48999aa27082f7238d045f27211d858; 1 level parameter
+-- it rests on 2302 other items; items that took an answer from native code: 1016; axioms: none
+-- content hash of the statement of "Rattle-app-crate-proofs.Reclaimed.no_child": e9f7320ec2a96fa1bbe431b67609d3652f1b974499a400cf516d6373a96bcde4; 1 level parameter
+-- it rests on 2421 other items; items that took an answer from native code: 1059; axioms: none
+-- content hash of the statement of "Rattle-app-crate-proofs.Reclaimed.nested": debc4c322fbac39a736296c924a65e90c74d4de81ef84e4afbd5463382e15627; 1 level parameter
+-- it rests on 4458 other items; items that took an answer from native code: 2056; axioms: none
+-- content hash of the statement of "Rattle-app-crate-proofs.Reclaimed.schema": fb52d1269b0eccf9590c6c1e0f09517149021f031997156f1566db96324e8dc7; 1 level parameter
+-- it rests on 4448 other items; items that took an answer from native code: 2046; axioms: none
+-- content hash of the statement of "Rattle-app-crate-proofs.Reclaimed.slot_dead": 4ed3c03ee1eff842d74548c99c7ae0190cc0184d043d37da16a8796e5f1abaaf; 1 level parameter
+-- it rests on 7239 other items; items that took an answer from native code: 3169; axioms: none
+-- content hash of the statement of "Rattle-app-crate-proofs.Reclaimed.post": 2f90a0dbddbe81e808ddfcd272f7433c40aeb12946861560b3eda81efb6c0033; 1 level parameter
+-- it rests on 2441 other items; items that took an answer from native code: 988; axioms: none
+-- content hash of the statement of "Rattle-app-crate-proofs.Reclaimed.slot_share": e33c86701823fc902966741f2001bc0444ed37982a7378ccfa116e359b13278d; 1 level parameter
+-- it rests on 7205 other items; items that took an answer from native code: 3152; axioms: none
+-- content hash of the statement of "Rattle-app-crate-proofs.ReleaseRules.slot": a1a225a5aae93f4d81050f9e2202ddc82f92874dbfa5fed4210508ba9316f973; 1 level parameter
+-- it rests on 9365 other items; items that took an answer from native code: 3899; axioms: none
+-- content hash of the statement of "Rattle-app-crate-proofs.ReleaseRules.released": 15079b16ef08dbea5db763f7d2c30d9366d87219344200bd9d43c782445aeee4; 1 level parameter
+-- it rests on 11196 other items; items that took an answer from native code: 4939; axioms: none
+-- content hash of the statement of "Rattle-app-crate-proofs.ReleaseRules.no_child": e7987f178a56165e8503958cde0d3c4a580ab06b572045a1eb15ffcb030456a4; 1 level parameter
+-- it rests on 11203 other items; items that took an answer from native code: 4944; axioms: none
+-- content hash of the statement of "Rattle-app-crate-proofs.ReleaseRules.counts": ee12df8bd1726d70f71fc36d37c504e09848b57a28cfbcd8917ae507c84870f2; 1 level parameter
+-- it rests on 9365 other items; items that took an answer from native code: 3899; axioms: none
+-- content hash of the statement of "Rattle-app-crate-proofs.ReleaseRules.clear": 17c1a4df86222a0044826e483c5b3a7f6cba8e0300f996397a51aeeaa1a5d969; 1 level parameter
+-- it rests on 11049 other items; items that took an answer from native code: 4850; axioms: none
+-- content hash of the statement of "Rattle-app-crate-proofs.ReleaseRules.inner": 8c1bf0afa54542a7a289def295ae7dc9e773619e18b9a970dc17cd6b0bc7a993; 1 level parameter
+-- it rests on 11105 other items; items that took an answer from native code: 4881; axioms: none
+-- content hash of the statement of "Rattle-app-crate-proofs.ReleaseRules.cancel": 90c250c2b6f1bd807ccdf54d2232e8ce645fc1acc8878f28c6f969462d04c560; 1 level parameter
+-- it rests on 20073 other items; items that took an answer from native code: 10046; axioms: none
+-- content hash of the statement of "Rattle-app-crate-proofs.ReleaseRules.cancel_child": ef0168f39b73ddf9c9ff8074b76fd8721058dfcb1930851db1abbc6a7681b8aa; 1 level parameter
+-- it rests on 19992 other items; items that took an answer from native code: 9992; axioms: none
 passed
+
+The kernel replay completed. I stopped its subsequent mutation phase to replace a broad string match.
+The separate run below targets each declaration and executes every control.
+python3 -B tests/native_effects/continuations/erasure/ownership/derivation.py
+PASS actual checker derivations
 PASS rejected scratch, pair, extra, slots, guard, owner
 PASS rejected sibling, known, loading
 PASS rejected publish_frame, resume, cancel
 PASS rejected exchange-poll, exchange-drop
+PASS rejected slot, clear, inner
 
+The additional child slot and count claims rechecked above reproduced the receipt used below.
 python3 -B tests/native_effects/continuations/erasure/ownership/linked.py --watch --derivation --agreement --stdlib <bootstrap>
 Separate native verdict and executable run. The kernel replay above excludes the linked backend.
 PASS checker suspension bindings, saved loans, framed suspension and cancellation rules
 71a1c77ed1408e4169da0eaf9db17c20918f03c8c54cb36377ac62078054ebc3 reader
 67f57be415dc2df5d7a77968a4679334d30241fd8ea053d0760d91159d8d98fb Source.antt
-73b686b6c0aa97a2615f6d3352f7b3867ab1abbaf17f013a985b6b8c8dd8a74b app.theorem
+2610f0c9bb0d66f9107d03cf3f0db0c52a4ff0690460644f32eea3927b614db7 app.theorem
 e1a48fb962f772d83ebb0b022d0cba048c7ea14630091dcc949670e599e52606 checked
 PASS caller lookup and all eight completion/cancellation traces
 e692d4a9a9ecee2d78384f53ff95a11852f9ee926d22336b654d395eb771e75c companion tree

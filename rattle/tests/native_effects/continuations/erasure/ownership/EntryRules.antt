@@ -52,10 +52,10 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ ⦃B : HasBuiltins⦄ where
     mod _ {s : Subject} (e : Entry s) where
       abbrev X : Activation
       X = activation (typing_of e)
-      abbrev values : List Value
+      abbrev pub values : List Value
       values = from_values (spread (own_clauses e).parameters e.arguments.values)
 
-      abbrev invoke : Code Value
+      abbrev pub invoke : Code Value
       invoke = denotation S.declarations s.mir (own_instance e).generic_args values
           (own_instance e).callable.result
 

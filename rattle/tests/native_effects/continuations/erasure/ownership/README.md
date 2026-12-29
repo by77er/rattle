@@ -550,7 +550,7 @@ python3 -B tests/native_effects/continuations/erasure/ownership/linked.py --arms
 python3 -B tests/native_effects/continuations/erasure/ownership/derivation.py --kernels
 ```
 
-`--derivation` loads six more modules while checking the application
+`--derivation` loads eight more modules while checking the application
 theorem. This is where AnTT can inspect the proof generator's actual
 `AsyncDerivation` records. The later linked verdict uses that theorem.
 
@@ -627,7 +627,7 @@ The second command changes the loan key, moved field, tie, guard,
 shared slot and flag owner. It also challenges the generic proofs with
 an incorrect sibling, an unconditional drop and reversed MIR branches.
 Three further changes try to publish tag zero, resume from vacant slots
-and run the scheduler without its required resources. The last two swap
+and run the scheduler without its required resources. Two more controls swap
 the poll arguments and remove the receiver from a drop call.
 
 ### Starting from the function contract
@@ -655,9 +655,42 @@ construct these premises from an arbitrary machine trace.
 
 The [checker replay](checker-evidence.txt) runs both kernels over the
 application's theorem cache, core contracts and checker dependencies.
-Both kernels checked 272,968 items. All 53 selected claims were axiom-free.
+Both kernels checked 273,056 items. All 76 selected claims were axiom-free.
 The linked execution uses that application's theorem in a separate
 native verdict. The focused kernel command excludes the linked backend.
+
+### Which resources does cancellation return?
+
+Suppose the driver drops `exchange` before polling it. Both marks are
+still in the pair. If it drops at the first await, the child owns the
+first mark and borrows scratch. At the second await a different child
+owns the last mark and borrows the same byte. The two children reuse
+slot 7. Can any of those claims still be active when drop returns?
+
+[Reclaimed](Reclaimed.antt) extracts ownership of the whole frame from
+the compiler's drop postcondition. The proof works for any drop arm.
+Each byte of a slot is now owned in full. Even a fractional claim at
+that address would contradict Rattle's separation logic. This includes
+padding. The byte claim is vacuous for a zero-sized slot.
+
+`slot_dead` specializes the argument to a child future. The two drop
+certificates give the frame schemas. The parent's storage wrapper has
+the same size as the child, and the child's four-byte tag lies inside
+it. A future in its initial state, any suspended state or its completed
+state must own that tag. None of those states can coexist with the
+returned storage. The theorem derives containment from the field types
+without assuming concrete offsets or a particular allocation.
+
+[ReleaseRules](ReleaseRules.antt) applies the result to all eight parent
+slots and all four child slots, using the return assertions of
+the generated calls. It checks that slot 7 stores the child frame. Three
+mutations choose a different child slot, replace the pair's coverage
+with scratch's, or substitute another slot for the child's pending future.
+
+This proves exclusive recovery of storage on normal return. It doesn't
+count destructor calls, guarantee progress or prove that arbitrary
+external effects have been undone. The linked traces independently
+check the ordered writes to the log for all eight schedules.
 
 ## Numbering the visits
 

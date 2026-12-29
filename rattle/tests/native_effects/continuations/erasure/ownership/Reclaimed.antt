@@ -1,0 +1,204 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- A completed drop returns the entire frame to the owner. The same
+-- byte cannot still back even a fractional claim by a nested task.
+mod Reclaimed {𝓁} where
+from Prim.Native.Nat use ℕ, suc, ◌+◌, ◌<◌
+from RattleAssertions.Assertion {𝓁} use Assertion, Resources, ◌∗◌, ◌⊢◌
+from RattleAssertions.Derived {𝓁} use never
+from RattleAssertions.Quantifiers use given
+from RattleAssertions.Shares use Share, whole
+from RattleChecker.Async.Frames {𝓁} use state_at
+from RattleChecker.Async.Function {𝓁} use DropCertificate, frame_address, own_slots
+from RattleChecker.Async.Hidden {𝓁} use AsyncFunction, hidden_states, hiding_of
+from RattleChecker.Async.States {𝓁} use Hiding, Suspension, fwaiting_at_any, hidden_memory
+from RattleCoroutines.Frames {𝓁} use slot_address
+from RattleCoroutines.Proofs.Fields use frame_fields
+from RattleCoroutines.Suspending {𝓁} use fin_state, state_value
+from RattleFutures.Hidden {𝓁} use future_states
+from RattleLanguage.Layout.Scalars use int_layout
+from RattleLanguage.Syntax use u32
+from RattleLanguage.Types use Concrete, maybe_uninit_of
+from RattleLanguage.Value use Pointer, Value
+from RattleOwnership.Builtin {𝓁} use HasBuiltins
+from RattleOwnership.Formula {𝓁} use Formula
+from RattleOwnership.Meaning {𝓁} use mean
+from RattleOwnership.Model use Model
+from RattleOwnership.Place {𝓁} use room, raw_bytes, points
+from RattleOwnership.Setting {𝓁} use
+    Setting, the_base, the_declarations, the_lifetimes, the_machine, the_notes
+from RattleOwnership.Values use
+    HasType, type_size, int_type, fields_for, offset_in, IsVariant, field_pointer, hides_niche
+from RattleSep.Ghost {𝓁} use each_out
+from RattleSep.Obtaining use learn
+from RattleSep.Places.Laws {𝓁} use room_raw, room_place, maybe_uninit_is
+from RattleSep.Places.Typing use layout_is, field_inside, field_has_layout
+from RattleSep.State.Addresses {𝓁} use address_exclusive
+from RattleSep.Statements.Operands {𝓁} use variant_known
+from RattleSpecs.Contract {𝓁} use the_logic
+from RattleSpecs.Proofs.SepAssertion {𝓁} use along, first, second, itself, mono, ◌⨾◌
+from RattleSpecs.Proofs.SepDerived {𝓁} use either
+from RattleSpecs.Proofs.SepQuantifiers use for_each
+from RattleSpecs.Proofs.SepScript {𝓁} use by, exact, from, have, ◌>>=◌, ◌>>◌
+from RattleTriples.Locations use offset_by
+from RattleTriples.Memory {𝓁} use byte_at, bytes_at, address_at
+from RattleTyping.Context {𝓁} use activation
+from RattleTyping.Entry {𝓁} use Subject, Entry, typing_of, own_instance, environment_of
+from native.List use get_elem?
+from std.List use List, [], ◌∷◌
+from std.Option use some
+from std.Path use sym, refl, ◌≡◌
+
+mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ ⦃B : HasBuiltins⦄ where
+  mod _ {s : Subject} (e : Entry s) (f : AsyncFunction) where
+    pub storage : DropCertificate e f → (v : Value) →
+        mean ((typing_of e).post v) ⊢ room f.frame (frame_address e f)
+    storage cert v =
+        along (λ (post : Value → Formula). mean (post v)) (sym (λ i. (cert.takes i).2))
+        ⨾ for_each λ _. first _ ⨾ first _
+
+  pub within : (c : Concrete) (p : Pointer) (i : ℕ) → i < type_size c →
+      room c p ⊢ address_at whole (offset_by p i).address
+  unfolding raw_bytes bytes_at byte_at
+  within c p i inside = room_raw c p ⨾ for_each λ b. for_each λ _.
+      let at_i = λ (j : ℕ). byte_at whole (offset_by p j) (b j) in
+      each_out (type_size c) i at_i at_i inside (λ _ _. itself)
+      ⨾ first _ ⨾ for_each λ _. second _
+
+  pub claim : (d : Concrete) (r : Pointer) (q : Share) (v : Value) (j : ℕ) → j < type_size d →
+      points d q r v ⊢ address_at q (offset_by r j).address
+  unfolding points bytes_at byte_at
+  claim d r q v j valid = for_each λ b. for_each λ _.
+      let at_j = λ (i : ℕ). byte_at q (offset_by r i) (b i) in
+      each_out (type_size d) j at_j at_j valid (λ _ _. itself)
+      ⨾ first _ ⨾ for_each λ _. second _
+
+  pub disjoint : (c : Concrete) (p : Pointer) (i : ℕ) → i < type_size c →
+      (d : Concrete) (r : Pointer) (q : Share) (v : Value) (j : ℕ) → j < type_size d →
+      (offset_by r j).address ≡ (offset_by p i).address →
+      room c p ∗ points d q r v ⊢ never
+  disjoint c p i inside d r q v j valid same =
+      mono (within c p i inside) (claim d r q v j valid ⨾ along (address_at q) same)
+      ⨾ address_exclusive _ _
+
+  pub tag_width : type_size (int_type u32) ≡ 4
+  tag_width = λ i. (layout_is (int_type u32) (int_layout S.declarations.target u32) refl i).size
+
+  pub no_tag : (c : Concrete) (p : Pointer) (i : ℕ) → i < type_size c →
+      (tag : Pointer) (k : ℕ) → tag.address ≡ (offset_by p i).address →
+      room c p ∗ mean (fin_state tag k) ⊢ never
+  no_tag c p i inside tag k same =
+      disjoint c p i inside (int_type u32) tag whole (state_value k) 0 (omega only tag_width) (omega only same)
+
+  pub tag_owned : (tag : Pointer) (k : ℕ) →
+      mean (fin_state tag k) ⊢ address_at whole tag.address
+  tag_owned tag k = claim (int_type u32) tag whole (state_value k) 0 (omega only tag_width)
+        ⨾ along (address_at whole) (let zero : (offset_by tag 0).address ≡ tag.address = omega in zero)
+
+  mod _ (H : Hiding) (r : Pointer) (m : Model) where
+    pub pending : (all : List Suspension) →
+        mean (fwaiting_at_any H r m all) ⊢ address_at whole (state_at (hidden_memory H r)).address
+    pending [] = for_each λ bad. absurd bad
+    pending (it ∷ rest) = either (first _ ⨾ tag_owned _ it.at.state) (pending rest)
+
+  abbrev pub child_state : AsyncFunction → Pointer → Model → Assertion
+  child_state f r m = mean (future_states f.frame f.derivation.tables.frame.finished
+      (hidden_states f.derivation (hiding_of f)) r m)
+
+  pub occupied : (f : AsyncFunction) (r : Pointer) (m : Model) →
+      child_state f r m ⊢ address_at whole (state_at (hidden_memory (hiding_of f) r)).address
+  occupied f r m = either
+      (for_each λ _. either (first _ ⨾ tag_owned _ 0) (pending (hiding_of f) r _ _))
+      (for_each λ _. first _ ⨾ tag_owned _ f.derivation.tables.frame.finished)
+
+  pub no_child : (c : Concrete) (p : Pointer) (i : ℕ) → i < type_size c →
+      (f : AsyncFunction) (r : Pointer) (m : Model) →
+      (state_at (hidden_memory (hiding_of f) r)).address ≡ (offset_by p i).address →
+      room c p ∗ child_state f r m ⊢ never
+  no_child c p i inside f r m same =
+      mono (within c p i inside)
+          (occupied f r m ⨾ along (address_at whole) same)
+      ⨾ address_exclusive _ _
+
+  -- The function's postcondition is independent of which drop arm ran.
+  -- Its exclusive region rules out an unpolled or parked child there.
+  pub nested : {s : Subject} (e : Entry s) (parent : AsyncFunction) →
+      DropCertificate e parent → (v : Value) (i : ℕ) → i < type_size parent.frame →
+      (child : AsyncFunction) (r : Pointer) (m : Model) →
+      (state_at (hidden_memory (hiding_of child) r)).address ≡
+          (offset_by (frame_address e parent) i).address →
+      mean ((typing_of e).post v) ∗ child_state child r m ⊢ never
+  nested e parent cert v i inside child r m same =
+      mono (storage e parent cert v) itself ⨾
+      no_child parent.frame (frame_address e parent) i inside child r m same
+
+  pub schema : {s : Subject} (e : Entry s) (f : AsyncFunction) →
+      DropCertificate e f →
+      IsVariant f.frame (hides_niche f.frame) 0 (int_type u32 ∷ own_slots e f)
+  schema {s} e f cert =
+      let known = (typing_of e).frame.known in
+      let fields = int_type u32 ∷ own_slots e f in
+      variant_known known f.frame 0 fields
+        (frame_fields known s.mir.generics.terms (own_instance e).generic_args
+            (environment_of s e.generics) fields e.has_terms f.frame cert.scene.has_slots)
+
+  -- No address or size premises. The parent and child drop certificates
+  -- supply their frame layouts. The slot need only have the child's type.
+  pub slot_dead : {s t : Subject} (e : Entry s) (b : Entry t)
+      (parent child : AsyncFunction) →
+      DropCertificate e parent → DropCertificate b child →
+      (slot : ℕ) → get_elem? (own_slots e parent) slot ≡ some (maybe_uninit_of child.frame) →
+      (v : Value) (m : Model) →
+      mean ((typing_of e).post v) ∗
+        child_state child
+          (slot_address parent.frame (frame_address e parent) slot) m ⊢ never
+  unfolding field_pointer
+  slot_dead e b parent child outer inner slot contains v m = by do
+    from [ "post", "child" ]
+    let p = frame_address e parent
+    let r = slot_address parent.frame p slot
+    have [ "post" ] [ "room" ] (storage e parent outer v)
+    here ← learn [ "room" ] (room_place parent.frame p)
+    let index = suc slot
+    let fields = schema e parent outer
+    let first_bound = field_inside here.has_layout fields index contains
+    let (child_layout, placed) =
+          maybe_uninit_is (field_has_layout here.has_layout fields index contains)
+    let size : type_size (maybe_uninit_of child.frame) ≡ type_size child.frame =
+          λ i. (placed i).size
+    let second_bound = field_inside child_layout (schema b child inner) 0 refl
+    let offset = offset_in (fields_for parent.frame 0) index
+    let tag = offset_in (fields_for child.frame 0) 0
+    let inside : offset + tag < type_size parent.frame =
+          omega only (first_bound, size, second_bound, tag_width)
+    let same : (state_at (hidden_memory (hiding_of child) r)).address ≡ (offset_by p (offset + tag)).address =
+          omega
+    exact [ "room", "child" ] (no_child parent.frame p (offset + tag) inside child r m same)
+
+  -- This is exactly the return assertion of EntryRules.Executes.
+  abbrev pub result : {s : Subject} → Entry s → Value → Assertion
+  result e v = given (HasType (own_instance e).callable.result v) ((activation (typing_of e)).post v)
+
+  pub post : {s : Subject} (e : Entry s) (v : Value) →
+      result e v ⊢ mean ((typing_of e).post v)
+  post e v = for_each λ _. second _ ⨾ second _
+
+  -- Even if an aggregate was partially moved or has size-dependent
+  -- padding, every byte of its slot is reclaimed. An empty slot has no
+  -- bytes to claim. No fixed layout or alignment is assumed.
+  pub slot_share : {s : Subject} (e : Entry s) (f : AsyncFunction) →
+      DropCertificate e f → (v : Value) (slot : ℕ) (T : Concrete) →
+      get_elem? (own_slots e f) slot ≡ some T → (i : ℕ) → i < type_size T → (q : Share) →
+      result e v ∗ address_at q (offset_by (slot_address f.frame (frame_address e f) slot) i).address ⊢ never
+  unfolding field_pointer
+  slot_share e f cert v slot T contains i bound q = by do
+    from [ "post", "share" ]
+    let p = frame_address e f
+    have [ "post" ] [ "room" ] (post e v ⨾ storage e f cert v)
+    here ← learn [ "room" ] (room_place f.frame p)
+    let offset = offset_in (fields_for f.frame 0) (suc slot)
+    let limit = field_inside here.has_layout (schema e f cert) (suc slot) contains
+    let inside : offset + i < type_size f.frame = omega only (limit, bound)
+    let same : (offset_by (slot_address f.frame p slot) i).address ≡ (offset_by p (offset + i)).address = omega
+    exact [ "room", "share" ]
+      (mono (within f.frame p (offset + i) inside) (along (address_at q) same)
+       ⨾ address_exclusive _ _)

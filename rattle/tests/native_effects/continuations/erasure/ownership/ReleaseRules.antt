@@ -1,0 +1,117 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use ThisTarget
+from Rattle.app.contracts use release-future-Hidden
+mod ReleaseRules {𝓁} ⦃this_target : ThisTarget⦄ ⦃the-release-future : release-future-Hidden {𝓁}⦄ where
+from Prim.Native.Nat use ℕ, ◌<◌
+from RattleAssertions.Assertion {𝓁} use Resources, Assertion, ◌∗◌, ◌⊢◌
+from RattleAssertions.Derived {𝓁} use never
+from RattleAssertions.Shares use Share
+from RattleChecker.Async.Function {𝓁} use DropCertificate, own_slots, frame_address
+from RattleChecker.Async.Hidden {𝓁} use AsyncFunction
+from RattleCoroutines.Frames {𝓁} use slot_address
+from RattleLanguage.Types use Concrete, maybe_uninit_of
+from RattleLanguage.Value use Pointer, ptr, Value
+from RattleOwnership.Builtin {𝓁} use HasBuiltins
+from RattleOwnership.Meaning {𝓁} use mean
+from RattleOwnership.Model use Model
+from RattleOwnership.Setting {𝓁} use
+    Setting, the_base, the_machine, the_declarations, the_lifetimes, the_notes
+from RattleOwnership.Values use type_size, unit_type, or_else, IsPlace
+from RattleSpecs.Contract {𝓁} use the_logic
+from RattleSpecs.Proofs.SepAssertion {𝓁} use mono, itself, ◌⨾◌
+from RattleSpecs.Proofs.SepScript {𝓁} use held
+from RattleTrees.Tree use ◌>>=◌
+from RattleTriples.Locations use offset_by
+from RattleTriples.Memory {𝓁} use address_at
+from RattleTriples.Rule {𝓁} use Code
+from RattleTriples.Triple {𝓁} use Triple
+from RattleTyping.Context {𝓁} use activation
+from RattleTyping.Entry {𝓁} use Subject, Entry, typing_of
+from RattleTyping.Proofs.Citations {𝓁} use program_declarations
+from native.List use get_elem?, length
+from std.List use [], ◌∷◌
+from std.Option use some
+from std.Path use refl, ◌≡◌
+use Rattle.app.crate.needs {𝓁} as N
+use Rattle.app.crate.proofs.EntryRules {𝓁} as E
+use Rattle.app.crate.proofs.FirstContext {𝓁} as F
+use Rattle.app.crate.proofs.Reclaimed {𝓁} as G
+
+mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ ⦃B : HasBuiltins⦄
+    (e : Entry N.exchange-future-impl-Drop-drop-subject)
+    (b : Entry N.release-future-impl-Drop-drop-subject) where
+  abbrev parent : AsyncFunction
+  parent = N.exchange-function program_declarations record { lifetime-a = e.generics.lifetime-a }
+  abbrev child : AsyncFunction
+  child = N.release-function program_declarations
+      record { lifetime-0 = b.generics.lifetime-0; lifetime-1 = b.generics.lifetime-1 }
+
+  pub slot : get_elem? (own_slots e parent) 7 ≡ some (maybe_uninit_of child.frame)
+  slot = refl
+
+  pub released : (v : Value) (m : Model) →
+      mean ((typing_of e).post v) ∗ G.child_state child
+          (slot_address parent.frame (frame_address e parent) 7) m ⊢ never
+  released = G.slot_dead e b parent child
+      (N.exchange-future-impl-Drop-drop-certificate e N.exchange-no_answers)
+      (N.release-future-impl-Drop-drop-certificate b N.release-no_answers) 7 slot
+
+  pub no_child : (v : Value) (m : Model) →
+      G.result e v ∗ G.child_state child
+          (slot_address parent.frame (frame_address e parent) 7) m ⊢ never
+  no_child v m = mono (G.post e v) itself ⨾ released v m
+
+  -- The pair is present from creation. During both awaits its first
+  -- field has moved. Neither the flag nor the live sibling is omitted.
+  mod _ {s : Subject} (call : Entry s) (f : AsyncFunction) where
+    abbrev cell : ℕ → Concrete
+    cell k = or_else unit_type (get_elem? (own_slots call f) k)
+
+    abbrev Clear : ℕ → Type (𝓁 + 1)
+    Clear k = (v : Value) (i : ℕ) → i < type_size (cell k) → (q : Share) →
+        G.result call v ∗ address_at q (offset_by
+            (slot_address f.frame (frame_address call f) k) i).address ⊢ never
+
+    own : DropCertificate call f → (k : ℕ) →
+        get_elem? (own_slots call f) k ≡ some (cell k) → Clear k
+    own cert k present v = G.slot_share call f cert v k _ present
+
+  abbrev Parent : Type (𝓁 + 1)
+  Parent = Clear e parent 0 × Clear e parent 1 × Clear e parent 2 × Clear e parent 3 ×
+      Clear e parent 4 × Clear e parent 5 × Clear e parent 6 × Clear e parent 7
+
+  abbrev Child : Type (𝓁 + 1)
+  Child = Clear b child 0 × Clear b child 1 × Clear b child 2 × Clear b child 3
+
+  pub counts : length (own_slots e parent) ≡ 8 × length (own_slots b child) ≡ 4
+  counts = (refl, refl)
+
+  pub clear : Parent
+  clear =
+      let free = own e parent (N.exchange-future-impl-Drop-drop-certificate e N.exchange-no_answers) in
+      (free 0 refl, free 1 refl, free 2 refl, free 3 refl,
+        free 4 refl, free 5 refl, free 6 refl, free 7 refl)
+
+  pub inner : Child
+  inner =
+      let free = own b child (N.release-future-impl-Drop-drop-certificate b N.release-no_answers) in
+      (free 0 refl, free 1 refl, free 2 refl, free 3 refl)
+
+  -- Bind the exclusion statements to exactly the postcondition of each
+  -- generated drop invocation, including dispatch and the return check.
+  mod _ {A : Type 0} (P : Assertion) (Q : A → Assertion) (t : Code A) where
+    abbrev Runs : {s : Subject} → Entry s → Type (𝓁 + 2)
+    Runs call =
+        let X = activation (typing_of call) in
+        Triple X.claim P t Q → Triple X.claim (held (F.required call) ∗ P)
+            (t >>= λ _. E.invoke P Q t call) (G.result call)
+
+    pub cancel : (p : Pointer) (u : Concrete) →
+        IsPlace u p → E.values P Q t e ≡ [ ptr p ] →
+        Runs e × Parent × ((v : Value) (m : Model) → G.result e v ∗ G.child_state child
+            (slot_address parent.frame (frame_address e parent) 7) m ⊢ never)
+    cancel p u place args = (E.exchange-drop P Q t e p u place args, clear, no_child)
+
+    pub cancel_child : (p : Pointer) (u : Concrete) →
+        IsPlace u p → E.values P Q t b ≡ [ ptr p ] → Runs b × Child
+    cancel_child p u place args = (E.release-drop P Q t b p u place args, inner)
