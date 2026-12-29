@@ -181,3 +181,34 @@ programs the Rattle type checker would accept.
 
 [Recorded results](receiver-evidence.txt) cover both kernels, four
 positive claims and twelve mutations that preserved all call spans.
+
+## Executing the parser
+
+[Parse.antt](Parse.antt) checks the whole MIR body, local table and
+result type of the uncharged `input::parse`. Its denotation issues one
+call to `input::read`, passing the four concrete generic arguments and
+the same action pointer. It then waits for the reader's reply.
+
+- Given `Ok(n)` for any byte, the continuation returns `Ok(n + 1)`.
+  The proof computes the cast and strict addition and proves both fit
+  in `u16`, including the boundary case `255 + 1`.
+- Given `Err(v)`, it returns `Err(v)` with the same cancellation value.
+  Returning from the switch skips the arithmetic. Neither continuation
+  makes any further calls.
+
+The claim starts at function-body entry. It requires a valid non-null
+action pointer, the concrete generic types and witnesses, and successful
+layout checks for the generic input and output values. It does not
+assume a reader identity, a reply variant or an arithmetic result.
+It leaves establishing the entry context and supplying a reader reply
+to the caller and the reader proofs.
+
+Run `python3 -B parse.py --kernels --mutations` with the same tools as
+the receiver check. It extracts the typed parser again and instantiates
+the theorem on its compiler lowering. The separate linked check applies
+`Parse.verified` to the function found in the verdict. The standalone
+test covers only the uncharged input parser.
+
+[Recorded results](parse-evidence.txt) cover both kernels and five wrong
+lowerings, including a changed reader and an incorrect return variant on
+each path.

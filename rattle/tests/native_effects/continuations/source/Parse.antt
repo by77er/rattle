@@ -1,0 +1,232 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Denotation of the complete uncharged input::parse. Both normal and
+-- exceptional replies evaluate to a pure return after the one call.
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌≤◌
+from RattleDenotation.Context use Context, concrete, has_type, gives
+from RattleDenotation.Expressions use Locals, update, read_callee, evaluate
+from RattleDenotation.Operations use call
+from RattleDenotation.Denotation use run_body, run_arms, run_statement, finish_with, and_then, returning, normally
+use RattleLanguage.Syntax as M
+from RattleLanguage.Syntax use ◌⨾◌
+from RattleLanguage.Types use Concrete
+from RattleLanguage.Value use Value, Pointer, Callee, ptr, aggregate, to_values, int, fits as bounded
+from RattleIntegers.Integer use pos
+from RattleTrees.Proofs.Tree use pure-bind
+from RattleTrees.Tree use pure, root, op
+from std.Bool use true
+from std.List use List, [], ◌∷◌
+from std.Logic use inr
+from std.Option use Option, some, none
+from std.Path use refl, ◌≡◌, ◌∙◌
+from Rattle.Call use fits, reply, accept, invoke
+
+abbrev pub types : List M.Ty
+types = [ M.non_null, M.generic 5, M.int M.u16, M.int M.u16, M.int M.u8, M.generic 7,
+          M.non_null, M.int M.u8, M.generic 0, M.generic 5, M.non_null, M.non_null,
+          M.usize, M.int M.u32, M.unit, M.raw_pointer, M.non_null, M.non_null ]
+
+abbrev ok : M.Body
+ok = M.assign 7 (M.extract (M.copy 5) 0 0) ⨾ M.assign 4 (M.operand (M.copy 7)) ⨾ M.skip
+
+abbrev cancel : M.Body
+cancel = M.assign 8 (M.extract (M.copy 5) 1 0) ⨾ M.assign 9 (M.construct (M.generic 5) 1 [ M.copy 8 ])
+    ⨾ M.return (M.copy 9) ⨾ M.skip
+
+abbrev arms : M.Arms
+arms = M.arm [ 0 ] ok (M.arm [ 1 ] cancel (M.otherwise (M.unreachable ⨾ M.skip)))
+
+abbrev pack : M.Body
+pack = M.assign 1 (M.construct (M.generic 5) 0 [ M.copy 2 ]) ⨾ M.return (M.copy 1) ⨾ M.skip
+
+abbrev plus : M.Statement
+plus = M.assign 2 (M.binary (M.add M.strict) (M.int M.u16) (M.copy 3) (M.constant (M.int M.u16) 1))
+
+abbrev widen : M.Statement
+widen = M.assign 3 (M.cast (M.int M.u8) (M.int M.u16) (M.copy 4))
+
+abbrev after : M.Body
+after = widen ⨾ plus ⨾ pack
+
+abbrev choose : M.Body
+choose = M.switch (M.copy 13) arms ⨾ after
+
+abbrev pub rest : M.Body
+rest = M.assign 13 (M.variant_of (M.copy 5)) ⨾ choose
+
+abbrev read : M.FunctionRef
+read = M.function 635746833194287437 [ M.known 0, M.known 1, M.known 2, M.known 3 ]
+
+abbrev setup : M.Statement
+setup = M.assign 6 (M.address_of (M.deref (M.copy 0) (M.generic 1)))
+
+abbrev pub parser : M.Body
+parser = setup ⨾ M.call 5 read [ M.copy 6 ] ⨾ rest
+
+abbrev pub shaped : Option M.Function → Type 0
+shaped none = zero ≡ suc zero
+shaped (some f) = f.body ≡ parser × M.local_types f ≡ types × f.result ≡ M.generic 5
+
+abbrev pub byte : ℕ → Value
+byte n = int M.u8 (pos n)
+
+abbrev pub word : ℕ → Value
+word n = int M.u16 (pos n)
+
+abbrev tag : ℕ → Value
+tag n = int M.u32 (pos n)
+
+abbrev pub answer : Concrete → ℕ → Value → Value
+answer own n v = aggregate own n (to_values [ v ])
+
+abbrev pub callee : Concrete → Concrete → Concrete → Concrete → Callee
+callee cancel action mut drop = record { id = 635746833194287437; generic_args = [ cancel, action, mut, drop ] }
+
+mod _ (ctx : Context) (env : Locals) (p : Pointer) (cancel_ty action mut drop input : Concrete) where
+  pub calls_read :
+      env 0 ≡ some (ptr p) → has_type ctx (ptr p) M.non_null ≡ true →
+      concrete ctx (M.generic 0) ≡ some cancel_ty → concrete ctx (M.generic 1) ≡ some action →
+      concrete ctx (M.generic 2) ≡ some mut → concrete ctx (M.generic 3) ≡ some drop →
+      concrete ctx (M.generic 7) ≡ some input →
+      root (run_body ctx types parser env) ≡
+        op (inr (call (callee cancel_ty action mut drop) [ ptr p ] input))
+            (reply ctx types (update env 6 (ptr p)) 5 rest)
+  calls_read arg valid a b c d known =
+      let saved = update env 6 (ptr p) in
+      let prep : run_statement ctx types setup env ≡ finish_with ctx types env 6 (ptr p) =
+          rw (arg, b) (pure-bind (ptr p) (finish_with ctx types env 6)) in
+      let target : read_callee ctx saved read ≡ some (callee cancel_ty action mut drop) =
+          rw (a, b, c, d) refl in
+      rw (prep, accept ctx types env 6 (M.call 5 read [ M.copy 6 ] ⨾ rest) (ptr p) (M.non_null, (refl, valid)))
+        (invoke ctx types saved 5 read [ M.copy 6 ] rest (callee cancel_ty action mut drop)
+            [ ptr p ] input refl refl target refl known)
+
+pub small : (n : ℕ) → n ≤ 255 → bounded M.u8 (pos n) ≡ true
+small n limit = grind_qf
+
+pub fits_word : (n : ℕ) → n ≤ 256 → bounded M.u16 (pos n) ≡ true
+fits_word n limit = grind_qf
+
+mod _ (ctx : Context) (env : Locals) (input output : Concrete) where
+  pub success : (n : ℕ) → n ≤ 255 →
+      let result = answer output 0 (word (n + 1)) in
+      let value = answer input 0 (byte n) in
+      concrete ctx (M.generic 5) ≡ some output →
+      has_type ctx value (M.generic 7) ≡ true →
+      has_type ctx result (M.generic 5) ≡ true →
+      reply ctx types env 5 rest value ≡ pure (returning result)
+  success n limit known input_ok output_ok =
+      let valid : has_type ctx (byte n) (M.int M.u8) ≡ true = rw (small n limit) refl in
+      let widened = fits_word n (omega) in
+      let added = fits_word (n + 1) (omega) in
+      let wide_ok : has_type ctx (word n) (M.int M.u16) ≡ true = rw (widened) refl in
+      let sum_ok : has_type ctx (word (n + 1)) (M.int M.u16) ≡ true = rw (added) refl in
+      let v = byte n in
+      let value = answer input 0 v in
+      let result = answer output 0 (word (n + 1)) in
+      let e = update env 5 value in
+      let m = update e 13 (tag 0) in
+      let x = update m 7 v in
+      let y = update x 4 v in
+      let z = update y 3 (word n) in
+      let ready = update z 2 (word (n + 1)) in
+      let get : run_statement ctx types (M.assign 13 (M.variant_of (M.copy 5))) e ≡
+          finish_with ctx types e 13 (tag 0) = pure-bind (tag 0) (finish_with ctx types e 13) in
+      let select : run_statement ctx types (M.switch (M.copy 13) arms) m ≡ run_body ctx types ok m =
+          pure-bind 0 (λ bits. run_arms ctx types arms bits m) in
+      let extract : run_statement ctx types (M.assign 7 (M.extract (M.copy 5) 0 0)) m ≡
+          finish_with ctx types m 7 v = pure-bind v (finish_with ctx types m 7) in
+      let copy = M.assign 4 (M.operand (M.copy 7)) in
+      let move : run_statement ctx types copy x ≡ finish_with ctx types x 4 v =
+          pure-bind v (finish_with ctx types x 4) in
+      let good : fits ctx types 7 v = (M.int M.u8, (refl, valid)) in
+      let done : run_body ctx types ok m ≡ pure (normally y) =
+          rw (extract, accept ctx types m 7 (copy ⨾ M.skip) v good, move)
+            (accept ctx types x 4 M.skip v good) in
+      let conversion : evaluate ctx y (M.cast (M.int M.u8) (M.int M.u16) (M.copy 4)) ≡
+          gives (word n) = rw (valid, widened) refl in
+      let addition : evaluate ctx z (M.binary (M.add M.strict) (M.int M.u16)
+          (M.copy 3) (M.constant (M.int M.u16) 1)) ≡ gives (word (n + 1)) =
+          rw (wide_ok, added) refl in
+      let cast : run_statement ctx types widen y ≡ finish_with ctx types y 3 (word n) =
+          rw (conversion) (pure-bind (word n) (finish_with ctx types y 3)) in
+      let add : run_statement ctx types plus z ≡ finish_with ctx types z 2 (word (n + 1)) =
+          rw (addition) (pure-bind (word (n + 1)) (finish_with ctx types z 2)) in
+      let wrap : evaluate ctx ready (M.construct (M.generic 5) 0 [ M.copy 2 ]) ≡ gives result = rw (known) refl in
+      let make : run_statement ctx types (M.assign 1 (M.construct (M.generic 5) 0 [ M.copy 2 ])) ready ≡
+          finish_with ctx types ready 1 result = rw (wrap) (pure-bind result (finish_with ctx types ready 1)) in
+      accept ctx types env 5 rest value (M.generic 7, (refl, input_ok)) ∙
+        rw (get, accept ctx types e 13 choose (tag 0) (M.int M.u32, (refl, refl)), select, done)
+          (pure-bind (normally y) (and_then (run_body ctx types after)) ∙
+           rw (cast, accept ctx types y 3 (plus ⨾ pack) (word n) (M.int M.u16, (refl, wide_ok)),
+               add, accept ctx types z 2 pack (word (n + 1)) (M.int M.u16, (refl, sum_ok)),
+               make, accept ctx types ready 1 (M.return (M.copy 1) ⨾ M.skip) result (M.generic 5, (refl, output_ok)))
+             (pure-bind (returning result) (and_then (run_body ctx types M.skip))))
+
+  -- The error variant returns directly from the switch, bypassing both
+  -- the cast and the checked addition. The cancellation value is arbitrary.
+  pub refusal : (v : Value) →
+      let result = answer output 1 v in
+      let value = answer input 1 v in
+      concrete ctx (M.generic 5) ≡ some output →
+      has_type ctx value (M.generic 7) ≡ true →
+      has_type ctx v (M.generic 0) ≡ true →
+      has_type ctx result (M.generic 5) ≡ true →
+      reply ctx types env 5 rest value ≡ pure (returning result)
+  refusal v known input_ok payload output_ok =
+      let value = answer input 1 v in
+      let result = answer output 1 v in
+      let e = update env 5 value in
+      let m = update e 13 (tag 1) in
+      let x = update m 8 v in
+      let get : run_statement ctx types (M.assign 13 (M.variant_of (M.copy 5))) e ≡
+          finish_with ctx types e 13 (tag 1) = pure-bind (tag 1) (finish_with ctx types e 13) in
+      let select : run_statement ctx types (M.switch (M.copy 13) arms) m ≡ run_body ctx types cancel m =
+          pure-bind 1 (λ bits. run_arms ctx types arms bits m) in
+      let extract : run_statement ctx types (M.assign 8 (M.extract (M.copy 5) 1 0)) m ≡
+          finish_with ctx types m 8 v = pure-bind v (finish_with ctx types m 8) in
+      let wrap : evaluate ctx x (M.construct (M.generic 5) 1 [ M.copy 8 ]) ≡ gives result = rw (known) refl in
+      let make = M.assign 9 (M.construct (M.generic 5) 1 [ M.copy 8 ]) in
+      let pack_err : run_statement ctx types make x ≡ finish_with ctx types x 9 result =
+          rw (wrap) (pure-bind result (finish_with ctx types x 9)) in
+      let ret = M.return (M.copy 9) ⨾ M.skip in
+      let done : run_body ctx types cancel m ≡ pure (returning result) =
+          rw (extract, accept ctx types m 8 (make ⨾ ret) v (M.generic 0, (refl, payload)),
+              pack_err, accept ctx types x 9 ret result (M.generic 5, (refl, output_ok)))
+            (pure-bind (returning result) (and_then (run_body ctx types M.skip))) in
+      accept ctx types env 5 rest value (M.generic 7, (refl, input_ok)) ∙
+        rw (get, accept ctx types e 13 choose (tag 1) (M.int M.u32, (refl, refl)), select, done)
+          (pure-bind (returning result) (and_then (run_body ctx types after)))
+
+-- No assumption about an arbitrary read callee or about the outcome of
+-- arithmetic. The premises describe the entry context and layout checks
+-- on generic values. The byte bound entails every scalar layout check.
+abbrev pub parses : Option M.Function → Type 0
+parses none = zero ≡ suc zero
+parses (some f) =
+    (ctx : Context) (env : Locals) (p : Pointer)
+    (cancel_ty action mut drop input output : Concrete) →
+    env 0 ≡ some (ptr p) → has_type ctx (ptr p) M.non_null ≡ true →
+    concrete ctx (M.generic 0) ≡ some cancel_ty → concrete ctx (M.generic 1) ≡ some action →
+    concrete ctx (M.generic 2) ≡ some mut → concrete ctx (M.generic 3) ≡ some drop →
+    concrete ctx (M.generic 7) ≡ some input → concrete ctx (M.generic 5) ≡ some output →
+    let k = reply ctx (M.local_types f) (update env 6 (ptr p)) 5 rest in
+    (root (run_body ctx (M.local_types f) f.body env) ≡
+      op (inr (call (callee cancel_ty action mut drop) [ ptr p ] input)) k) ×
+    ((n : ℕ) → n ≤ 255 →
+      has_type ctx (answer input 0 (byte n)) (M.generic 7) ≡ true →
+      has_type ctx (answer output 0 (word (n + 1))) f.result ≡ true →
+      k (answer input 0 (byte n)) ≡ pure (returning (answer output 0 (word (n + 1))))) ×
+    ((v : Value) →
+      has_type ctx (answer input 1 v) (M.generic 7) ≡ true →
+      has_type ctx v (M.generic 0) ≡ true →
+      has_type ctx (answer output 1 v) f.result ≡ true →
+      k (answer input 1 v) ≡ pure (returning (answer output 1 v)))
+
+pub verified : (entry : Option M.Function) → shaped entry → parses entry
+verified none impossible = impossible
+verified (some f) shape = λ ctx env p cancel_ty action mut drop input output arg valid a b c d read_ty result_ty.
+    let saved = update env 6 (ptr p) in
+    rw (shape.0, shape.1, shape.2)
+      (calls_read ctx env p cancel_ty action mut drop input arg valid a b c d read_ty,
+       λ n limit. success ctx saved input output n limit result_ty,
+       λ v. refusal ctx saved input output v result_ty)

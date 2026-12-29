@@ -1,0 +1,21 @@
+kernel: new
+kernel: proved
+checked: 9298 items
+-- content hash of the statement of "Rattle.Parse.calls_read": b75d20d4de0ca3efd40f45b1d692a68c2c397b68b121e3376e6efabbcfe13f2c; 0 level parameters
+-- it rests on 999 other items; items that took an answer from native code: 423; axioms: none
+-- content hash of the statement of "Rattle.Parse.success": 49a37e4c1d40139b248ca62f5421e5fe8f599af3be55d387372528934d02b91b; 0 level parameters
+-- it rests on 1004 other items; items that took an answer from native code: 426; axioms: none
+-- content hash of the statement of "Rattle.Parse.refusal": b6a221c20f180e2c4e2027aabcd591af14652724e685f7fdcca9d2d68fd3fb05; 0 level parameters
+-- it rests on 993 other items; items that took an answer from native code: 420; axioms: none
+-- content hash of the statement of "Rattle.Parse.verified": 4860a2c8868f25f3057553b9a187964e70e46c7db82f6aa8a00b864bf12ca743; 0 level parameters
+-- it rests on 1028 other items; items that took an answer from native code: 441; axioms: none
+-- content hash of the statement of "Rattle.Proof.exact": 3ac6dcbbf8c78fc339fa259e24672b09b232f296ad85ccc19aeb50be54fc08e7; 0 level parameters
+-- it rests on 409 other items; items that took an answer from native code: 139; axioms: none
+-- content hash of the statement of "Rattle.Proof.parse": 3e0b428be8fcea3c3f216469a941ff8393fc5e494cd297f66748ab78f4e8f41e; 0 level parameters
+-- it rests on 1185 other items; items that took an answer from native code: 533; axioms: none
+passed
+rejected wrong reader
+rejected increment by two
+rejected subtraction
+rejected success returns Err
+rejected cancellation returns Ok
