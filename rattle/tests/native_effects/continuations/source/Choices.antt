@@ -70,8 +70,11 @@ mod _ (p : Program) (v : Value) where
        (tt, k.1, three, k.2, refl, (λ _ _ eq. inr (refl, eq)),
        k.3)))))))))))
 
+pub idle : (x y z : ℕ) (u v : Bytes) → F.idle (W.finished x y z u v)
+idle _ _ _ _ _ zero = refl
+idle _ _ _ _ _ (suc zero) = refl
+idle _ _ _ _ _ (suc (suc zero)) = refl
+idle _ _ _ _ _ (suc (suc (suc _))) = refl
+
 pub clean : (x y z : ℕ) (u v : Bytes) → F.clean (W.finished x y z u v)
-clean _ _ _ _ _ zero = refl
-clean _ _ _ _ _ (suc zero) = refl
-clean _ _ _ _ _ (suc (suc zero)) = refl
-clean _ _ _ _ _ (suc (suc (suc _))) = refl
+clean x y z u v = (idle x y z u v, refl)

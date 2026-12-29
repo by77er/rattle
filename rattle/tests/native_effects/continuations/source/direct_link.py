@@ -28,7 +28,7 @@ def companion(work, bundle):
     }
     for folder, names in [
             (HERE, 'Grammar Projection DirectRun Service Example Return Install Callback Parse Replay CallTree World StaticRun'),
-            (HERE.parent / 'local', 'Steps Trace Execution Forced Publication Reply Boundary Bindings Walk'),
+            (HERE.parent / 'local', 'Steps Trace Execution Forced Meter Publication Reply Boundary Bindings Walk'),
             (HERE.parents[1] / 'semantics/src', 'Trees Source Lower Budget Direct Suspension Mixed')]:
         for name in names.split():
             files[name] = (folder / (name + '.antt')).read_text()
@@ -73,7 +73,7 @@ undercharge = refl
 
 def kernels(work, src, theorem):
     goals = re.findall(r'^pub (\w+) :', (src / 'Coverage.antt').read_text(), re.M)
-    need({'thread', 'memory', 'execution', 'accounting', 'correspondence', 'all_paths', 'every_return'} <= set(goals),
+    need({'thread', 'memory', 'execution', 'accounting', 'correspondence', 'all_paths', 'every_return', 'budget'} <= set(goals),
          'incomplete direct execution goals')
     placement.kernels(work, goals=(), coverage_goals=goals, caches=[theorem.with_suffix('.theorem.cache')])
 

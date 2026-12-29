@@ -1,4 +1,5 @@
 -- SPDX-License-Identifier: Apache-2.0
+use TreeBudget.Meter as Meter
 use TreeBudget.Forced as F
 from Prim.Native.String use String
 from native.Bool use eqb
@@ -14,7 +15,7 @@ from RattleIntegers.Integer use pos
 from RattleLanguage.Value use int
 from RattleMachine.Statics use Placement, initial_memory
 from RattleMachine.History use empty_history
-from RattleMachine.Machine use MayEnd, Starts, running, returned, Steps, halted
+from RattleMachine.Machine use State, MayEnd, Starts, running, returned, Steps, halted
 from RattleDenotation.Platform use Event as Platform
 from RattleMachine.Thread use new_thread
 from RattleMachine.World use World
@@ -28,11 +29,11 @@ use TreeBudget.Execution as E
 from RattleDenotation.Program use enter
 from TreeBudget.Steps use Runs
 use TreeBudget.CallTree as Z
-from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌*◌
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌*◌, ◌≤◌
 from RattleDenotation.Context use Context
 from RattleDenotation.Denotation use context_of
 from RattleDenotation.Expressions use read_callee
-from RattleDenotation.Operations use call
+from RattleDenotation.Operations use call, Invocation
 from RattleLanguage.Bytes use Bytes
 from RattleLanguage.MemoryOp use load, find_static
 from RattleLanguage.Syntax use ◌⨾◌
@@ -229,14 +230,18 @@ receipts ((call k _ _, v) ∷ xs) =
     cond (eqb k.id clock.id) (("clock", decode v) ∷ rest)
         (cond (eqb k.id read.id) (("price", decode v) ∷ rest) rest)
 
+abbrev allowance : ℕ
+allowance =
+       Direct.charge (Direct.label Service.Bit Service.Bit) (λ _. 1)
+          (λ op n. (op.1, n + 1)) (λ _ _. 0)
+          (L.lower Service.Bit Service.Bit (Service.body (Service.target witness)) (λ _. none)) 0
+
 abbrev matches : Option Calls → Type 0
 matches none = ⊥
 matches (some calls) =
     (decode (byte 0), receipts calls) ≡ D.trace witness false ×
     length (receipts calls) ≡
-       Direct.charge (Direct.label Service.Bit Service.Bit) (λ _. 1)
-          (λ op n. (op.1, n + 1)) (λ _ _. 0)
-          (L.lower Service.Bit Service.Bit (Service.body (Service.target witness)) (λ _. none)) 0
+       allowance
 
 pub accounting : matches (completed [] events)
 accounting = (refl, refl)
@@ -249,12 +254,15 @@ pub correspondence :
 correspondence = (thread, memory, accounting, D.same_trace witness, D.answered witness, execution)
 
 -- No thread-local blocks can be reclaimed when this main returns.
+pub idle : F.idle final
+idle zero = refl
+idle (suc zero) = refl
+idle (suc (suc zero)) = refl
+idle (suc (suc (suc zero))) = refl
+idle (suc (suc (suc (suc _)))) = refl
+
 pub clean : F.clean final
-clean zero = refl
-clean (suc zero) = refl
-clean (suc (suc zero)) = refl
-clean (suc (suc (suc zero))) = refl
-clean (suc (suc (suc (suc _)))) = refl
+clean = (idle, refl)
 
 pub all_paths : F.guarantee linked (byte 0) (running [ new_thread (T.main linked) ] begin) (F.visible events)
 all_paths = F.all_paths linked (byte 0) thread begin final refl refl memory tt refl refl clean
@@ -265,3 +273,12 @@ pub every_return : (u : Value) (tr : List Platform)
 every_return u tr run =
     let end = all_paths.2 (returned u) tr run in
     (end.1, end.0, subst matches (sym (ap (completed []) (all_paths.3 u tr run) ∙ F.projection [] events)) accounting)
+
+abbrev cost : Invocation → ℕ
+cost (call k _ _) = cond (eqb k.id clock.id) 1 (cond (eqb k.id read.id) 1 0)
+
+pub budget : (end : State) (run : Steps linked (running [ new_thread (T.main linked) ] begin) end) →
+    Meter.charge cost (F.events linked (byte 0) run []) ≤ allowance
+budget end run =
+    let prefix = (all_paths.1 end run).1 in
+    Meter.prefix cost linked (byte 0) run (F.visible events) prefix.0 allowance prefix.1 refl

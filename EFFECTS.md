@@ -532,7 +532,10 @@ It discharges the replay premise for every legal placement of the three
 stack objects. The [cross-crate path proof](rattle/tests/native_effects/continuations/local/README.md#every-returning-schedule-of-the-cross-crate-read)
 now uses the addresses chosen by each run. The compiler checked all
 normal returns against the source reply and charge for this client.
-Independent replay of this stronger linked proof is pending.
+The active step bound holds across all placements. The machine has no
+live stack objects at the final return node. A [call-entry meter](rattle/tests/native_effects/continuations/local/Meter.antt)
+checks every finite prefix, including calls still waiting for a reply.
+Independent replay of these stronger linked proofs is pending.
 
 The [direct service proof](rattle/tests/native_effects/continuations/source/Service.md)
 connects inferred helper arguments to a parked caller in the C1 semantics.

@@ -5,13 +5,13 @@ use Rattle.World as W
 use Rattle.Install as I
 use Rattle.Execution as E
 from RattleLanguage.MemoryOp use MemoryOp, MemoryAnswer, allocate_stack, load, find_static
-from RattleMemory.Memory use MemoryChoice
+from RattleMemory.Memory use MemoryChoice, is_stack
 from RattleMachine.World use perform_plain, refusals
 from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌≤◌
 from RattleDenotation.Operations use Invocation, Request, RequestAnswer, for_frame, for_scope, for_tables, find_thread_local, reserve, on_world, plain, abort
 from RattleDenotation.Program use Program, enter
 from RattleDenotation.Platform use Event
-from RattleLanguage.Options use bind
+from RattleLanguage.Options use bind, all
 from RattleLanguage.Value use Value
 from RattleMachine.Machine use State, running, halted, Outcome, returned, aborted, ending, runs_out, StepBy,
     moves, halts, performs, violates, calls_platform, misuses_platform, exhausts, cleans_up,
@@ -23,14 +23,20 @@ from RattleMemory.ThreadLocals use cleanup
 from RattleTrees.Node use fault, op, ret
 from RattleTrees.Tree use root
 from native.List use get_elem?
-from std.Bool use true, false, false≢true
+from std.Bool use true, false, false≢true, not, ◌&&◌
 from std.List use List, [], ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌
 from std.Option use none, some, none-ne-some, some-injective
 from std.Path use ◌≡◌, refl, ap, subst, sym, ◌∙◌
 
+abbrev pub empty_stack : World → Type 0
+empty_stack w = all (λ b. not (is_stack b.kind && b.live)) w.memory ≡ true
+
+abbrev pub idle : World → Type 0
+idle w = (i : ℕ) → bind (get_elem? w.memory i) (cleanup 0 i) ≡ none
+
 abbrev pub clean : World → Type 0
-clean w = (i : ℕ) → bind (get_elem? w.memory i) (cleanup 0 i) ≡ none
+clean w = idle w × empty_stack w
 
 abbrev pub allowed : Value → Outcome → Type 0
 allowed v (returned u) = u ≡ v
@@ -144,7 +150,7 @@ mod _ (p : Program) (v : Value) where
   scheduled tape pending n w (violates r k stack choice eq) tr h =
       absurd (subst (reply (valid n pending tape) r k stack) eq (h choice tape refl))
   scheduled tape pending n w (exhausts {kind} a eq) tr h = (tr, shortage a kind eq, complete kind {xs = pending})
-  scheduled tape pending n w (cleans_up u i o eq) tr h = absurd (none-ne-some o (sym (h.1 i) ∙ eq))
+  scheduled tape pending n w (cleans_up u i o eq) tr h = absurd (none-ne-some o (sym (h.1.0 i) ∙ eq))
   scheduled tape pending n w (calls_platform _ _ _ _ _ _ _ _) tr h = absurd h
   scheduled tape pending n w (misuses_platform _ _ _ _ _ _) tr h = absurd h
   scheduled tape pending n w (spawns _ _ _) tr h = absurd h
@@ -206,6 +212,12 @@ mod _ (p : Program) (v : Value) where
       let first = advance (choices rest) n s xs ok in
       let tail = bounded first.0 rest first.2 first.4 in
       (tail.0, omega (first.1, tail.1), tail.2, ap (watch s) tail.3 ∙ first.3, tail.4)
+
+  pub released : (n : ℕ) (xs : List T.Event) (tape : Tape) (u : Value) (w : World) →
+      valid n xs tape (running [ at_node (ret u) [] ] w) →
+      u ≡ v × w.trace ≡ [] × clean w
+  released zero _ _ _ _ bad = absurd bad
+  released (suc _) _ _ _ _ h = (h.4.0, h.1, h.4.1)
 
   recorded : {a b : Thread} (s : ThreadStep p a b) (xs : List T.Event) →
       mark a (visible xs) ≡ visible (T.observe p s xs)

@@ -100,3 +100,10 @@ Every finite path records a prefix of the expected calls and replies.
 On normal return the prefix is complete. `every_return` pairs those
 calls with their replies and checks the eight service receipts and
 their charge against the source. An exhausted execution can stop early.
+
+The [original linked execution](direct-kernels.txt) at `f516d06fa`
+passed both kernels on 799,496 items. The 17 selected statements
+reported no axioms. The later `budget` theorem counts entry into each
+of the two read methods on every finite machine path. Even a call
+waiting for its reply consumes a unit. The [focused checks](world-evidence.txt)
+cover the general argument. Linked replay of the stronger theorem is pending.

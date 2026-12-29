@@ -1,6 +1,6 @@
 kernel: new
 kernel: proved
-checked: 8149 items
+checked: 8172 items
 -- content hash of the statement of "Rattle.World.run": ddfcdfddceb0bae043bc5d17ba53c4b433cfdf375623eb2f23de79eac4c2e370; 0 level parameters
 -- it rests on 369 other items; items that took an answer from native code: 102; axioms: none
 -- content hash of the statement of "Rattle.World.retired": 8914c0a7a4b634f1b11d2043f93787616d6db09223b7e8d66e9a1e6645881f9b; 0 level parameters
@@ -15,12 +15,14 @@ checked: 8149 items
 -- it rests on 161 other items; items that took an answer from native code: 66; axioms: none
 -- content hash of the statement of "Rattle.Execution.execution": 6350c1e11945a4a6c05a8f0cb16c4ce06f9b2d4467b70ff4f77d1a0a0f19acea; 0 level parameters
 -- it rests on 1030 other items; items that took an answer from native code: 477; axioms: none
+-- content hash of the statement of "Rattle.Forced.released": 02e49112f2c8c782c2ca516dc27346c6b0ad2f007a444026163024c8beccd4b9; 0 level parameters
+-- it rests on 973 other items; items that took an answer from native code: 456; axioms: none
 -- content hash of the statement of "Rattle.Forced.advance": 345c7cfcfbc5f224047b9d776c2032a63191a88bb032feb7899ca2f9a7375ef9; 0 level parameters
--- it rests on 1037 other items; items that took an answer from native code: 475; axioms: none
+-- it rests on 1039 other items; items that took an answer from native code: 476; axioms: none
 -- content hash of the statement of "Rattle.Forced.bounded": 3113c5373e05b07c5912dd24f8f19011de6fa186c7ac8be7f68737ab1b45bec3; 0 level parameters
--- it rests on 1048 other items; items that took an answer from native code: 478; axioms: none
+-- it rests on 1050 other items; items that took an answer from native code: 479; axioms: none
 -- content hash of the statement of "Rattle.Forced.all_paths": 65fb715c0c405d5407e8d51f90fb2c550a8979a8702f36e184447f7197f877ad; 0 level parameters
--- it rests on 1091 other items; items that took an answer from native code: 496; axioms: none
+-- it rests on 1093 other items; items that took an answer from native code: 497; axioms: none
 -- content hash of the statement of "Rattle.Forced.projection": 9a1f1b7798ac40f7701caf8afbde112926c7a0d43b0bb6926d22e928cf018581; 0 level parameters
 -- it rests on 34 other items; items that took an answer from native code: 15; axioms: none
 -- content hash of the statement of "Rattle.Legal.choose": 4e5f6ea7df75a00f7d114519226664feacefad7420bd2e19167b03e858c32336; 0 level parameters
@@ -28,13 +30,17 @@ checked: 8149 items
 -- content hash of the statement of "Rattle.Choices.replay": f21e67741db7f634570ff8b2bacebbc2643548ed967bfa69b5f130c42e907363; 0 level parameters
 -- it rests on 461 other items; items that took an answer from native code: 150; axioms: none
 -- content hash of the statement of "Rattle.Choices.clean": 5544fcdc9e78d78d89a572c17a098f45aa63a208c774f31325168e9285b406cb; 0 level parameters
--- it rests on 113 other items; items that took an answer from native code: 58; axioms: none
+-- it rests on 121 other items; items that took an answer from native code: 61; axioms: none
 -- content hash of the statement of "Rattle.Legal.normalize": da5bc5aed9ca9ed9f545d7ea03c156ce79c34badeab420abc87ace852476b8ad; 0 level parameters
 -- it rests on 282 other items; items that took an answer from native code: 71; axioms: none
 -- content hash of the statement of "Rattle.Limit.adapt": 5204ea007dd10c5cb07051e7f3af6db23474fbe766bf6730b9889179f3e8030d; 0 level parameters
 -- it rests on 230 other items; items that took an answer from native code: 102; axioms: none
 -- content hash of the statement of "Rattle.Limit.uniform": d826c8a961c4177ec42e84f8cc2197952f1a3ace7cc8cc399f63ddc416eb093a; 0 level parameters
--- it rests on 1075 other items; items that took an answer from native code: 499; axioms: none
+-- it rests on 1077 other items; items that took an answer from native code: 500; axioms: none
+-- content hash of the statement of "Rattle.Meter.split": 3b898d2f85450cc860f71dc81c27565a66db4937ffb7dd61cc9e91473b7f36d2; 0 level parameters
+-- it rests on 991 other items; items that took an answer from native code: 463; axioms: none
+-- content hash of the statement of "Rattle.Meter.prefix": a5f759d2c7a0691830569bc7d67cf4357a01fe1efc5549e91e7e06ffc92663a8; 0 level parameters
+-- it rests on 997 other items; items that took an answer from native code: 465; axioms: none
 passed
 rejected aliased allocation
 rejected unaligned allocation
@@ -51,4 +57,7 @@ rejected unaligned fallback
 rejected colliding fallback
 rejected reject before stores
 rejected reuse consumed address
+rejected forget subsequent requests
+rejected drop upper endpoint
+rejected allow live stack on exit
 rejected ignore first address

@@ -296,3 +296,11 @@ uses the finite target address space to bound the number of non-pause
 steps independently of the three choices. A choice outside this space
 has no machine transition. The bound is an existence result and makes
 no prediction about execution time. The scheduler can pause forever.
+
+The [meter](Meter.antt) charges the adapter at entry. Even if the
+machine stops inside the adapter, the prefix has spent one unit.
+`budget` bounds this quantity on every finite path. `released` inspects
+the actual world when the main thread reaches its final return node.
+Every stack block is dead and there is no pending thread-local cleanup.
+The machine discards the world on halt, so the observation is made one
+step earlier. We make no cleanup claim on resource exhaustion.

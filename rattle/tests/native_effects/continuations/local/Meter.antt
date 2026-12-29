@@ -1,0 +1,44 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Charge entry, including calls whose replies have not yet arrived.
+from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌
+from RattleDenotation.Operations use Invocation
+from RattleDenotation.Program use Program
+from RattleLanguage.Value use Value
+from RattleMachine.Machine use State, Step, Steps, first_step, no_steps, schedules
+from RattleMachine.Thread use Thread, at_node
+from RattleTrees.Node use op, ret
+from std.List use List, [], ◌∷◌
+from std.Logic use inr
+from std.Path use ◌≡◌, ap, sym, ◌∙◌
+use Rattle.Steps as T
+use Rattle.Forced as F
+
+mod _ (price : Invocation → ℕ) where
+  abbrev pub charge : List T.Event → ℕ
+  charge [] = 0
+  charge (T.invoke c ∷ xs) = price c + charge xs
+  charge (_ ∷ xs) = charge xs
+
+  thread : (t : Thread) (xs : List T.Event) →
+      charge (F.mark t xs) ≡ charge (F.mark t []) + charge xs
+  thread (at_node (op (inr _) _) _) _ = omega
+  thread (at_node (ret _) (_ ∷ _)) _ = omega
+  thread _ _ = omega
+
+  mod _ (p : Program) (v : Value) where
+    single : {a b : State} (s : Step p a b) (xs : List T.Event) →
+        charge (F.watch p v s xs) ≡ charge (F.watch p v s []) + charge xs
+    single (schedules _ _ _ t _ _ _) xs = thread t xs
+    single _ _ = omega
+
+    pub split : {a b : State} (run : Steps p a b) (xs : List T.Event) →
+        charge (F.events p v run xs) ≡ charge (F.events p v run []) + charge xs
+    split (no_steps _) _ = omega
+    split (first_step s rest) xs =
+        omega (single s (F.events p v rest xs), single s (F.events p v rest []), split rest xs)
+
+    pub prefix : {a b : State} (run : Steps p a b) (xs tail : List T.Event) (bound : ℕ) →
+        F.events p v run tail ≡ xs → charge xs ≡ bound →
+        charge (F.events p v run []) ≤ bound
+    prefix run xs tail bound same budget =
+        omega (sym (split run tail) ∙ ap charge same ∙ budget)

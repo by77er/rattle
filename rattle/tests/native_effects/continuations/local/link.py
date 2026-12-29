@@ -78,7 +78,7 @@ def with_source(src, originals, emitted, libraries, groups):
     modules['Call'] = (HERE.parent/'erasure/poll/Call.antt').read_text()
     for module in ('Parse', 'Callback', 'Install', 'Frame', 'Return', 'World', 'Choices', 'Legal', 'Limit'):
         modules[module] = (HERE.parent/'source'/(module+'.antt')).read_text().replace('Rattle.', 'TreeBudget.')
-    for module in ('Reply', 'Publication', 'Boundary', 'Bindings', 'Walk', 'Witness', 'Steps', 'Trace', 'Execution', 'Forced', 'SourceRun', 'Observation'):
+    for module in ('Reply', 'Publication', 'Boundary', 'Bindings', 'Walk', 'Witness', 'Steps', 'Trace', 'Execution', 'Forced', 'Meter', 'SourceRun', 'Observation'):
         modules[module] = (HERE/(module+'.antt')).read_text().replace('Rattle.', 'TreeBudget.')
     with (src/'Lib.antt').open('a') as lib:
         for name, body in modules.items():
@@ -190,13 +190,17 @@ def linked(work, source, theorem, binary, deps=(), *, kernels=False, providers=(
                  'use TreeBudget.Steps as Steps\n'
                  'use TreeBudget.World as World\n'
                  'use TreeBudget.Execution as E\n'
+                 'use TreeBudget.Meter as Meter\n'
+                 'use TreeBudget.SourceRun as X\n'
+                 'from RattleDenotation.Operations use Invocation, call\n'
                  'use TreeBudget.Forced as Paths\n'
                  'from Prim.Native.Nat use ◌≤◌\n'
+                 'from RattleTrees.Node use ret\n'
                  'use TreeBudget.Limit as Limit\n'
                  'use TreeBudget.Legal as Legal\n'
                  'from RattleMachine.Statics use initial_memory\n'
                  'use TreeBudget.Choices as Choices\n'
-                 'from RattleMachine.Thread use new_thread\n'
+                 'from RattleMachine.Thread use new_thread, at_node\n'
                  'from RattleDenotation.Platform use Event as Platform\n'
                  'from RattleLanguage.Value use Value\n'
                  'from std.Logic use inl, inr\n'

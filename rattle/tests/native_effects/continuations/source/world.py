@@ -23,7 +23,7 @@ def prepare(root):
     modules = [HERE.parent / 'erasure/poll/Call.antt', HERE.parent / 'local/Steps.antt',
                HERE / 'Callback.antt', HERE / 'Install.antt', HERE / 'World.antt',
                HERE.parent / 'local/Execution.antt', HERE.parent / 'local/Forced.antt', HERE / 'Legal.antt', HERE / 'Choices.antt',
-               HERE / 'Limit.antt']
+               HERE / 'Limit.antt', HERE.parent / 'local/Meter.antt']
     for path in modules:
         (src / path.name).write_bytes(path.read_bytes())
     (src / 'Lib.antt').write_text(''.join(f'pub mod {p.stem}\n' for p in modules))
@@ -72,6 +72,9 @@ def mutations(root):
             ('Legal', 'colliding fallback', 'range 24 8', 'range 8 8', 'spare'),
             ('Legal', 'reject before stores', 'bad (W.d', 'bad (W.a', 'third'),
             ('Choices', 'reuse consumed address', 'let two = later one', 'let two = one', 'replay'),
+            ('Meter', 'forget subsequent requests', 'price c + charge xs', 'price c', 'thread'),
+            ('Limit', 'drop upper endpoint', 'f 0 + prev.0, step', 'prev.0, step', 'bound'),
+            ('Forced', 'allow live stack on exit', 'clean w × pending', 'idle w × pending', 'released'),
             ('Choices', 'ignore first address', 'first (x ∷ _) = x', 'first (x ∷ _) = 0', 'select')]:
         source = root / f'src/{module}.antt'
         original = source.read_text()
@@ -98,9 +101,10 @@ if __name__ == '__main__':
             kernels(root, ['Rattle.World.run', 'Rattle.World.retired', 'Rattle.World.addresses',
                            'Rattle.World.verified', 'Rattle.World.released',
                            'Rattle.Execution.visible', 'Rattle.Execution.execution',
-                           'Rattle.Forced.advance', 'Rattle.Forced.bounded',
+                           'Rattle.Forced.released', 'Rattle.Forced.advance', 'Rattle.Forced.bounded',
                            'Rattle.Forced.all_paths', 'Rattle.Forced.projection',
                            'Rattle.Legal.choose', 'Rattle.Choices.replay', 'Rattle.Choices.clean',
-                           'Rattle.Legal.normalize', 'Rattle.Limit.adapt', 'Rattle.Limit.uniform'])
+                           'Rattle.Legal.normalize', 'Rattle.Limit.adapt', 'Rattle.Limit.uniform',
+                           'Rattle.Meter.split', 'Rattle.Meter.prefix'])
         if args.mutations:
             mutations(root)

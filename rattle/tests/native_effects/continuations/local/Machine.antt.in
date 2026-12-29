@@ -146,8 +146,12 @@ start = running [ new_thread (T.main linked) ] World.initial
 
 -- The addresses are read from the run itself. A missing or impossible
 -- choice is completed only to obtain a reference trace for its prefix.
+abbrev price : Invocation → ℕ
+price (call k _ _) = cond (eqb k.id P.adapter.id) 1 0
+
 pub build_schedule : (a b c : ℕ) →
     (n : ℕ) × (xs : List Steps.Event) × O.refines checked xs ×
+    Meter.charge price (Paths.visible xs) ≡ (X.source checked).quantity ×
     ((tape : Paths.Tape) →
        Limit.maps linked R.status 0 1 (Choices.first tape) a →
        Limit.maps linked R.status 8 8 (Choices.first (Choices.later tape)) b →
@@ -170,7 +174,7 @@ build_schedule a b c =
     let exact : World.accesses (log_at s) ≡ World.operations x y z u v =
         rw ((readback s).0, (readback s).1, zero_offset z, zero_offset y) refl in
     let paths = placement p q r ok.0 ok.1 ok.2 in
-    (Paths.span linked R.status paths.0, log_at s, paths.2,
+    (Paths.span linked R.status paths.0, log_at s, paths.2, refl,
       λ tape ha hb hc.
       let memory = Choices.replay linked R.status tape x y z u v picks.3
         (Limit.adapt linked R.status World.initial 0 1 (Choices.first tape) a x ha picks.4)
@@ -184,28 +188,29 @@ build_schedule a b c =
 
 pub certified : (tape : Paths.Tape) →
     (n : ℕ) × (xs : List Steps.Event) × O.refines checked xs ×
+    Meter.charge price (Paths.visible xs) ≡ (X.source checked).quantity ×
     Paths.valid linked R.status n (Paths.visible xs) tape start
 certified tape =
     let c = build_schedule (Choices.first tape) (Choices.first (Choices.later tape))
         (Choices.first (Choices.later (Choices.later tape))) in
-    (c.0, c.1, c.2, c.3 tape (inl refl) (inl refl) (inl refl))
+    (c.0, c.1, c.2, c.3, c.4 tape (inl refl) (inl refl) (inl refl))
 
 pub uniform : (n : ℕ) × ((end : State) (run : Run linked start end) → Paths.active linked R.status run ≤ n)
 uniform = Limit.uniform linked R.status start refl (λ a b c.
-    let cert = build_schedule a b c in (cert.0, cert.1, cert.3))
+    let cert = build_schedule a b c in (cert.0, cert.1, cert.4))
 
 pub safety : (out : Outcome) (tr : List Platform) → Run linked start (halted out tr) →
     tr ≡ [] × Paths.allowed R.status out
 safety out tr run =
     let cert = certified (Paths.choices linked R.status run) in
-    let fin = Paths.bounded linked R.status cert.0 run (Paths.visible cert.1) cert.3 in
+    let fin = Paths.bounded linked R.status cert.0 run (Paths.visible cert.1) cert.4 in
     (fin.4.0, fin.4.1)
 
 pub every_return : (u : Value) (tr : List Platform) (run : Run linked start (halted (returned u) tr)) →
     u ≡ R.status × tr ≡ [] × O.refines checked (Paths.events linked R.status run [])
 every_return u tr run =
     let cert = certified (Paths.choices linked R.status run) in
-    let fin = Paths.bounded linked R.status cert.0 run (Paths.visible cert.1) cert.3 in
+    let fin = Paths.bounded linked R.status cert.0 run (Paths.visible cert.1) cert.4 in
     let same = ap (Paths.events linked R.status run) (sym fin.4.2) ∙ fin.3 in
     (fin.4.1, fin.4.0, O.transfer checked (Paths.events linked R.status run []) cert.1
         (ap (Steps.completed []) same ∙ Paths.projection [] cert.1) cert.2)
@@ -215,3 +220,20 @@ unique_start s started =
     let init : boot (T.main linked) (initial_memory linked started.0) ≡ some start =
         refl in
     some-injective start s (sym init ∙ started.1)
+
+-- Observe the actual world immediately before the main thread halts.
+pub released : (u : Value) (w : FinalState) →
+    Run linked start (running [ at_node (ret u) [] ] w) →
+    u ≡ R.status × w.trace ≡ [] × Paths.clean w
+released u w run =
+    let cert = certified (Paths.choices linked R.status run) in
+    let fin = Paths.bounded linked R.status cert.0 run (Paths.visible cert.1) cert.4 in
+    Paths.released linked R.status fin.0 fin.2 [] u w fin.4
+
+pub budget : (end : State) (run : Run linked start end) →
+    Meter.charge price (Paths.events linked R.status run []) ≤ (X.source checked).quantity
+budget end run =
+    let cert = certified (Paths.choices linked R.status run) in
+    let fin = Paths.bounded linked R.status cert.0 run (Paths.visible cert.1) cert.4 in
+    Meter.prefix price linked R.status run (Paths.visible cert.1) fin.2
+        (X.source checked).quantity fin.3 cert.3

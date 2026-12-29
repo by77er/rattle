@@ -603,7 +603,8 @@ changing a resume target without changing the final output.
   matches the eight direct replies in the source trace to the linked
   client. It checks four static lookups and eight loads against machine
   initialization. The compiler rejected five altered claims and produced
-  the same executable. Independent kernel replay is running. The parked
+  the same executable. [Both kernels](../../rattle/tests/native_effects/continuations/source/direct-kernels.txt)
+  checked 799,496 items and 17 axiom-free statements at `f516d06fa`. The parked
   caller is still modeled separately.
 - [x] The [path proof](../../rattle/tests/native_effects/continuations/local/Forced.antt)
   bounds non-pause steps and relates the scheduled calls and replies
@@ -613,12 +614,14 @@ changing a resume target without changing the final output.
   static placement. Linked kernel replay is pending.
 - [x] The cross-crate read now follows the actual allocation choices
   on every machine path. [Both kernels](../../rattle/tests/native_effects/continuations/source/world-evidence.txt)
-  checked the allocation and path arguments on 8,149 items with 17
-  axiom-free statements. All 16 controls failed as expected. The
+  checked the allocation and path arguments on 8,172 items with 20
+  axiom-free statements. All 19 controls failed as expected. The
   compiler accepted `safety` and `every_return` on eight linked bodies
   with an unchanged executable. Independent linked replay is pending.
   The native verdict also checks a uniform non-pause step bound for
-  this client with three stack objects.
+  this client with three stack objects. It checks that every stack
+  block is dead at the final return node. Both clients now bound
+  request entries on all prefixes, including unfinished calls.
 - [x] `b5da1602e` covers flag clears, unit replies and at-most-once
   use of each flag on the two guarded drop paths. Both kernels passed
   12,751 items with 136 axiom-free statements and 54 mutations rejected.
