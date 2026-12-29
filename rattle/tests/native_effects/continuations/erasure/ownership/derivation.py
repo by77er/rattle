@@ -1,21 +1,23 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
 """Reject stale checker facts in the theorem of the original partial.rt."""
+import argparse
 from pathlib import Path
 import re
 import subprocess
 import tempfile
 
 from linked import HEADERS, HERE, ROOT, SOURCE, theorem_modules
+from placement import replay_statements
 
 
-def check(work):
-    files, _ = theorem_modules(work, True)
+def check(work, kernels=False):
+    files, goals = theorem_modules(work, True)
     control = HERE / 'Derivation.antt'
     text = control.read_text()
     local = work / control.name
     files[files.index(f'Derivation.antt={control}')] = f'Derivation.antt={local}'
-    for module in ('TransferRules.antt', 'ParkedCopies.antt'):
+    for module in ('TransferRules.antt', 'ParkedCopies.antt', 'EntryRules.antt'):
         source = HERE / module
         scratch = work / module
         scratch.write_text(source.read_text())
@@ -35,6 +37,14 @@ def check(work):
     if good.returncode:
         raise ValueError(good.stdout)
     print('PASS actual checker derivations')
+    if kernels:
+        # These modules live in the checker project. Rechecking them
+        # needs neither the linked verdict nor the Linux backend.
+        replay_statements(goals, [
+            ROOT / 'bazel-bin/bazel/checked_logic',
+            ROOT / 'bazel-bin/library/core/core.contracts.cache',
+            work / 'app.theorem.cache',
+        ])
     # Each change demands a different result from the same checker.
     # Mutating independent equalities together also tests that each
     # failure points to its own equation, not a downstream use of it.
@@ -95,7 +105,15 @@ def check(work):
         'cancel': ('(suspended z ∗ P)', '(suspended z)'),
     })
 
+    reject('EntryRules', {
+        'exchange-poll': ('[ ptr frame_ptr, ptr context_ptr ]', '[ ptr context_ptr, ptr frame_ptr ]'),
+        'exchange-drop': ('[ ptr frame_ptr ]', '[]'),
+    })
+
 
 if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--kernels', action='store_true')
+    options = parser.parse_args()
     with tempfile.TemporaryDirectory() as tmp:
-        check(Path(tmp))
+        check(Path(tmp), options.kernels)

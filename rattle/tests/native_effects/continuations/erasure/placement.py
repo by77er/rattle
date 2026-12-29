@@ -105,17 +105,21 @@ def kernels(work, *, goals=('same_verdict', 'placement', 'lowered_tick', 'lowere
         raise ValueError('empty or duplicate coverage goals')
     statements.extend(f'TreeBudget.Coverage.{name}' for name in coverage_goals)
     statements.extend(extra_goals)
-    if any(not key for key in statements) or len(set(statements)) != len(statements):
+    replay_statements(statements, [
+        'bazel-bin/bazel/checked_linux_logic', 'bazel-bin/library/core/core.contracts.cache',
+        'bazel-bin/library/core/core.theorem.cache', *(caches or [work/'app.theorem.cache']),
+        work/'checked.cache'])
+
+
+def replay_statements(statements, inputs):
+    if not statements or any(not key for key in statements) or len(set(statements)) != len(statements):
         raise ValueError('empty or duplicate kernel statement')
     cmd = [os.environ.get('ANTT_CORE', 'build/cargo/release/antt-core'),
            '--kernel', 'both', '--hashes', '-j', '1', '--process-memory', '6GiB',
            '--step-limit', '400000000000', '--memory-limit', '256GiB',
            '--arena-nodes', '4000000000', '--allow-native-ext', 'nat,char,string',
            '--allow-axioms', 'Prim.Axiom.lem,Prim.Axiom.ac',
-           *(a for name in statements for a in ('--show', name)),
-           'bazel-bin/bazel/checked_linux_logic', 'bazel-bin/library/core/core.contracts.cache',
-           'bazel-bin/library/core/core.theorem.cache', *(caches or [work/'app.theorem.cache']),
-           work/'checked.cache']
+           *(a for name in statements for a in ('--show', name)), *inputs]
     lines = []
     with subprocess.Popen(cmd, stdout=subprocess.PIPE, text=True) as child:
         for line in child.stdout:

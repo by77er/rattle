@@ -1,0 +1,73 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- The split follows RattleTyping.Entry.by_exact_entry. Exposing it
+-- as an entailment lets scheduled code keep the first context intact.
+mod FirstContext {𝓁} where
+from RattleAssertions.Assertion {𝓁} use Resources, Assertion, ◌⊢◌, ◌∗◌
+from RattleContracts.Steps {𝓁, 𝓁} use after_call
+from RattleDescriptions.Callable {𝓁} use clauses_at
+from RattleDescriptions.Clauses {𝓁} use frequires*
+from RattleOwnership.Builtin {𝓁} use HasBuiltins
+from RattleOwnership.Meaning {𝓁} use mean
+from RattleOwnership.Setting {𝓁} use
+    Setting, the_base, the_declarations, the_lifetimes, the_machine, the_notes
+from RattleSpecs.Contract {𝓁} use the_logic
+from RattleSpecs.Proofs.SepTriple {𝓁} use strengthen
+from RattleTriples.Rule {𝓁} use Claim, Code
+from RattleTriples.Triple {𝓁} use Triple
+from RattleSpecs.Proofs.SepAssertion {𝓁} use alone, itself, mono, ◌⨾◌
+from RattleSpecs.Proofs.SepScript {𝓁} use
+    Hypotheses, Proof, entailing, exact, have, held, ◌>>=◌, ◌>>◌
+from RattleStatements.Goal {𝓁} use own_floor
+from RattleStatements.Proofs.Callable {𝓁} use fpre, pre_out, total_when
+from RattleTypes.Observing use observed_mono, observed_twice
+from RattleTyping.Context {𝓁} use hypotheses
+from RattleTyping.Entry {𝓁} use Subject, Entry, typing_of, first_context, givens, arguments_in,
+    own_clauses, own_call, own_instance, base_others, IsTotalWithin, is_within
+from RattleTyping.Givens {𝓁} use Given
+from RattleTyping.Proofs.Context {𝓁} use starting_tools
+from std.List use [], ◌∷◌
+
+mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ ⦃B : HasBuiltins⦄ {s : Subject} (e : Entry s) where
+  abbrev pub required : Hypotheses
+  required =
+      let c = (own_instance e).callable in
+      let a = e.arguments in
+      let budget = e.budget in
+      let sized = total_when c (IsTotalWithin s.contract s.size budget.size e.generics c) in
+      let clauses = clauses_at (sized.stated a.ghost) budget.wanted (own_floor budget) in
+      after_call e.token e.thread "pre" (mean (fpre a c.receiver clauses c.starred)) []
+
+  opening : Proof entailing required (held (hypotheses (typing_of e) (first_context e) []))
+  opening = do
+    let c = (own_instance e).callable
+    let a = e.arguments
+    let budget = e.budget
+    let sized = total_when c (IsTotalWithin s.contract s.size budget.size e.generics c)
+    let clauses = clauses_at (sized.stated a.ghost) budget.wanted (own_floor budget)
+    have [ "pre" ] [ "arguments", "requires", "rest" ] (pre_out a c.receiver clauses c.starred)
+    have [ "requires" ] [ "facts", "given" ] (
+        observed_twice (clauses.Requires a.models)
+        ⨾ mono (observed_mono {Q = λ π. (own_clauses e).Requires (own_call e π) a.models}
+                  λ _ h. h.0)
+            (observed_mono {Q = Given (givens e)} λ π h.
+                (λ is_total.
+                    is_within s.contract s.size budget.size e.generics c a.ghost (own_call e π)
+                      a.models (h.1 is_total),
+                  h.2)))
+    have [ "arguments", "rest", "given" ] [ "operands", "others" ] (
+        mono itself (mono itself alone)
+        ⨾ arguments_in c.receiver clauses.parameters a.models a.values
+            (base_others (givens e) (mean (frequires* a c.starred))))
+    have [ "alive" ] [ "tools", "reserves" ] (starting_tools _)
+    have [] [ "variables" ] itself
+    have [] [ "empty" ] itself
+    exact [ "tools", "variables", "operands", "facts", "thread", "others", "reserves", "empty" ] itself
+
+  pub initial : held required ⊢ held (hypotheses (typing_of e) (first_context e) [])
+  initial = opening.it.lower
+
+  -- Apply to any of the generated entry proofs at ended = [].
+  pub call : {A : Type 0} {claim : Claim} {P : Assertion} {Q : A → Assertion} {t : Code A}
+      → Triple claim (held (hypotheses (typing_of e) (first_context e) []) ∗ P) t Q
+      → Triple claim (held required ∗ P) t Q
+  call = strengthen (mono initial itself)

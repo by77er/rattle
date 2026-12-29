@@ -119,9 +119,11 @@ def theorem_modules(work, derivation):
         return ['--antt', 'Lib.antt=effects/proofs/Lib.antt'], []
     lib = work / 'Lib.antt'
     lib.write_text((ROOT / 'effects/proofs/Lib.antt').read_text() +
-                   '\npub mod Loans\npub mod TransferRules\npub mod ParkedCopies\npub mod Derivation\n')
+                   '\npub mod Loans\npub mod TransferRules\npub mod ParkedCopies\n'
+                   'pub mod FirstContext\npub mod EntryRules\npub mod Derivation\n')
     files = (lib, HERE.parent / 'Loans.antt', HERE / 'TransferRules.antt',
-             HERE / 'ParkedCopies.antt', HERE / 'Derivation.antt')
+             HERE / 'ParkedCopies.antt', HERE / 'FirstContext.antt', HERE / 'EntryRules.antt',
+             HERE / 'Derivation.antt')
     goals = [f'Rattle-app-crate-proofs.Derivation.{name}' for name in (
         'exchange', 'scratch', 'pair', 'extra', 'flag', 'future', 'release', 'slots',
         'awaits', 'held', 'cancellation', 'instances', 'checked', 'guard',
@@ -134,6 +136,10 @@ def theorem_modules(work, derivation):
     goals.extend(f'Rattle-app-crate-proofs.ParkedCopies.{name}' for name in (
         'protect', 'publish', 'publish_frame', 'restore', 'wait', 'resume', 'cancel',
         'enter', 'poll', 'drop',
+    ))
+    goals.extend(f'Rattle-app-crate-proofs.FirstContext.{name}' for name in ('initial', 'call'))
+    goals.extend(f'Rattle-app-crate-proofs.EntryRules.{name}' for name in (
+        'initialized', 'checked', 'release-poll', 'release-drop', 'exchange-poll', 'exchange-drop',
     ))
     return [arg for p in files for arg in ('--antt', f'{p.name}={p}')], goals
 
@@ -174,7 +180,7 @@ def check(work, stdlib, replay, boot=False, driver=False, agreement=False, arms=
                     '--contracts', 'bazel-bin/library/core/core.contracts',
                     *proofs, '--output', work / 'app.theorem', SOURCE], cwd=ROOT, check=True)
     if claims:
-        for module in ('Derivation', 'TransferRules', 'ParkedCopies'):
+        for module in ('Derivation', 'TransferRules', 'ParkedCopies', 'FirstContext', 'EntryRules'):
             if not (work / f'app.theorem.cache/Rattle-app-crate-proofs.{module}.oantt').is_file():
                 raise ValueError(f'missing checker proof module {module}')
         print('PASS checker suspension bindings, saved loans, framed suspension and cancellation rules')

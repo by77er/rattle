@@ -547,10 +547,10 @@ have separate evidence below.
 
 ```sh
 python3 -B tests/native_effects/continuations/erasure/ownership/linked.py --arms --agreement --derivation
-python3 -B tests/native_effects/continuations/erasure/ownership/derivation.py
+python3 -B tests/native_effects/continuations/erasure/ownership/derivation.py --kernels
 ```
 
-`--derivation` loads four more modules while checking the application
+`--derivation` loads six more modules while checking the application
 theorem. This is where AnTT can inspect the proof generator's actual
 `AsyncDerivation` records. The later linked verdict uses that theorem.
 
@@ -627,7 +627,37 @@ The second command changes the loan key, moved field, tie, guard,
 shared slot and flag owner. It also challenges the generic proofs with
 an incorrect sibling, an unconditional drop and reversed MIR branches.
 Three further changes try to publish tag zero, resume from vacant slots
-and run the scheduler without its required resources.
+and run the scheduler without its required resources. The last two swap
+the poll arguments and remove the receiver from a drop call.
+
+### Starting from the function contract
+
+What must the caller prove before another task can run and the driver
+can poll or drop the future? [FirstContext](FirstContext.antt) derives
+the initial checker hypotheses from the function precondition, the
+live call token and the thread's resources. It uses the same split as
+Rattle's function entry proof, including the clauses for total calls.
+
+[EntryRules](EntryRules.antt) applies this to the actual poll and drop
+certificates for both `exchange` and `release`. The signatures are checked
+against generated MIR. Poll takes the frame and context pointers in
+that order. Drop takes just the frame pointer. Given the matching
+arguments and valid places, the proofs derive their machine types and
+use Rattle's function rule to check the call from argument setup through
+the return check. A caller needn't supply an initialized local table,
+a chosen suspension tag, a flag value or individual arm goals.
+
+The result is a separation logic triple for a scheduler action followed
+by one call. It assumes a legal call entry, the contract resources above
+and an independent proof of the scheduler action. The scheduler's
+result and remaining resources are discarded. The statement doesn't
+construct these premises from an arbitrary machine trace.
+
+The [checker replay](checker-evidence.txt) runs both kernels over the
+application's theorem cache, core contracts and checker dependencies.
+Both kernels checked 272,968 items. All 53 selected claims were axiom-free.
+The linked execution uses that application's theorem in a separate
+native verdict. The focused kernel command excludes the linked backend.
 
 ## Numbering the visits
 

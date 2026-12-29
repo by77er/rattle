@@ -1,0 +1,123 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use ThisTarget
+from Rattle.app.contracts use release-future-Hidden
+mod EntryRules {𝓁} ⦃this_target : ThisTarget⦄ ⦃the-release-future : release-future-Hidden {𝓁}⦄ where
+from Prim.Native.Nat use ℕ
+from RattleAssertions.Assertion {𝓁} use Resources, Assertion, ◌∗◌
+from RattleAssertions.Quantifiers use given
+from RattleChecker.Proofs.Async.Function {𝓁} use by_polling, by_canceling
+from RattleDenotation.Context use type_layout
+from RattleDenotation.Denotation use denotation
+from RattleLanguage.Options use all, is_some, only_if
+from RattleLanguage.Types use add_terms, part_of, Concrete
+from RattleLanguage.Value use from_values, Value, ptr, Pointer
+from RattleOwnership.Builtin {𝓁} use HasBuiltins, spread
+from RattleOwnership.Setting {𝓁} use Setting, the_base, the_machine, the_declarations
+from RattleOwnership.Values use HasType, IsPlace
+from RattleSep.Places.Typing use place_non_null
+from RattleSep.Statements.Control {𝓁} use Started, Activation, context_for
+from RattleSep.Statements.Rules {𝓁} use has_started, function_rule
+from RattleSep.Statements.Symbolic use AllTyped
+from RattleSep.Triple {𝓁} use bind_rule, frame
+from RattleSpecs.Contract {𝓁} use the_logic
+from RattleSpecs.Proofs.SepAssertion {𝓁} use first, comm
+from RattleSpecs.Proofs.SepScript {𝓁} use held
+from RattleSpecs.Proofs.SepTriple {𝓁} use strengthen, weaken
+from RattleTrees.Tree use ◌>>=◌
+from RattleTriples.Rule {𝓁} use Code
+from RattleTriples.Triple {𝓁} use Triple
+from RattleTyping.Context {𝓁} use activation
+from RattleTyping.Entry {𝓁} use
+    Entry, Starts, Subject, typing_of, FitsMir, own_clauses, own_instance, givens, environment_of
+from RattleTyping.Givens {𝓁} use known_items
+from std.Bool use Bool, true, ◌&&◌
+from std.List use List, map, [], ◌∷◌
+from std.Option use some
+from std.Path use ◌≡◌, ◌∙◌, ap, refl, subst, sym
+use Rattle.app.crate.needs {𝓁} as N
+use Rattle.app.crate.proofs.FirstContext {𝓁} as F
+
+mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ ⦃B : HasBuiltins⦄ where
+  right : (a b : Bool) → (a && b) ≡ true → b ≡ true
+  right a b = grind_qf
+
+  -- The entry's can_start check includes a layout for every local.
+  pub initialized : {s : Subject} (e : Entry s) → Started (activation (typing_of e)).frame
+  initialized {s} e =
+      let F = (activation (typing_of e)).frame in
+      has_started F (right (is_some (type_layout (context_for F) s.mir.result)) _
+        (right (all is_some F.environment) _ e.starts))
+
+  mod _ {A : Type 0} (P : Assertion) (Q : A → Assertion) (t : Code A) where
+    mod _ {s : Subject} (e : Entry s) where
+      abbrev X : Activation
+      X = activation (typing_of e)
+      abbrev values : List Value
+      values = from_values (spread (own_clauses e).parameters e.arguments.values)
+
+      abbrev invoke : Code Value
+      invoke = denotation S.declarations s.mir (own_instance e).generic_args values
+          (own_instance e).callable.result
+
+      -- Run the scheduler on P while retaining the function precondition.
+      -- The call includes argument setup, the MIR body and the return check.
+      abbrev pub Executes : Type (𝓁 + 2)
+      Executes =
+          Triple X.claim P t Q →
+          Triple X.claim (held (F.required e) ∗ P)
+              (t >>= λ _. invoke)
+              λ v. given (HasType (own_instance e).callable.result v) (X.post v)
+
+      pub checked : FitsMir s e.generics → Starts e →
+          AllTyped (own_instance e).callable.parameters values → Executes
+      checked fits starts typed action =
+          let ok = function_rule S.valid_target X.claim X.post (known_items (givens e))
+                  s.mir (own_instance e).generic_args values (own_instance e).callable.result
+                  (environment_of s e.generics) (own_instance e).callable.parameters
+                  ((λ i. only_if (fits.0 i) (add_terms S.declarations.target
+                    (part_of S.declarations S.declarations.limits.max_type_depth)
+                    s.mir.generics.terms (map some (own_instance e).generic_args))) ∙ ap some e.has_terms)
+                  (λ i. (fits.1 i).0) (λ i. (fits.1 i).1)
+                  typed (starts.it []).it in
+          F.call e (bind_rule (λ _. invoke) (strengthen (comm _ _) (weaken (frame _ action) λ _. comm _ _))
+            λ x. strengthen (first (Q x)) ok)
+
+    -- These four proofs use generated certificates. Both functions
+    -- have empty lists of unanswered proof obligations.
+    pub release-poll : (e : Entry N.release-future-impl-Future-poll-subject)
+        (frame_ptr context_ptr : Pointer) (u v : Concrete) →
+        IsPlace u frame_ptr → IsPlace v context_ptr →
+        values e ≡ [ ptr frame_ptr, ptr context_ptr ] → Executes e
+    release-poll e frame_ptr context_ptr u v receiver context args =
+        checked e (refl, refl, tt)
+          (by_polling e _ (N.release-future-impl-Future-poll-certificate e N.release-no_answers))
+          (subst (AllTyped (own_instance e).callable.parameters) (sym args)
+            (place_non_null receiver, (place_non_null context, tt)))
+
+    pub release-drop : (e : Entry N.release-future-impl-Drop-drop-subject)
+        (frame_ptr : Pointer) (u : Concrete) →
+        IsPlace u frame_ptr → values e ≡ [ ptr frame_ptr ] → Executes e
+    release-drop e frame_ptr u receiver args =
+        checked e (refl, refl, tt)
+          (by_canceling e _ (N.release-future-impl-Drop-drop-certificate e N.release-no_answers))
+          (subst (AllTyped (own_instance e).callable.parameters) (sym args)
+            (place_non_null receiver, tt))
+
+    pub exchange-poll : (e : Entry N.exchange-future-impl-Future-poll-subject)
+        (frame_ptr context_ptr : Pointer) (u v : Concrete) →
+        IsPlace u frame_ptr → IsPlace v context_ptr →
+        values e ≡ [ ptr frame_ptr, ptr context_ptr ] → Executes e
+    exchange-poll e frame_ptr context_ptr u v receiver context args =
+        checked e (refl, refl, tt)
+          (by_polling e _ (N.exchange-future-impl-Future-poll-certificate e N.exchange-no_answers))
+          (subst (AllTyped (own_instance e).callable.parameters) (sym args)
+            (place_non_null receiver, (place_non_null context, tt)))
+
+    pub exchange-drop : (e : Entry N.exchange-future-impl-Drop-drop-subject)
+        (frame_ptr : Pointer) (u : Concrete) →
+        IsPlace u frame_ptr → values e ≡ [ ptr frame_ptr ] → Executes e
+    exchange-drop e frame_ptr u receiver args =
+        checked e (refl, refl, tt)
+          (by_canceling e _ (N.exchange-future-impl-Drop-drop-certificate e N.exchange-no_answers))
+          (subst (AllTyped (own_instance e).callable.parameters) (sym args)
+            (place_non_null receiver, tt))
