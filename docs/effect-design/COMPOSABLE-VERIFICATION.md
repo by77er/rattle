@@ -32,7 +32,9 @@ and justify its request budget. Scheduling remains external.
 
 ### Which receiver reaches the executable?
 
-For each direct use the driver projects a stack of bindings from source
+The direct checker independently traverses free function bodies and
+checks ordinary tokens and the shape of each rewrite. It shares the
+lexer and resolved site list. For each direct use the driver projects a stack of bindings from source
 and reads the actual argument from emitted Rattle. The AnTT lookup starts
 at the innermost frame. A forwarding alias searches outside its own frame.
 The checker verifies the result even when two aliases exchange receivers.
@@ -59,7 +61,7 @@ linked checks.
 
 ## Changes to trusted components
 
-The audit through `918105466` compares against `49d9e3b59`. The kernels,
+The audit through `790316c4d` compares against `49d9e3b59`. The kernels,
 program logic, standard library and core compiler sources are unchanged.
 The native request tooling has the following changes.
 
