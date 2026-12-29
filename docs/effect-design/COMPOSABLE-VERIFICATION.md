@@ -37,9 +37,14 @@ and reads the actual argument from emitted Rattle. The AnTT lookup starts
 at the innermost frame. A forwarding alias searches outside its own frame.
 The checker verifies the result even when two aliases exchange receivers.
 
-For direct parameter uses, the driver also matches a distinct call operand
+For direct uses, the driver also matches a distinct call operand
 to each use. A second equation evaluates its origin on the linked function
-and compares it with lexical lookup using MIR argument numbers. The
+and compares it with lexical lookup using MIR argument and local numbers.
+For a local receiver the extractor reads the binding offset and index
+from the corresponding typed body. Both its identifier and byte offset
+must match the emitted binding. The static trace must contain one
+definition before the call and no further definition. This is a property
+of the traversal, with path-sensitive initialization checked by Rattle. The
 [negative tests](../../rattle/tests/native_effects/scoped/reject_route.py)
 change the lookup, the operand and the incoming assignments separately.
 Plain copies, loads and reborrows expose a common local edge. A load
@@ -47,8 +52,9 @@ does not establish that two memory locations have the same contents.
 
 Python still identifies the source sites, argument names, call matching
 and projections. Equal candidate calls can be matched in a different
-order. The linking equation excludes installed locals, closure captures
-and mixed coroutine lowering. Those paths retain separate lexical and
+order. The linking equation excludes closure captures and mixed coroutine
+lowering. The extractor assumes ordinary variable numbering for unexpanded
+bodies. Only variables held in locals qualify. Those paths retain separate lexical and
 linked checks.
 
 ## Changes to trusted components

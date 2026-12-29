@@ -44,6 +44,10 @@ def checks(rows, routes=()):
         raise ValueError('incomplete function list in call projection')
 
     events = defaultdict(list)
+    installed = defaultdict(set)
+    for row in rows:
+        if row[0] == 'local' and row[4].startswith('rattle_scope_'):
+            installed[number(row[1])].add('v' + row[2])
 
     def walk(table, index):
         origins = {}
@@ -53,7 +57,10 @@ def checks(rows, routes=()):
             if op in ('set', 'kill'):
                 dest = number(xs[0].removeprefix('v'))
                 if op == 'set' and len(xs) == 2 and xs[1].startswith('v') and xs[1][1:].isdigit():
-                    origins[xs[0]] = origins.get(xs[1], xs[1])
+                    # Stop at an installed handler, even when it is a
+                    # reborrow of another variable with the same type.
+                    if xs[0] not in installed[owner]:
+                        origins[xs[0]] = origins.get(xs[1], xs[1])
                     yield f'local_flow {dest} {number(xs[1][1:])}'
                 else:
                     origins.pop(xs[0], None)

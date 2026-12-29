@@ -53,13 +53,20 @@ def qualified(crate, path):
 
 
 def links(routes, rows, events):
-    """Match direct parameter uses injectively, independently of block order."""
+    """Match direct receiver uses injectively, independently of block order."""
     functions, methods, arguments = {}, {}, defaultdict(dict)
+    installed = defaultdict(dict)
     for tag, *fields in rows:
         if tag == 'fn':
             functions[fields[1]] = str(int(fields[0]))
         elif tag == 'impl':
             methods[fields[0]] = fields[1]
+        elif tag == 'local':
+            owner, slot, offset, label = fields
+            if label.startswith('rattle_scope_'):
+                if label in installed[owner]:
+                    raise ValueError('ambiguous handler declaration')
+                installed[owner][label] = (int(slot), int(offset))
         elif tag == 'arg':
             owner, slot, label = fields
             arguments[owner][label] = int(slot)
@@ -72,9 +79,16 @@ def links(routes, rows, events):
             continue
         crate, slot = route['crate'], route['slot']
         owner = functions[qualified(crate, route['function'])]
-        params = arguments[owner]
+        params = dict(arguments[owner])
+        bindings = installed[owner]
+        for local, (number, _) in bindings.items():
+            if number < 0 or number in params.values() or local in params:
+                raise ValueError('ambiguous handler local')
+            params[local] = number
         if route['receiver'] not in {local for _, _, local in route['frames'][-1]}:
-            continue
+            label = route['receiver']
+            if label not in bindings or bindings[label][1] != route.get('binding_byte'):
+                raise ValueError('missing or misplaced handler local in linked projection')
         if route['receiver'] not in params:
             raise ValueError('missing handler parameter in linked projection')
         term, selected = lookup(route, params)
@@ -93,7 +107,12 @@ def links(routes, rows, events):
                 break
         else:
             raise ValueError(f'missing linked handler argument for {destination} in {owner}')
+        if route['receiver'] in bindings:
+            name = f'installed_receiver_{index}'
+            proof.append(f'pub {name} : defined_before (executable_program.functions {owner}) '
+                         f'{selected} {ordinal} ≡ true\n{name} = refl\n')
         name = f'linked_receiver_{index}'
-        proof.append(f'pub {name} : linked_origin (executable_program.functions {owner}) '
+        stops = sequence(str(n) for n, _ in bindings.values())
+        proof.append(f'pub {name} : linked_origin {stops} (executable_program.functions {owner}) '
                      f'{ordinal} {position} ≡ {term}\n{name} = refl\n')
     return '\n'.join(proof)

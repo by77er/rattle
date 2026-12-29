@@ -165,6 +165,36 @@ def arguments(folder):
     print('PASS rejected stale and reused operand evidence')
 
 
+def installed(folder):
+    sys.path.insert(0, str(ROOT / 'compiler/cli/requests'))
+    import calls
+    src = Path(__file__).with_name('clock.rt').read_text()
+    program = Program('// Unicode prefix λ\n' + src)
+    emitted = program.emit()
+    rows = [line.split('\t') for line in project(folder, emitted)]
+    proof = calls.checks(rows, program.routes)
+    assert proof.count('pub installed_receiver_') == 3
+    assert proof.count('pub linked_receiver_') == 5
+    local, other = [r for r in rows if r[0] == 'local' and r[4].startswith('rattle_scope_')]
+    assert int(local[3]) == emitted.encode().index(local[4].encode())
+    for label, new, reason in [
+        ('character offset', [*local[:3], str(emitted.index(local[4])), local[4]], 'misplaced'),
+        ('missing binding', None, 'misplaced'),
+        ('duplicate local', [*local[:2], other[2], *local[3:]], 'ambiguous'),
+    ]:
+        changed = [row for row in rows if row != local]
+        if new is not None:
+            changed.append(new)
+        try:
+            calls.checks(changed, program.routes)
+        except ValueError as error:
+            if reason not in str(error):
+                raise
+        else:
+            raise AssertionError(f'accepted {label}')
+    print('PASS checked nested bindings and rejected stale declaration evidence')
+
+
 def loops(folder):
     sys.path.insert(0, str(ROOT / 'compiler/cli/requests'))
     import calls
@@ -207,4 +237,5 @@ if __name__ == '__main__':
         callbacks(Path(tmp))
         shadowing(Path(tmp))
         arguments(Path(tmp))
+        installed(Path(tmp))
         loops(Path(tmp))

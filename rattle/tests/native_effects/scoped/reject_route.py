@@ -32,6 +32,15 @@ def reject(bundle, work):
     expect_failure(bundle, work, proof.replace(line, altered), 'Path (Option ℕ) (some 0) (some 1)')
     print('PASS rejected wrong call operand in the lexical-to-MIR equation')
 
+    # Select the sibling's local in the lookup, keeping the actual
+    # argument at the first call to reverse unchanged.
+    line = next(line for line in proof.splitlines() if line.startswith('pub linked_receiver_6 :'))
+    altered = line.replace('scope_local 0 5 ∷ scope_local 1 6', 'scope_local 0 6 ∷ scope_local 1 5')
+    if line == altered:
+        raise ValueError('missing linked lexical installation')
+    expect_failure(bundle, work, proof.replace(line, altered), 'Path (Option ℕ) (some 5) (some 6)')
+    print('PASS rejected swapped local installations in linked lookup')
+
     # The call itself still passes the same two locals. Only their incoming
     # assignments differ. Erasing assignment edges would miss this change.
     pair = 'local_flow 5 0 ∷ local_flow 4 1 ∷ named_call'

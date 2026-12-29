@@ -36,20 +36,52 @@ input_origin (some i ∷ _) env zero = some (env i)
 input_origin (none ∷ _) _ zero = none
 input_origin (_ ∷ rest) env (suc n) = input_origin rest env n
 
-abbrev pub call_origin : List CallMark → (ℕ → ℕ) → ℕ → ℕ → Option ℕ
-call_origin [] _ _ _ = none
-call_origin (local_flow d i ∷ rest) env n slot =
-  call_origin rest (update_origin env d (env i)) n slot
-call_origin (local_kill d ∷ rest) env n slot =
-  call_origin rest (update_origin env d d) n slot
-call_origin (named_call _ _ args ∷ _) env zero slot = input_origin args env slot
-call_origin (named_call d _ _ ∷ rest) env (suc n) slot =
-  call_origin rest (update_origin env d d) n slot
-call_origin (trait_call _ _ _ args ∷ _) env zero slot = input_origin args env slot
-call_origin (trait_call d _ _ _ ∷ rest) env (suc n) slot =
-  call_origin rest (update_origin env d d) n slot
-call_origin (_ ∷ rest) _ n slot = call_origin rest local_id n slot
+-- Stop before following the initializer of a lexical binding. Two
+-- installations of the same value must retain their separate identities.
+abbrev pub binding_origin : List ℕ → ℕ → ℕ → ℕ
+binding_origin [] d i = i
+binding_origin (n ∷ rest) d i = cond (eqb n d) d (binding_origin rest d i)
 
-abbrev pub linked_origin : Option Function → ℕ → ℕ → Option ℕ
-linked_origin none _ _ = none
-linked_origin (some f) n slot = call_origin (call_sites f.body) local_id n slot
+abbrev pub call_origin : List ℕ → List CallMark → (ℕ → ℕ) → ℕ → ℕ → Option ℕ
+call_origin _ [] _ _ _ = none
+call_origin stops (local_flow d i ∷ rest) env n slot =
+  call_origin stops rest (update_origin env d (binding_origin stops d (env i))) n slot
+call_origin stops (local_kill d ∷ rest) env n slot =
+  call_origin stops rest (update_origin env d d) n slot
+call_origin stops (named_call _ _ args ∷ _) env zero slot = input_origin args env slot
+call_origin stops (named_call d _ _ ∷ rest) env (suc n) slot =
+  call_origin stops rest (update_origin env d d) n slot
+call_origin stops (trait_call _ _ _ args ∷ _) env zero slot = input_origin args env slot
+call_origin stops (trait_call d _ _ _ ∷ rest) env (suc n) slot =
+  call_origin stops rest (update_origin env d d) n slot
+call_origin stops (_ ∷ rest) _ n slot = call_origin stops rest local_id n slot
+
+abbrev pub linked_origin : List ℕ → Option Function → ℕ → ℕ → Option ℕ
+linked_origin _ none _ _ = none
+linked_origin stops (some f) n slot = call_origin stops (call_sites f.body) local_id n slot
+
+-- Count static definitions of a named handler up to a call (or the
+-- entire trace when the limit is none). A loop body occurs once here.
+abbrev pub count_def : ℕ → ℕ → ℕ → ℕ
+count_def local d n = cond (eqb local d) (suc n) n
+
+abbrev pub next_call : Option ℕ → Option ℕ
+next_call none = none
+next_call (some zero) = some zero
+next_call (some (suc n)) = some n
+
+abbrev pub definitions : List CallMark → ℕ → Option ℕ → ℕ
+definitions [] _ _ = 0
+definitions (local_flow d _ ∷ rest) i n = count_def i d (definitions rest i n)
+definitions (local_kill d ∷ rest) i n = count_def i d (definitions rest i n)
+definitions (named_call _ _ _ ∷ _) _ (some zero) = 0
+definitions (trait_call _ _ _ _ ∷ _) _ (some zero) = 0
+definitions (named_call d _ _ ∷ rest) i n = count_def i d (definitions rest i (next_call n))
+definitions (trait_call d _ _ _ ∷ rest) i n = count_def i d (definitions rest i (next_call n))
+definitions (_ ∷ rest) i n = definitions rest i n
+
+abbrev pub defined_before : Option Function → ℕ → ℕ → Bool
+defined_before none _ _ = false
+defined_before (some f) i n =
+    let marks = call_sites f.body in
+    eqb (definitions marks i none) 1 && eqb (definitions marks i (some n)) 1

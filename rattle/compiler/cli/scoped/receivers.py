@@ -103,7 +103,7 @@ def observed(nodes, variable, owner=None):
                 end = next((j for j in range(i+2, len(nodes)) if nodes[j].text == ';'), len(nodes))
                 if word(nodes, i+1) != '=' or end == len(nodes):
                     raise Diagnostic('invalid generated installation')
-                yield 'bind', node.text, list(flatten(nodes[i+2:end]))
+                yield 'bind', node.text, list(flatten(nodes[i+2:end])), node.start
             elif word(nodes, i+1) != ':':
                 # User arguments may contain commas. Count the generated
                 # suffix by token distance from the closing parenthesis.
@@ -123,6 +123,8 @@ def validate(program, code):
     got = list(observed(lex(code, emitted=True), variable))
     ordered = [route for _, route in sorted(routes, key=lambda pair: pair[0])]
     uses = [e for e in got if e[0] == 'use']
+    # The compiler reports UTF-8 offsets, while the lexer indexes characters.
+    offsets = {e[1]: len(code[:e[3]].encode('utf-8')) for e in got if e[0] == 'bind'}
     got = [e[:3] for e in got]
     if want != got:
         index = next(i for i, (a, b) in enumerate(zip(want+[None], got+[None])) if a != b)
@@ -134,4 +136,6 @@ def validate(program, code):
         if index != expected_index:
             raise Diagnostic(f'{program.crate}: receiver mismatch: {name} expected at argument {slot}')
         route['receiver'] = name
+        if name in offsets:
+            route['binding_byte'] = offsets[name]
     return ordered

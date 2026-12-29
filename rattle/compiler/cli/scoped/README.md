@@ -31,15 +31,23 @@ in `checked/Lib.antt` as `lexical_receiver_N`, using the zero-based entry
 index. Operations take their receiver first. Ordinary calls take hidden
 arguments at the end, so a negative slot counts from the right.
 
-For a direct call that takes a handler parameter, `linked_receiver_N`
+For a direct parameter or a local installation, `linked_receiver_N`
 compares the same lookup with the origin of the corresponding operand
 in the linked function. The checker numbers calls in structured traversal
 order. It follows plain local edges, forgets overwritten locals and resets
 at control boundaries. It also visits loop bodies. Each iteration can
 make a request, so a static site count gives no dynamic bound.
 
-A locally installed receiver, a closure field or a parameter moved by
-coroutine conversion can lose its source name. Those cases get the
+For an installation, `binding_byte` locates the generated identifier in
+the UTF-8 file. The extractor reads its declaration and local index from
+the compiler’s typed body. The trace stops at that local, so two borrows
+of the same value still identify different installations.
+`installed_receiver_N` checks for a single static definition in the trace
+and checks that it precedes the use in traversal order. Rattle checks
+initialization and ownership along actual paths.
+
+A closure field or a parameter moved by coroutine conversion can lose
+its source name. Those cases get the
 lexical check before coroutine conversion and a separate linked trace.
 The frontend still identifies sites, spells their keys and collects frames.
 
@@ -251,8 +259,9 @@ implementation method is matched through its trait entry. For a request
 policy the driver reuses the projections from the policy run and compares
 the selected slots with the published receipt.
 
-A null parameter means the source supplies a handler locally. This check
-cannot distinguish two different local values. The independent lexical
+A null parameter in `resolved.json` means the source supplies a handler
+locally. The count comparison groups these values together. The native
+lookup equations distinguish them by declaration and local index. The independent lexical
 [route audit](../../../tests/native_effects/semantics/README.md) checks
 nearest bindings on a smaller subset. The MIR comparison covers direct
 free functions. It does not relate closure bodies or suspension frames
