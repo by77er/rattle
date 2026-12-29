@@ -216,8 +216,15 @@ check_invoice review --suspend
 
 `--suspend` enables the translation to async Rattle. `--native` requests a linked executable and an unconditional verification verdict. The checks in `main` exercise the specific invoices above.
 
+## Verification and performance
+
+Rattle checks ownership and contracts on the generated program. The effects pass runs first, so we still trust it to translate the source faithfully. For example, two handlers can satisfy the same contract yet return different prices. Proving the generated program meets that contract alone can't tell us whether the pass chose the right handler.
+
+The pass adds work at compile time. Direct requests compile to ordinary calls. Suspending calls can also cost memory for saved state and time spent polling. In one direct-handler benchmark, explicit and effectful versions had the same binary size and similar throughput. That comparison tells us little about suspension costs or compiler performance.
+
 ## Further reading
 
 * [Scoped syntax, inference and examples](docs/effect-design/COMPOSABLE-GUIDE.md)
 * [Proofs and remaining assumptions](docs/effect-design/COMPOSABLE-VERIFICATION.md)
+* [Direct-handler benchmark and methodology](docs/effect-design/evidence/composable/f730c3ca8/README.md)
 * [Project plan and acceptance checks](EFFECTS.md)
