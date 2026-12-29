@@ -4,9 +4,9 @@
 cd145fecf0e5e39d19772a06ab4ee0c0c8abb94f55e59f299ef366e80cfd8896  Rows.antt
 65bfaeaa8d9c0580878ba62996e99795d134b8ef72e4f468856d3da3f3cc5919  DirectRun.antt
 3053ac9c9ab420492748c67486f19c2b3055373f3e92d53bd1c043ca72f3678a  Service.antt
-4e32c1ec8b83c1a51622679414a335682b989836cdbb3c42953a2a2f3415ac94  Example.antt
-3cbdb7e6ccc6678b12934806bf563dcdacac8f709bb62c74fceb9bf5862cfefc  check.py
-b92e69453208f6b3f02c3a35078dd451b06f8cc4fd85d7d0e780b5814f233326  mutations.py
+0256996961397a18982830719dcac1e70cf4ebcc4ea81015db5397ee91173036  Example.antt
+1a498115c61682122d288d041c72bbf5fa938ae368b38bce38be02a7c50fd9a5  check.py
+1684a7ae82c1643ee5c60de12c537427a0a45be75182f8d5774a21589870620b  mutations.py
 7dc6c5ac38c66ef2ab1375c87dc6c7b1833734944ae881728f1d9ea022078783  build/effects
 d0c5009a2caf3a12c0257a93821281ee17e197efe77560d6b2658cbfbcccb6fe  build/antt
 949e4988cc4bd4f3e23f6b36214917b045b290a70ce335b1dadf32fe5d376e40  compiler/cli/scoped/lower.py
@@ -21,7 +21,7 @@ app: theorem and typing passed
 native verdict passed
 kernel: new
 kernel: proved
-checked: 6659 items
+checked: 6663 items
 -- content hash of the statement of "direct.Rows.precise": c3c9d01eac804a7c9c93f6f786a94ec52a737144217b11601833d46572ac1945; 0 level parameters
 -- it rests on 69 other items; items that took an answer from native code: 28; axioms: none
 -- content hash of the statement of "direct.Projection.nearest": 92c632d3943b3710c75937952552e1bd27570beaef76c28411f9b071a087b323; 0 level parameters
@@ -70,6 +70,8 @@ checked: 6659 items
 -- it rests on 139 other items; items that took an answer from native code: 90; axioms: none
 -- content hash of the statement of "direct.Example.cancel": 795eb6a7a2ecdc82864c6d39a06f25cbb0cd811032f63d531999519f2bc62efd; 0 level parameters
 -- it rests on 84 other items; items that took an answer from native code: 28; axioms: none
+-- content hash of the statement of "direct.Example.dispatch": 5a6c65ae0b74a5a1028fde52c9d0c757114364b491e939fc204aa7c84734f39c; 0 level parameters
+-- it rests on 1583 other items; items that took an answer from native code: 266; axioms: none
 passed
 rejected extra source call
 rejected wrong handler initializer
@@ -91,3 +93,5 @@ rejected undercharge
 rejected skipped
 rejected unpaid
 rejected lost_state
+rejected lost_read
+rejected wrong_reply

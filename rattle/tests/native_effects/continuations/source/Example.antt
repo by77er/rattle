@@ -16,7 +16,7 @@ use effects.Source as P
 from effects.Budget use summary
 from effects.Trees use stateful, done, Tree
 
-abbrev request : S.Op Bit Bit Bool
+abbrev pub request : S.Op Bit Bit Bool
 request = ("quote", none)
 
 abbrev step : L.Op Bit Bit → ℕ → Option Bool × ℕ
@@ -25,40 +25,40 @@ step op h = (op.1, h + 1)
 abbrev price : String → ℕ
 price _ = 1
 
-abbrev reserve : S.Op Bit Bit Bool → ℕ
+abbrev pub reserve : S.Op Bit Bit Bool → ℕ
 reserve _ = 8
 
-abbrev drop : Bool → ℕ → ℕ × ℕ
+abbrev pub drop : Bool → ℕ → ℕ × ℕ
 drop _ h = (h + 1, 1)
 
-abbrev before : S.Op Bit Bit Bool → ℕ → Type 0
+abbrev pub before : S.Op Bit Bit Bool → ℕ → Type 0
 before _ h = h ≡ 0
 
-abbrev after : S.Op Bit Bit Bool → ℕ → Option Bool → ℕ → Type 0
+abbrev pub after : S.Op Bit Bit Bool → ℕ → Option Bool → ℕ → Type 0
 after _ _ v h = v ≡ some false × h ≡ 8
 
-abbrev result : Option Bool → ℕ → ℕ → Type 0
+abbrev pub result : Option Bool → ℕ → ℕ → Type 0
 result v h n = after request 0 v h × n ≡ 8
 
-abbrev canceled : ℕ → ℕ → Type 0
+abbrev pub canceled : ℕ → ℕ → Type 0
 canceled h n = h ≡ 1 × n ≡ 9
 
-abbrev owns : Bool → ℕ → Type 0
+abbrev pub owns : Bool → ℕ → Type 0
 owns token h = token ≡ true × h ≡ 0
 
-abbrev released : Bool → ℕ → ℕ → Type 0
+abbrev pub released : Bool → ℕ → ℕ → Type 0
 released token h t = token ≡ true × t ≡ h + 1
 
-abbrev Point : Type 0
+abbrev pub Point : Type 0
 Point = S.Phase Bit Bit Bool reserve drop before after owns released 9 result canceled
 
-abbrev safe : Point → ℕ → ℕ → Type 0
+abbrev pub safe : Point → ℕ → ℕ → Type 0
 safe = S.safe Bit Bit Bool reserve drop before after owns released 9 result canceled
 
-abbrev move : Point → ℕ → ℕ → Point → ℕ → ℕ → Type 0
+abbrev pub move : Point → ℕ → ℕ → Point → ℕ → ℕ → Type 0
 move = S.Step Bit Bit Bool reserve drop before after owns released 9 result canceled
 
-abbrev held : Point
+abbrev pub held : Point
 held = S.parked request [ true ] done
 
 pub ready : safe held 0 8
@@ -97,3 +97,13 @@ cancel =
     let last : move (S.dropping [ true ]) 0 8 (S.dropping []) 1 9 = S.release true [] 0 8 in
     (first, last, S.preserve Bit Bit Bool reserve drop before after owns released 9 result canceled last
        (S.preserve Bit Bit Bool reserve drop before after owns released 9 result canceled first ready))
+
+-- The caller stores the reply and advances the counter once per entry.
+-- The counter is ghost state, recovered from the service execution.
+abbrev pub delivered : Option Bool → ℕ → Type 0
+delivered answer count =
+    move held 0 8 (S.running (done answer)) count 8 ×
+    safe (S.running (done answer)) count 8
+
+pub dispatch : delivered (some false) 8
+dispatch = service.1.1

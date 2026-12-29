@@ -122,11 +122,17 @@ unpaid = S.release true [] 0 8
 
 pub lost_state : stateful step tree 0 ≡ (some false, 0)
 lost_state = refl
+
+pub lost_read : delivered (some false) 7
+lost_read = (dispatch.0, dispatch.1)
+
+pub wrong_reply : delivered (some true) 8
+wrong_reply = (dispatch.0, dispatch.1)
 """)
     result, log = elaborate()
-    for name in ('undercharge', 'skipped', 'unpaid', 'lost_state'):
+    for name in ('undercharge', 'skipped', 'unpaid', 'lost_state', 'lost_read', 'wrong_reply'):
         check.need(result.returncode and f'TypeMismatch: in `{name}`' in log,
-                   f'expected a mixed proof failure for {name}\n{log[:1200]}')
+                   f'expected a mixed proof failure for {name}\n{log}')
         print('rejected', name)
 
 

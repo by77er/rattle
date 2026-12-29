@@ -592,8 +592,11 @@ changing a resume target without changing the final output.
   connects the direct grammar to the mixed semantics. It derives the
   cost outline and proves resumption with inferred receivers under the
   source contract, implementation laws and parked invariant. The sample
-  also proves cancellation and release. Both kernels passed 6,659 items
-  with 24 axiom-free statements and 19 rejected claims.
+  also proves cancellation and release. Both kernels passed 6,663 items
+  with 25 axiom-free statements and 21 rejected claims. The native
+  verdict checks that the measured byte and call count let the C1
+  caller resume, and that every prefix retains a cleanup unit.
+  The caller itself has no linked poll proof here.
 - [x] `dea5c4291` extends the nested client through all 19 calls and
   33 memory operations, with all nine stack blocks dead on exit.
   The compiler accepted the machine proof for both reply orders.

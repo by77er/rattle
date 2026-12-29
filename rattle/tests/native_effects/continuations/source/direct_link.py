@@ -73,7 +73,7 @@ undercharge = refl
 
 def kernels(work, src, theorem):
     goals = re.findall(r'^pub (\w+) :', (src / 'Coverage.antt').read_text(), re.M)
-    need({'thread', 'memory', 'execution', 'accounting', 'correspondence', 'all_paths', 'every_return', 'budget'} <= set(goals),
+    need({'thread', 'memory', 'execution', 'accounting', 'correspondence', 'all_paths', 'every_return', 'budget', 'reserved', 'deliver'} <= set(goals),
          'incomplete direct execution goals')
     placement.kernels(work, goals=(), coverage_goals=goals, caches=[theorem.with_suffix('.theorem.cache')])
 

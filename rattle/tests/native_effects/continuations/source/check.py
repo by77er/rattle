@@ -212,7 +212,7 @@ def run(root, source, kernels=False, bundle=None):
                  'direct.Service.satisfies', 'direct.Service.resume']
         if example:
             names.extend('direct.Example.' + key
-                         for key in ('ready', 'budget', 'service', 'actual', 'cancel'))
+                         for key in ('ready', 'budget', 'service', 'actual', 'cancel', 'dispatch'))
         selected = [word for name in names for word in ('--show', name)]
         result = subprocess.run([checker, '--kernel', 'both', '--hashes', '--allow-native-ext',
                                  'nat,char,string', *selected, cache], check=True,

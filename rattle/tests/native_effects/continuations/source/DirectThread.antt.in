@@ -9,6 +9,7 @@ from TreeBudget.Steps use completed, Calls
 from TreeBudget.Witness use checked as witness
 use TreeBudget.DirectRun as D
 use TreeBudget.Service as Service
+use TreeBudget.Example as Caller
 use TreeBudget.Direct as Direct
 use TreeBudget.Lower as L
 from RattleIntegers.Integer use pos
@@ -282,3 +283,21 @@ pub budget : (end : State) (run : Steps linked (running [ new_thread (T.main lin
 budget end run =
     let prefix = (all_paths.1 end run).1 in
     Meter.prefix cost linked (byte 0) run (F.visible events) prefix.0 allowance prefix.1 refl
+
+-- Count calls at entry, even on an incomplete execution, and retain
+-- the unit that the parked caller needs to release its saved token.
+pub reserved : (end : State) (run : Steps linked (running [ new_thread (T.main linked) ] begin) end) →
+    Meter.charge cost (F.events linked (byte 0) run []) + (Caller.drop true 0).1 ≤ 9
+reserved end run =
+    let fits : Meter.charge cost (F.events linked (byte 0) run []) ≤ 8 = budget end run in
+    omega
+
+pub deliver : (u : Value) (tr : List Platform)
+    (run : Steps linked (running [ new_thread (T.main linked) ] begin) (halted (returned u) tr)) →
+    Caller.delivered (decode u) (Meter.charge cost (F.events linked (byte 0) run []))
+deliver u tr run =
+    let reply : decode u ≡ some false = ap decode (every_return u tr run).0 in
+    let count : Meter.charge cost (F.events linked (byte 0) run []) ≡ 8 =
+        ap (Meter.charge cost) (all_paths.3 u tr run) in
+    subst (λ answer. Caller.delivered answer (Meter.charge cost (F.events linked (byte 0) run [])))
+        (sym reply) (subst (Caller.delivered (some false)) (sym count) Caller.dispatch)

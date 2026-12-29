@@ -107,3 +107,14 @@ reported no axioms. The later `budget` theorem counts entry into each
 of the two read methods on every finite machine path. Even a call
 waiting for its reply consumes a unit. The [focused checks](world-evidence.txt)
 cover the general argument. Linked replay of the stronger theorem is pending.
+
+### Passing the measured result back
+
+`deliver` takes the byte and the number of read entries from a returning
+machine execution. The [caller](Example.antt) can resume with the decoded
+byte. Its proof counter advances once per observed read. `reserved` also
+checks that even a partial execution leaves room for one unit of cleanup
+in the nine-unit budget. The caller and its token are modeled in AnTT.
+Only the service runs in the linked executable. Stack or table exhaustion
+does not supply a reply, and the cancellation example applies before
+service begins.
