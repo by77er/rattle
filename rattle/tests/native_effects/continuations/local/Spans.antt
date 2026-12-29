@@ -19,7 +19,7 @@ parser = item_id [ codes "input", codes "parse" ]
 abbrev callback : ℕ
 callback = item_id [ codes "core", codes "ops", codes "FnMut" ]
 
-abbrev Span : Type 0
+abbrev pub Span : Type 0
 Span = ℕ × ℕ
 
 abbrev extent : S.Site → Span
@@ -37,7 +37,7 @@ relevant caller (S.method _ trait slot _) = eqb caller reader && eqb trait callb
 relevant _ _ = false
 
 abbrev mutual
-  collect : ℕ → S.Body → List Span
+  pub collect : ℕ → S.Body → List Span
   collect _ S.skip = []
   collect id (S.seq pos first rest) = inside id pos first ++ collect id rest
 
