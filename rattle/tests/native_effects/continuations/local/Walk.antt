@@ -52,9 +52,9 @@ mod _ (d : Declarations) (address : Pointer) where
   env = get_elem? [ ptr address ]
   abbrev saved : Locals
   saved = P.prepared read types env address B.operation B.pair
-  abbrev after_read : Value → Execution
+  abbrev pub after_read : Value → Execution
   after_read v = reply parse Q.types (update env 6 (ptr address)) 5 Q.rest v >>= end parse
-  abbrev after_handler : Value → Execution
+  abbrev pub after_handler : Value → Execution
   after_handler v = reply read types saved 3 R.rest v >>= end read
 
   pub record Valid : Type 0 where

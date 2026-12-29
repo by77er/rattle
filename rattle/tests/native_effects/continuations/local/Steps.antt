@@ -1,0 +1,79 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- A finite prefix of the thread, open only at external memory events.
+from RattleDenotation.Denotation use prologue, reserving
+from RattleDenotation.Operations use Invocation, Room, for_frame, for_tables, reserve, on_memory
+from RattleDenotation.Program use Program, enter
+from RattleDenotation.Tables use builds_tables
+from RattleLanguage.MemoryOp use MemoryOp, MemoryAnswer
+from RattleLanguage.Syntax use Function
+from RattleLanguage.Value use Value
+from RattleMachine.Thread use Thread, ThreadStep, Caller, Computation, at_node, calls, returns, reserves, chooses
+from RattleTrees.Proofs.Tree use root-node
+from RattleTrees.Tree use root, ret, pure, op
+from std.Bool use Bool, true, false
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr
+from std.Path use ◌≡◌
+
+pub data Event : Type 0 where
+  invoke : Invocation → Event
+  reply : Value → Event
+  access : (m : MemoryOp) → MemoryAnswer m → Event
+
+abbrev pub Log : Type 0
+Log = List Event → List Event
+
+mod _ (p : Program) where
+  abbrev pub observe : {a b : Thread} → ThreadStep p a b → Log
+  observe (calls target _ _) rest = invoke target ∷ rest
+  observe (returns value _ _) rest = reply value ∷ rest
+  observe (reserves _ _ _) rest = rest
+  observe (chooses _ _ _ _) rest = rest
+
+  pub data Trace : Thread → Thread → List Event → Type 0 where
+    done : (end : Thread) → Trace end end []
+    step : {a b end : Thread} {xs : List Event} → (s : ThreadStep p a b) →
+        Trace b end xs → Trace a end (observe s xs)
+    external : (m : MemoryOp) (answer : MemoryAnswer m) (k : MemoryAnswer m → Computation)
+        (stack : List Caller) {end : Thread} {xs : List Event} →
+        Trace (at_node (root (k answer)) stack) end xs →
+        Trace (at_node (op (inl (on_memory m)) k) stack) end (access m answer ∷ xs)
+
+  abbrev pub Runs : Computation → Value → Log → Type 0
+  Runs t value log = (stack : List Caller) (end : Thread) (rest : List Event) →
+      Trace (at_node (ret value) stack) end rest →
+      Trace (at_node (root t) stack) end (log rest)
+
+  pub finish : (t : Computation) (v : Value) → t ≡ pure v → Runs t v (λ xs. xs)
+  finish t v eq stack end rest k = rw (eq, root-node (ret v)) k
+
+  pub push : (t : Computation) (target : Invocation) (k : Caller)
+      (result answer : Value) (first later : Log) →
+      root t ≡ op (inr target) k →
+      Runs (enter p target) result first → Runs (k result) answer later →
+      Runs t answer (λ xs. invoke target ∷ first (reply result ∷ later xs))
+  push t target k result answer first later event called after stack end rest tail =
+      rw (event) (step (calls target k stack)
+        (called (k ∷ stack) end (reply result ∷ later rest)
+          (step (returns result k stack) (after stack end rest tail))))
+
+  pub memory : (t : Computation) (m : MemoryOp) (answer : MemoryAnswer m)
+      (k : MemoryAnswer m → Computation) (out : Value) (log : Log) →
+      root t ≡ op (inl (on_memory m)) k → Runs (k answer) out log →
+      Runs t out (λ xs. access m answer ∷ log xs)
+  memory t m answer k out log event run stack end rest tail =
+      rw (event) (external m answer k stack (run stack end rest tail))
+
+  reserve_if : (flag : Bool) (room : Room) (body : Computation) (out : Value) (log : Log) →
+      Runs body out log → Runs (reserving flag room body) out log
+  reserve_if false _ _ _ _ run stack end rest tail = run stack end rest tail
+  reserve_if true room body out log run stack end rest tail =
+      rw (root-node (op (inl (reserve room)) (λ _. body)))
+        (step (reserves room (λ _. body) stack) (run stack end rest tail))
+
+  pub open_call : (target : Invocation) (f : Function) (body : Computation)
+      (out : Value) (log : Log) → enter p target ≡ prologue f body →
+      Runs body out log → Runs (enter p target) out log
+  open_call target f body out log started ran =
+      rw (started) (reserve_if true for_frame (reserving (builds_tables f) for_tables body) out log
+          (reserve_if (builds_tables f) for_tables body out log ran))

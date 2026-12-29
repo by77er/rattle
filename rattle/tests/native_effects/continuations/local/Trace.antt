@@ -1,0 +1,158 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleTrees.Tree use pure, ret
+from RattleTrees.Proofs.Tree use root-node
+-- Expand each call by the actual denotation selected by ThreadStep.calls.
+from RattleDenotation.Program use Program, enter
+from RattleDenotation.Operations use Invocation, call
+from RattleDenotation.Denotation use prologue
+from RattleDenotation.Expressions use offset_by
+from RattleLanguage.Syntax use Function
+from RattleLanguage.Layout.Scalars use pointer_layout
+from RattleLanguage.MemoryOp use MemoryOp, load, free_stack
+from RattleLanguage.Value use Value, ptr
+from RattleMachine.Thread use Computation, new_thread, at_node, calls, returns
+from Rattle.Steps use Trace, step, done, Log, Runs, invoke, reply, access, push, memory, open_call, finish
+use Rattle.Callback as C
+use Rattle.Return as R
+use Rattle.Install as I
+use Rattle.Bindings as B
+use Rattle.Walk as W
+use Rattle.Publication as P
+from std.List use List, [], ◌∷◌, map, ◌++◌
+from std.Path use ◌≡◌
+
+abbrev pub one : Invocation → Value → Log → Log
+one target value log xs = invoke target ∷ log (reply value ∷ xs)
+
+abbrev pub empty : Log
+empty xs = xs
+
+mod _ (p : Program) where
+  abbrev pub Opens : Invocation → Computation → Type 0
+  Opens target t = (v : Value) (log : Log) → Runs p t v log → Runs p (enter p target) v log
+
+  pub opens : (target : Invocation) (f : Function) (body : Computation)
+      → enter p target ≡ prologue f body → Opens target body
+  opens target f body eq v log = open_call p target f body v log eq
+
+  mod _ (s : C.State) (h : C.Valid s) where
+    abbrev request : Value
+    request = C.request s.pair s.tag
+    abbrev result : Value
+    result = C.ok41 s.result_ty
+    abbrev offered : Value
+    offered = C.some41 s.option_ty
+    abbrev pub shared : Invocation
+    shared = call (C.callee 347262102031846756) [ ptr s.base, request ] s.result_ty
+    abbrev pub arm : Invocation
+    arm = call (C.callee 10294421056709116343) [ ptr s.target, C.tuple s.tuple_ty ] s.option_ty
+    abbrev pub capture : MemoryOp
+    capture = let layout = pointer_layout s.b.declarations.target 1 in
+        load (offset_by s.base h.memory.field.offset) layout.size layout.align
+
+    abbrev pub body_trace : Log
+    body_trace xs = access capture h.memory.bytes ∷ one arm offered empty xs
+
+    abbrev pub callback_trace : Log
+    callback_trace = one shared result body_trace
+
+    pub dispatch : (a b c : Computation) → C.Outcome s h a b c →
+        Opens shared b → Opens arm c → Runs p a result callback_trace
+    dispatch a b c ran middle last =
+        let child = last offered empty (finish p c offered ran.arm_result) in
+        let after_load = push p (ran.on_load h.memory.bytes) arm ran.on_arm offered result
+            empty empty ran.enter_arm child (finish p (ran.on_arm offered) result ran.shared_result) in
+        let method = middle result body_trace
+            (memory p b capture h.memory.bytes ran.on_load result (one arm offered empty)
+             ran.read_capture after_load) in
+        push p a shared ran.on_shared result result body_trace empty ran.enter_shared method
+            (finish p (ran.on_shared result) result ran.adapter_result)
+
+  mod _ (s : I.Frame p.declarations) where
+    abbrev pub parser : Invocation
+    parser = I.parser_call p.declarations s
+    abbrev pub reader : Invocation
+    reader = call B.next [ ptr s.base ] (B.result B.byte)
+    abbrev pub adapter : Invocation
+    adapter = call P.adapter [ ptr s.base, W.request ] (B.result B.byte)
+
+    abbrev pub parsing : Log → Log
+    parsing callback = one reader W.response (one adapter W.response callback)
+
+    pub request_path : (q r : Computation) → W.Steps p.declarations s.base q r →
+        Opens parser q → Opens reader r → (callback : Log) →
+        Runs p (enter p adapter) W.response callback →
+        Runs p (enter p parser) W.answer (parsing callback)
+    request_path q r pair parse_call read_call callback handle =
+        let d = p.declarations in
+        let handler = W.after_handler d s.base in
+        let resume = W.after_read d s.base in
+        let read = read_call W.response (one adapter W.response callback)
+            (push p r adapter handler W.response W.response callback empty pair.publish handle
+             (finish p (handler W.response) W.response pair.return_reader)) in
+        parse_call W.answer (parsing callback)
+          (push p q reader resume W.response W.answer (one adapter W.response callback) empty
+             pair.enter_reader read (finish p (resume W.response) W.answer pair.return_parser))
+
+  abbrev pub before : List I.Event → Log → Log
+  before [] later = later
+  before ((request, answer) ∷ rest) later = λ xs. access request answer ∷ before rest later xs
+
+  prefix : (xs : List I.Event) (ys : List R.Event) (t : Computation) (v : Value) (later : Log) →
+      R.runs (map R.mem xs ++ ys) t v →
+      ((u : Computation) → R.runs ys u v → Runs p u v later) →
+      Runs p t v (before xs later)
+  prefix [] ys t v later ran next = next t ran
+  prefix ((m, a) ∷ xs) ys t v later ran next =
+      memory p t m a ran.0 v (before xs later) ran.1.0
+        (prefix xs ys (ran.0 a) v later ran.1.1 next)
+
+  pub enclosing : (xs ys : List I.Event) (t : Computation) (v : Value)
+      (target : Invocation) (out : Value) (log : Log) →
+      R.runs (map R.mem xs ++ (R.answered target out ∷ (map R.mem ys ++ []))) t v →
+      Runs p (enter p target) out log →
+      Runs p t v (before xs (λ tail. one target out log (before ys empty tail)))
+  enclosing xs ys t v target out log ran child =
+      prefix xs (R.answered target out ∷ (map R.mem ys ++ [])) t v
+        (λ tail. one target out log (before ys empty tail)) ran (λ u event.
+          push p u target event.0 out v log (before ys empty) event.1.0 child
+            (prefix ys [] (event.0 out) v empty event.1.1 (λ last eq. finish p last v eq)))
+
+  abbrev pub main : Invocation
+  main = call (C.callee 12930405624297993497) [] B.byte
+
+  mod _ (s : I.Frame p.declarations) where
+    abbrev pub cleanup : List I.Event
+    cleanup =
+        [ (free_stack s.caller (I.outer_layout p.declarations s).size, tt),
+          (free_stack s.base (I.inner_layout p.declarations s).size, tt),
+          (free_stack s.block s.empty_layout.size, tt) ]
+
+    abbrev pub wrapper_trace : Log → Log
+    wrapper_trace log = before (I.wrapper_events p.declarations s) (one (parser s) R.answer (parsing s log))
+
+    abbrev pub main_trace : Log → Log
+    main_trace log = before (I.events p.declarations s) (λ tail.
+        one (I.wrapper_call p.declarations s) R.answer (wrapper_trace log) (before cleanup empty tail))
+
+    abbrev pub completed : Log → Type 0
+    completed log =
+        Trace p (new_thread main) (at_node (ret R.status) []) (one main R.status (main_trace log) [])
+
+    pub close : (outer inner : Computation) (log : Log) →
+        Opens main outer → Opens (I.wrapper_call p.declarations s) inner →
+        R.runs (R.main_events p.declarations s) outer R.status →
+        R.runs (R.wrapper_events p.declarations s) inner R.answer →
+        Runs p (enter p (parser s)) R.answer (parsing s log) → completed log
+    close outer inner log start call_wrapper client wrapper parsed =
+        let d = p.declarations in
+        let child = call_wrapper R.answer (wrapper_trace log)
+            (enclosing (I.wrapper_events d s) [] inner R.answer (parser s) R.answer (parsing s log)
+              wrapper parsed) in
+        let launched = start R.status (main_trace log)
+            (enclosing (I.events d s) cleanup outer R.status (I.wrapper_call d s) R.answer
+             (wrapper_trace log) client child) in
+        let halt = at_node (ret R.status) [] in
+        let end : Trace p (at_node (ret R.status) [ pure ]) halt [ reply R.status ] =
+            step (returns R.status pure []) (rw (root-node (ret R.status)) (done halt)) in
+        step (calls main pure []) (launched [ pure ] halt [ reply R.status ] end)

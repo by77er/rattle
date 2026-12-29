@@ -1,0 +1,50 @@
+-- SPDX-License-Identifier: Apache-2.0
+pub returns_ok : R.Valid linked.declarations
+returns_ok = record { parsed = refl; received = refl; packaged = refl }
+
+abbrev outer : Option M.Function
+outer = linked.functions 12930405624297993497
+abbrev inner : Option M.Function
+inner = linked.functions 14704648383345694918
+
+pub main_returns : R.main_returns outer
+main_returns = R.main_verified outer (refl, refl, refl, refl)
+
+pub wrapper_returns : R.wrapper_returns inner
+wrapper_returns = R.wrapper_verified inner (refl, refl, refl, refl)
+
+pub thread : (block base caller : Pointer) →
+    (a : I.Address linked.declarations.target block) →
+    (b : I.Address linked.declarations.target base) →
+    (c : I.Address linked.declarations.target caller) →
+    let s = F.frame linked.declarations captures block base caller a b c in
+    T.completed linked s (T.callback_trace linked (state s) (valid s))
+unfolding TreeBudget.base.specs.Item.child_id
+thread block base caller a b c =
+    let d = linked.declarations in
+    let s = F.frame d captures block base caller a b c in
+    let x = state s in
+    let h = valid s in
+    let log = T.callback_trace linked x h in
+    let paths = client block base caller a b c in
+    let start = opened s in
+    let first = run_function x.a (get adapter tt) [ ptr base, W.request ] in
+    let second = run_function x.b (get shared tt) [ ptr base, W.request ] in
+    let third = run_function x.c (get clause tt) [ ptr block, C.tuple x.tuple_ty ] in
+    let reply = T.dispatch linked x h first second third paths.3
+          (T.opens linked (T.shared linked x h) (get shared tt) second start.5)
+          (T.opens linked (T.arm linked x h) (get clause tt) third start.6) in
+    let handle = T.opens linked (T.adapter linked s) (get adapter tt) first start.4 W.response log reply in
+    let q = get (linked.functions parser) tt in
+    let r = get (linked.functions reader) tt in
+    let parse = D.inside (B.ctx d B.parser) q [ ptr base ] in
+    let read = D.inside (B.ctx d B.reader) r [ ptr base ] in
+    let parsed = T.request_path linked s parse read paths.2
+          (T.opens linked (T.parser linked s) q parse start.2)
+          (T.opens linked (T.reader linked s) r read start.3) log handle in
+    let m = run_function (I.main d) (get outer tt) [] in
+    let w = run_function (I.client d) (get inner tt) (I.arguments d s) in
+    T.close linked s m w log
+       (T.opens linked (T.main linked) (get outer tt) m start.0)
+       (T.opens linked (I.wrapper_call d s) (get inner tt) w start.1)
+       (main_returns d s returns_ok) (wrapper_returns d s returns_ok) parsed
