@@ -43,3 +43,27 @@ a6058cb6864aa6394fdc835d2b365642a2577089b18599fface04bd7ebd69bc5  AtVisit.antt
 Executable status 0
 Negative controls rejected by the local history check
   Wrong set value, wrong target local, missing drop clear, missing resume reload
+
+b7e5e096f — scoped compiler theorem and linked verdict, without independent kernel replay
+python3 -B tests/native_effects/continuations/erasure/ownership/derivation.py
+PASS actual checker derivations
+PASS rejected scratch, pair, extra, slots, guard, owner
+PASS rejected sibling, known, loading
+python3 -B tests/native_effects/continuations/erasure/ownership/linked.py --watch --derivation --agreement --stdlib <bootstrap>
+The import cleanup in TransferRules and Derivation reproduced the same app.theorem SHA-256.
+b660693c316d2ef75186cae99746c87af8879be71cc41e2df816d7c78ac69173  TransferRules.antt
+88cfc1b49c29f35cdd3ff685f1fbb1fdff87d1b32d7be5ef60c1fe32b6a97bee  Derivation.antt
+75fe4e6b88cd524861ba0f69bc1701547b66955bc90ad9c31ffa10865afb7565  app.theorem
+PASS checker suspension bindings, saved loans and cancellation rules
+71a1c77ed1408e4169da0eaf9db17c20918f03c8c54cb36377ac62078054ebc3 reader
+67f57be415dc2df5d7a77968a4679334d30241fd8ea053d0760d91159d8d98fb Source.antt
+75fe4e6b88cd524861ba0f69bc1701547b66955bc90ad9c31ffa10865afb7565 app.theorem
+e1a48fb962f772d83ebb0b022d0cba048c7ea14630091dcc949670e599e52606 checked
+PASS caller lookup and all eight completion/cancellation traces
+e692d4a9a9ecee2d78384f53ff95a11852f9ee926d22336b654d395eb771e75c companion tree
+PASS driver cases and whole main execution
+PASS C1 release trace and application correspondence
+PASS parked frame ownership, saved loans and flag histories
+PASS logical visits on child requests, completions and cancellations
+PASS instruction-level local preservation and frame residency at all memory cuts
+Executable status 0
