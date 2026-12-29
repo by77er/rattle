@@ -24,7 +24,7 @@ from std.List use List, [], ◌∷◌
 from std.Option use Option, some, none
 from std.Path use refl, ◌≡◌
 
-abbrev ctx : Program → ℕ → List Concrete → Context
+abbrev pub ctx : Program → ℕ → List Concrete → Context
 ctx p id args = elim (p.functions id) [
     none ↦ B.ctx p.declarations [] | some f ↦ elim (context_of p.declarations f args) [
         none ↦ B.ctx p.declarations [] | some c ↦ c ] ]
@@ -33,12 +33,12 @@ pub data Cue : Type 0 where
     external : (m : MemoryOp) → MemoryAnswer m → Cue
     nested : Invocation → Value → Log → Cue
 
-abbrev events : List Cue → List R.Event
+abbrev pub events : List Cue → List R.Event
 events [] = []
 events (external m a ∷ rest) = R.mem (m, a) ∷ events rest
 events (nested target v _ ∷ rest) = R.answered target v ∷ events rest
 
-abbrev inputs : List Cue → List Input
+abbrev pub inputs : List Cue → List Input
 inputs [] = []
 inputs (external (allocate_stack _ _) p ∷ rest) = region p ∷ inputs rest
 inputs (external (find_static _) p ∷ rest) = region p ∷ inputs rest
@@ -73,7 +73,7 @@ mod _ (p : Program) where
     abbrev c : Context
     c = ctx p callee.id callee.generic_args
 
-    abbrev accepts : Option Function → Type 0
+    abbrev pub accepts : Option Function → Type 0
     accepts none = ⊥
     accepts (some f) = D.prepared p.declarations (some f) c callee ty ×
         checks c f args (inputs steps) (events steps) out

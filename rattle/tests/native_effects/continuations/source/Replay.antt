@@ -196,7 +196,7 @@ function = evaluate_body Inputs feed
 
 -- A caller's certificate must consume the entire proposed input, emit
 -- exactly the named operations and finish on the stated return value.
-abbrev verdict : {t : T Value} → Option (Run Inputs t) → List R.Event → Value → Type 0
+abbrev pub verdict : {t : T Value} → Option (Run Inputs t) → List R.Event → Value → Type 0
 verdict none _ _ = ⊥
 verdict (some run) events answer = run.rest ≡ [] × run.steps ≡ events × run.value ≡ answer
 
