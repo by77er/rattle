@@ -27,8 +27,8 @@ records the separate source preservation obligations.
 | Work | Depends on | Status | Evidence required before closing |
 |---|---|---|---|
 | C0 Reference | — | [Accepted](../../rattle/tests/native_effects/continuations/README.md) | Pinned inputs, equivalent request traces, ordinary control yielding on each attempt and reproducible timing |
-| C1 Semantics | C0 | In progress | Checked rules and distinguishing traces |
-| C2 Frame plan | C1 | Pending | Complete site inventory and binding relation |
+| C1 Semantics | C0 | [Accepted](evidence/composable/model-d025c77fe.txt) | Checked rules and distinguishing traces |
+| C2 Frame plan | C1 | In progress | Complete site inventory and binding relation |
 | C3 Ownership | C2 | Pending | Consumption, loans, pinning, cleanup and negative controls |
 | C4 Async | C3 | Pending | Existing future semantics and library compatibility |
 | C5 Effects | C3 | Pending | Local one-shot transfer and protocol cost checks |
@@ -88,6 +88,14 @@ Examples with identical final values but different charges or destructor
 order must be distinguishable. State the totality and scheduling assumptions.
 Use the [mixed model](../../rattle/tests/native_effects/semantics/src/Mixed.antt)
 as a starting point and label every remaining source correspondence premise.
+
+At `d025c77fe` both kernels checked 5,904 items. All 36 selected
+statements reported no axioms. The [checked examples](../../rattle/tests/native_effects/semantics/README.md#what-a-suspended-call-exposes)
+include refusal in a clause and cancellation before polling. The negative
+controls reject a second charge for a relay, a hidden wake, an incorrect
+instance selection and reversed cleanup. The source and scheduler
+correspondence assumptions remain open for the binding and preservation
+work.
 
 ### C2. Extract the shared frame representation
 
