@@ -42,7 +42,7 @@ def check_poll(work, kernels, fixture):
             from check_mark import quotation
             lib.write('pub mod MarkBody\n')
             (src/'MarkBody.antt').write_text(quotation())
-            for module in ('DropBounds', 'More', 'Operations', 'Cell', 'Setter', 'Digits', 'Mark'):
+            for module in ('DropBounds', 'More', 'Operations', 'Cell', 'Setter', 'Digits', 'Mark', 'Child'):
                 lib.write(f'pub mod {module}\n')
                 file = f'{module}.antt'
                 (src/file).write_text((HERE/'poll'/file).read_text())
@@ -103,6 +103,8 @@ def check_poll(work, kernels, fixture):
                        'Setter.lift', 'Setter.request', 'Setter.exchange', 'Setter.preserve',
                        'Setter.destroy', 'Setter.finish', 'Setter.sequence', 'Setter.trivial',
                        'Digits.result', 'Digits.paths', 'Mark.checked', 'Mark.execute')]
+            goals += ['Rattle.Child.' + name for name in
+                      ('checked', 'selected', 'supported', 'complete', 'stored', 'exclusive', 'descend')]
             goals += ['Rattle.DropCases.' + name for name in ('checked', 'first', 'second', 'repeated')]
             goals += ['Rattle.Sites.' + name for name in
                       ('checked', 'matched', 'ordinals', 'site1', 'site2', 'site3', 'eligible', 'covered')]
@@ -205,6 +207,11 @@ def check_poll(work, kernels, fixture):
              'root tail ≡ op (inr (call target [ ptr cell ]', 'sequence'),
             (src/'Setter.antt', 'free_stack p w.layout.size', 'free_stack cell w.layout.size', 'sequence'),
             (src/'Cell.antt', 'R.advance final 1', 'R.advance before 1', 'again'),
+            (src/'Child.antt', 'site.kept ≡ [ 1, 2, 5 ]', 'site.kept ≡ [ 1, 0, 5 ]', 'selected'),
+            (src/'Child.antt', 'target Parent.tail) [ ptr mark.p ]',
+             'target Parent.tail) [ ptr base ]', 'descend'),
+            (src/'Child.antt', 'l unit ≡ pure (returning unit)',
+             'k unit ≡ pure (returning unit)', 'descend'),
             (src/'DropCases.antt', 'result env 0 12 b', 'result env 0 19 b', 'first'),
             (src/'DropCases.antt', 'result env 1 19 b', 'result env 1 19 true', 'second'),
             (src/'DropCases.antt', 'tail 9) extra ≡ false', 'tail 9) extra ≡ true', 'repeated'),

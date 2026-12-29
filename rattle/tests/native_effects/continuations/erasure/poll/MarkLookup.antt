@@ -19,6 +19,8 @@ use TreeBudget.Source as S
 from TreeBudget.body.specs.Lowering use lower_function, method_ref
 from TreeBudget.body.specs.Coroutines use lower_coroutine, convention
 from TreeBudget.Published use poll_id
+from TreeBudget.FrameMethods use method_id
+from TreeBudget.Codes use codes
 from std.Option use Option, some, none
 use RattleLanguage.Syntax as M
 
@@ -38,13 +40,22 @@ pub linked_mark : linked.functions 521110214662392824 ≡
     lower_function S.lang_521110214662392824 S.typed_521110214662392824
 linked_mark = refl
 
+pub parent_body : (elim (lower_coroutine S.lang_778220812208187969 S.typed_778220812208187969) [
+    none ↦ ⊥ | some m ↦ elim m.drop [
+      none ↦ ⊥ | some f ↦
+        linked.functions (method_id 778220812208187969 (codes "impl-Drop") (codes "drop")) ≡ some f ×
+        context_of linked.declarations m.poll [] ≡ context_of linked.declarations f [] ] ])
+unfolding TreeBudget.base.specs.Item.child_id
+parent_body = (refl, refl)
+
 abbrev resolved : Option Callee
 resolved =
   let lang = S.lang_778220812208187969 in
   let c = S.typed_778220812208187969 in
   do
     machine ← lower_coroutine lang c
-    ctx ← context_of linked.declarations machine.poll []
+    drop ← machine.drop
+    ctx ← context_of linked.declarations drop []
     read_callee ctx (λ _. none) (method_ref lang c.function (convention lang c) 9 lang.drop 0 [])
 
 pub called : (elim resolved [ none ↦ ⊥ | some f ↦ f.id ≡ 521110214662392824 × f.generic_args ≡ [] ])
@@ -94,3 +105,48 @@ pub old_value : (elim cleanup [
   | some target ↦ elim (linked.functions target.id) [
       none ↦ ⊥ | some f ↦ f.body ≡ M.seq (M.return (M.constant M.unit 0)) M.skip ] ])
 old_value = refl
+
+-- Resolve the child target through the parent's actual drop table and
+-- the child's mark target through the resulting drop table.
+abbrev child : Option Callee
+child =
+  let lang = S.lang_778220812208187969 in
+  let c = S.typed_778220812208187969 in
+  do
+    machine ← lower_coroutine lang c
+    drop ← machine.drop
+    ctx ← context_of linked.declarations drop []
+    read_callee ctx (λ _. none) (method_ref lang c.function (convention lang c) 8 lang.drop 0 [])
+
+pub child_body : (elim child [
+    none ↦ ⊥
+  | some target ↦ elim (lower_coroutine S.lang_9299471302419613807 S.typed_9299471302419613807) [
+      none ↦ ⊥ | some m ↦ elim m.drop [
+        none ↦ ⊥ | some f ↦ linked.functions target.id ≡ some f ] ] ])
+child_body = refl
+
+abbrev child_context : Option Context
+child_context = do
+  target ← child
+  drop ← linked.functions target.id
+  context_of linked.declarations drop target.generic_args
+
+abbrev mark_from_child : Option Callee
+mark_from_child =
+  let lang = S.lang_9299471302419613807 in
+  let c = S.typed_9299471302419613807 in
+  do
+    ctx ← child_context
+    read_callee ctx (λ _. none) (method_ref lang c.function (convention lang c) 6 lang.drop 0 [])
+
+pub child_mark : mark_from_child ≡ resolved
+child_mark = refl
+
+
+pub depth : (elim child_context [
+    none ↦ ⊥ | some ctx ↦
+      let lang = S.lang_9299471302419613807 in
+      let c = S.typed_9299471302419613807 in
+      callee_too_deep ctx (λ _. none) (method_ref lang c.function (convention lang c) 6 lang.drop 0 [])
+        ≡ false ])
+depth = refl

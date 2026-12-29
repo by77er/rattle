@@ -1,6 +1,6 @@
 kernel: new
 kernel: proved
-checked: 12952 items
+checked: 12995 items
 -- content hash of the statement of "Rattle.Call.accept": 1806118b3289b60ae88aa62332f1d3bdb5e202e3c479877e1a4d2c7936050f42; 0 level parameters
 -- it rests on 973 other items; items that took an answer from native code: 405; axioms: none
 -- content hash of the statement of "Rattle.Call.invoke": 8ee3671186466328bba4d071944dab858f3a1c8ae9b512b00db7d6a73d2b3db8; 0 level parameters
@@ -301,6 +301,20 @@ checked: 12952 items
 -- it rests on 407 other items; items that took an answer from native code: 136; axioms: none
 -- content hash of the statement of "Rattle.Mark.execute": 7e1a89433c0584fbcc4e2e06a984365ee7493729b07ec7c5382657c50a40bf51; 0 level parameters
 -- it rests on 1206 other items; items that took an answer from native code: 530; axioms: none
+-- content hash of the statement of "Rattle.Child.checked": 7063cf251f2f34ee9912efd354a648366255e7bd1a5887e190415724ed65dced; 0 level parameters
+-- it rests on 146 other items; items that took an answer from native code: 57; axioms: none
+-- content hash of the statement of "Rattle.Child.selected": 8d366a90de46c4b9c7079f9143049f62d0fef256b66dd6dc8b04ad0bb6b0385b; 0 level parameters
+-- it rests on 93 other items; items that took an answer from native code: 38; axioms: none
+-- content hash of the statement of "Rattle.Child.supported": f9a007620fcfe02b9429776a9c5d43c6c966a10d65872d4e14d7f7839284eb7d; 0 level parameters
+-- it rests on 920 other items; items that took an answer from native code: 470; axioms: none
+-- content hash of the statement of "Rattle.Child.complete": 638d4533150da175a1b04afc68300d059cb48e1bea45d9ab491c84984242c0aa; 0 level parameters
+-- it rests on 2740 other items; items that took an answer from native code: 863; axioms: none
+-- content hash of the statement of "Rattle.Child.stored": 99c13afad19095e89065791258101383570a70af5f1dcf3e5e3dd01f1f0a44a2; 0 level parameters
+-- it rests on 1810 other items; items that took an answer from native code: 408; axioms: none
+-- content hash of the statement of "Rattle.Child.exclusive": d22d340b1c0ea6d042107e299b3b9755a69f91dfb738bd48d70c8c5f7c81ce0d; 0 level parameters
+-- it rests on 2745 other items; items that took an answer from native code: 977; axioms: none
+-- content hash of the statement of "Rattle.Child.descend": 11d042082aa9018fd6525c0de29558336acd3cf29fd073fb886e5c36c0fc8dcb; 0 level parameters
+-- it rests on 2758 other items; items that took an answer from native code: 875; axioms: none
 -- content hash of the statement of "Rattle.DropCases.checked": d974731b87903622a0d385ada2d7f5aeaedab3b1226053290a22f9bacf7fc219; 0 level parameters
 -- it rests on 146 other items; items that took an answer from native code: 57; axioms: none
 -- content hash of the statement of "Rattle.DropCases.first": 6ddaae3ad41c0d12ce33bfe60f2c64df22423105c2c1e8c797e4eba015ba433f; 0 level parameters
@@ -386,6 +400,9 @@ PASS rejected mutation in Setter.sequence
 PASS rejected mutation in Setter.sequence
 PASS rejected mutation in Setter.sequence
 PASS rejected mutation in Cell.again
+PASS rejected mutation in Child.selected
+PASS rejected mutation in Child.descend
+PASS rejected mutation in Child.descend
 PASS rejected mutation in DropCases.first
 PASS rejected mutation in DropCases.second
 PASS rejected mutation in DropCases.repeated

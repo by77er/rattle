@@ -227,6 +227,22 @@ for each enabled call. A skipped drop needs no such call evidence.
   overwrite the bit. `DropCases.repeated` checks that retesting the
   optional mark after a different destructor still skips it.
 
+## Cancelling the child
+
+Both child slots contain `release`. This coroutine moved the original
+mark from parameter 0 into variable 2. Those two names share a frame
+slot. At its only suspension it retains variables 1, 2 and 5.
+
+`Child.stored` gets the mark pointer and its non-null check from the
+middle saved cell. Given a frame shape fitting the child slot and
+a nonempty mark, `Child.exclusive` transfers the parent's receiver
+separation to the mark stored inside its child. `Child.descend` takes
+the first call in either parent trace, starts the child's emitted drop
+with that receiver, replays its world reads and observes one mark call.
+It checks that a unit reply returns unit from the child. The parent
+then continues on its original conditional path. This requires an
+independently replayable child publication at the point of the call.
+
 ## What a mark does
 
 The marks all point to one log. Their own storage must stay separate
@@ -257,7 +273,8 @@ even though each destructor updates that same log.
   bytes if cleanup leaves that location intact.
 * The application verdict checks in `MarkLookup.antt` tie the poll
   and destructor quotations to linked functions. They resolve
-  witness 9 in the poll's instantiated context to `Mark::drop` and
+  witness 8 in the parent drop to the child's drop, and witnesses 9
+  in the parent and 6 in the child to the same `Mark::drop`. They
   check the linked bodies of both arithmetic functions and all three
   cell helpers, including the `set` wrapper. In that wrapper's context
   the old value is a u32. Its drop resolves within the depth limit
@@ -301,7 +318,8 @@ unit replies. The mark and helper proofs are separate executions.
 The setter exposes allocation and free as requests. A fresh pointer,
 a valid scratch write, preservation of the log across cleanup and
 the connection between the individual call trees remain premises.
-The child destructor is outside the mark execution.
+The child replay requires the publication, address and argument
+premises above. It does not derive them by running `release` to Pending.
 The guard-slot result leaves duplicate unguarded calls, general
 aliasing outside the three receiver ranges, arbitrary cleanup control flow,
 exclusive consumption of the frame and exactly-once destruction
@@ -317,7 +335,7 @@ and the core interfaces.
 Omit `--fixture` to check just the general proofs and MIR controls.
 
 The script uses the parent erasure project's compiler specification
-slice, an empty temporary cache and both independent kernels. Sixty-four
+slice, an empty temporary cache and both independent kernels. Sixty-seven
 negative controls include dropping reloads, passing the frame as
 context, losing an enclosing continuation, omitting loop reinstatement,
 forgetting the initial label, hiding a stack local, accepting a duplicate
@@ -338,7 +356,9 @@ the wrong slot. They also substitute the log for the digit, write
 the old value, miscompute the last digit or return the new value
 from `replace`. Setter controls skip the old-value write, substitute
 the cell as drop or free target, or read the pre-write snapshot.
-Each must fail in the named theorem.
+Child controls retain the moved parameter, pass the whole child
+instead of its mark or resume the parent in place of the child's
+continuation. Each must fail in the named theorem.
 
 For linked lookup run the following from the Rattle project directory.
 

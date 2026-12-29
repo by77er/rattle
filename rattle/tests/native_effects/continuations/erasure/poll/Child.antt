@@ -1,0 +1,193 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- The child of either suspension in exchange owns a transferred mark.
+-- At its own pending site release has exactly one cleanup call.
+from Prim.Native.Nat use ℕ, suc, ◌<◌, ◌≤◌
+from Rattle.Partial use lang_9299471302419613807 as lang, typed_9299471302419613807 as release
+from Rattle.body.specs.Checking use is_well_formed_coroutine
+from Rattle.body.specs.Syntax use variable, Place
+use Rattle.body.specs.Coroutines as C
+use Rattle.Coverage as V
+use Rattle.Restore as R
+use Rattle.FrameWorld as W
+use Rattle.Cells as F
+use Rattle.PollTypes as H
+use Rattle.DropSlots as U
+use Rattle.DropBounds as P
+use Rattle.Replay as Run
+use Rattle.Cancellation as K
+use Rattle.Scope as S
+use Rattle.DropChain as D
+use Rattle.DropCycle as X
+use Rattle.DropCases as Parent
+from RattleTrees.Tree use op, root, pure
+from RattleDenotation.Denotation use returning
+from RattleDenotation.Operations use call
+use Rattle.DropInvoke as I
+use Rattle.DropReady as B
+from Rattle.FrameTypes use read
+from RattleDenotation.Context use Context, concrete, has_type
+from RattleDenotation.Denotation use run_body
+from RattleDenotation.Expressions use Locals, callee_too_deep, read_callee
+from RattleLanguage.Bytes use Range
+use RattleLanguage.Syntax as M
+from RattleLanguage.Types use Concrete, GenericArgs, instance_of, scalar
+from RattleLanguage.Value use Value, Pointer, ptr, Callee, unit
+from RattleMachine.World use World
+from native.List use get_elem?
+from std.Bool use true, false, Bool, cond
+from std.List use List, [], ◌∷◌
+from std.Logic use inr, inl
+from std.Option use some, none, some-injective
+from std.Path use ◌≡◌, refl, sym, ap, ◌∙◌
+
+pub checked : is_well_formed_coroutine lang release ≡ true
+checked = refl
+
+abbrev pub site : S.Site
+site = elim (read (V.sites lang release) 0) [
+    some x ↦ x | none ↦ S.site 0 0 0 0 0 [] Rattle.body.specs.Syntax.skip ]
+
+pub selected : read (V.sites lang release) 0 ≡ some site × site.kept ≡ [ 1, 2, 5 ] × site.state ≡ 1
+selected = (refl, refl, refl)
+
+mod _ (m : C.StateMachine) (lowered : C.lower_coroutine lang release ≡ some m)
+    (ctx : Context) (mark : Pointer) (target : Callee) where
+  abbrev resolve : D.Resolve
+  resolve _ p w = record { place = p; witness = w; address = mark; target = target }
+
+  abbrev pub event : I.Event
+  event = resolve (λ _. none) (variable 2) 6
+
+  abbrev pub method : Type 0
+  method =
+      let name = I.name lang release 6 in
+      callee_too_deep ctx (λ _. none) name ≡ false ×
+      read_callee ctx (λ _. none) name ≡ some target
+
+  pub supported : (env : Locals) (own : Concrete) → concrete ctx (C.mir_ty lang release 1) ≡ some own
+      → env (C.local_of lang release 2) ≡ some (ptr mark)
+      → has_type ctx (ptr mark) M.non_null ≡ true → method
+      → B.supported lang release m lowered site.kept resolve ctx site.cleanup env ×
+        D.events lang release resolve site.cleanup env ≡ [ event ]
+  supported env own known value fits lookup =
+      let slot = M.deref (M.copy (C.local_of lang release 2)) (C.mir_ty lang release 1) in
+      let access : I.Access lang release ctx env (variable 2) 6 event = record {
+          item = refl; method = refl; slot = slot; direct = refl;
+          resolves = rw (value, known) refl; fits = fits;
+          shallow = lookup.0; lookup = lookup.1 } in
+      ((inl refl, (inr (2, (refl, inr (inl refl), refl)),
+          (refl, λ _. access, (inl refl, tt)))), refl)
+
+  mod _ (base p : Pointer) (expected : ℕ → Value)
+      (me block : ℕ) (region : Range) (cells : List F.Cell) where
+    abbrev types : List M.Ty
+    types = M.local_types m.poll
+
+    abbrev final : R.Snapshot
+    final = F.write block region (F.tag ctx p site.state) (F.fold block region cells W.empty)
+
+    abbrev count : ℕ
+    count = suc (R.reads lang release ctx types final base expected site.kept)
+
+    pub complete : (published : World)
+        → K.outcome lang release m lowered checked 0 site selected.0 ctx base p expected
+            me block region cells published
+        → F.fields lang release ctx types base expected site.kept cells
+        → (later : World) (fresh : Locals) → fresh 0 ≡ some (ptr base)
+        → get_elem? later.memory block ≡ get_elem? published.memory block
+        → W.safe me block region later.history
+        → (own : Concrete) → concrete ctx (C.mir_ty lang release 1) ≡ some own
+        → expected 2 ≡ ptr mark → has_type ctx (ptr mark) M.non_null ≡ true → method
+        → (d : M.Function) × (after : World) × (trace : I.Trace) ×
+            (m.drop ≡ some d ×
+             Run.run ctx.declarations.target me count later (run_body ctx (M.local_types d) d.body fresh)
+                 ≡ some (after, trace) × W.Owns me block region after final × after.trace ≡ later.trace ×
+             I.observes [ event ] trace)
+    complete published cancellation fields later fresh frame same safe own known value fits lookup =
+        let run = X.complete lang release m lowered checked 0 site selected.0 ctx base p expected
+            me block region cells published cancellation refl fields later fresh frame same safe in
+        let env = run.3 in
+        let info = run.4 in
+        let held = info.5 2 (inr (inl refl)) ∙ ap some value in
+        let facts = supported env own known held fits lookup in
+        let actions = info.6 resolve facts.0 in
+        (run.0, run.1, run.2, (info.0, info.1, info.2, info.3, actions.0))
+
+-- The middle saved cell is the resident mark, even though the
+-- constructor parameter and the moved mark share that frame slot.
+mod _ (m : C.StateMachine) (lowered : C.lower_coroutine lang release ≡ some m)
+    (ctx : Context) (base : Pointer) (expected : ℕ → Value) (scratch mark task : F.Cell)
+    (fields : F.fields lang release ctx (M.local_types m.poll) base expected site.kept
+        [ scratch, mark, task ]) where
+  pub stored : expected 2 ≡ ptr mark.p × has_type ctx (ptr mark.p) M.non_null ≡ true
+  stored =
+      let saved = fields.1.0 in
+      let slot : get_elem? (M.local_types m.poll) (C.local_of lang release 2) ≡ some M.non_null =
+          H.lookup lang release m lowered 2 in
+      let ty = some-injective _ _ (sym saved.accepts.1.0 ∙ slot) in
+      (saved.stored.0, sym (ap (λ v. has_type ctx v M.non_null) saved.stored.0)
+          ∙ sym (ap (has_type ctx (expected 2)) ty) ∙ saved.accepts.1.1)
+
+  pub exclusive : (id : ℕ) (args : GenericArgs)
+      → fields.1.0.location.own ≡ instance_of id args
+      → (n : ℕ) → fields.1.0.location.shape.size ≤ n → 0 < mark.size
+      → (other : Pointer) (size : ℕ) → 0 < size
+      → P.apart other size base n → P.apart other size mark.p mark.size
+  exclusive id args kind n fits positive other size live sep =
+      let whole : F.Cell = record { p = base; size = n; align = 1; payload = none } in
+      let next : F.Cell = record { p = other; size = size; align = 1; payload = none } in
+      let saved = fields.1.0 in
+      let disjoint = U.subfield ctx whole (C.mir_ty lang release release.frame) saved.index mark.p
+          saved.location id args kind fits next (grind_qf only (sep.0)) in
+      P.positive other mark.p size mark.size (grind_qf only (disjoint, saved.stored.2)) live positive
+
+-- Supply the child's actual drop trace for the first call on a parent
+-- cancellation path. The two saved worlds describe separate points in
+-- time. The child must still be replayable when that call is made.
+mod _ (parent : Context) (target : Place → Callee) (address : Place → Pointer)
+    (n : ℕ) (b : Bool) (source : I.Trace)
+    (m : C.StateMachine) (lowered : C.lower_coroutine lang release ≡ some m)
+    (ctx : Context) (tag : Pointer) (expected : ℕ → Value)
+    (me block : ℕ) (region : Range) (scratch mark task : F.Cell) where
+  abbrev base : Pointer
+  base = address (variable n)
+
+  abbrev cells : List F.Cell
+  cells = [ scratch, mark, task ]
+
+  abbrev snapshot : R.Snapshot
+  snapshot = F.write block region (F.tag ctx tag site.state) (F.fold block region cells W.empty)
+
+  abbrev loads : ℕ
+  loads = suc (R.reads lang release ctx (M.local_types m.poll) snapshot base expected site.kept)
+
+  abbrev rest : List I.Event
+  rest = cond b [ Parent.event parent target address Parent.extra 9, Parent.event parent target address Parent.tail 9 ]
+                [ Parent.event parent target address Parent.tail 9 ]
+
+  pub descend : I.observes (Parent.calls parent target address n b) source
+      → (published : World)
+      → K.outcome lang release m lowered checked 0 site selected.0 ctx base tag expected
+          me block region cells published
+      → F.fields lang release ctx (M.local_types m.poll) base expected site.kept cells
+      → (later : World) (fresh : Locals) → fresh 0 ≡ some (ptr base)
+      → get_elem? later.memory block ≡ get_elem? published.memory block
+      → W.safe me block region later.history
+      → (own : Concrete) → concrete ctx (C.mir_ty lang release 1) ≡ some own
+      → method m lowered ctx mark.p (target Parent.tail)
+      → (d : M.Function) × (after : World) × (child : I.Trace) ×
+        (k : Value → I.Trace) × (l : Value → I.Trace) ×
+        (root source ≡ op (inr (call (target (variable n)) [ ptr base ] (scalar M.unit))) k ×
+         m.drop ≡ some d ×
+         Run.run ctx.declarations.target me loads later (run_body ctx (M.local_types d) d.body fresh)
+              ≡ some (after, child) ×
+         root child ≡ op (inr (call (target Parent.tail) [ ptr mark.p ] (scalar M.unit))) l ×
+         l unit ≡ pure (returning unit) × I.observes rest (k unit))
+  descend observed published pending fields later fresh frame same safe own known called =
+      let resident = stored m lowered ctx base expected scratch mark task fields in
+      let child = complete m lowered ctx mark.p (target Parent.tail) base tag expected
+          me block region cells published pending fields later fresh frame same safe own known
+          resident.0 resident.1 called in
+      let sub = child.3.4 in
+      (child.0, child.1, child.2, observed.0, sub.0,
+       (observed.1.0, child.3.0, child.3.1, sub.1.0, sub.1.1, observed.1.1))
