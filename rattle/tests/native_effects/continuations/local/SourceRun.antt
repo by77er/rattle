@@ -1,0 +1,122 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- The exact source grammar of StackSource has a private reader and an
+-- exported parser. A scope may run a child for its effects first.
+from Prim.Native.Nat use ℕ, suc, ◌+◌, ◌<◌, ◌≤◌
+from Prim.Native.String use String
+from std.Bool use true, false, cond
+from native.Bool use eqb
+from std.List use List, [], ◌∷◌
+from std.Path use refl, ◌≡◌
+use Rattle.Continuations as E
+use Rattle.StackSource as S
+
+pub data Input : Type 0 where
+  read : Input
+
+abbrev pub Reply : Input → Type 0
+Reply _ = ℕ
+
+abbrev Program : Type 0
+Program = E.Program Reply Unit Unit ℕ
+
+abbrev Source : Type 1
+Source = E.Source Reply Unit Unit ℕ
+
+abbrev pub Events : Type 0
+Events = List (E.Event Reply Unit Unit)
+
+abbrev parse : Source
+parse = E.sequence (E.call read [] (λ x. E.pure x)) [] (λ byte. E.pure (byte + 1))
+
+abbrev handle : ℕ → Source → Source
+handle v body = E.delimit body (λ x. E.pure x) (λ _. true) (λ _ _. E.pure (E.resume v))
+
+abbrev pub program : S.Scopes → Source
+program (S.one v) = handle v parse
+program (S.around v h) = handle v (E.sequence (program h) [] (λ _. parse))
+
+abbrev pub result : S.Scopes → ℕ
+result (S.one v) = v + 1
+result (S.around v _) = v + 1
+
+abbrev pub requests : S.Scopes → ℕ
+requests (S.one _) = 1
+requests (S.around _ h) = suc (requests h)
+
+abbrev pair : ℕ → Program → Program
+pair v tail = E.notice (E.publish read) (E.notice (E.reply read v) tail)
+
+abbrev emit : S.Scopes → Program → Program
+emit (S.one v) tail = pair v tail
+emit (S.around v h) tail = emit h (pair v tail)
+
+abbrev earlier : Program → Program
+earlier p = E.bind Reply Unit Unit p [] (λ _. E.lower Reply Unit Unit parse)
+
+abbrev enclose : ℕ → Program → Program
+enclose v p = E.handle Reply Unit Unit (λ n. E.done n) (λ _. E.catch (E.done (E.resume v))) p
+
+prior : (h : S.Scopes) (p : Program) → earlier (emit h p) ≡ emit h (earlier p)
+prior (S.one _) p = refl
+prior (S.around v h) p = prior h (pair v p)
+
+nearest : (n : ℕ) (h : S.Scopes) (p : Program) →
+    enclose n (emit h p) ≡ emit h (enclose n p)
+nearest n (S.one _) p = refl
+nearest n (S.around v h) p = nearest n h (pair v p)
+
+pub normalize : (h : S.Scopes) →
+    E.lower Reply Unit Unit (program h) ≡ emit h (E.done (result h))
+normalize (S.one _) = refl
+normalize (S.around v h) =
+    let done : Program = E.done (result h) in
+    rw (normalize h, prior h done, nearest v h (earlier done)) refl
+
+abbrev pub history : S.Scopes → Events → Events
+history (S.one v) xs = E.publish read ∷ E.reply read v ∷ xs
+history (S.around v h) xs = history h (E.publish read ∷ E.reply read v ∷ xs)
+
+abbrev pub interpret : Program → ℕ × (Unit × Events)
+interpret p = E.run Reply Unit Unit (λ _. 0) (λ _ s. s) p tt
+
+observations : (h : S.Scopes) (p : Program) →
+    interpret (emit h p) ≡ ((interpret p).0, (tt, history h (interpret p).1.1))
+observations (S.one _) p = refl
+observations (S.around v h) p = observations h (pair v p)
+
+pub execute : (h : S.Scopes) →
+    interpret (E.lower Reply Unit Unit (program h)) ≡ (result h, (tt, history h []))
+execute h = rw (normalize h) (observations h (E.done (result h)))
+
+pub cost : (h : S.Scopes) (rest : Events) →
+    E.charge Reply Unit Unit (history h rest) ≡ E.charge Reply Unit Unit rest + requests h
+cost (S.one _) rest = omega
+cost (S.around v h) rest = rw (cost h (E.publish read ∷ E.reply read v ∷ rest)) omega
+
+abbrev pub status : ℕ → ℕ
+status n = cond (eqb n 42) 0 1
+
+abbrev pub run : S.Scopes → ℕ × (Unit × Events)
+run h = interpret (E.lower Reply Unit Unit (program h))
+
+pub count : (h : S.Scopes) → E.charge Reply Unit Unit (run h).1.1 ≡ requests h
+count h = rw (execute h, cost h []) omega
+
+pub record Outcome : Type 0 where
+  pub returned : ℕ
+  pub trace : Events
+  pub quantity : ℕ
+  pub exit : ℕ
+
+abbrev pub source : {a b x y : String} {p q : S.Unit} → S.Pair a b x y p q → Outcome
+source (S.derived _ h _) =
+    let observed = run h in
+    record { returned = observed.0; trace = observed.1.1;
+             quantity = E.charge Reply Unit Unit observed.1.1; exit = status observed.0 }
+
+pub bound : (h : S.Scopes) → S.valid false h ≡ true → 0 < (run h).0 × (run h).0 ≤ 256
+bound h valid = rw (execute h) (limits h valid)
+  where
+    limits : (scope : S.Scopes) → S.valid false scope ≡ true → 0 < result scope × result scope ≤ 256
+    limits (S.one v) ok = grind_qf
+    limits (S.around v _) ok = grind_qf

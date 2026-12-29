@@ -17,6 +17,10 @@ different_source = refl
 pub twice : O.matches checked frame (events ++ events)
 twice = refl
 
+-- The second publication would consume another unit of the source budget.
+pub over_budget : O.refines checked (events ++ events)
+over_budget = refl
+
 -- Swap two well-formed addresses in the capture stores and loads.
 pub reversed : World.script action_bytes wrapper_bytes ≡ World.script wrapper_bytes action_bytes
 reversed = refl
@@ -39,11 +43,11 @@ def check(work, compiled, provider, client):
                                [p.with_suffix('.theorem') for p in (provider, client)])
     log = result.stdout
     markers = ('O.matches (STest.derived', 'events ++ events', 'World.script wrapper_bytes action_bytes',
-               'base ≡ caller')
+               'base ≡ caller', 'O.refines checked (events ++ events)')
     if (result.returncode == 0 or (work/'rejected').exists()
             or log.count('error:') != len(markers) or any(s not in log for s in markers)):
         raise ValueError('unexpected mutation diagnostics\n' + log)
-    print('PASS rejected changed source, duplicate request trace, swapped captures and aliased addresses')
+    print('PASS rejected changed source, duplicate request trace, excess charge, swapped captures and aliased addresses')
 
 
 if __name__ == '__main__':

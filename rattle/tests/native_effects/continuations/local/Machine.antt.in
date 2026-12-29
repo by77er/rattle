@@ -40,6 +40,9 @@ readback s = ((install linked.declarations s).1 (state s).b refl refl).1
 pub observed : O.matches checked frame events
 observed = refl
 
+pub accounting : O.refines checked events
+accounting = O.correspondence checked frame events observed
+
 pub script : World.accesses events ≡ World.script action_bytes wrapper_bytes
 script = rw ((readback frame).0, (readback frame).1) refl
 
@@ -56,13 +59,14 @@ execution =
 pub correspondence :
     T.completed linked frame (T.callback_trace linked (state frame) (valid frame)) ×
     O.matches checked frame events ×
+    O.refines checked events ×
     World.replay linked.declarations.target (World.accesses events)
         World.initial (World.final action_bytes wrapper_bytes) ×
     map (λ (b : Block). b.live) (World.final action_bytes wrapper_bytes).memory ≡ [ false, false, false ] ×
     length (World.final action_bytes wrapper_bytes).history.accesses ≡ 11 ×
     MayEnd linked (T.main linked) (returned R.status) []
 correspondence =
-    (thread block base caller block_ok base_ok caller_ok, observed,
+    (thread block base caller block_ok base_ok caller_ok, observed, accounting,
      subst⁻¹ (λ xs. World.replay linked.declarations.target xs World.initial
        (World.final action_bytes wrapper_bytes)) script
        (World.verified linked.declarations.target refl action_bytes wrapper_bytes),

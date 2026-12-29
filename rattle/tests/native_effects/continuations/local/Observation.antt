@@ -1,4 +1,8 @@
 -- SPDX-License-Identifier: Apache-2.0
+use Rattle.SourceRun as X
+use Rattle.Continuations as E
+from native.List use length
+from std.Path use refl
 -- A completed call records its exact target, type arguments, arguments
 -- and reply. Any return without a caller or unfinished call is invalid.
 from Prim.Native.Nat use ℕ, ◌+◌
@@ -14,7 +18,7 @@ use Rattle.Parse as Q
 use Rattle.Publication as P
 use Rattle.StackSource as S
 from native.Bool use eqb
-from std.Bool use false, cond
+from std.Bool use false, true, cond
 from std.List use List, [], ◌∷◌
 from std.Option use Option, some, none
 from std.Path use ◌≡◌
@@ -54,3 +58,33 @@ abbrev pub matches : {d : Declarations} {a b x y : String} {p q : S.Unit} →
     S.Pair a b x y p q → I.Frame d → List Event → Type 0
 matches (S.derived false (S.one v) _) s events = completed [] events ≡ some (expected s v)
 matches _ _ _ = ⊥
+
+-- Count adapter invocations in the call tree, without charging the
+-- parser, reader, shared forwarding shim or body of the arm.
+abbrev issued : Calls → List Value
+issued [] = []
+issued ((call callee _ _, value) ∷ rest) =
+    cond (eqb callee.id P.adapter.id) (value ∷ issued rest) (issued rest)
+
+abbrev encode : X.Events → Option (List Value)
+encode [] = some []
+encode (E.publish X.read ∷ E.reply X.read v ∷ xs) =
+    elim (encode xs) [ none ↦ none | some rest ↦ some (Q.answer (B.result B.byte) 0 (Q.byte v) ∷ rest) ]
+encode _ = none
+
+abbrev agrees : X.Outcome → Option Calls → Type 0
+agrees _ none = ⊥
+agrees source (some calls) =
+    encode source.trace ≡ some (issued calls) × length (issued calls) ≡ source.quantity
+
+abbrev pub refines : {a b x y : String} {p q : S.Unit} →
+    S.Pair a b x y p q → List Event → Type 0
+refines pair events = agrees (X.source pair) (completed [] events)
+
+pub correspondence : {d : Declarations} {a b x y : String} {p q : S.Unit}
+    (pair : S.Pair a b x y p q) (s : I.Frame d) (events : List Event) →
+    matches pair s events → refines pair events
+correspondence (S.derived false (S.one v) valid) s events matched =
+    rw (matched) (refl, refl)
+correspondence (S.derived false (S.around _ _) _) _ _ bad = absurd bad
+correspondence (S.derived true _ _) _ _ bad = absurd bad

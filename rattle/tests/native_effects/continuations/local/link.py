@@ -73,11 +73,12 @@ def with_source(src, originals, emitted, libraries, groups):
         raise ValueError('lowered units changed before source verification')
     modules = generate(provider, app, namespace='TreeBudget', transparent=True)
     modules['Spans'] = (HERE/'Spans.antt').read_text()
+    modules['Continuations'] = (HERE.parents[1]/'semantics/src/Continuations.antt').read_text()
     modules['Receivers'] = (HERE.parent/'source/Receivers.antt').read_text()
     modules['Call'] = (HERE.parent/'erasure/poll/Call.antt').read_text()
     for module in ('Parse', 'Callback', 'Install', 'Frame', 'Return', 'World'):
         modules[module] = (HERE.parent/'source'/(module+'.antt')).read_text().replace('Rattle.', 'TreeBudget.')
-    for module in ('Reply', 'Publication', 'Boundary', 'Bindings', 'Walk', 'Witness', 'Steps', 'Trace', 'Execution', 'Observation'):
+    for module in ('Reply', 'Publication', 'Boundary', 'Bindings', 'Walk', 'Witness', 'Steps', 'Trace', 'Execution', 'SourceRun', 'Observation'):
         modules[module] = (HERE/(module+'.antt')).read_text().replace('Rattle.', 'TreeBudget.')
     with (src/'Lib.antt').open('a') as lib:
         for name, body in modules.items():

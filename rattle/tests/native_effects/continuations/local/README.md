@@ -219,6 +219,13 @@ or Linux process startup.
    from that stack. It checks all seven invocations, type arguments,
    payloads and results against the literal in the two-unit source proof.
    A leftover caller or an unmatched reply fails the check.
+   [SourceRun](SourceRun.antt) interprets the reader and parser in the
+   C1 semantics. At any valid nesting depth each scope publishes once,
+   even when its caller discards the result. The outer parser returns
+   a value from 1 through 256. For the single uncharged scope checked
+   here, the adapter replies in the machine trace agree with the source
+   replies, and the adapter call count equals the source charge. The
+   forwarding shim adds no charge.
 3. [The memory replay](../source/World.antt) starts with empty memory.
    The closure for the arm occupies a zero-sized block at 4096. The action
    and wrapper occupy eight bytes each at 8192 and 12288. Both loads
@@ -238,7 +245,7 @@ python3 -B "$dir/controls.py" "$fixtures/proof" "$fixtures/input" "$fixtures/han
 ```
 
 The combined verdict passed and the executable was byte-identical to the
-original. The compiler rejected four additional claims against the same
+original. The compiler rejected five additional claims against the same
 program. These substitute 40 for 41 in the source, duplicate the entire
-event trace, exchange the two pointer encodings, or identify two distinct
+event trace in both the call and budget checks, exchange the two pointer encodings, or identify two distinct
 addresses. The combined kernel replay is tracked separately.

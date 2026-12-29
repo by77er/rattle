@@ -551,6 +551,16 @@ changing a resume target without changing the final output.
   Four mutations failed. Independent kernel replay is in progress.
   This proves existence for one uncharged source pair, leaving the
   universal and nested cases open.
+- [x] [SourceRun](../../rattle/tests/native_effects/continuations/local/SourceRun.antt)
+  derives the C1 publication order and count for the nested read grammar.
+  The linked single-scope check compares adapter replies and call count
+  to that trace. `7e4804da1` distinguishes swapped inner replies in two
+  byte-identical executables by checking their linked callback bodies.
+- [x] `6d66b8667` recovers await scope and target depth from checked
+  coroutine bodies. `e11d9eeda` relates the stored constructor aggregate
+  to the first poll for six guarded paths under valid layout and allocation
+  assumptions. Both kernels checked 13,120 items for the latter, with
+  128 axiom-free statements and 36 rejected mutations.
 - [ ] Discharge the C3 input assumptions for each reachable arm. Relate
   the compiler's move analysis to dynamic initialization, prove untouched
   flags survive intervening instructions, and derive the storage premises
