@@ -183,7 +183,20 @@ reverse order or calling one twice leaves both channel proofs unchanged.
 A closure nested in another handler can borrow ordinary state and
 install its own handlers. The checker starts that closure with no
 known channels. It proves that each send operand comes from its
-own local installer. A captured outer port needs separate evidence.
+own local installer.
+
+A `move || async move { perform E.get() }` closure can transfer an
+outer port to a future. For this form the checker requires one direct
+`FnOnce` call in the enclosing poll. It matches both expressions by
+their byte ranges. The linked proof follows the actual receiver argument
+into the closure, the resulting fields into the future constructor,
+and the send operand back to the original channel split. An indirect
+call or an untraceable capture fails certification.
+
+[The closure tests](../../../tests/native_effects/correspondence/ordinary_closures.py)
+drop that future before its first poll. The operand proof describes
+where a request would go if polled. Constructing the future alone
+doesn't publish a request.
 
 In `routes.json`, `suspension: true` marks a port use. Its source offset
 refers to the input of the suspension pass. Before checking routes, the

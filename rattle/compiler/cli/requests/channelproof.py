@@ -48,12 +48,46 @@ def closure_roots(routes, functions, names, events, typed_owners):
     return roots
 
 
+def moved_calls(routes, names, functions, events, typed_owners):
+    """Find a unique direct call of a moved closure, then its async constructor."""
+    owners, moved = dict(typed_owners), {}
+    if not any(r.get('moved') for r in routes):
+        return owners, moved
+    calls = defaultdict(list)
+    for caller, body in events.items():
+        for ordinal, (kind, key, _) in enumerate(body):
+            if kind == 'call':
+                calls[key].append((caller, ordinal))
+    for index, route in enumerate(routes):
+        if not route.get('moved'):
+            continue
+        if index not in owners or len(route['frames']) < 2:
+            raise ValueError('missing handler or typed poll for moved closure')
+        child = owners[index]
+        ctor = functions[names[child].removesuffix(POLL)]
+        if len(calls[ctor]) != 1:
+            raise ValueError('expected a unique moved future constructor')
+        method, build = calls[ctor][0]
+        root = qualified(route['crate'], route['function'])
+        if (not re.fullmatch(re.escape(root) + r'::closure-\d+::FnOnce::call_once', names[method])
+                or len(calls[method]) != 1):
+            raise ValueError('expected a unique direct FnOnce call')
+        parent, invocation = calls[method][0]
+        if not names[parent].endswith(POLL):
+            raise ValueError('moved port requires a parent poll')
+        owners[index] = parent
+        moved[index] = child, method, ctor, invocation, build
+    return owners, moved
+
+
 def checks(rows, routes, events, typed_owners=None):
     # Each generated async block corresponds to one nonempty handler
     # frame. A use nested inside it also supplies all its ancestors.
     functions = {row[2]: row[1] for row in rows if row[0] == 'fn'}
     names = {key: name for name, key in functions.items()}
+    typed_owners, moved = moved_calls(routes, names, functions, events, typed_owners or {})
     roots = closure_roots(routes, functions, names, events, typed_owners) if typed_owners else {}
+    traced = set()
     scopes = defaultdict(dict)
     uses = defaultdict(list)
     for index, route in enumerate(routes):
@@ -130,10 +164,20 @@ def checks(rows, routes, events, typed_owners=None):
                              f'(executable_program.functions {child}) {call(owner, ordinal, 1)}')
 
             sites = {}
-            cursor = 0
+            cursors = defaultdict(int)
             for index, route in sorted(uses[first, parent], key=lambda p: p[1]['call_end'] or p[1]['offset']):
                 if typed_owners and index in typed_owners and typed_owners[index] != owner:
                     raise ValueError('handler operand is used outside its typed poll')
+                body, body_targets = owner, targets
+                if index in moved:
+                    body, method, ctor, invocation, build = moved[index]
+                    if body not in traced:
+                        trace(method, f'channel_once {method} {split} (executable_program.functions {method}) '
+                                      f'{call(owner, invocation, 1)}')
+                        trace(body, f'channel_child {body} {split} (executable_program.functions {ctor}) '
+                                    f'(executable_program.functions {body}) {call(method, build, 1)}')
+                        traced.add(body)
+                    body_targets = [(n, k) for n, (kind, k, _) in enumerate(events[body]) if kind == 'call']
                 slot = route['slot']
                 if slot == 0:
                     target = runtime('Port', route['method'])
@@ -143,14 +187,15 @@ def checks(rows, routes, events, typed_owners=None):
                     target = functions[qualified(route['crate'], route['target'])]
                 site = route['offset'], route['method'], route['key'] if slot == 2 else None
                 if site not in sites:
-                    while cursor < len(targets) and targets[cursor][1] != target:
+                    cursor = cursors[body]
+                    while cursor < len(body_targets) and body_targets[cursor][1] != target:
                         cursor += 1
-                    if cursor == len(targets):
+                    if cursor == len(body_targets):
                         raise ValueError(f"missing channel use for {route['key']} in {names[owner]}")
-                    sites[site] = targets[cursor][0]
-                    cursor += 1
+                    sites[site] = body_targets[cursor][0]
+                    cursors[body] = cursor + 1
                 ordinal = sites[site]
-                args = events[owner][ordinal][2]
+                args = events[body][ordinal][2]
                 position = slot if slot >= 0 else len(args) + slot
                 if not 0 <= position < len(args):
                     raise ValueError('missing channel argument')
@@ -162,14 +207,14 @@ def checks(rows, routes, events, typed_owners=None):
                         raise ValueError('missing outer port parameter')
                     term, _ = lookup(route, args_by_name)
                     name = f'channel_input_{index}'
-                    proof.append(f'pub {name} : incoming_end {call(owner, ordinal, position+1)} '
+                    proof.append(f'pub {name} : incoming_end {call(body, ordinal, position+1)} '
                                  f'≡ {term}\n{name} = refl\n')
                     continue
                 installer, source, sink = bindings[route['receiver']]
                 if not poll and names[first] != root:
                     proof.append(f'pub closure_local_{index} : local_send {installer} '
-                                 f'{call(owner, ordinal, position+1)} ≡ true\nclosure_local_{index} = refl\n')
+                                 f'{call(body, ordinal, position+1)} ≡ true\nclosure_local_{index} = refl\n')
                 name = f'channel_pair_{index}'
-                proof.append(f'pub {name} : paired_ends {source} {call(owner, ordinal, position+1)} '
+                proof.append(f'pub {name} : paired_ends {source} {call(body, ordinal, position+1)} '
                              f'{sink} ≡ true\n{name} = refl\n')
     return '\n'.join(proof)

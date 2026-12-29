@@ -188,3 +188,11 @@ paired_ends _ _ _ = false
 abbrev pub local_send : ℕ → ChannelValue → Bool
 local_send owner (single_end (send_end origin _)) = eqb owner origin
 local_send _ _ = false
+
+-- FnOnce receives the entire closure by value in argument zero.
+-- Feed only the field group from the checked direct call to the
+-- method body. An opaque receiver cannot witness an endpoint.
+abbrev pub channel_once : ℕ → ℕ → Option Function → ChannelValue → List (List ChannelValue)
+channel_once o s (some fn) (grouped_ends es) =
+  channels o s fn.body (set_channel no_channel zero (grouped_ends es))
+channel_once _ _ _ _ = []

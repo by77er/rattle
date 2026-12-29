@@ -7,10 +7,13 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path.cwd()/'compiler/cli/scoped'))
 import check
 import channelproof
+import frame_binding
+import frames
 
 
 SOURCE = """suspend effect E { fn get() -> u8; }
@@ -26,6 +29,23 @@ fn main() -> u8 {
     } with { E.get() => Some(1) };
     match value {
         Some((1, Some(2), Some(3), Some(2))) => 0,
+        _ => 1,
+    }
+}
+"""
+
+
+# Calling the closure transfers its port into the future. Dropping it
+# before the first poll does not publish a request.
+MOVED = """suspend effect E { fn get() -> u8; }
+fn main() -> u8 {
+    let result = handle {
+        let f = move || async move { perform E.get() };
+        let _ = f();
+        1u8
+    } with { E.get() => Some(2) };
+    match result {
+        Some(1) => 0,
         _ => 1,
     }
 }
@@ -50,6 +70,46 @@ class OrdinaryClosures(unittest.TestCase):
                 self.assertIn(f"channel_child {site['poll']} ", proof)
             self.assertEqual(proof.count('pub channel_pair_'), 3)
             self.assertEqual(proof.count('pub closure_local_'), 2)
+
+    def test_moved_port(self):
+        with tempfile.TemporaryDirectory() as temp:
+            source, output = Path(temp)/'app.rt', Path(temp)/'out'
+            source.write_text(MOVED)
+            check.check(output, [f'app={source}'], None, core=True, suspend=True, native=True)
+            subprocess.run([output/'checked/app'], check=True, timeout=15)
+            proof = (output/'checked/Lib.antt').read_text()
+            report = json.loads((output/'app/frames.json').read_text())
+            rows = frame_binding.frames((output/'app.frames').read_text())
+            block, = report['delimiters']
+            site, = report['awaits']
+            child = rows[site['constructor']]
+            method = child['creation'][0][0]
+            outer = str(rows[block['constructor']]['frame'][0][1])
+            self.assertIn(f'channel_once {method} ', proof)
+            self.assertIn(f'channel_call wiring_{outer} ', proof)
+            self.assertIn(f'channel_child {site["poll"]} ', proof)
+            self.assertIn(f'channel_call wiring_{method} ', proof)
+            self.assertIn('pub channel_pair_0 ', proof)
+            calls = [(str(site['root']), 'call', str(block['constructor'])),
+                     (outer, 'call', method), (method, 'call', str(site['constructor']))]
+            names = {site['root']:'app::main', int(method):child['closure_owner'][0][5]+'::FnOnce::call_once'}
+            self.assertEqual(frames.check_delimiters([site], rows, calls, names), [block])
+            with self.assertRaisesRegex(ValueError, 'exact moved FnOnce'):
+                frames.check_delimiters([site], rows, calls + [calls[1]], names)
+            site['moved']['closure'] += 1
+            with self.assertRaisesRegex(ValueError, 'exact moved FnOnce'):
+                frames.check_delimiters([site], rows, calls, names)
+
+            # The first argument carries the closure environment. A
+            # channel trace seeded from the unit argument cannot pair.
+            wire, = [line for line in proof.splitlines() if f'= channel_once {method} ' in line]
+            self.assertTrue(wire.endswith(' 1)'))
+            bad = proof.replace(wire, wire[:-3] + ' 2)')
+            (output/'checked').rename(output/'original')
+            sources = [('resumable', None), ('app', source)]
+            with patch.object(check, 'standalone', return_value=bad):
+                with self.assertRaisesRegex(ValueError, 'expected type .false ≡ true'):
+                    check.verdict(output, sources, ['core'], [], bind_frames=True)
 
     def test_malformed_constructor_paths(self):
         root = 'app::main'

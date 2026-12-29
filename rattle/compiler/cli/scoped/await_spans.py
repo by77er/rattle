@@ -48,12 +48,24 @@ def contexts(program):
     return result
 
 
+def moved_blocks(nodes, emitted):
+    """Exact byte intervals for user-authored by-value async closure bodies."""
+    for i, node in enumerate(nodes):
+        if node.text == '{' and i >= 5 and [n.text for n in nodes[i-5:i]] == [
+                'move', '|', '|', 'async', 'move']:
+            yield dict(closure=emitted[nodes[i-5].start], start=emitted[nodes[i-2].start],
+                       end=emitted[node.end])
+        if node.kids:
+            yield from moved_blocks(node.kids, emitted)
+
+
 def generated(program):
     """Consume the complete emitted token stream. Never zip two site lists."""
     stage = program.suspended
     suspendcheck.validate_plan(stage)
     active = contexts(stage)
-    actual = iter(positions(lex(program.code, emitted=True)))
+    nodes = lex(program.code, emitted=True)
+    actual = iter(positions(nodes))
     current = next(actual, None)
     source = offsets(stage.source)
     emitted = offsets(program.code)
@@ -95,7 +107,15 @@ def generated(program):
     if stack or current is not None:
         raise Diagnostic('incomplete generated await mapping')
     # A nested await can precede the closing brace of its enclosing handler.
-    yield from sites
+    blocks = list(moved_blocks(nodes, emitted))
+    for site in sites:
+        matches = [b for b in blocks if b['start'] < site['emitted_start'] < site['emitted_end'] < b['end']]
+        if matches:
+            if len(matches) != 1 or site['kind'] == 'scope' or not site['handlers'] or (
+                    site['handlers'][0]['emitted_start'] >= matches[0]['start']):
+                raise Diagnostic('a moved async closure needs one direct enclosing handler chain')
+            site['moved'] = matches[0]
+        yield site
 
 
 def bind(program, records, names=None):

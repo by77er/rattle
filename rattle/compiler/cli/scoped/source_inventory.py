@@ -147,6 +147,8 @@ def inventory(programs):
             if actual != [*stack, site['parameters']]:
                 raise Diagnostic(f'{crate}: await and port handler stacks disagree')
             route['await_bytes'] = [site['emitted_start'], site['emitted_end']]
+            if 'moved' in site:
+                route['moved'] = site['moved']
             used.add(key)
         if any(s['kind'] != 'scope' and key not in used for key,s in spans.items()):
             raise Diagnostic(f'{crate}: await without a suspension operand')

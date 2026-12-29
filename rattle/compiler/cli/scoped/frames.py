@@ -195,11 +195,10 @@ def check_delimiters(sites, records, calls, names):
     installed handler is active while it polls the child. Use actual
     constructor edges, not closure ordinals or source traversal order.
     """
-    constructors = {str(creator) for creator in records}
     polls = {str(rows['frame'][0][1]): str(creator) for creator, rows in records.items()}
     parents = defaultdict(list)
     for caller, kind, target in calls:
-        if kind == 'call' and target in constructors:
+        if kind == 'call':
             parents[target].append(caller)
 
     blocks, scopes, closures, creations = {}, {}, {}, {}
@@ -208,6 +207,23 @@ def check_delimiters(sites, records, calls, names):
         root = str(site['root'])
         ctor = str(site['constructor'])
         active = site['handlers'][1:] if site['kind'] == 'scope' else site['handlers']
+        if 'moved' in site:
+            # Only a unique, direct FnOnce invocation in a poll transports
+            # a moved port. Match both user-written spans before ascending.
+            moved = site['moved']
+            rows = records[int(ctor)]
+            if len(parents[ctor]) != 1 or len(rows.get('creation', [])) != 1:
+                raise ValueError('missing or ambiguous moved future constructor')
+            method, = parents[ctor]
+            parent, point, lo, hi = map(int, rows['creation'][0])
+            owner = closure_owner(rows, method, names, root, site['offset'])
+            if (not names[int(method)].endswith('::FnOnce::call_once') or parent != int(method)
+                    or rows['frame'][0][4] != 'source' or point < 0
+                    or (lo, hi) != (moved['start'], moved['end'])
+                    or (owner['native_start'], owner['native_end']) != (moved['closure'], hi)
+                    or len(parents[method]) != 1 or parents[method][0] not in polls):
+                raise ValueError('expected an exact moved FnOnce block called directly by its parent poll')
+            ctor = polls[parents[method][0]]
         for handler in active:
             offset = handler['offset']
             if (ctor == root or len(parents[ctor]) != 1
