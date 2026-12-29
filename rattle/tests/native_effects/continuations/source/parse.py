@@ -19,12 +19,12 @@ from quote import render
 PARSER = '8108154784680491596'
 
 
-def prepare(root):
+def unit(root, key):
     original = (HERE.parent.parent / 'resumable/input.rt').read_bytes().decode()
     path = root / 'input.rt'
     path.write_bytes(LocalProgram(original, 'input').emit().encode())
     raw = render.collect(path, crate='input', stack=True)
-    group, = [g for g in render.bodies(raw, header='stack') if g['stack'][0][0] == PARSER]
+    group, = [g for g in render.bodies(raw, header='stack') if g['stack'][0][0] == key]
     quote = render.PRELUDE + 'use Rattle.body.specs.Lowering as L\n' + render.quote(group)
     src = project(root)
     config = root / 'antt-project.json'
@@ -33,9 +33,16 @@ def prepare(root):
                               RattleIntegers=str(ROOT / 'logic/semantics/integers'))
     config.write_text(json.dumps(settings))
     with (src / 'Lib.antt').open('a') as lib:
-        lib.write('pub mod Source\npub mod Call\npub mod Parse\npub mod Proof\n')
+        lib.write('pub mod Source\npub mod Call\npub mod Proof\n')
     (src / 'Source.antt').write_text(quote)
     (src / 'Call.antt').write_text((HERE.parent / 'erasure/poll/Call.antt').read_text())
+    return src
+
+
+def prepare(root):
+    src = unit(root, PARSER)
+    with (src / 'Lib.antt').open('a') as lib:
+        lib.write('pub mod Parse\n')
     (src / 'Parse.antt').write_text((HERE / 'Parse.antt').read_text())
     (src / 'Proof.antt').write_text(f'''from Rattle.body.specs.Lowering use lower_function
 use Rattle.Source as S
@@ -50,9 +57,9 @@ parse = P.verified (lower_function S.lang_{PARSER} S.typed_{PARSER}) exact
 ''')
 
 
-def kernels(root):
+def kernels(root, names=None):
     checker = os.environ.get('ANTT_CORE', ROOT / 'build/cargo/release/antt-core')
-    names = ['Rattle.Parse.calls_read', 'Rattle.Parse.success', 'Rattle.Parse.refusal',
+    names = names or ['Rattle.Parse.calls_read', 'Rattle.Parse.success', 'Rattle.Parse.refusal',
              'Rattle.Parse.verified', 'Rattle.Proof.exact', 'Rattle.Proof.parse']
     selected = [word for name in names for word in ('--show', name)]
     result = subprocess.run([checker, '--kernel', 'both', '--hashes', '--allow-native-ext',
@@ -68,10 +75,10 @@ def kernels(root):
             print(line)
 
 
-def mutations(root):
+def mutations(root, changes=None):
     source = root / 'src/Source.antt'
     original = source.read_text()
-    for label, before, after in [
+    for label, before, after in changes or [
             ('wrong reader', 'S.function 635746833194287437', 'S.function 635746833194287438'),
             ('increment by two', 'S.constant 5 1', 'S.constant 5 2'),
             ('subtraction', 'M.add M.strict', 'M.sub M.strict'),

@@ -513,8 +513,11 @@ a step complete.
 The [ordinary function checks](rattle/tests/native_effects/continuations/local/README.md#from-typed-functions-to-linked-code)
 compare declarative lowering with the linked definitions for the refund,
 nested and cross-crate clients. The cross-crate check also matches the
-request and both helper calls to source-derived spans. These are static
-checks. They leave P1–P6 open.
+request and both helper calls to source-derived spans. Under typed entry
+and layout conditions the [reader](rattle/tests/native_effects/continuations/local/Publication.antt)
+calls the linked adapter and forwards either reply. The parser increments
+a successful byte and propagates cancellation. P1–P6 remain open until the
+caller, storage and source proofs compose across the accepted language.
 
 Current evidence includes the [translation audit](rattle/compiler/cli/scoped/suspendcheck.py),
 [linked channels](rattle/compiler/cli/requests/Channels.antt.in),

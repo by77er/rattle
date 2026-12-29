@@ -42,7 +42,7 @@ def lifetimes(encoded):
             for n in encoded[1:-1].split(',')[:-1]]
 
 
-def quote(rows):
+def quote(rows, *, decoder=False):
     stack = bool(rows.get('stack'))
     if stack:
         [(creator, count, result, lo, hi, start, end)] = rows['stack']
@@ -325,6 +325,13 @@ lang_{creator} = record {{
     body = {body(lo,hi)}
   }}'''
     if stack:
+        if decoder:
+            record = re.sub(r'"(?:\w*!?|\?)"', r'(decode \g<0>)', function)
+            language += f'''
+abbrev pub named_{creator} : (String → String) → S.Function
+named_{creator} decode = {record}
+'''
+            function = f'named_{creator} (λ s. text_of (codes s))'
         return language + f'''
 abbrev pub typed_{creator} : S.Function
 typed_{creator} = {function}

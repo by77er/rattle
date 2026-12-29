@@ -3,7 +3,6 @@
 """Replay compiler storage and numbering on ordinary typed stack records."""
 import argparse
 from pathlib import Path
-import re
 import subprocess
 import sys
 import tempfile
@@ -33,12 +32,17 @@ lowered_{key} = refl
 '''
 
 
-def check(work, headers, groups, kernels=False):
+def quotation(groups):
+    return ('from Prim.Native.String use String\n'
+            'from RattleLemmas.Text use text_of, codes\n'
+            + render.PRELUDE + 'use Rattle.body.specs.Lowering as L\n'
+            + ''.join(render.quote(group, decoder=True) for group in groups))
+
+
+def check(work, headers, groups, kernels=False, *, quote=None):
     prepare(work)
     (work/'Build.antt').write_text((render.ROOT/'compiler/lower/tests/statement/specs/Build.antt').read_text())
-    quote = render.PRELUDE + 'use Rattle.body.specs.Lowering as L\n' + ''.join(map(render.quote, groups))
-    names = re.sub(r'"(?:\w*!?|\?)"', r'(text_of (codes \g<0>))', quote)
-    (work/'Quoted.antt').write_text('from RattleLemmas.Text use text_of, codes\n' + names)
+    (work/'Quoted.antt').write_text(quote if quote is not None else quotation(groups))
     (work/'Raw.antt').write_text(stored.IMPORTS + IMPORTS + ''.join(map(statement, groups)))
     with (work/'Lib.antt').open('a') as lib:
         lib.write('pub mod Build\npub mod Quoted\npub mod Raw\n')

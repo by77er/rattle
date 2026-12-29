@@ -1,0 +1,119 @@
+-- SPDX-License-Identifier: Apache-2.0
+from Prim.Native.Nat use ℕ
+from RattleDenotation.Context use Context, concrete
+from RattleDenotation.Expressions use Locals, update
+from RattleDenotation.Denotation use run_body, run_arms, run_statement, finish_with, and_then, returning, normally
+use RattleLanguage.Syntax as M
+from RattleLanguage.Syntax use ◌⨾◌
+from RattleLanguage.Types use Concrete
+from RattleLanguage.Value use Value, aggregate, to_values, int, from_bits
+from RattleTrees.Proofs.Tree use pure-bind
+from RattleTrees.Tree use pure
+from std.List use List, [], ◌∷◌
+from std.Option use some
+from std.Path use ◌≡◌, ◌∙◌
+from Rattle.Call use reply, accept, fits
+
+abbrev ok : M.Body
+ok = M.assign 8 (M.extract (M.copy 3) 0 0) ⨾ M.assign 2 (M.operand (M.copy 8)) ⨾ M.skip
+
+abbrev cancel : M.Body
+cancel = M.assign 9 (M.extract (M.copy 3) 1 0) ⨾ M.assign 10 (M.construct (M.generic 5) 1 [ M.copy 9 ])
+    ⨾ M.return (M.copy 10) ⨾ M.skip
+
+abbrev arms : M.Arms
+arms = M.arm [ 0 ] ok (M.arm [ 1 ] cancel (M.otherwise (M.unreachable ⨾ M.skip)))
+
+abbrev after : M.Body
+after = M.assign 1 (M.construct (M.generic 5) 0 [ M.copy 2 ]) ⨾ M.return (M.copy 1) ⨾ M.skip
+
+abbrev choose : M.Body
+choose = M.switch (M.copy 14) arms ⨾ after
+
+abbrev pub rest : M.Body
+rest = M.assign 14 (M.variant_of (M.copy 3)) ⨾ choose
+
+abbrev tag : ℕ → Value
+tag n = int M.u32 (from_bits M.u32 n)
+
+abbrev answer : Concrete → ℕ → Value → Value
+answer own n v = aggregate own n (to_values [ v ])
+
+mod _ (ctx : Context) (types : List M.Ty) (env : Locals) (own : Concrete) (v : Value) where
+  abbrev installed : ℕ → Locals
+  installed n = update (update env 3 (answer own n v)) 14 (tag n)
+
+  pub success :
+      let result = answer own 0 v in
+      concrete ctx (M.generic 5) ≡ some own →
+      fits ctx types 3 result → fits ctx types 14 (tag 0) →
+      fits ctx types 8 v → fits ctx types 2 v → fits ctx types 1 result →
+      reply ctx types env 3 rest result ≡ pure (returning result)
+  success known input flag field payload output =
+      let result = answer own 0 v in
+      let e = update env 3 result in
+      let m = installed 0 in
+      let x = update m 8 v in
+      let y = update x 2 v in
+      let get : run_statement ctx types (M.assign 14 (M.variant_of (M.copy 3))) e ≡
+          finish_with ctx types e 14 (tag 0) = pure-bind (tag 0) (finish_with ctx types e 14) in
+      let select : run_statement ctx types (M.switch (M.copy 14) arms) m ≡ run_body ctx types ok m =
+          pure-bind 0 (λ bits. run_arms ctx types arms bits m) in
+      let extract : run_statement ctx types (M.assign 8 (M.extract (M.copy 3) 0 0)) m ≡
+          finish_with ctx types m 8 v = pure-bind v (finish_with ctx types m 8) in
+      let copy = M.assign 2 (M.operand (M.copy 8)) in
+      let move : run_statement ctx types copy x ≡ finish_with ctx types x 2 v =
+          pure-bind v (finish_with ctx types x 2) in
+      let done : run_body ctx types ok m ≡ pure (normally y) =
+          rw (extract, accept ctx types m 8 (copy ⨾ M.skip) v field, move)
+            (accept ctx types x 2 M.skip v payload) in
+      let make : run_statement ctx types (M.assign 1 (M.construct (M.generic 5) 0 [ M.copy 2 ])) y ≡
+          finish_with ctx types y 1 result = rw (known) (pure-bind result (finish_with ctx types y 1)) in
+      accept ctx types env 3 rest result input ∙
+        rw (get, accept ctx types e 14 choose (tag 0) flag, select, done)
+          (pure-bind (normally y) (and_then (run_body ctx types after)) ∙
+           rw (make, accept ctx types y 1 (M.return (M.copy 1) ⨾ M.skip) result output)
+             (pure-bind (returning result) (and_then (run_body ctx types M.skip))))
+
+  pub refusal :
+      let result = answer own 1 v in
+      concrete ctx (M.generic 5) ≡ some own →
+      fits ctx types 3 result → fits ctx types 14 (tag 1) →
+      fits ctx types 9 v → fits ctx types 10 result →
+      reply ctx types env 3 rest result ≡ pure (returning result)
+  refusal known input flag field output =
+      let result = answer own 1 v in
+      let e = update env 3 result in
+      let m = installed 1 in
+      let x = update m 9 v in
+      let get : run_statement ctx types (M.assign 14 (M.variant_of (M.copy 3))) e ≡
+          finish_with ctx types e 14 (tag 1) = pure-bind (tag 1) (finish_with ctx types e 14) in
+      let select : run_statement ctx types (M.switch (M.copy 14) arms) m ≡ run_body ctx types cancel m =
+          pure-bind 1 (λ bits. run_arms ctx types arms bits m) in
+      let extract : run_statement ctx types (M.assign 9 (M.extract (M.copy 3) 1 0)) m ≡
+          finish_with ctx types m 9 v = pure-bind v (finish_with ctx types m 9) in
+      let rebuild = M.assign 10 (M.construct (M.generic 5) 1 [ M.copy 9 ]) in
+      let make : run_statement ctx types rebuild x ≡ finish_with ctx types x 10 result =
+          rw (known) (pure-bind result (finish_with ctx types x 10)) in
+      let ret = M.return (M.copy 10) ⨾ M.skip in
+      let done : run_body ctx types cancel m ≡ pure (returning result) =
+          rw (extract, accept ctx types m 9 (rebuild ⨾ ret) v field,
+              make, accept ctx types x 10 ret result output)
+            (pure-bind (returning result) (and_then (run_body ctx types M.skip))) in
+      accept ctx types env 3 rest result input ∙
+        rw (get, accept ctx types e 14 choose (tag 1) flag, select, done)
+          (pure-bind (returning result) (and_then (run_body ctx types after)))
+
+  abbrev pub preserves : M.Body → Type 0
+  preserves body = concrete ctx (M.generic 5) ≡ some own →
+    (let result = answer own 0 v in
+      fits ctx types 3 result → fits ctx types 14 (tag 0) →
+      fits ctx types 8 v → fits ctx types 2 v → fits ctx types 1 result →
+      reply ctx types env 3 body result ≡ pure (returning result)) ×
+    (let result = answer own 1 v in
+      fits ctx types 3 result → fits ctx types 14 (tag 1) →
+      fits ctx types 9 v → fits ctx types 10 result →
+      reply ctx types env 3 body result ≡ pure (returning result))
+
+  pub both : preserves rest
+  both known = (success known, refusal known)

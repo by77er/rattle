@@ -72,23 +72,53 @@ def with_source(src, originals, emitted, libraries, groups):
         raise ValueError('lowered units changed before source verification')
     modules = generate(provider, app, namespace='TreeBudget')
     modules['Spans'] = (HERE/'Spans.antt').read_text()
+    modules['Receivers'] = (HERE.parent/'source/Receivers.antt').read_text()
+    modules['Call'] = (HERE.parent/'erasure/poll/Call.antt').read_text()
+    modules['Parse'] = (HERE.parent/'source/Parse.antt').read_text().replace('Rattle.', 'TreeBudget.')
+    for module in ('Reply', 'Publication'):
+        modules[module] = (HERE/(module+'.antt')).read_text().replace('Rattle.', 'TreeBudget.')
     with (src/'Lib.antt').open('a') as lib:
         for name, body in modules.items():
             (src/(name+'.antt')).write_text(body)
             lib.write('pub mod '+name+'\n')
 
-    def units(records):
-        return render.seq(f'({key}, S.typed_{key})' for key in
-                          (record['stack'][0][0] for record in records))
+    # Keep text_of opaque, as it is in the compiler contracts. Abstract
+    # only the name decoder and transport the literal check along its path.
+    codes = src/'Codes.antt'
+    codes.write_text('from std.Path use refl, ◌≡◌\nfrom text.TextEquality use Char-path\n'
+                     + codes.read_text() + '\n' + (HERE/'Roundtrip.antt.in').read_text())
 
+    def units(records, names=False):
+        return render.seq(f'({key}, S.named_{key} decode)' if names else f'({key}, S.typed_{key})'
+                          for key in (record['stack'][0][0] for record in records))
+
+    provider = libraries[0][1]
     return f"""
-pub spans : covers checked {units(libraries[0][1])} {units(groups)}
+abbrev route_test : (String → String) → Type 0
+route_test decode = paths checked {units(provider, True)} {units(groups, True)}
+
+literal : route_test (λ s. s)
 unfolding TreeBudget.base.specs.Item.child_id
-spans = (refl, refl)
+literal = ((refl, refl), refl)
+
+pub routes : paths checked {units(provider)} {units(groups)}
+routes = subst⁻¹ route_test (λ i s. roundtrip s i) literal
+
+pub dispatch : P.installed linked.declarations
+dispatch = refl
+
+pub publication : P.publishes linked.declarations (linked.functions reader)
+unfolding TreeBudget.base.specs.Item.child_id
+publication = P.verified linked.declarations dispatch (linked.functions reader) refl
+
+pub parse_result : Q.parses (linked.functions parser)
+unfolding TreeBudget.base.specs.Item.child_id
+parse_result = Q.verified (linked.functions parser) (refl, refl, refl)
 """
 
 
-def linked(work, source, theorem, binary, deps=(), *, kernels=False, providers=(), originals=()):
+def linked(work, source, theorem, binary, deps=(), *, kernels=False, providers=(), originals=(),
+           storage_check=False, headers=None):
     libraries = []
     for stem in providers:
         raw = render.collect(stem.with_suffix('.rt'), crate=stem.name, stack=True, dependencies=deps)
@@ -96,14 +126,24 @@ def linked(work, source, theorem, binary, deps=(), *, kernels=False, providers=(
         deps = [*deps, stem]
     raw = render.collect(source, stack=True, dependencies=deps)
     groups = render.bodies(raw, header='stack')
-    text = render.PRELUDE + 'use Rattle.body.specs.Lowering as L\n'
+    from storage import quotation, check
     all_groups = [g for _, records in libraries for g in records] + groups
-    text += ''.join(map(render.quote, all_groups))
+    text = quotation(all_groups)
+    if storage_check:
+        compiler = work/'compiler'
+        compiler.mkdir()
+        check(compiler, headers, all_groups, kernels=kernels, quote=text)
     src = placement.modules(work, text, proof=None)
     proof = coverage(groups, libraries)
     if originals:
         emitted = [p.with_suffix('.rt') for p in providers] + [source]
-        proof = ('from TreeBudget.Spans use covers\n'
+        proof = ('from Prim.Native.String use String\n'
+                 'from TreeBudget.Codes use roundtrip\n'
+                 'from std.Path use subst⁻¹\n'
+                 'from TreeBudget.Spans use reader, parser\n'
+                 'use TreeBudget.Parse as Q\n'
+                 'from TreeBudget.Receivers use paths\n'
+                 'use TreeBudget.Publication as P\n'
                  'from TreeBudget.StackWitness use checked\n' + proof)
         proof += with_source(src, originals, emitted, libraries, groups)
     (src/'Coverage.antt').write_text(proof)
@@ -132,6 +172,8 @@ if __name__ == '__main__':
     parser.add_argument('--provider', action='append', type=Path, default=[])
     parser.add_argument('--work', type=Path)
     parser.add_argument('--kernels', action='store_true')
+    parser.add_argument('--storage', action='store_true', help='also check compiler storage against the same terms')
+    parser.add_argument('--headers', type=Path)
     parser.add_argument('--source', nargs=2, metavar=('INPUT', 'APP'), type=Path)
     args = parser.parse_args()
     stem = args.binary.resolve()
@@ -140,4 +182,5 @@ if __name__ == '__main__':
         if args.work:
             work.mkdir()
         linked(work, stem.with_suffix('.rt'), stem.with_suffix('.theorem'), stem, args.dep,
-               kernels=args.kernels, providers=args.provider, originals=args.source)
+               kernels=args.kernels, providers=args.provider, originals=args.source,
+               storage_check=args.storage, headers=args.headers)

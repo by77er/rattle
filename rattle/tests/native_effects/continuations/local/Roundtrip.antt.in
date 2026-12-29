@@ -1,0 +1,14 @@
+valid_char : (c : Char) → char_of (code c) ≡ c
+unfolding char_of
+valid_char (char n p) =
+    let Valid = (n < 0xd800) ⊎ ((0xdfff < n) × (n < 0x11_0000)) in
+    let cases : Valid ⊎ ¬ Valid = omega in
+    let convert : (Valid ⊎ ¬ Valid) → Char = λ (d : Valid ⊎ ¬ Valid). elim d [ inl valid ↦ char n ((IsScalar-iff n).1 valid) | inr _ ↦ nul ] in
+    let each : (d : Valid ⊎ ¬ Valid) → convert d ≡ char n p =
+          λ d. elim d as (λ z. convert z ≡ char n p) [ inl v ↦ Char-path (char n ((IsScalar-iff n).1 v)) (char n p) refl | inr bad ↦ absurd (bad ((IsScalar-iff n).0 p)) ] in
+    each cases
+
+pub roundtrip : (s : String) → text_of (codes s) ≡ s
+unfolding text_of
+roundtrip empty = refl
+roundtrip (cons c rest) = λ i. cons (valid_char c i) (roundtrip rest i)

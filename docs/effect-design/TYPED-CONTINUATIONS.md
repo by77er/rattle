@@ -509,6 +509,17 @@ changing a resume target without changing the final output.
   pending reply to a subsequent poll under explicit layout and control
   premises. `bdc93e970` derives destruction decisions from seven typed
   inventories. Neither result supplies the dynamic premises for all arms.
+- [x] The cross-crate verdict checks typed receiver paths (`6b2bd6a76`),
+  method lookup, the reader's first call, both reply branches and
+  [parser execution](../../rattle/tests/native_effects/continuations/source/Parse.antt)
+  (`d338917ee`). Focused dual-kernel checks covered 9,304 reader items and
+  9,298 parser items. Six reader and five parser mutations failed. These
+  body equations require typed environments. Whole-client composition
+  and the general source correspondence remain open.
+- [x] `957916ef0` covers nested two-poll execution for a matching label
+  inventory (10,558 items, 14 mutations). `cdf247ec6` proves the restored
+  cancellation flag survives the child call for three guarded arms
+  (9,921 items, 21 mutations). Both kernels accepted each replay.
 - [ ] Discharge the C3 input assumptions for each reachable arm. Relate
   the compiler's move analysis to dynamic initialization, prove untouched
   flags survive intervening instructions, and derive the storage premises

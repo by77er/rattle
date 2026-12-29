@@ -135,13 +135,30 @@ src=tests/native_effects/resumable
 bash "$dir/fixtures.sh" "$fixtures"
 python3 -B "$dir/link.py" "$fixtures/nested" --kernels
 python3 -B "$dir/link.py" "$fixtures/handled" --provider "$fixtures/input" \
-    --source "$src/input.rt" "$src/handled.rt" --kernels
+    --source "$src/input.rt" "$src/handled.rt" --storage --kernels
+python3 -B "$dir/reader.py"
 ```
 
-The cross-crate source witness reconstructs both input texts and both
-outputs in the [supported grammar](../source/README.md). The span check
-traverses typed calls and matches the publication and helper-call offsets
-against the derived sites. A static match alone cannot establish a
-particular runtime trace. The storage and linked checks run in separate
-proof contexts. The compiler's quotation reader, its supplied input tables
-and the connection between the checks still need end-to-end justification.
+The cross-crate check reconstructs both source and generated units in
+the [supported grammar](../source/README.md). It matches the three call
+spans, each capture and the method dictionaries to the source scopes.
+With `--storage`, the compiler and application checks use one quotation
+in separate proof contexts. The compiler stores names as character codes.
+[Roundtrip](Roundtrip.antt.in) proves that decoding those codes yields
+the original name used in the receiver check.
+
+For this uncharged example the linked method table resolves the reader's
+`FnMut` witness to the adapter in the client. [Publication](Publication.antt)
+executes the four assignments before the call in Rattle's semantics. It
+proves the first call carries the same receiver pointer, operation tag and
+unit payload. [Reply](Reply.antt) shows both continuations return the
+original result, including the payload on cancellation. [Parse](../source/Parse.antt)
+shows the parser calls that reader, widens and increments a successful byte,
+and forwards a cancellation unchanged. The [reader replay](reader-evidence.txt)
+checks these reader and reply equations with the method lookup as a premise
+and rejects six changes to the typed body. The linked proof supplies the lookup.
+
+The equations require a well-typed entry environment and the stated layout
+and witness bindings. They do not establish these at every caller, execute
+the whole client or validate the quotation reader. The storage and verdict
+checks still depend on receiving the corresponding compiler inputs.

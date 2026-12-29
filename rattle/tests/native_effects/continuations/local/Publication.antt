@@ -1,0 +1,142 @@
+-- SPDX-License-Identifier: Apache-2.0
+from Prim.Native.Nat use ℕ, zero, suc
+from RattleLanguage.Options use bind
+from RattleDenotation.Context use Context, concrete
+from RattleDenotation.Expressions use read_callee, callee_too_deep, Locals, update, scalar_value, method_of
+from RattleDenotation.Operations use call
+from RattleDenotation.Denotation use run_body, run_statement, finish_with
+use RattleLanguage.Syntax as M
+from RattleLanguage.Syntax use ◌⨾◌
+from RattleLanguage.Types use Concrete, witness_of, no_args, Declarations, Environment
+from RattleLanguage.Value use Callee, Value, Pointer, aggregate, to_values, ptr
+from RattleTrees.Proofs.Tree use pure-bind
+from RattleTrees.Tree use op, root
+from native.List use get_elem?
+from std.Bool use false
+from std.List use List, [], ◌∷◌
+from std.Logic use inr
+from std.Option use Option, some, none
+from std.Path use refl, ◌≡◌
+use Rattle.Reply as R
+from Rattle.Call use invoke, reply, accept, fits
+
+abbrev pub suffix : ℕ → M.Body → M.Body
+suffix zero body = body
+suffix (suc _) M.skip = M.skip
+suffix (suc n) (_ ⨾ rest) = suffix n rest
+
+abbrev action : M.FunctionRef
+action = M.method (M.known 2) 3468323727838873945 0 []
+
+abbrev pub reader : M.Body → M.Body
+reader rest =
+    M.assign 4 (M.operand (M.constant M.unit 0)) ⨾
+    M.assign 5 (M.address_of (M.deref (M.copy 0) (M.generic 1))) ⨾
+    M.assign 6 (M.construct (M.generic 6) 0 []) ⨾
+    M.assign 7 (M.construct (M.generic 8) 0 [ M.copy 6, M.copy 4 ]) ⨾
+    M.call 3 action [ M.copy 5, M.copy 7 ] ⨾ rest
+
+abbrev token : Concrete → Value
+token tag = aggregate tag 0 (to_values [])
+
+abbrev arguments : Concrete → Concrete → Value
+arguments tag pair = aggregate pair 0 (to_values [ token tag, Value.unit ])
+
+mod _ (ctx : Context) (types : List M.Ty) (env : Locals) (p : Pointer)
+    (tag pair : Concrete) where
+  abbrev pub prepared : Locals
+  prepared = update (update (update (update env 4 Value.unit) 5 (ptr p)) 6 (token tag)) 7 (arguments tag pair)
+
+  pub publication : (rest : M.Body) (receiver : Concrete) (callee : Callee) (result : Concrete)
+      → env 0 ≡ some (ptr p)
+      → scalar_value ctx M.unit 0 ≡ some Value.unit
+      → concrete ctx (M.generic 1) ≡ some receiver
+      → concrete ctx (M.generic 6) ≡ some tag
+      → concrete ctx (M.generic 8) ≡ some pair
+      → fits ctx types 4 Value.unit → fits ctx types 5 (ptr p)
+      → fits ctx types 6 (token tag) → fits ctx types 7 (arguments tag pair)
+      → callee_too_deep ctx prepared action ≡ false
+      → read_callee ctx prepared action ≡ some callee
+      → bind (get_elem? types 3) (concrete ctx) ≡ some result
+      → root (run_body ctx types (reader rest) env)
+          ≡ op (inr (call callee [ ptr p, arguments tag pair ] result)) (reply ctx types prepared 3 rest)
+  publication rest receiver callee result input unit own tag_ok pair_ok u_ok p_ok t_ok a_ok depth found known =
+      let e = update env 4 Value.unit in
+      let f = update e 5 (ptr p) in
+      let g = update f 6 (token tag) in
+      let a : run_statement ctx types (M.assign 4 (M.operand (M.constant M.unit 0))) env ≡
+              finish_with ctx types env 4 Value.unit =
+          rw (unit) (pure-bind Value.unit (finish_with ctx types env 4)) in
+      let b : run_statement ctx types (M.assign 5 (M.address_of (M.deref (M.copy 0) (M.generic 1)))) e ≡
+              finish_with ctx types e 5 (ptr p) =
+          rw (input, own) (pure-bind (ptr p) (finish_with ctx types e 5)) in
+      let c : run_statement ctx types (M.assign 6 (M.construct (M.generic 6) 0 [])) f ≡
+              finish_with ctx types f 6 (token tag) =
+          rw (tag_ok) (pure-bind (token tag) (finish_with ctx types f 6)) in
+      let d : run_statement ctx types (M.assign 7 (M.construct (M.generic 8) 0 [ M.copy 6, M.copy 4 ])) g ≡
+              finish_with ctx types g 7 (arguments tag pair) =
+          rw (pair_ok) (pure-bind (arguments tag pair) (finish_with ctx types g 7)) in
+      let body = reader rest in
+      rw (a, accept ctx types env 4 (suffix 1 body) Value.unit u_ok,
+          b, accept ctx types e 5 (suffix 2 body) (ptr p) p_ok,
+          c, accept ctx types f 6 (suffix 3 body) (token tag) t_ok,
+          d, accept ctx types g 7 (suffix 4 body) (arguments tag pair) a_ok)
+        (invoke ctx types prepared 3 action [ M.copy 5, M.copy 7 ] rest callee
+          [ ptr p, arguments tag pair ] result refl depth found refl known)
+
+abbrev pub dictionary : Concrete
+dictionary = witness_of 8444837019327567133 no_args
+
+abbrev pub adapter : Callee
+adapter = record { id = 210305414965559801; generic_args = [] }
+
+pub resolves : (ctx : Context) (env : Locals)
+    → concrete ctx (M.generic 2) ≡ some dictionary
+    → method_of ctx.declarations dictionary 3468323727838873945 0 [] ≡ some adapter
+    → callee_too_deep ctx env action ≡ false × read_callee ctx env action ≡ some adapter
+resolves ctx env bound method = rw (bound, method) (refl, refl)
+
+-- Specialize to the complete local table and continuation of the function
+-- actually found in the verdict. No missing function can satisfy this test.
+abbrev pub publishes : Declarations → Option M.Function → Type 0
+publishes _ none = zero ≡ suc zero
+publishes declarations (some f) =
+    (table : Environment) (env : Locals) (p : Pointer) (tag pair receiver : Concrete)
+    (result : Concrete) →
+    let ctx : Context = record { declarations = declarations; environment = table } in
+    let types = M.local_types f in
+    let saved = prepared ctx types env p tag pair in
+    let rest = suffix 5 f.body in
+    env 0 ≡ some (ptr p) →
+    scalar_value ctx M.unit 0 ≡ some Value.unit →
+    concrete ctx (M.generic 1) ≡ some receiver →
+    concrete ctx (M.generic 6) ≡ some tag →
+    concrete ctx (M.generic 8) ≡ some pair →
+    fits ctx types 4 Value.unit → fits ctx types 5 (ptr p) →
+    fits ctx types 6 (token tag) → fits ctx types 7 (arguments tag pair) →
+    concrete ctx (M.generic 2) ≡ some dictionary →
+    bind (get_elem? types 3) (concrete ctx) ≡ some result →
+    (root (run_body ctx types f.body env)
+      ≡ op (inr (call adapter [ ptr p, arguments tag pair ] result)) (reply ctx types saved 3 rest)) ×
+    ((v : Value) → R.preserves ctx types saved result v rest)
+
+abbrev pub installed : Declarations → Type 0
+installed declarations = method_of declarations dictionary 3468323727838873945 0 [] ≡ some adapter
+
+pub certify : (declarations : Declarations) → installed declarations → (f : M.Function) → f.body ≡ reader R.rest → publishes declarations (some f)
+certify declarations method f shape table env p tag pair receiver result input unit own tag_ok pair_ok u_ok p_ok t_ok a_ok binding known =
+    let ctx : Context = record { declarations = declarations; environment = table } in
+    let types = M.local_types f in
+    let rest = R.rest in
+    let resolved = resolves ctx (prepared ctx types env p tag pair) binding method in
+    let event = publication ctx types env p tag pair rest receiver adapter result
+          input unit own tag_ok pair_ok u_ok p_ok t_ok a_ok resolved.0 resolved.1 known in
+    rw (shape) (event, λ v. R.both ctx types (prepared ctx types env p tag pair) result v)
+
+abbrev pub shaped : Option M.Function → Type 0
+shaped none = zero ≡ suc zero
+shaped (some f) = f.body ≡ reader R.rest
+
+pub verified : (d : Declarations) → installed d → (entry : Option M.Function) → shaped entry → publishes d entry
+verified _ _ none absurd = absurd
+verified d ok (some f) shape = certify d ok f shape
