@@ -1,0 +1,94 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Linked side of the frame plan. Traverse the complete quoted body, including
+-- resumed suffixes. This is a static inventory, not a dynamic execution trace.
+
+abbrev pub site_type : List Ty → ℕ → Option Ty
+site_type [] _ = none
+site_type (t ∷ _) zero = some t
+site_type (_ ∷ rest) (suc n) = site_type rest n
+
+abbrev pub site_inputs : List Ty → List Operand → List (Operand × Option Ty)
+site_inputs _ [] = []
+site_inputs ts (copy n ∷ args) = (copy n, site_type ts n) ∷ site_inputs ts args
+site_inputs ts (constant t k ∷ args) = (constant t k, some t) ∷ site_inputs ts args
+
+-- The list offset identifies one occurrence within the linked function.
+-- Keep raw references (including witnesses and generic arguments) and all
+-- dataflow instructions. A pointer type alone cannot identify a live loan.
+pub data SiteEvent : Type 0 where
+  invocation : ℕ → Option Ty → FunctionRef → List (Operand × Option Ty) → SiteEvent
+  recovery : ℕ → SiteEvent
+  write_site : Statement → SiteEvent
+  terminal : Statement → SiteEvent
+  enter_block enter_loop leave_body : SiteEvent
+  storage_scope : ℕ → Ty → SiteEvent
+  witness_scope : Operand → ℕ → List Term → List Ty → SiteEvent
+  branch_on switch_on : Operand → SiteEvent
+  alternative_arm default_arm : SiteEvent
+  case_keys : List ℕ → SiteEvent
+
+abbrev mutual
+  pub site_body : List Ty → Body → List SiteEvent
+  site_body ts skip = []
+  site_body ts (s ⨾ rest) = site_statement ts s ++ site_body ts rest
+
+  pub site_statement : List Ty → Statement → List SiteEvent
+  site_statement ts (call d r args) = invocation d (site_type ts d) r (site_inputs ts args) ∷ []
+  site_statement ts (label n) = recovery n ∷ []
+  site_statement ts (assign d x) = write_site (assign d x) ∷ []
+  site_statement ts (store p v) = write_site (store p v) ∷ []
+  site_statement ts (vector d v) = write_site (vector d v) ∷ []
+  site_statement ts (bulk d operation args) = write_site (bulk d operation args) ∷ []
+  site_statement ts (read_constant d w t i) = write_site (read_constant d w t i) ∷ []
+  site_statement ts (exit n) = terminal (exit n) ∷ []
+  site_statement ts (return v) = terminal (return v) ∷ []
+  site_statement ts (abort_site k) = terminal (abort_site k) ∷ []
+  site_statement ts unreachable = terminal unreachable ∷ []
+  site_statement ts (block b) = enter_block ∷ (site_body ts b ++ (leave_body ∷ []))
+  site_statement ts (loop b) = enter_loop ∷ (site_body ts b ++ (leave_body ∷ []))
+  site_statement ts (with_storage n t b) = storage_scope n t ∷ (site_body ts b ++ (leave_body ∷ []))
+  site_statement ts (with_witness p t args vars b) =
+      witness_scope p t args vars ∷ (site_body (ts ++ vars) b ++ (leave_body ∷ []))
+  site_statement ts (Statement.cond c a b) =
+      branch_on c ∷ (site_body ts a ++ (alternative_arm ∷ (site_body ts b ++ (leave_body ∷ []))))
+  site_statement ts (switch v arms) = switch_on v ∷ (site_arms ts arms ++ (leave_body ∷ []))
+
+  pub site_arms : List Ty → Arms → List SiteEvent
+  site_arms ts (arm keys b rest) = case_keys keys ∷ (site_body ts b ++ site_arms ts rest)
+  site_arms ts (otherwise b) = default_arm ∷ site_body ts b
+
+pub record Inventory : Type 0 where
+  pub identity : ℕ
+  pub generics : Generics
+  pub parameters : List Ty
+  pub result : Ty
+  pub variables : List Ty
+  pub events : List SiteEvent
+
+abbrev pub inventory : ℕ → Option Function → Option Inventory
+inventory id none = none
+inventory id (some f) = some record {
+    identity = id; generics = f.generics; parameters = f.parameters;
+    result = f.result; variables = f.variables; events = site_body (local_types f) f.body;
+}
+
+abbrev pub linked_inventory : Program → ℕ → Option Inventory
+linked_inventory p id = inventory id (p.functions id)
+
+-- Missing types remain explicit in the projection. Require all ordinary call
+-- operands and destinations to resolve, including those in repeated suffixes.
+abbrev pub site_arguments_typed : List (Operand × Option Ty) → Bool
+site_arguments_typed [] = true
+site_arguments_typed ((_, none) ∷ _) = false
+site_arguments_typed ((_, some _) ∷ rest) = site_arguments_typed rest
+
+abbrev pub site_calls_typed : List SiteEvent → Bool
+site_calls_typed [] = true
+site_calls_typed (invocation _ none _ _ ∷ _) = false
+site_calls_typed (invocation _ (some _) _ args ∷ rest) =
+    site_arguments_typed args && site_calls_typed rest
+site_calls_typed (_ ∷ rest) = site_calls_typed rest
+
+abbrev pub inventory_typed : Option Inventory → Bool
+inventory_typed none = false
+inventory_typed (some inv) = site_calls_typed inv.events

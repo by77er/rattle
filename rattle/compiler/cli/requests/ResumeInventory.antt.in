@@ -1,0 +1,114 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- One row per source await in the initial arm, rather than one per copy
+-- of a suffix. linked_poll independently checks the resumed copies.
+abbrev pub ResumeLocal : Type 0
+ResumeLocal = ℕ × Option Ty
+
+abbrev pub resume_local : List Ty → ℕ → ResumeLocal
+resume_local ts n = (n, site_type ts n)
+
+pub data ResumeHome : Type 0 where
+  saved_value : ResumeLocal → ℕ → ResumeHome
+  resident_address : ResumeLocal → ℕ → ResumeHome
+  invalid_home : ResumeHome
+
+-- Keep the physical field number. Field zero is reserved for the state.
+-- transfers_match checks the two cursors, the pending-side stores, distinct
+-- fields and the state write. Only a saved value needs a matching store.
+abbrev pub resume_homes : List Ty → Body → List ResumeHome
+resume_homes _ skip = []
+resume_homes ts
+    (assign _ (address_of (field_of (deref (copy zero) _) zero (suc f)))
+     ⨾ assign x (load (deref (copy _) _)) ⨾ more) =
+    saved_value (resume_local ts x) (suc f) ∷ resume_homes ts more
+resume_homes ts
+    (assign x (address_of (field_of (deref (copy zero) _) zero (suc f))) ⨾ more) =
+    resident_address (resume_local ts x) (suc f) ∷ resume_homes ts more
+resume_homes _ _ = invalid_home ∷ []
+
+pub record ResumeSite : Type 0 where
+  pub state_tag : ℕ
+  pub child : ResumeLocal
+  pub poll_target : FunctionRef
+  pub polled : ResumeLocal
+  pub destination : ResumeLocal
+  pub finish_target : FunctionRef
+  pub homes : List ResumeHome
+  pub transfers_ok : Bool
+
+abbrev mutual
+  pub resume_sites : List Ty → Body → List ResumeSite
+  resume_sites _ skip = []
+  resume_sites ts
+      (Statement.cond (constant bool_ty zero) (label n ⨾ restored) skip
+       ⨾ call d poll (copy child ∷ copy (suc zero) ∷ [])
+       ⨾ assign v (variant_of (copy u))
+       ⨾ switch (copy w) (arm (zero ∷ []) pending (otherwise skip))
+       ⨾ assign dest (extract (copy x) (suc zero) zero)
+       ⨾ call _ finish (copy consumed ∷ []) ⨾ more) =
+      record {
+        state_tag = n;
+        child = resume_local ts child;
+        poll_target = poll;
+        polled = resume_local ts d;
+        destination = resume_local ts dest;
+        finish_target = finish;
+        homes = resume_homes ts restored;
+        transfers_ok = eqb d u && eqb v w && eqb d x && eqb child consumed
+                       && transfers_match n restored pending;
+      } ∷ resume_sites ts more
+  resume_sites ts (Statement.cond _ a b ⨾ rest) =
+      resume_sites ts a ++ (resume_sites ts b ++ resume_sites ts rest)
+  resume_sites ts (switch _ arms ⨾ rest) = resume_arms ts arms ++ resume_sites ts rest
+  resume_sites ts (block b ⨾ rest) = resume_sites ts b ++ resume_sites ts rest
+  resume_sites ts (loop b ⨾ rest) = resume_sites ts b ++ resume_sites ts rest
+  resume_sites ts (with_storage _ _ b ⨾ rest) = resume_sites ts b ++ resume_sites ts rest
+  resume_sites ts (with_witness _ _ _ vars b ⨾ rest) =
+      resume_sites (ts ++ vars) b ++ resume_sites ts rest
+  resume_sites ts (_ ⨾ rest) = resume_sites ts rest
+
+  pub resume_arms : List Ty → Arms → List ResumeSite
+  resume_arms ts (otherwise b) = resume_sites ts b
+  resume_arms ts (arm _ b rest) = resume_sites ts b ++ resume_arms ts rest
+
+abbrev pub resume_labels : List ResumeSite → List ℕ
+resume_labels [] = []
+resume_labels (s ∷ rest) = s.state_tag ∷ resume_labels rest
+
+abbrev pub resume_typed : ResumeLocal → Bool
+resume_typed (_, none) = false
+resume_typed (_, some _) = true
+
+abbrev pub homes_typed : List ResumeHome → Bool
+homes_typed [] = true
+homes_typed (saved_value x _ ∷ rest) = resume_typed x && homes_typed rest
+homes_typed (resident_address x _ ∷ rest) = resume_typed x && homes_typed rest
+homes_typed (invalid_home ∷ _) = false
+
+abbrev pub resumes_typed : List ResumeSite → Bool
+resumes_typed [] = true
+resumes_typed (s ∷ rest) =
+    s.transfers_ok && resume_typed s.child && resume_typed s.polled
+      && resume_typed s.destination && homes_typed s.homes && resumes_typed rest
+
+abbrev pub resume_dispatch : Body → Option Arms
+resume_dispatch (assign _ (load (field_of (deref (copy zero) _) zero zero))
+                 ⨾ switch _ arms ⨾ skip) = some arms
+resume_dispatch _ = none
+
+abbrev pub resume_inventory : Option Function → Option (List ResumeSite)
+resume_inventory none = none
+resume_inventory (some f) = elim (resume_dispatch f.body) [
+    none ↦ none | some arms ↦ some (resume_sites (local_types f) (initial_body arms)) ]
+
+abbrev pub resume_agreement : Option Arms → Option (List ResumeSite) → Type 0
+resume_agreement (some arms) (some sites) =
+    let tags = resume_labels sites in
+    let count = arm_count arms in
+    (tags ≡ transitions count (initial_body arms))
+      × ((valid_labels count tags && resumes_typed sites) ≡ true)
+resume_agreement _ _ = ⊥
+
+abbrev pub linked_resumes : Option Function → Type 0
+linked_resumes none = ⊥
+linked_resumes (some f) = resume_agreement (resume_dispatch f.body) (resume_inventory (some f))

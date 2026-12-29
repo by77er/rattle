@@ -7,6 +7,7 @@ from RattleGuarantees.Guarantee use Claim, main_call
 from RattleGuarantees.Verified use IsCorrectForAllInputs
 from RattleGuarantees.Crates use all_code
 from RattleGuarantees.Verified use with_statics
+from RattleLanguage.Syntax use with_witness, abort as abort_site
 from RattleLanguage.Syntax use Static, u8
 from RattleLanguage.Types use scalar
 from RattleLanguage.Target use x86_64

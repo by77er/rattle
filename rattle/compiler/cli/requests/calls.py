@@ -121,11 +121,20 @@ def checks(rows, routes=()):
                 plan.append(tuple(arms))
 
     output = [Path(__file__).with_name('Calls.antt.in').read_text()]
+    if polls:
+        for template in ('SiteInventory.antt.in', 'ResumeInventory.antt.in'):
+            output.append(Path(__file__).with_name(template).read_text())
     for owner, table in bodies.items():
         trace = chain(walk(table, 0, plans[str(owner)]))
         if table:
             raise ValueError('unvisited body in call projection')
         if owner in polls:
+            output.append(f'''pub typed_{owner} :
+    inventory_typed (linked_inventory executable_program {owner}) ≡ true
+typed_{owner} = refl
+pub resumes_{owner} : linked_resumes (executable_program.functions {owner})
+resumes_{owner} = (refl, refl)
+''')
             drop = polls[owner] + '::impl-Drop::drop'
             if drop not in names:
                 raise ValueError(f'missing coroutine cleanup {drop}')

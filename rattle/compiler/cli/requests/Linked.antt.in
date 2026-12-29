@@ -2,6 +2,7 @@
 -- Only the call projection is requested. No dynamic request quota is implied.
 mod TreeBudget where
 from RattleDenotation.Coroutine use entries as resume_entries
+from RattleLanguage.Syntax use Ty, FunctionRef, local_types, exit, unreachable, with_witness, abort as abort_site
 from RattleLanguage.Syntax use Term, Generics, generic, named_term
 from RattleLanguage.Syntax use bulk, vector, read_constant
 from RattleLanguage.Syntax use label, assign, load, operand

@@ -86,6 +86,12 @@ For each projected poll they reconstruct the dispatch from its initial
 arm. The proof checks every suffix against Rattle's coroutine denotation.
 It also walks the initial body, including alternatives, and requires
 exactly one await for every label from 1 up to the last resumable state.
+The [typed inventory](../../../compiler/cli/requests/SiteInventory.antt.in)
+also visits the repeated suffixes in the linked body. Each call must have a
+result local and inputs with types in the current environment, including
+locals introduced by witness scopes. The inventory retains the target and
+operand list. Recovering an erased source loan requires additional evidence.
+
 Entry zero is reserved. The completion tag selects no resume arm.
 
 At each await the poll result must supply the discriminant and the ready
@@ -98,8 +104,9 @@ at one await must be distinct. The same field can be reused at other awaits.
 [The negative test](transitions.py) edits a linked poll inside AnTT and
 rebuilds the entire switch from the altered initial arm. That preserves
 call sites and keeps the suffixes consistent. The transition proof must
-still reject a changed label, source field or local. It also collapses all live addresses onto one field
-for both save and restore, so pairwise matches still hold. Two more controls
+still reject a changed label, source field or local. One mutation gives
+all live values the same field. Another directs all loads into one local.
+Both also modify the saves so pairwise matches still hold. Two more controls
 check duplicate and absent labels. These checks depend on the emitter's
 await shape. They do not infer which locals should be live, or check that
 a resident address identifies the intended source variable.
@@ -172,3 +179,11 @@ bash tests/native_effects/correspondence/check.sh
 Set `CORRESPONDENCE_TOOL` to use a separately built comparator. To inspect
 an existing checked build of `app=tests/native_effects/resumable/nested.rt`,
 pass the comparator and build directory to `compare.py`.
+
+[ResumeInventory](../../../compiler/cli/requests/ResumeInventory.antt.in)
+reads the initial arm once per poll. Each await records the child, poll
+result and reply destination with their linked types, both method targets,
+the state tag and every storage transfer. The label sequence must agree
+with the independent transition check. This finds a missing type or a
+changed tag without relying on the source inventory to pick the sites.
+It still assumes that every generated poll was selected for checking.
