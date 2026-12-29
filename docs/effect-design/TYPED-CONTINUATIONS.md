@@ -619,8 +619,8 @@ changing a resume target without changing the final output.
   items with 22 axiom-free statements.
 - [x] The cross-crate read now follows the actual allocation choices
   on every machine path. [Both kernels](../../rattle/tests/native_effects/continuations/source/world-evidence.txt)
-  checked the allocation and path arguments on 8,945 items with 38
-  axiom-free statements. All 23 controls failed as expected. The
+  checked the allocation and path arguments on 8,951 items with 39
+  axiom-free statements. All 26 controls failed as expected. The
   compiler accepted `safety` and `every_return` on eight linked bodies
   with an unchanged executable. Independent linked replay is pending.
   The native verdict also checks a uniform non-pause step bound for

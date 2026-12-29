@@ -103,15 +103,22 @@ mod _ (p : Program) where
 
 
 mod _ (p : Program) (steps : List Cue) where
+  abbrev pub thread_for : Value → Type 0
+  thread_for exit_code = Trace p (new_thread (T.main p)) (at_node (ret exit_code) [])
+      (T.one (T.main p) exit_code (log steps) [])
+
+  pub close_for : (exit_code : Value) → checked p (C.callee 12930405624297993497) [] B.byte exit_code steps →
+      ready p steps → thread_for exit_code
+  close_for exit_code ok children =
+      let begin = expand p (C.callee 12930405624297993497) [] B.byte exit_code steps ok children in
+      let halt = at_node (ret exit_code) [] in
+      let end : Trace p (at_node (ret exit_code) [ pure ]) halt [ reply exit_code ] =
+          step (returns exit_code pure []) tt (rw (root-node (ret exit_code)) (done halt)) in
+      step (calls (T.main p) pure []) tt (begin [ pure ] halt [ reply exit_code ] end)
+
   abbrev pub thread : Type 0
-  thread = Trace p (new_thread (T.main p)) (at_node (ret R.status) [])
-      (T.one (T.main p) R.status (log steps) [])
+  thread = thread_for R.status
 
   pub close : checked p (C.callee 12930405624297993497) [] B.byte R.status steps →
       ready p steps → thread
-  close ok children =
-      let begin = expand p (C.callee 12930405624297993497) [] B.byte R.status steps ok children in
-      let halt = at_node (ret R.status) [] in
-      let end : Trace p (at_node (ret R.status) [ pure ]) halt [ reply R.status ] =
-          step (returns R.status pure []) tt (rw (root-node (ret R.status)) (done halt)) in
-      step (calls (T.main p) pure []) tt (begin [ pure ] halt [ reply R.status ] end)
+  close = close_for R.status

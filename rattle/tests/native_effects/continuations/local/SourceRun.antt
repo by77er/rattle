@@ -3,7 +3,7 @@
 -- exported parser. A scope may run a child for its effects first.
 from Prim.Native.Nat use ℕ, suc, ◌+◌, ◌<◌, ◌≤◌
 from Prim.Native.String use String
-from std.Bool use true, false, cond
+from std.Bool use true, false, cond, false≢true
 from native.Bool use eqb
 from std.List use List, [], ◌∷◌
 from std.Path use refl, ◌≡◌
@@ -120,3 +120,18 @@ bound h valid = rw (execute h) (limits h valid)
     limits : (scope : S.Scopes) → S.valid false scope ≡ true → 0 < result scope × result scope ≤ 256
     limits (S.one v) ok = grind_qf
     limits (S.around v _) ok = grind_qf
+
+-- A charged scope has one read. Its quota increment is valid even for
+-- the largest initial byte admitted by the source precondition.
+pub charged : (h : S.Scopes) → S.valid true h ≡ true →
+    (reply : ℕ) × reply ≤ 255 ×
+    (run h).0 ≡ reply + 1 × (run h).0 ≤ 256 ×
+    (run h).1.1 ≡ [ E.publish read, E.reply read reply ] ×
+    eqb (run h).0 42 ≡ eqb reply 41 ×
+    ((initial : ℕ) → initial ≤ 254 →
+        initial + E.charge Reply Unit Unit (run h).1.1 ≡ initial + 1 ×
+        initial + E.charge Reply Unit Unit (run h).1.1 ≤ 255)
+charged (S.one v) ok =
+    (v, grind_qf, refl, grind_qf, refl, grind_qf,
+      λ initial small. (refl, omega (small)))
+charged (S.around _ _) ok = absurd (false≢true ok)

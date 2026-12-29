@@ -100,7 +100,8 @@ Every finite path records a prefix of the expected calls and replies.
 On normal return the prefix is complete. `every_return` pairs those
 calls with their replies and checks the eight service receipts and
 their charge against the source. An exhausted execution can stop early.
-n`trace_prefix` checks the order of entries as well as replies. If the
+
+`trace_prefix` checks the order of entries as well as replies. If the
 program stops inside the first clock call, the trace already contains
 the clock request. It cannot contain the price request yet. Replacing
 each clock label with price or hiding all entries fails even when all
