@@ -14,18 +14,22 @@ from planner import build, callers
 from placement import kernels
 
 
-def boot_modules(src):
+def include(src, groups):
     with (src / 'Lib.antt').open('a') as lib:
-        for folder, names in (
-            (HERE.parents[1] / 'source', 'Replay Return Callback Install'),
-            (HERE.parent, 'Save Restore'),
-            (HERE.parent / 'poll', 'Call FrameWorld Eligible'),
-            (HERE, 'Methods Prefix Slice Driver First Allocate Caller Reach Task Handoff Waker'),
-        ):
+        for folder, names in groups:
             for name in names.split():
                 text = (folder / f'{name}.antt').read_text().replace('Rattle.', 'TreeBudget.')
                 (src / f'{name}.antt').write_text(text)
                 lib.write(f'pub mod {name}\n')
+
+
+def boot_modules(src):
+    include(src, (
+        (HERE.parents[1] / 'source', 'Replay Return Callback Install'),
+        (HERE.parent, 'Save Restore'),
+        (HERE.parent / 'poll', 'Call FrameWorld Eligible'),
+        (HERE, 'Methods Prefix Slice Driver First Allocate Caller Reach Task Handoff Waker'),
+    ))
     proof = (HERE / 'Boot.antt').read_text()
     (src / 'Coverage.antt').write_text(proof)
     goals = re.findall(r'^pub (\w+) :', proof, re.M)
@@ -34,7 +38,30 @@ def boot_modules(src):
     return goals
 
 
-def check(work, stdlib, replay, boot=False):
+def driver_modules(src):
+    include(src, (
+        (HERE.parents[1] / 'local', 'Boundary Trace Steps Walk Bindings Publication Reply Execution'),
+        (HERE.parents[1] / 'source', 'Parse Auto CallTree Closure World AutoWorld'),
+        (HERE.parent / 'poll', 'CheckedWorld PhysicalCases EntryMemory Exchange Writes MainWrites'),
+        (HERE, 'Turn Search TurnsLinked Cases CheckedDriver DriverMachine EntryThread'),
+    ))
+    return [f'TreeBudget.{module}.{key}' for module, keys in (
+        ('Methods', 'run drive exchange noop from_waker poll'),
+        ('Prefix', 'split storage'),
+        ('Turn', 'lift join verified'),
+        ('TurnsLinked', 'lift checked expand'),
+        ('CheckedDriver', 'ordinary installed all'),
+        ('PhysicalCases', 'physical ordinary installed'),
+        ('Exchange', 'run machine'),
+        ('Writes', 'ordinary installed'),
+        ('MainWrites', 'exact totals'),
+        ('DriverMachine', 'cases'),
+        ('EntryMemory', 'matches physical silent'),
+        ('EntryThread', 'valid thread execution'),
+    ) for key in keys.split()]
+
+
+def check(work, stdlib, replay, boot=False, driver=False):
     reader = build(work, stdlib)
     ordinary = callers(reader, work)
     quote = 'use Rattle.body.specs.Lowering as L\n' + render(collect(SOURCE)) + ordinary
@@ -46,8 +73,9 @@ def check(work, stdlib, replay, boot=False):
     with (src / 'Lib.antt').open('a') as lib:
         lib.write('pub mod Helpers\n')
 
-    goals = boot_modules(src) if boot else ('run', 'drive', 'exchange', 'noop', 'from_waker', 'poll')
+    goals = boot_modules(src) if boot or driver else ('run', 'drive', 'exchange', 'noop', 'from_waker', 'poll')
 
+    extra = driver_modules(src) if driver else ()
     logic = (ROOT / 'compiler/cli/requests/tests/logic.args').read_text().splitlines()
     subprocess.run(['build/effects', 'theorem', *HEADERS, '--untracked', *logic,
                     '--contracts', 'bazel-bin/library/core/core.contracts',
@@ -56,12 +84,22 @@ def check(work, stdlib, replay, boot=False):
     result = verdict(work, src, 'checked')
     if result.returncode or not (work / 'checked.cache/TreeBudget.Coverage.oantt').is_file():
         raise ValueError('caller lookup failed\n' + result.stdout[:2500])
+    for module in {key.rsplit('.', 1)[0] for key in extra}:
+        if not (work / 'checked.cache' / f'{module}.oantt').is_file():
+            raise ValueError(f'missing proof module {module}')
     subprocess.run([work / 'checked'], check=True, timeout=10)
     for file in [reader, src / 'Source.antt', work / 'app.theorem', work / 'checked']:
         print(hashlib.sha256(file.read_bytes()).hexdigest(), file.name)
     print('PASS caller lookup and all eight completion/cancellation traces')
+    if driver:
+        digest = hashlib.sha256()
+        for file in sorted(src.rglob('*.antt')):
+            digest.update(file.relative_to(src).as_posix().encode() + b'\0')
+            digest.update(hashlib.sha256(file.read_bytes()).digest())
+        print(digest.hexdigest(), 'companion tree')
+        print('PASS driver cases and whole main execution')
     if replay:
-        kernels(work, goals=(), coverage_goals=goals)
+        kernels(work, goals=(), coverage_goals=goals, extra_goals=extra)
 
 
 if __name__ == '__main__':
@@ -69,6 +107,8 @@ if __name__ == '__main__':
     parser.add_argument('--kernels', action='store_true')
     parser.add_argument('--stdlib', type=Path, help='flat bootstrap standard library interfaces and exports')
     parser.add_argument('--boot', action='store_true', help='check a concrete machine entry from initialized statics')
+    parser.add_argument('--driver', action='store_true',
+                        help='check the nested driver execution and memory trace, including boot')
     options = parser.parse_args()
     with tempfile.TemporaryDirectory() as tmp:
-        check(Path(tmp), options.stdlib, options.kernels, options.boot)
+        check(Path(tmp), options.stdlib, options.kernels, options.boot, options.driver)

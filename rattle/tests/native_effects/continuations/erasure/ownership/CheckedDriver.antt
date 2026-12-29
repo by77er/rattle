@@ -1,0 +1,51 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- The expected result is an observation. No child reply is supplied.
+from Prim.Native.Nat use ℕ, zero, suc
+from TreeBudget.Methods use linked
+from TreeBudget.Coverage use ty, inner
+from TreeBudget.Steps use Runs
+from RattleDenotation.Program use enter
+from RattleLanguage.Value use Value, int, aggregate, to_values
+from RattleIntegers.Integer use pos
+use RattleLanguage.Syntax as M
+use TreeBudget.Auto as Auto
+use TreeBudget.CallTree as CT
+use TreeBudget.TurnsLinked as TL
+use TreeBudget.Cases as K
+from std.List use [], ◌∷◌
+from std.Bool use Bool, true, false
+from std.Path use refl
+
+abbrev seen : Bool → ℕ → ℕ
+seen _ zero = 0
+seen _ (suc zero) = 0
+seen _ (suc (suc zero)) = 1
+seen true _ = 1432
+seen false _ = 142
+
+abbrev output : ℕ → Value
+output (suc (suc (suc _))) = aggregate (ty inner 4) 1 (to_values [ int M.u8 (pos 2) ])
+output _ = aggregate (ty inner 4) 0 (to_values [])
+
+abbrev pub expected : Bool → ℕ → Value
+expected bit n = aggregate (ty inner 6) 0 (to_values [ output n, int M.u32 (pos (seen bit n)) ])
+
+abbrev claim : Bool → ℕ → Type 0
+claim bit n = TL.valid linked 4 (K.driving bit n) (expected bit n) (K.plan (K.driving bit n) K.state)
+
+pub ordinary : claim false 0 × claim false 1 × claim false 2 × claim false 3
+ordinary = (refl, refl, refl, refl)
+
+pub installed : claim true 0 × claim true 1 × claim true 2 × claim true 3
+installed = (refl, refl, refl, refl)
+
+abbrev pub complete : Bool → ℕ → Type 0
+complete bit n = Runs linked (enter linked (K.driving bit n)) (expected bit n)
+    (CT.log (Auto.cues (K.plan (K.driving bit n) K.state)))
+
+go : (bit : Bool) (n : ℕ) → claim bit n → complete bit n
+go bit n = TL.expand linked 4 (K.driving bit n) (expected bit n) (K.plan (K.driving bit n) K.state)
+
+pub all : (bit : Bool) → complete bit 0 × complete bit 1 × complete bit 2 × complete bit 3
+all false = (go false 0 ordinary.0, go false 1 ordinary.1, go false 2 ordinary.2, go false 3 ordinary.3)
+all true = (go true 0 installed.0, go true 1 installed.1, go true 2 installed.2, go true 3 installed.3)

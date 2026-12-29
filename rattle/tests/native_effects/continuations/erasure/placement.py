@@ -95,7 +95,7 @@ def verdict(work, src, name, theorems=None, *, crate='app'):
 
 
 def kernels(work, *, goals=('same_verdict', 'placement', 'lowered_tick', 'lowered_choose',
-                          'linked_tick', 'linked_choose'), caches=None, coverage_goals=None):
+                          'linked_tick', 'linked_choose'), caches=None, coverage_goals=None, extra_goals=()):
     statements = ['Program.theorem', *['TreeBudget.Placement.' + key for key in goals]]
     if coverage_goals is None:
         coverage_goals = [f'{name}_{key}'
@@ -104,6 +104,9 @@ def kernels(work, *, goals=('same_verdict', 'placement', 'lowered_tick', 'lowere
     if not coverage_goals or len(coverage_goals) != len(set(coverage_goals)):
         raise ValueError('empty or duplicate coverage goals')
     statements.extend(f'TreeBudget.Coverage.{name}' for name in coverage_goals)
+    statements.extend(extra_goals)
+    if any(not key for key in statements) or len(set(statements)) != len(statements):
+        raise ValueError('empty or duplicate kernel statement')
     cmd = [os.environ.get('ANTT_CORE', 'build/cargo/release/antt-core'),
            '--kernel', 'both', '--hashes', '-j', '1', '--process-memory', '6GiB',
            '--step-limit', '400000000000', '--memory-limit', '256GiB',
@@ -120,7 +123,8 @@ def kernels(work, *, goals=('same_verdict', 'placement', 'lowered_tick', 'lowere
                                 '-- it rests on ', 'passed')) or 'not checked:' in line:
                 lines.append(line.rstrip())
                 print(line.rstrip(), flush=True)
-    if (child.returncode or not {'kernel: new', 'kernel: proved', 'passed'} <= set(lines)
+    hashes = [s.split('"')[1] for s in lines if s.startswith('-- content hash of the statement of "')]
+    if (child.returncode or hashes != statements or not {'kernel: new', 'kernel: proved', 'passed'} <= set(lines)
             or any('not checked:' in s and 'not checked: 0 ' not in s for s in lines)
             or sum(s.endswith('; axioms: none') for s in lines) != len(statements)):
         raise ValueError('incomplete or axiomatic kernel evidence')

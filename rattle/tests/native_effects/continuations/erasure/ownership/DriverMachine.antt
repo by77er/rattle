@@ -1,0 +1,36 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Join the nested call proof to the physical access replay, keeping the
+-- caller stack and the final world of each cancellation or completion.
+from TreeBudget.Methods use linked
+use TreeBudget.CheckedDriver as D
+use TreeBudget.PhysicalCases as P
+use TreeBudget.Cases as K
+from TreeBudget.Execution use schedule
+from TreeBudget.Steps use done
+from RattleDenotation.Program use enter
+from RattleMachine.Machine use Steps, running
+from RattleMachine.Thread use Caller, at_node
+from RattleTrees.Tree use root, ret
+from Prim.Native.Nat use ℕ
+from std.Bool use Bool
+from std.List use List, [], ◌∷◌
+from std.Path use refl
+
+mod _ (bit : Bool) where
+  abbrev pub executes : ℕ → Type 0
+  executes n = (stack : List Caller) →
+      Steps linked
+        (running [ at_node (root (enter linked (K.driving bit n))) stack ] K.state.world)
+        (running [ at_node (ret (D.expected bit n)) stack ] (K.final (K.driving bit n) K.state))
+
+  run : (n : ℕ) → D.complete bit n → P.memory bit n → executes n
+  run n trace memory stack =
+      let last = at_node (ret (D.expected bit n)) stack in
+      schedule linked (trace stack last [] (done last))
+        K.state.world (K.final (K.driving bit n) K.state) refl memory
+
+  pub cases : executes 0 × executes 1 × executes 2 × executes 3
+  cases =
+      let trace = D.all bit in
+      let memory = P.physical bit in
+      (run 0 trace.0 memory.0, run 1 trace.1 memory.1, run 2 trace.2 memory.2, run 3 trace.3 memory.3)

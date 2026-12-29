@@ -33,6 +33,10 @@ Four changed cleanup bodies still lower but must fail comparison with the
 original linked methods. They drop the moved field, duplicate a drop, omit
 the conditional drop or reverse two drops.
 
+The [linked machine replay](#replaying-the-complete-driver) checks
+how all eight calls run in sequence, from the loaded image through
+the return from `main`. It also isolates the writes to the log.
+
 ## What remains to prove
 
 In `compiler/body/specs/Coroutines.antt`, `save` leaves an `InFrame` local
@@ -432,8 +436,8 @@ compiled program without establishing a source-level contract for the log.
 ## A concrete first poll
 
 Add `--boot` to the linked check to instantiate the previous argument
-for `run(true, 1)`. The `start` theorem in `Boot.antt` supplies a legal initial image for the
-linked application, including the static waker. In that image the
+for `run(true, 1)`. The `start` theorem in `Boot.antt` supplies a legal
+initial image for the linked application, including the static waker. In that image the
 example calls `run` directly. Its log, frame and task context use stack
 addresses 1,048,576, 2,097,152 and 3,145,728 respectively.
 
@@ -448,3 +452,46 @@ frame owner, the context setup and the invocation of the poll method.
 This is a witness for one placement at a fresh entry to `run`. It does
 not derive that entry from the preceding calls in `main` or assume the
 poll must return any particular value.
+
+## Replaying the complete driver
+
+```sh
+python3 -B tests/native_effects/continuations/erasure/ownership/linked.py --driver --kernels
+```
+
+The first poll is only part of the story. A driver can drop the future
+without polling it, stop after a pending reply, or poll again until it
+gets an answer. The driver check includes the boot check above and
+follows each of those paths through the calls and memory operations
+of the linked application.
+
+`Search.run` proposes a call tree by evaluating the linked bodies with
+a depth budget of 32 and up to four trips through each loop. An exhausted
+budget fails the search. These bounds belong to this test. They impose
+no restriction on compiled programs.
+
+`Turn` uses the actual loop denotation. On each back edge, it records
+the singleton choice that separates two iterations. `TurnsLinked`
+checks the proposed calls against the linked functions, checks the
+replies recursively and turns each choice into a thread step.
+`CheckedWorld` independently replays the memory operations against
+the machine, checking their replies and the resulting world.
+
+`DriverMachine.cases` starts each of the eight cases separately with a
+live caller's log. It checks the schedule through the return from
+`drive`, keeping the caller stack intact. `Writes` observes every
+`Mark::drop` entry and every store overlapping that log.
+`PhysicalCases` reads the final value from memory.
+
+`EntryThread.execution` starts at the linked `main` instead. All eight
+calls now share one execution, with the effects of each cleanup still
+present when the next case begins. `MainWrites.exact` checks the order
+of the polls, replies, drops and log writes. The parent polls 12 times
+and gets 10 pending replies. It creates 10 release futures, polls them
+16 times and sees six complete. The other four are cancelled. The
+trace contains 23 mark drops and 23 corresponding log writes.
+
+The result is a `MayEnd` proof for this linked program with return code
+zero and an empty platform trace. It supplies one legal placement of
+statics and stack allocations. It neither quantifies over every placement
+nor proves that arbitrary transformations preserve ownership.

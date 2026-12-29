@@ -1,0 +1,57 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- A continuous application-level run, including all prior cleanups.
+from TreeBudget.Methods use linked
+from TreeBudget.Coverage use start
+use TreeBudget.EntryMemory as M
+use TreeBudget.Cases as K
+use TreeBudget.Auto as A
+use TreeBudget.CallTree as C
+use TreeBudget.TurnsLinked as TL
+use TreeBudget.Return as D
+use TreeBudget.World as W
+use TreeBudget.Trace as T
+from TreeBudget.Execution use placed
+from TreeBudget.Steps use Event, Trace, step, done, reply, Runs
+from RattleDenotation.Program use enter
+from RattleMachine.Machine use MayEnd, returned
+from RattleMachine.Thread use new_thread, at_node, calls, returns
+from RattleTrees.Tree use ret, pure
+from RattleTrees.Proofs.Tree use root-node
+from std.List use List, [], ◌∷◌
+from std.Path use refl, ◌≡◌, ap, subst, sym
+
+abbrev plan : A.Plan
+plan = K.plan K.entry K.image
+
+abbrev events : List Event
+events = T.one K.entry D.status (C.log (A.cues plan)) []
+
+pub valid : TL.valid linked 4 K.entry D.status plan
+unfolding TreeBudget.base.specs.Item.child_id
+valid = refl
+
+pub thread : Trace linked (new_thread K.entry) (at_node (ret D.status) []) events
+thread =
+    let ran = TL.expand linked 4 K.entry D.status plan valid in
+    let halt = at_node (ret D.status) [] in
+    let end : Trace linked (at_node (ret D.status) [ pure ]) halt [ reply D.status ] =
+        step (returns D.status pure []) tt (rw (root-node (ret D.status)) (done halt)) in
+    step (calls K.entry pure []) tt (ran [ pure ] halt [ reply D.status ] end)
+
+unchanged : (a : A.Plan) (xs ys : List Event)
+    → W.accesses xs ≡ W.accesses ys
+    → W.accesses (C.log (A.cues a) xs) ≡ W.accesses (C.log (A.cues a) ys)
+unchanged A.end _ _ eq = eq
+unchanged (A.access m v rest) xs ys eq = ap (λ r. (m, v) ∷ r) (unchanged rest xs ys eq)
+unchanged (A.invoke _ v child rest) xs ys eq =
+    unchanged child (reply v ∷ C.log (A.cues rest) xs) (reply v ∷ C.log (A.cues rest) ys)
+        (unchanged rest xs ys eq)
+
+pub execution : MayEnd linked K.entry (returned D.status) []
+execution =
+    let final = K.final K.entry K.image in
+    let extra = unchanged plan [] [ reply D.status ] refl in
+    let proof = subst (λ script. W.replay linked.declarations.target script K.image.world final)
+                      extra M.physical in
+    subst (MayEnd linked K.entry (returned D.status)) M.silent
+        (placed linked K.entry D.status events K.image.world final start refl refl thread proof)
