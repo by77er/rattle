@@ -1,0 +1,21 @@
+bf1a8dbfc1fd91eee3cb6c508011d082521f8ba7
+d0c5009a2caf3a12c0257a93821281ee17e197efe77560d6b2658cbfbcccb6fe  antt
+eeaae7dcb2a071323c1d20c9e89b950165b7c3408f8baf635ec1a1262f391253  antt-core
+kernel: new
+kernel: proved
+checked: 5597 items
+-- content hash of the statement of "effects.Lower.correct": 908b3196c0a3914cc6600019e4d9bc96777f6e5ffecc3db01c1f2341ebdd7c0c; 0 level parameters
+-- it rests on 18 other items; items that took an answer from native code: 0; axioms: none
+-- content hash of the statement of "effects.Suspension.exact": 7c9467575b574106e04f0f8cab13a7ae50449951a823f3c933657b56de5ddb62; 0 level parameters
+-- it rests on 23 other items; items that took an answer from native code: 5; axioms: none
+-- content hash of the statement of "effects.Suspension.verified": 33d93424ccc6504d81dfadb2123e75aab9d12d9e47af19fe2c6b5c0bdd877fbb; 0 level parameters
+-- it rests on 163 other items; items that took an answer from native code: 19; axioms: none
+-- content hash of the statement of "effects.Suspension.cancel_all": c25013221202305793787fc53c113faad7e686f1902743273bda615428de35d6; 0 level parameters
+-- it rests on 29 other items; items that took an answer from native code: 15; axioms: none
+-- content hash of the statement of "effects.Direct.checked": da1dfc1bd4984f764653c5503a61e4f2828c679104ba19a620d875b598e025b7; 0 level parameters
+-- it rests on 1309 other items; items that took an answer from native code: 95; axioms: none
+-- content hash of the statement of "effects.Mixed.resume_checked": 8d5e777bc1b2e57573e75f23c97fa32f6dafedd90772e54d76bb0bfde449a20e; 0 level parameters
+-- it rests on 1323 other items; items that took an answer from native code: 102; axioms: none
+-- content hash of the statement of "effects.Mixed.verified": 7347c17eb084444aef7579c3686cbe98c68e962d9990b863e608b5f7991c99bb; 0 level parameters
+-- it rests on 1356 other items; items that took an answer from native code: 124; axioms: none
+passed
