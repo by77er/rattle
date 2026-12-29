@@ -1,0 +1,14 @@
+13e48bf97e6ce26a97610c859c5fba4060f45f8f
+d0c5009a2caf3a12c0257a93821281ee17e197efe77560d6b2658cbfbcccb6fe  antt
+eeaae7dcb2a071323c1d20c9e89b950165b7c3408f8baf635ec1a1262f391253  antt-core
+kernel: new
+kernel: proved
+checked: 543966 items
+-- content hash of the statement of "Rattle-typed_link-specs.Growth.items_grow": 2116166cd2bb6adc7066d1effe80e6919f82755ea38c786c46fe9da94cad76cb; 0 level parameters
+-- it rests on 1133 other items; items that took an answer from native code: 438; axioms: none
+-- content hash of the statement of "Rattle-typed_link-specs.DriverLink.coroutine": fbbf7da747f2ffce6512348b50f39e2b4534866e211163f9fba4494ca6b64cbf; 0 level parameters
+-- it rests on 1582 other items; items that took an answer from native code: 689; axioms: none
+-- content hash of the statement of "Rattle-typed_link-specs.DriverLink.from_code": 8e4fd5cc8c0e4273a915446be756f06cb2c9dc2d20a4095c0b4a4fe5bc53aa97; 2 level parameters
+-- it rests on 2672 other items; items that took an answer from native code: 1313; axioms: none
+passed
+PASS publishing the methods under a different creator was rejected

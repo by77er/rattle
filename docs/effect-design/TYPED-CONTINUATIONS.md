@@ -227,6 +227,29 @@ certification. These are the source and binding obligations of P1 and P2.
   append-only growth and the final producing crate. The second needs
   the verified program, typed and machine equalities and checked placement.
   Neither derives the stored inputs from the original source.
+- [x] [Label checks](evidence/composable/link-c5b489e34.txt) prove dispatch
+  targets exist at the expected ordinal. Both kernels passed 9,162 items
+  and all 13 damaged examples failed as expected.
+- [x] [Driver placement](evidence/composable/link-13e48bf97.txt) and
+  [concatenated batches](evidence/composable/link-7e34abcdb.txt) derive
+  method lookup from the lowering plan, selected body and verified program.
+  Both kernels passed 543,966 and 544,115 items respectively. All seven
+  selected statements reported no axioms.
+- [x] `1801d8e76` rendered 115 bodies across 37 fixtures with the
+  [reader inventory](../../rattle/tests/native_effects/continuations/erasure/quote/).
+  This includes settlement variants and the pinned library workload.
+  Rendering measures reader coverage. Only the examples with linked
+  verdicts below establish placement.
+- [x] `f39cf92fd`, `d0543a43d` and `e60892003` combine the compiler
+  and application checks and replay the source before publication.
+  The [cross-crate check](../../rattle/tests/native_effects/continuations/erasure/)
+  covered four creators in three crates. The executable returned zero
+  with SHA-256 `004bf970c2d2cbd0de98a68b54ca534eedade3251775c50adeba8e01fd3ac15b`.
+  Ten stale artifact tests passed. Replay still trusts the front end
+  and the quotation shared by two AnTT projects.
+- [x] `cb1eaee52` checks distinct compiler field positions for all
+  simultaneous captures, saved locals and flags. [Packing](../../rattle/tests/native_effects/continuations/erasure/Packing.antt)
+  proves that each retained value can be read from its assigned slot.
 - [ ] Derive the type and provenance tables used by the certificate and
   check coverage across crates. Establish the link to the source program
   or diagnose unsupported forms before certification.

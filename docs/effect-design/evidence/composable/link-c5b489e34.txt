@@ -1,0 +1,40 @@
+c5b489e34d21cb094f5c18cde9f9f15bb5557901
+d0c5009a2caf3a12c0257a93821281ee17e197efe77560d6b2658cbfbcccb6fe  antt
+eeaae7dcb2a071323c1d20c9e89b950165b7c3408f8baf635ec1a1262f391253  antt-core
+kernel: new
+kernel: proved
+checked: 9162 items
+-- content hash of the statement of "Rattle.FrameTypes.machine_local": 23f6bf28dabfa9bc50425f7a3f762a0515c50c709bc157d516c74c2dacf8baa9; 0 level parameters
+-- it rests on 520 other items; items that took an answer from native code: 176; axioms: none
+-- content hash of the statement of "Rattle.FrameTypes.witness_targets": f21a41638ab15d9f857eb221303bdbcd79f8bc58c6ccd7b08ec82ab8cb8a659f; 0 level parameters
+-- it rests on 347 other items; items that took an answer from native code: 104; axioms: none
+-- content hash of the statement of "Rattle.Published.verified_local": 379325f83ce7e4227c32a9a0d8de975e2a56410442ef7bd29074ee587b06d87d; 2 level parameters
+-- it rests on 1572 other items; items that took an answer from native code: 780; axioms: none
+-- content hash of the statement of "Rattle.Locate.sound": 0250f17369e52b655051817485c2e54924bf295d47b1beee7c2f0e016871cfb9; 2 level parameters
+-- it rests on 1589 other items; items that took an answer from native code: 795; axioms: none
+-- content hash of the statement of "Rattle.Locate.fully_linked": 8c0a00bb2c410533976bd650bc05e141d4d14119f33f72c56a7b1c73801db9cb; 2 level parameters
+-- it rests on 1600 other items; items that took an answer from native code: 803; axioms: none
+-- content hash of the statement of "Rattle.Cleanup.linked": 30498d4900dfaaff4ea0d69df6005795765d988cf1f70444a1711d1558f728f0; 0 level parameters
+-- it rests on 644 other items; items that took an answer from native code: 239; axioms: none
+-- content hash of the statement of "Rattle.Entry.linked": 3378f70d405c3611324ce7f3fbdeb2ef3d44850ec580dd657669cc17b9f4254a; 2 level parameters
+-- it rests on 1565 other items; items that took an answer from native code: 795; axioms: none
+-- content hash of the statement of "Rattle.Dispatch.linked": 9a9a350025ba0c408624dff625110560430d2d7575199575d5fb3942aaea9d6d; 2 level parameters
+-- it rests on 1609 other items; items that took an answer from native code: 818; axioms: none
+-- content hash of the statement of "Rattle.Numbering.ordered": 0ec81f6ac4dee20a1bb6315cf1ab71557bbe0215418c20fbdde71e5da1488fb9; 0 level parameters
+-- it rests on 164 other items; items that took an answer from native code: 61; axioms: none
+-- content hash of the statement of "Rattle.Labels.linked": 9ffa6849d04392f96b32bc929a0d7c1edb0be21ead41cf6a07fcc227f3b8037d; 2 level parameters
+-- it rests on 1653 other items; items that took an answer from native code: 845; axioms: none
+passed
+PASS rejected mutation in local_type
+PASS rejected mutation in witness_targets
+PASS rejected mutation in published
+PASS rejected mutation in block
+PASS rejected mutation in dispatch_arms
+PASS rejected mutation in created
+PASS rejected mutation in save_eq
+PASS rejected mutation in first
+PASS rejected mutation in finished
+PASS rejected mutation in done
+PASS rejected mutation in done
+PASS rejected mutation in sound
+PASS rejected mutation in missing
