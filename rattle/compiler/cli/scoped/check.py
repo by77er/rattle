@@ -139,14 +139,19 @@ def check(output, inputs, policy, core, suspend=False, native=False, infer_allow
             for name,path in sources[:-1]:
                 cmd += ['--dep',f'{name}={path}']
             cmd.extend(['--emit-mir', '--routes', stage/'routes.json'])
+            if suspend:
+                cmd.append("--bind-frames")
             subprocess.run(cmd+(['--core'] if core else []),cwd=ROOT,check=True)
             folder = stage/'checked/projections'
             policy_files = [folder/f'{name}.ir' for name,_ in sources]
             receipt = json.loads((stage/'checked/policy.json').read_text())
             (frames if suspend else resolution).audit(stage, programs, policy_files, receipt)
+            if suspend:
+                for name, _ in sources:
+                    (folder/f'{name}.frames').replace(stage/f'{name}.frames')
             shutil.rmtree(folder)
         elif native:
-            verdict(stage,sources,libs,projections)
+            verdict(stage,sources,libs,projections,bind_frames=suspend)
         if _support is not None and not _support.ready:
             # Populate only after a complete, audited native verdict.
             _support._keep(stage/'resumable')
@@ -155,7 +160,7 @@ def check(output, inputs, policy, core, suspend=False, native=False, infer_allow
         stage.rename(output)
 
 
-def verdict(stage, sources, libs, projections=None):
+def verdict(stage, sources, libs, projections=None, *, bind_frames=False):
     compiler = os.environ.get('RATTLE','build/effects')
     logic = (ROOT/'compiler/cli/requests/tests/logic.args').read_text().splitlines()
     if logic[0] != '--logic-hashes' or logic[-2] != '--checked-logic':
@@ -171,7 +176,7 @@ def verdict(stage, sources, libs, projections=None):
     if projections is not None:
         module = folder/'Lib.antt'
         routes = json.loads((stage/'routes.json').read_text())
-        module.write_text(standalone(projections, routes))
+        module.write_text(standalone(projections, routes, bind_frames=bind_frames))
         companion = ['--antt', f'Lib.antt={module}']
     elif all(src is not None for _, src in sources):
         raise ValueError('missing scoped call projections')
@@ -211,7 +216,7 @@ def prove(stage,sources,libs,programs,suspend,infer_branches=False, support=None
             support._restore(base.parent)
             include(base)
             projection = stage/f'{name}.ir'
-            resolution.extract(ROOT, common, src, projection)
+            resolution.extract(ROOT, common, src, projection, coroutines=suspend)
             projections.append(projection)
             print('resumable: reused checked dependency', flush=True)
             continue
@@ -238,7 +243,7 @@ def prove(stage,sources,libs,programs,suspend,infer_branches=False, support=None
         if (name,src) != sources[-1]:
             include(base)
         projection = stage/f'{name}.ir'
-        resolution.extract(ROOT, common, src, projection)
+        resolution.extract(ROOT, common, src, projection, coroutines=suspend)
         projections.append(projection)
         print(f'{name}: theorem and typing passed', flush=True)
 

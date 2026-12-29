@@ -1,0 +1,136 @@
+// SPDX-License-Identifier: Apache-2.0
+//! Optional TSV inventory of ordinary coroutine lowering inputs. Numbers for
+//! types, variables, places and points are local to the creator. The ranges
+//! are half-open. Expansion spans refer to the expanded body only.
+
+use base::ItemId;
+use body::{Note, Place, Point, Ranged, RangedCoroutine, Rvalue, Statement, Variable};
+use types::Ty;
+
+pub fn emit(session: &driver::Session, root: ItemId, out: &mut String) -> Result<(), String> {
+    let Some((typed, expansion)) = session.try_typed_bodies(root)
+        .map_err(|e| cli::render::errors(session, &e))?
+    else { return Ok(()) };
+    let origin = if expansion.is_some() { "expansion" } else { "source" };
+    for (creator, body) in typed.bodies() {
+        let Some(coroutine) = body.coroutine() else { continue };
+        let Some(frame) = RangedCoroutine::over(body.ranged(), coroutine) else {
+            return Err(format!("invalid coroutine frame for {}", creator.to_bits()));
+        };
+        describe(root, *creator, origin, frame, out);
+    }
+    Ok(())
+}
+
+fn describe(root: ItemId, creator: ItemId, origin: &str, frame: RangedCoroutine<'_>, out: &mut String) {
+    // Same identities as lower/src/coroutine.rt. A linear future has no drop.
+    let owner = creator.to_bits();
+    let future = creator.child("future");
+    let methods = future.child("impl-Future");
+    let poll = methods.child("poll").to_bits();
+    let finish = methods.child("finish").to_bits();
+    // Retain the reserved ID even when the linked method must be absent.
+    let drop_id = future.child("impl-Drop").child("drop").to_bits();
+    let destructor = if frame.coroutine().is_linear() {
+        String::from("-")
+    } else {
+        format!("{drop_id}")
+    };
+    let f = frame.function();
+    let cancel = f.on_cancel();
+    out.push_str(&format!(
+        "frame\t{owner}\t{}\t{poll}\t{finish}\t{destructor}\t{origin}\t{}\t{}\t{}\t{}\t{}\t{drop_id}\n",
+        root.to_bits(), frame.frame().index(), frame.poll().index(), f.parameter_count(),
+        cancel.start().index(), cancel.end().index(),
+    ));
+    for (index, variable) in frame.fields().iter().enumerate() {
+        out.push_str(&format!("field\t{owner}\t{index}\t{}\n", variable.index()));
+    }
+    for (slot, (ty, members)) in frame.shared().iter().enumerate() {
+        out.push_str(&format!("shared\t{owner}\t{slot}\t{}", ty.index()));
+        variables(members, out);
+    }
+    // Lowering inserts the flags rooted at resident or shared variables
+    // between these two sets of fields, in ascending flag index order.
+    for (index, place) in f.flagged().iter().enumerate() {
+        out.push_str(&format!("flag\t{owner}\t{index}\t{}\n", place.index()));
+    }
+    declarations(owner, f, out);
+    // Walk the flat table, including nested scopes and cancellation bodies.
+    // Point numbers describe syntax, not a dynamic execution order.
+    for n in 0..cancel.end().index() {
+        let point = Point::from_index(n);
+        let statement = *f.statement(point);
+        match statement {
+            Statement::Await(site, cleanup) => {
+                let span = f.site(point).span();
+                out.push_str(&format!(
+                    "await\t{owner}\t{}\t{n}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
+                    site.state, span.start(), span.start() + span.len(), site.destination.index(),
+                    site.future.index(), site.polled.index(), site.witness.index(),
+                    cleanup.start().index(), cleanup.end().index(),
+                ));
+                variables(f.variables(site.kept), out);
+            }
+            Statement::Assign(v, Rvalue::Borrow(access, p)) => {
+                out.push_str(&format!("borrow\t{owner}\t{n}\t{}\t{}\t{:?}\n", v.index(), p.index(), access));
+            }
+            Statement::Assign(v, Rvalue::Reborrow(p)) => {
+                out.push_str(&format!("reborrow\t{owner}\t{n}\t{}\t{}\n", v.index(), p.index()));
+            }
+            Statement::Note(Note::Freeze(v, p)) => {
+                out.push_str(&format!("freeze\t{owner}\t{n}\t{}\t{}\n", v.index(), p.index()));
+            }
+            Statement::Note(Note::Reserve(v, p)) => {
+                out.push_str(&format!("reserve\t{owner}\t{n}\t{}\t{}\n", v.index(), p.index()));
+            }
+            Statement::Note(Note::Ends(v)) => {
+                out.push_str(&format!("ends\t{owner}\t{n}\t{}\n", v.index()));
+            }
+            Statement::Note(Note::Find(v)) => {
+                out.push_str(&format!("find\t{owner}\t{n}\t{}\n", v.index()));
+            }
+            Statement::Drop(p, ty) => {
+                out.push_str(&format!("drop\t{owner}\t{n}\t{}\t{}\n", p.index(), ty.index()));
+            }
+            _ => {}
+        }
+    }
+}
+
+fn variables(members: &[Variable], out: &mut String) {
+    for variable in members {
+        out.push_str(&format!("\t{}", variable.index()));
+    }
+    out.push_str("\n");
+}
+
+// Retain the origins of explicit loans and place projections. Only borrowck
+// knows which loans are live on a particular path through a suspension.
+fn declarations(owner: u64, f: Ranged<'_>, out: &mut String) {
+    for i in 0..f.variable_count() {
+        let d = f.declaration(Variable::from_index(i));
+        out.push_str(&format!(
+            "var\t{owner}\t{i}\t{}\t{:?}\t{}\t{}\n",
+            d.ty.index(), d.home, d.is_mutable, d.is_pinned,
+        ));
+    }
+    let places = f.places();
+    for i in 0..places.len() {
+        let p = Place::from_index(i);
+        out.push_str(&format!("place\t{owner}\t{i}\t{}\t{}", places.root(p).index(), places.ty(p).index()));
+        if let Some((parent, step)) = places.split(p) {
+            out.push_str(&format!("\t{}\t{:?}", parent.index(), step));
+        }
+        out.push_str("\n");
+    }
+    let types = f.table();
+    for i in 0..types.len() {
+        let ty = Ty::from_index(i);
+        out.push_str(&format!("ty\t{owner}\t{i}\t{:?}\t{:?}", types.head_at(ty), types.lifetimes_at(ty)));
+        for child in types.children_at(ty) {
+            out.push_str(&format!("\t{}", child.index()));
+        }
+        out.push_str("\n");
+    }
+}

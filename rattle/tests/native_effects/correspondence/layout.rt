@@ -1,0 +1,21 @@
+// SPDX-License-Identifier: Apache-2.0
+// Exercise two distinct cancellation disciplines in one linked program.
+pub struct Guard { value: u8 }
+
+impl Drop for Guard {
+    fn drop(&mut self) {}
+}
+
+#[linear]
+async fn ended() {
+    tick().await;
+}
+
+async fn tick() {}
+
+async fn conditional(g: Guard, skip: bool) {
+    if skip { core::mem::drop(g); }
+    tick().await;
+}
+
+fn main() {}

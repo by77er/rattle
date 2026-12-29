@@ -1,0 +1,69 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- The cancellation arm starts with the same restores as the poll entry.
+-- Consume only that prefix: on_cancel may itself begin with field accesses.
+-- The existing linked_cleanup proof checks coverage and tag uniqueness.
+abbrev pub cancel_arm : ℕ → Arms → Option Body
+cancel_arm n (arm (k ∷ []) body more) = cond (eqb n k) (some body) (cancel_arm n more)
+cancel_arm _ _ = none
+
+-- An address cursor may be reused, but must not overwrite any value or
+-- resident address restored earlier in this branch.
+abbrev pub cancel_fresh : ℕ → List ℕ → Bool
+cancel_fresh _ [] = true
+cancel_fresh x (y ∷ ys) = cond (eqb x y) false (cancel_fresh x ys)
+
+abbrev pub cancel_prefix : List ℕ → List ResumeHome → Body → Bool
+cancel_prefix _ [] _ = true
+cancel_prefix seen (saved_value x f ∷ hs)
+    (assign a (address_of (field_of (deref (copy zero) _) zero g))
+     ⨾ assign y (load (deref (copy b) _)) ⨾ rest) =
+    eqb x.0 y && eqb f g && eqb a b && cancel_fresh a seen
+      && cancel_fresh y seen && cancel_prefix (y ∷ seen) hs rest
+cancel_prefix seen (resident_address x f ∷ hs)
+    (assign y (address_of (field_of (deref (copy zero) _) zero g)) ⨾ rest) =
+    eqb x.0 y && eqb f g && cancel_fresh y seen && cancel_prefix (y ∷ seen) hs rest
+cancel_prefix _ _ _ = false
+
+abbrev pub cancel_waiting : Arms → List ResumeSite → Bool
+cancel_waiting _ [] = true
+cancel_waiting arms (s ∷ rest) =
+    elim (cancel_arm s.state_tag arms) [
+      none ↦ false
+    | some b ↦ cancel_prefix (0 ∷ []) s.homes b && cancel_waiting arms rest ]
+
+-- Constructor argument n occupies field n+1 and poll/drop local n+2.
+-- Frame and context reserve locals 0 and 1 even in drop. Distinguish
+-- moving back to the local from reborrowing a resident argument.
+abbrev pub cancel_arguments : ℕ → List ℕ → List Ty → List Operand → Body → Body → Bool
+cancel_arguments _ _ [] _ _ _ = true
+cancel_arguments n seen (_ ∷ ts) (copy i ∷ args)
+    (assign a (address_of (field_of (deref (copy zero) _) zero f))
+     ⨾ assign x (load (deref (copy b) _)) ⨾ poll)
+    (assign c (address_of (field_of (deref (copy zero) _) zero g))
+     ⨾ assign y (load (deref (copy d) _)) ⨾ drop) =
+    eqb n i && eqb (suc n) f && eqb f g && eqb (suc f) x && eqb x y
+      && eqb a b && eqb c d && cancel_fresh a seen && cancel_fresh c seen
+      && cancel_arguments (suc n) (x ∷ seen) ts args poll drop
+cancel_arguments n seen (_ ∷ ts) (copy i ∷ args)
+    (assign x (address_of (field_of (deref (copy zero) _) zero f)) ⨾ poll)
+    (assign y (address_of (field_of (deref (copy zero) _) zero g)) ⨾ drop) =
+    eqb n i && eqb (suc n) f && eqb f g && eqb (suc f) x && eqb x y
+      && cancel_arguments (suc n) (x ∷ seen) ts args poll drop
+cancel_arguments _ _ _ _ _ _ = false
+
+abbrev pub cancel_entries : List Ty → Body → Option Arms → Option Arms → Option (List ResumeSite) → Bool
+cancel_entries params
+    (assign d (construct _ zero (constant (int_ty u32) zero ∷ args)) ⨾ return (copy r) ⨾ skip)
+    (some active) (some cleanup) (some sites) =
+    elim (cancel_arm 0 cleanup) [
+      none ↦ false
+    | some b ↦ eqb d r && cancel_arguments 0 (0 ∷ 1 ∷ []) params args (initial_body active) b
+        && cancel_waiting cleanup sites ]
+cancel_entries _ _ _ _ _ = false
+
+abbrev pub linked_cancel_storage : Option Function → Option Function → Option Function → Type 0
+linked_cancel_storage (some ctor) (some poll) (some drop) =
+    (local_types poll ≡ local_types drop)
+      × (cancel_entries ctor.parameters ctor.body (resume_dispatch poll.body)
+            (resume_dispatch drop.body) (resume_inventory (some poll)) ≡ true)
+linked_cancel_storage _ _ _ = ⊥

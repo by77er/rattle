@@ -102,7 +102,7 @@ def modules(src, folder, flag):
             for word in (flag, f"{path.relative_to(root)}={path}")]
 
 
-def build(work, sources, libraries):
+def build(work, sources, libraries, *, bind_frames=False):
     interfaces, contracts, theorems, projections = [], [], [], []
 
     def add(base):
@@ -120,7 +120,8 @@ def build(work, sources, libraries):
                   ",".join(libraries), *interfaces]
         src = path.resolve(strict=True)
         ir = base.with_suffix(".ir")
-        subprocess.run([EXTRACTOR, "mir", *common, "--output", ir, src], check=True)
+        options = ["--coroutines", base.with_suffix(".frames")] if bind_frames else []
+        subprocess.run([EXTRACTOR, *options, "mir", *common, "--output", ir, src], check=True)
         projections.append([row.split("\t") for row in ir.read_text().splitlines()])
         proof = [*common, "--untracked", *logic, *contracts]
         if index == len(sources) - 1:
@@ -139,7 +140,7 @@ def build(work, sources, libraries):
     return join_crates(projections), theorems
 
 
-def enforce(output, policy, source, dependencies, core, emit_mir=False, routes=None):
+def enforce(output, policy, source, dependencies, core, emit_mir=False, routes=None, bind_frames=False):
     if output.exists() or output.is_symlink():
         raise ValueError("choose an unused output directory")
     spec = parse(policy.read_text())
@@ -159,7 +160,9 @@ def enforce(output, policy, source, dependencies, core, emit_mir=False, routes=N
         names.add(name)
     with tempfile.TemporaryDirectory(dir=output.parent) as temp:
         work = Path(temp).resolve()
-        rows, theorems = build(work, sources, libraries)
+        if bind_frames and not emit_mir:
+            raise ValueError("frame binding requires MIR evidence")
+        rows, theorems = build(work, sources, libraries, bind_frames=bind_frames)
         entry, ops = resolve(rows, spec)
         rules = {f"rule{i}": dict(root=spec["root"], operation=name, maximum=cap)
                  for i, (name, cap) in enumerate(spec["limits"].items())}
@@ -170,7 +173,9 @@ def enforce(output, policy, source, dependencies, core, emit_mir=False, routes=N
         module = bundle / "Lib.antt"
         if emit_mir:
             from calls import checks
-            proof += "\n" + checks(rows, json.loads(routes.read_text()) if routes else ())
+            import frame_binding
+            typed = frame_binding.load([work / f'{n}.ir' for n, _ in sources]) if bind_frames else None
+            proof += "\n" + checks(rows, json.loads(routes.read_text()) if routes else (), typed=typed)
         elif routes:
             raise ValueError("scope routes require MIR evidence")
         module.write_text(proof + guard)
@@ -189,6 +194,8 @@ def enforce(output, policy, source, dependencies, core, emit_mir=False, routes=N
             projections = bundle / 'projections'
             projections.mkdir()
             for name, _ in sources:
+                if bind_frames:
+                    (work / f'{name}.frames').rename(projections / f'{name}.frames')
                 (work / f'{name}.ir').rename(projections / f'{name}.ir')
         bundle.rename(output)
 
@@ -201,9 +208,10 @@ if __name__ == "__main__":
     parser.add_argument("--dep", action="append", default=[], help="crate=path in dependency order")
     parser.add_argument("--core", action="store_true", help="link core only")
     parser.add_argument("--routes", type=Path, help="check direct receiver projections")
+    parser.add_argument("--bind-frames", action="store_true", help="compare typed coroutine layouts with linked polls")
     parser.add_argument("--emit-mir", action="store_true", help="include the raw request projections used by the policy")
     args = parser.parse_args()
     try:
-        enforce(args.output, args.policy, args.source, args.dep, args.core, args.emit_mir, args.routes)
+        enforce(args.output, args.policy, args.source, args.dep, args.core, args.emit_mir, args.routes, args.bind_frames)
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         parser.exit(1, f"{error}\n")

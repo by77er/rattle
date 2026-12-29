@@ -2,6 +2,7 @@
 //! Collect resolved call edges independently of machine permissions.
 #![targets("x86_64-linux")]
 
+mod coroutines;
 mod flow;
 
 use base::ItemId;
@@ -28,7 +29,20 @@ fn method(items: &Items, id: ItemId, index: usize) -> Option<String> {
 
 #[unconfined]
 fn run(words: &[String]) -> Result<(), String> {
-    let args = Arguments::parse(words)?;
+    let (frames, inputs) = if let Some(flag) = words.first()
+        && flag.as_str() == "--coroutines"
+    {
+        let Some(path) = words.get(1) else {
+            return Err(String::from("--coroutines requires an output path"));
+        };
+        (Some(path.as_str()), &words[2..])
+    } else {
+        (None, words)
+    };
+    let args = Arguments::parse(inputs)?;
+    if frames == Some(args.output) {
+        return Err(String::from("coroutine and MIR outputs must be separate"));
+    }
     if !matches!(args.step, Step::Mir) {
         return Err(String::from("expected mir and its arguments"));
     }
@@ -57,6 +71,8 @@ fn run(words: &[String]) -> Result<(), String> {
             }
         }
     }
+    let mut inventory = String::new();
+    if frames.is_some() { inventory.push_str("coroutines\t1\n"); }
     for batch in &batches {
         for decl in batch.declarations() {
             if let Declaration::Type(_) = decl.item().get() {
@@ -72,6 +88,7 @@ fn run(words: &[String]) -> Result<(), String> {
             }
         }
         for f in batch.functions() {
+            if frames.is_some() { coroutines::emit(&session, f.id(), &mut inventory)?; }
             let caller = f.id().to_bits();
             out.push_str(&format!("fn\t{caller}\t{}\n", f.name().as_str()));
             let arity = f.item().get().parameters.len();
@@ -89,6 +106,7 @@ fn run(words: &[String]) -> Result<(), String> {
             flow::emit(items, f.item().get(), caller, &mut out);
         }
     }
+    if let Some(path) = frames { cli::disk::write(path, inventory.as_bytes())?; }
     cli::disk::write(args.output, out.as_bytes())
 }
 

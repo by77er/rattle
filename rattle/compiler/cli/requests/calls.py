@@ -5,6 +5,7 @@ from pathlib import Path
 
 from certify import natural
 import routeproof
+import frame_binding
 
 
 def number(token):
@@ -15,7 +16,7 @@ def chain(values):
     return '(' + ' ∷ '.join([*values, '[]']) + ')'
 
 
-def checks(rows, routes=()):
+def checks(rows, routes=(), *, typed=None):
     functions = set()
     polls = {}
     names = {}
@@ -24,7 +25,7 @@ def checks(rows, routes=()):
     for tag, *fields in rows:
         if tag == 'fn':
             functions.add(number(fields[0]))
-            if fields[1].endswith("::impl-Future::poll"):
+            if fields[1].endswith("::future::impl-Future::poll"):
                 polls[number(fields[0])] = fields[1].removesuffix('::impl-Future::poll')
             if fields[1] in names:
                 raise ValueError(f'duplicate projected function {fields[1]}')
@@ -121,8 +122,11 @@ def checks(rows, routes=()):
                 plan.append(tuple(arms))
 
     output = [Path(__file__).with_name('Calls.antt.in').read_text()]
+    if typed is not None and set(typed) != set(polls):
+        raise ValueError("incomplete typed coroutine inventory")
     if polls:
-        for template in ('SiteInventory.antt.in', 'ResumeInventory.antt.in'):
+        for template in ('SiteInventory.antt.in', 'ResumeInventory.antt.in',
+                         'CancelInventory.antt.in', 'Binding.antt.in'):
             output.append(Path(__file__).with_name(template).read_text())
     for owner, table in bodies.items():
         trace = chain(walk(table, 0, plans[str(owner)]))
@@ -136,11 +140,23 @@ pub resumes_{owner} : linked_resumes (executable_program.functions {owner})
 resumes_{owner} = (refl, refl)
 ''')
             drop = polls[owner] + '::impl-Drop::drop'
-            if drop not in names:
-                raise ValueError(f'missing coroutine cleanup {drop}')
-            output.append(f'''pub cleanup_{owner} :
+            if typed is not None:
+                output.append(frame_binding.certificate(owner, typed[owner]))
+            if typed is not None and typed[owner]['frame'][0][3] == '-':
+                absent = number(typed[owner]['frame'][0][-1])
+                output.append(f'''pub linear_{owner} : executable_program.functions {absent} ≡ none
+linear_{owner} = refl
+''')
+            else:
+                ctor = polls[owner].removesuffix('::future')
+                if drop not in names or ctor not in names:
+                    raise ValueError(f'missing constructor or cleanup for {ctor}')
+                output.append(f'''pub cleanup_{owner} :
     linked_cleanup (executable_program.functions {owner}) (executable_program.functions {names[drop]}) ≡ true
 cleanup_{owner} = refl
+pub cancel_storage_{owner} : linked_cancel_storage (executable_program.functions {names[ctor]})
+    (executable_program.functions {owner}) (executable_program.functions {names[drop]})
+cancel_storage_{owner} = (refl, refl)
 ''')
             output.append(f'''pub sites_{owner} :
     linked_poll (executable_program.functions {owner}) {trace}
@@ -165,8 +181,9 @@ sites_{owner} = refl
     return '\n'.join(output)
 
 
-def standalone(projections, routes=()):
+def standalone(projections, routes=(), *, bind_frames=False):
     from certify import join_crates
     rows = join_crates([[line.split('\t') for line in path.read_text().splitlines()]
                         for path in projections])
-    return Path(__file__).with_name('Linked.antt.in').read_text() + checks(rows, routes)
+    typed = frame_binding.load(projections) if bind_frames else None
+    return Path(__file__).with_name('Linked.antt.in').read_text() + checks(rows, routes, typed=typed)

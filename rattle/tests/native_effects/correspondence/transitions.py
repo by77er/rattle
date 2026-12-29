@@ -84,6 +84,15 @@ def test(bundle, work):
     assert f'linked_poll (executable_program.functions {COMBINE})' in proof
     cleanup, = re.findall(
         rf'linked_cleanup \(executable_program.functions {COMBINE}\) \(executable_program.functions (\d+)\)', proof)
+    # Keep the linked program fixed and corrupt only the independent
+    # typed input. The linked poll and suffix equations still hold.
+    layout, = [line for line in proof.splitlines() if line.startswith(f'pub binding_{COMBINE} :')]
+    for case, pattern, replacement in [
+            ('wrong_reply', r'(recovery_at 1 [0-9]+ [0-9]+ )\d+', r'\g<1>9991'),
+            ('wrong_storage', r'(resident [0-9]+ )\d+', r'\g<1>9992')]:
+        damaged, count = re.subn(pattern, replacement, layout, count=1)
+        assert count == 1
+        proof += '\n' + damaged.replace('binding_' + COMBINE, case) + f'\n{case} = refl\n'
     proof += CONTROLS
     for name, edit in [('baseline', 'same_index same_index same_index'),
                        ('bad_tag', 'suc same_index same_index'),
@@ -136,17 +145,18 @@ missing_drop_{state} = refl
                              bundle/'app/app.theorem'], cwd=ROOT, stderr=subprocess.PIPE, text=True)
     errors = result.stderr
     # Standalone verdicts print normalized types without source locations.
-    expected = ['change (λ x. suc x) same_index same_index',
+    expected = ['9991', '9992', 'change (λ x. suc x) same_index same_index',
                 'change same_index (λ x. suc x) same_index',
                 'change same_index same_index (λ x. suc x)',
                 'merge_homes', 'merge_locals',
                 'valid_labels 4 (1 ∷ 1 ∷ 3 ∷ [])',
                 'valid_labels 4 (1 ∷ 2 ∷ [])']
-    if (not result.returncode or output.exists() or 'found 9 errors' not in errors or
+    if (not result.returncode or output.exists() or 'found 11 errors' not in errors or
             errors.count('error: expected type `false ≡ true`') != 2 or
             errors.count('expected type `◌≡◌ {0} {A = Bool} (valid_labels') != 5 or
             any(fragment not in errors for fragment in expected)):
         raise RuntimeError('expected transition proof failures: ' + errors[-3600:])
+    print('PASS typed binding rejected a changed reply local and resident field')
     print('PASS linked cleanup rejected missing initial and suspended cancellation arms')
     print('PASS linked poll rejected mismatched tag, home, local, aliased fields or locals and duplicate or missing labels')
 

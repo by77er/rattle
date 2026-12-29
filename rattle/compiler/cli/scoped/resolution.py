@@ -13,8 +13,9 @@ from lower import Forward
 EXTRACTOR = Path('bazel-bin/compiler/cli/requests/requests')
 
 
-def extract(root, common, source, output):
-    subprocess.run([EXTRACTOR, 'mir', *common, '--output', output, source],
+def extract(root, common, source, output, *, coroutines=False):
+    options = ['--coroutines', output.with_suffix('.frames')] if coroutines else []
+    subprocess.run([EXTRACTOR, *options, 'mir', *common, '--output', output, source],
                    cwd=root, check=True)
 
 

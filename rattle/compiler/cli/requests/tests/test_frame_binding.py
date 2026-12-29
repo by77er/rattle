@@ -1,0 +1,54 @@
+# SPDX-License-Identifier: Apache-2.0
+from pathlib import Path
+import sys
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from frame_binding import certificate, checked_frames, frames, layout
+
+# A parameter donates its field after being moved. A conditional drop adds
+# a flag after the fixed fields and before the shared slots.
+SAMPLE = """coroutines 1
+frame 10 10 20 30 40 source 0 1 1 20 20 40
+field 10 0 0
+field 10 1 2
+shared 10 0 3 0 1
+flag 10 0 0
+place 10 0 1 3
+var 10 0 3 InLocal false false
+var 10 1 3 InFrame true false
+var 10 2 4 InLocal true false
+var 10 3 5 InLocal true false
+var 10 4 6 InLocal true false
+await 10 1 12 42 52 4 2 3 7 13 18 1 2
+""".replace(' ', '\t')
+NAMES = {10:'app::run', 20:'app::run::future::impl-Future::poll',
+         30:'app::run::future::impl-Future::finish', 40:'app::run::future::impl-Drop::drop'}
+
+
+class Binding(unittest.TestCase):
+    def test_flag_and_storage_reuse(self):
+        rows = checked_frames(frames(SAMPLE), NAMES)[20]
+        self.assertEqual(layout(rows), {1:(4,5,6,[('resident',3,1),('spill',4,2),('spill',7,3)])})
+        self.assertIn('recovery_at 1 4 5 6', certificate(20,rows))
+
+    def test_conflicting_live_storage(self):
+        with self.assertRaisesRegex(ValueError, 'aliased live fields'):
+            layout(frames(SAMPLE.rstrip()+'\t0')[10])
+
+    def test_recovery_labels(self):
+        for data in (SAMPLE + SAMPLE.splitlines()[-1], SAMPLE.replace('await\t10\t1', 'await\t10\t2')):
+            with self.assertRaisesRegex(ValueError,'label'):
+                layout(frames(data)[10])
+
+    def test_incomplete_and_misidentified_bodies(self):
+        for data in ('coroutines\t1', SAMPLE.replace('\t20\t30', '\t30\t20'),
+                     SAMPLE.replace('\t40\tsource','\t-\tsource')):
+            with self.assertRaises(ValueError):
+                checked_frames(frames(data), NAMES)
+
+    def test_linear_method_set(self):
+        names = {k:v for k,v in NAMES.items() if k != 40}
+        self.assertIn(20, checked_frames(frames(SAMPLE.replace('\t40\tsource','\t-\tsource')), names))
+        with self.assertRaisesRegex(ValueError, 'wrong cleanup'):
+            checked_frames(frames(SAMPLE), names)

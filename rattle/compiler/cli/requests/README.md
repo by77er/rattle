@@ -267,3 +267,32 @@ the complete switch with the denotation's `entries` function. It checks
 the tag local, all resume arms and the static call projection of the
 initial body. This does not establish which tag will be observed at
 runtime or prove an invariant on the contents of saved fields.
+
+## Matching a coroutine to the linked program
+
+Run `requests --coroutines PATH mir …` with the same arguments as
+`requests mir`. The extra file is tab-separated. Each frame identifies
+its creator, enclosing item, poll, finish and optional destructor.
+Variables, places, types and program points are numbered within a frame.
+Source offsets are UTF-8 bytes. An expansion has its own coordinates.
+An await records its recovery label, input child, poll result, reply
+destination, witness, cleanup range and kept variables.
+
+The scoped driver collects these files with `--suspend`. Its native
+verdict and request policies compare every projected coroutine with the
+linked poll. To reproduce the layout checks on ordinary async code, run
+`python3 -B tests/native_effects/correspondence/layout.py` from `rattle/`.
+The check uses `build/antt` and the compiler's item and text specifications
+to derive method IDs. A linear coroutine must have no function at the drop
+ID. Other coroutines must have a matching cleanup dispatch. Its suspended
+cases restore the same locals and fields as the corresponding poll.
+The initial case checks the constructor argument prefix.
+
+The [layout reconstruction](frame_binding.py) follows the emitter's
+parameter storage and drop flag order. Each live variable needs a distinct
+field at that suspension. A later suspension can reuse it. AnTT compares
+the entire list of recovery records to the [linked body](Binding.antt.in).
+The extractor and the generation of proof inputs remain trusted for
+completeness. The inventory includes explicit loan origins. It doesn't
+establish which loans are live on a particular path, prove a destructor's
+behavior or reconstruct erased source types.

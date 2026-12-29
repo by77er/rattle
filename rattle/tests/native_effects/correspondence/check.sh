@@ -16,6 +16,7 @@ python3 -B compiler/cli/scoped/check.py --core --suspend --native -o "$temp/app"
     "app=$temp/input/src/nested.rt"
 timeout 15 "$temp/app/checked/app"
 python3 -B "$here/transitions.py" "$temp/app"
+python3 -B "$here/layout.py"
 python3 -B "$here/compare.py" "$tool" "$temp/app"
 
 # These controls ask AnTT itself to reject changed programs. A failure

@@ -1,0 +1,36 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Compare resolved coroutine variables to their physical homes in the
+-- linked poll. A resident pointer and a spilled value are distinct.
+pub data SavedHome : Type 0 where
+  resident spill : ℕ → ℕ → SavedHome
+  malformed : SavedHome
+
+pub data Recovery : Type 0 where
+  recovery_at : ℕ → ℕ → ℕ → ℕ → List SavedHome → Recovery
+
+abbrev pub storage_of : List ResumeHome → List SavedHome
+storage_of [] = []
+storage_of (saved_value x f ∷ more) = spill x.0 f ∷ storage_of more
+storage_of (resident_address x f ∷ more) = resident x.0 f ∷ storage_of more
+storage_of (invalid_home ∷ more) = malformed ∷ storage_of more
+
+abbrev pub find_recovery : ℕ → List ResumeSite → Option Recovery
+find_recovery _ [] = none
+find_recovery n (s ∷ more) =
+    cond (eqb n s.state_tag)
+        (some (recovery_at s.state_tag s.child.0 s.polled.0 s.destination.0 (storage_of s.homes)))
+        (find_recovery n more)
+
+-- Lookup by state, since traversal order can differ from label order.
+-- linked_resumes independently checks uniqueness and total coverage.
+abbrev pub bindings : ℕ → List ResumeSite → List (Option Recovery)
+bindings zero _ = []
+bindings (suc n) xs = find_recovery (suc n) xs ∷ bindings n xs
+
+abbrev pub linked_bindings : Option Function → Option (List (Option Recovery))
+linked_bindings none = none
+linked_bindings (some f) = elim (resume_dispatch f.body) [
+    none ↦ none
+  | some arms ↦ elim (arm_count arms) [
+      zero ↦ none
+    | suc count ↦ some (bindings count (resume_sites (local_types f) (initial_body arms))) ] ]
