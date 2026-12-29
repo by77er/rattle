@@ -25,8 +25,27 @@ def make_input(work):
                     ROOT / 'effects/resumable/src/lib.rt'], check=True)
     subprocess.run([sys.executable, '-B', ROOT / 'compiler/cli/scoped/suspend.py',
                     '--crate', 'input', ROOT / 'tests/native_effects/resumable/input.rt',
-                    '-o', source], check=True)
+                    '-o', source, '--summary', work / 'input.json'], check=True)
     return source, runtime
+
+
+def make_handled(work, source, runtime):
+    core = ROOT / 'bazel-bin/library/core/core'
+    provider = work / 'input'
+    client = work / 'handled.rt'
+    fixture = ROOT / 'tests/native_effects/resumable'
+    subprocess.run([os.environ.get('RATTLE', ROOT / 'build/effects'), 'interface',
+                    '--threads', '1', '--crate-name', 'input', '--library-crates', 'core',
+                    '--interface', core.with_suffix('.rti'),
+                    '--codegen-interface', core.with_suffix('.rtc'),
+                    '--interface', runtime.with_suffix('.rti'),
+                    '--codegen-interface', runtime.with_suffix('.rtc'),
+                    '--output', provider.with_suffix('.rti'),
+                    '--codegen-output', provider.with_suffix('.rtc'), source], check=True)
+    subprocess.run([sys.executable, '-B', ROOT / 'compiler/cli/scoped/suspend.py',
+                    '--crate', 'app', fixture / 'handled.rt', '-o', client,
+                    '--dep', 'input', fixture / 'input.rt', work / 'input.json'], check=True)
+    return client, provider
 
 
 def input_body(work):

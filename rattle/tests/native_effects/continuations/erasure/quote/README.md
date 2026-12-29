@@ -43,6 +43,10 @@ contracts and checked logic under `bazel-bin`.
 python3 -B tests/native_effects/continuations/erasure/quote/compiler_link.py --negative
 ```
 
+The fixtures include `tick`, `choose`, the generated `input::parse` and
+the async block in its `handled.rt` caller. The caller captures the channel
+borrow in a closure field and awaits the imported provider.
+
 This checks one temporary crate against the compiler's body, types, limits
 and base contracts. It takes the definitions of `listing`, `numbering` and
 `typed_coroutine_with` from `compiler/lower/specs/Lowers.antt` along with

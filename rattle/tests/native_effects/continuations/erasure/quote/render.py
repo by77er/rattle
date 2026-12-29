@@ -93,6 +93,9 @@ def quote(rows):
         if head == 'marker':
             first, *rest = children
             return f'(T.built_in_marker {name} {num(first)} {seq(map(num, rest))})'
+        if head == 'function':
+            result, *args = children
+            return f'(T.function_type {name} {seq(map(num, args))} {num(result)})'
         if head == 'scalar':
             scalar = {'Unit':'M.unit', 'Int(U8)':'(M.int M.u8)', 'Int(U16)':'(M.int M.u16)', 'Bool':'M.bool'}[name]
             return f'(T.scalar {scalar})'
@@ -108,8 +111,16 @@ def quote(rows):
                     f'is_pinned = {pinned}; home = S.{home[h]} }})'
                     for t, mutable, pinned, h, *at in rows['var'])
     places = {}
-    for i, (t, kind, index) in enumerate(rows['place']):
-        places[str(i)] = f'(S.variable {index})' if kind == 'variable' else f'(S.deref {places[index]} {num(t)})'
+    for i, (t, kind, index, *args) in enumerate(rows['place']):
+        if kind == 'variable':
+            places[str(i)] = f'(S.variable {index})'
+        elif kind == 'field':
+            [field] = args
+            places[str(i)] = f'(S.field {places[index]} {field} {num(t)})'
+        elif kind == 'deref':
+            places[str(i)] = f'(S.deref {places[index]} {num(t)})'
+        else:
+            raise ValueError(kind)
 
     def operand(op, index, *rest):
         if op == 'constant':

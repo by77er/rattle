@@ -10,7 +10,7 @@ import tempfile
 
 from render import ROOT, bodies, collect, render
 import stored
-from verify import make_input
+from verify import make_input, make_handled
 
 
 def write_modules(work, facts, *, mutate=False):
@@ -43,8 +43,6 @@ from std.List use List
         + low[low.index('abbrev pub typed_coroutine_with'):low.index('unfoldable pub coroutine_lowering_with')])
 
     rows = bodies(facts)
-    if len(rows) != 3:
-        raise ValueError('expected tick, choose and parse')
     # Compiler contracts keep text_of opaque. Use their interpretation
     # of the names for this check instead of the verdict's string literals.
     quoted = re.sub(r'"\w*"', r'(text_of (codes \g<0>))', render(facts))
@@ -83,11 +81,15 @@ def check(work, negative):
     source, runtime = make_input(work)
     facts = collect(ROOT / 'tests/native_effects/correspondence/loans.rt')
     facts += collect(source, crate='input', dependencies=[runtime])
+    client, provider = make_handled(work, source, runtime)
+    facts += collect(client, dependencies=[runtime, provider])
+    if len(bodies(facts)) != 4:
+        raise ValueError('expected tick, choose, parse and its handler client')
     write_modules(work, facts)
     subprocess.run(command(work), cwd=ROOT, check=True)
     if not (work / 'link.contracts.cache/Rattle-typed_link-specs.Raw.oantt').is_file():
         raise ValueError('the raw storage proofs were not checked')
-    print('PASS compiler storage and typed_coroutine_with for tick, choose and parse')
+    print('PASS compiler storage and typed_coroutine_with for tick, choose, parse and handled')
     if negative:
         write_modules(work, facts, mutate=True)
         result = subprocess.run(command(work), cwd=ROOT, capture_output=True, text=True)

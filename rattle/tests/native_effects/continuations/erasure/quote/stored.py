@@ -72,6 +72,8 @@ def type_table(entries):
             scalar = {'Unit':'Scalar.Unit', 'Bool':'Scalar.Bool',
                       'Int(U8)':'(Scalar.Int IntTy.U8)', 'Int(U16)':'(Scalar.Int IntTy.U16)'}[value]
             head = f'Head.Scalar {scalar}'
+        elif kind == 'function':
+            head = f'Head.Function {value} false'
         elif kind == 'reference':
             head = f'Head.Reference Access.{value}'
         else:
@@ -84,22 +86,26 @@ def type_table(entries):
 
 
 def places(rows):
-    roots, variables, children = {}, {}, {}
+    roots, variables, children, earlier = {}, {}, {}, {}
     flags = {p:i for i, (p,) in enumerate(rows['flag'])}
-    for i, (_, kind, parent) in enumerate(rows['place']):
+    for i, (_, kind, parent, *_) in enumerate(rows['place']):
         if kind == 'variable':
             variables[str(i)] = parent
             roots[int(parent)] = f'place {i}'
         else:
             variables[str(i)] = variables[parent]
+            if parent in children:
+                earlier[i] = children[parent]
             children[parent] = i
     entries = []
-    for i, (ty, kind, parent) in enumerate(rows['place']):
-        via = 'none' if kind == 'variable' else f'some (place {parent}, Step.Deref)'
+    for i, (ty, kind, parent, *args) in enumerate(rows['place']):
+        step = f'(Step.Field {args[0]})' if kind == 'field' else 'Step.Deref'
+        sibling = f'some (place {earlier[i]})' if i in earlier else 'none'
+        via = 'none' if kind == 'variable' else f'some (place {parent}, {step})'
         last = f'some (place {children[str(i)]})' if str(i) in children else 'none'
         flag = f'some {flags[str(i)]}' if str(i) in flags else 'none'
         entries.append(f'record {{ root = var {variables[str(i)]}; ty = ty {ty}; from = {via}; '
-                       f'last_child = {last}; earlier_sibling = none; flag = {flag} }}')
+                       f'last_child = {last}; earlier_sibling = {sibling}; flag = {flag} }}')
     return (f'record {{ entries = {listing(entries)}; '
             f'roots = {listing(roots[i] for i in range(len(roots)))} }}')
 

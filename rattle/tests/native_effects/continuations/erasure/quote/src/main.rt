@@ -150,6 +150,7 @@ fn emit(id: u64, items: &Items, frame: RangedCoroutine<'_>, out: &mut String) ->
         match places.split(p) {
             None => out.push_str(&format!("variable {}\n", places.root(p).index())),
             Some((parent, Projection::Deref)) => out.push_str(&format!("deref {}\n", parent.index())),
+            Some((parent, Projection::Field(index))) => out.push_str(&format!("field {} {index}\n", parent.index())),
             _ => return Err(String::from("unsupported place")),
         }
     }
@@ -159,6 +160,7 @@ fn emit(id: u64, items: &Items, frame: RangedCoroutine<'_>, out: &mut String) ->
         let kind = match table.head_at(t) {
             Head::Named(x) => format!("named {}", x.to_bits()),
             Head::Reference(a) => format!("reference {:?}", a),
+            Head::Function { binds, is_unsafe: false } => format!("function {binds}"),
             Head::Scalar(s) => format!("scalar {:?}", s),
             Head::BuiltIn(x) if items.lang(LangItem::Copy) == Some(x) => {
                 format!("marker {}", x.to_bits())
