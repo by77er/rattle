@@ -1,0 +1,61 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Instantiate lookup directly at the compiler's stored body and Known.
+-- The only link premise places the final function list in the verdict.
+from Prim.Native.Nat use ℕ
+from Prim.Native.String use String
+from Rattle.body.specs.Types.FunctionCoroutine use Coroutine
+from Rattle.body.specs.Syntax use Declaration
+from Rattle.body.specs.Syntax use Coroutine as TypedCoroutine
+from Rattle.body.specs.Erasure use LangItems
+use Rattle.body.specs.Coroutines as C
+from Rattle.lower.specs.Known use Known
+from Rattle.lower.specs.Lang use lang_of
+from Rattle.lower.specs.Lowers use LowersCoroutine, defined, typed_coroutine_with, functions_of, coroutine_lowering_with
+from Rattle.lower.types use context-Lowered as Lowered
+from Rattle.FrameTypes use read, effective
+from Rattle.Published use verified_local, linked_block, agrees, poll_id, local
+from RattleDenotation.Platform use SystemCall
+from RattleGuarantees.Crates use CrateCode, all_code, link
+from RattleGuarantees.Guarantee use Claim
+from RattleGuarantees.Verified use Loader, IsVerified
+from RattleLanguage.Limits use CompilationConfig
+use RattleLanguage.Syntax as M
+from RattleLanguage.Target use Target
+from std.List use List, [], ◌++◌, append_assoc
+from std.Option use Option, some
+from std.Path use ap, sym, ◌∙◌, ◌≡◌
+
+abbrev Functions : Type 0
+Functions = List (ℕ × M.Function)
+
+mod _ (target : Target) (limits : CompilationConfig)
+    (system : String → Option SystemCall) (crates : List CrateCode)
+    (known : Known) (creator : ℕ) (stored : Coroutine) (old new : Lowered)
+    (lowered : LowersCoroutine known creator stored old new) where
+  abbrev lang : LangItems
+  lang = lang_of known stored.function.table
+  abbrev body : TypedCoroutine
+  body = typed_coroutine_with known stored []
+  abbrev linked : ℕ → Option M.Function
+  linked = (link target limits system crates).functions
+
+  pub stored_bindings {κ μ} : {Input : Type 0} {loader : Loader Input}
+      {main : ℕ} {claim : Input → Claim {κ, μ}}
+      → IsVerified target limits system loader crates main claim
+      → (before later : Functions)
+      → (all_code crates).functions ≡ before ++ (defined new ++ later)
+      → agrees linked (functions_of creator lowered.machine) ×
+        (linked (poll_id creator) ≡ some lowered.machine.poll ×
+          ((x : ℕ) (d : Declaration) → read body.function.variables x ≡ some d
+            → local (linked (poll_id creator)) (C.local_of lang body x) ≡ some (effective lang body d)))
+  unfolding coroutine_lowering_with
+  stored_bindings {loader = loader} verdict before later placement =
+      let methods = functions_of creator lowered.machine in
+      let previous = defined old in
+      let placed = placement ∙ ap (λ fs. before ++ (fs ++ later)) lowered.defines
+          ∙ ap (λ fs. before ++ fs) (append_assoc previous methods later)
+          ∙ sym (append_assoc before previous (methods ++ later)) in
+      (linked_block target limits system crates loader.exports verdict.typed
+          (before ++ previous) methods later placed,
+       verified_local target limits system crates verdict creator lang body lowered.machine
+          before previous (defined new) later lowered.is_lowering lowered.defines placement)
