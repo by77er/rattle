@@ -46,16 +46,18 @@ def installations(program, fn, nodes):
             j = end + 1
 
 
-def expected(program, routes):
+def expected(program, routes, bindings):
     events = []
     count = 0
     for fn in program.functions.values():
         scopes = []
         for block, key, alias, expr in installations(program, fn, fn.body.kids):
             variable = None
+            intro = bindings.setdefault(block.start, [])
             if expr is not None:
                 count += 1
                 variable = f'{program.prefix}{count}'
+                intro.extend(['let', variable, '=', *expr, ';'])
                 events.append((block.start, ('bind', variable, expr)))
             scopes.append((block, key, alias, variable))
 
@@ -111,7 +113,7 @@ def observed(nodes, variable, owner=None):
                 if ((i and nodes[i-1].text != ',') or
                         (i + 1 < len(nodes) and nodes[i+1].text != ',')):
                     raise Diagnostic('receiver mismatch: expected a bare argument')
-                yield 'use', node.text, owner, i, last
+                yield 'use', node.text, owner, i, last, node.start
         if node.kids and not (node.text == '{' and word(nodes, i-1) == 'effects'):
             yield from observed(node.kids, variable, word(nodes, i-1))
 
@@ -119,8 +121,10 @@ def observed(nodes, variable, owner=None):
 def validate(program, code):
     variable = re.compile(re.escape(program.prefix) + r'(?:arg)?[0-9]+')
     routes = []
-    want = expected(program, routes)
-    got = list(observed(lex(code, emitted=True), variable))
+    bindings = {}
+    want = expected(program, routes, bindings)
+    emitted = lex(code, emitted=True)
+    got = list(observed(emitted, variable))
     ordered = [route for _, route in sorted(routes, key=lambda pair: pair[0])]
     uses = [e for e in got if e[0] == 'use']
     # The compiler reports UTF-8 offsets, while the lexer indexes characters.
@@ -130,7 +134,7 @@ def validate(program, code):
         index = next(i for i, (a, b) in enumerate(zip(want+[None], got+[None])) if a != b)
         raise Diagnostic(f'{program.crate}: receiver mismatch at occurrence {index+1}: '
                          f'expected {(want+[None])[index]}, got {(got+[None])[index]}')
-    for route, (_, name, _, index, end) in zip(ordered, uses, strict=True):
+    for route, (_, name, _, index, end, _) in zip(ordered, uses, strict=True):
         slot = route['slot']
         expected_index = 0 if slot == 0 else end + 2 * slot + 1
         if index != expected_index:
@@ -138,4 +142,6 @@ def validate(program, code):
         route['receiver'] = name
         if name in offsets:
             route['binding_byte'] = offsets[name]
+    import bodycheck
+    bodycheck.validate(program, emitted, ordered, bindings)
     return ordered

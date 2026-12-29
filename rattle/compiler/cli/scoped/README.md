@@ -51,6 +51,16 @@ its source name. Those cases get the
 lexical check before coroutine conversion and a separate linked trace.
 The frontend still identifies sites, spells their keys and collects frames.
 
+The [body check](bodycheck.py) walks the original free functions and their
+emitted counterparts in declaration order. It reconstructs the permitted
+changes to operations, calls, callback adapters and handle blocks without
+using the emitter’s edit list. Every other body token must still match.
+For example, swapping two results or changing the argument to an operation
+fails even if all the same handlers receive calls in the same order.
+The check shares the lexer and scope analysis with the frontend and runs
+before the coroutine pass. It does not prove the semantics of raw Rattle
+or validate a later rewrite by the suspension backend.
+
 ## What is inferred
 
 A request contributes one effect instance. Every direct call contributes its

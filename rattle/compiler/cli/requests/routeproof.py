@@ -3,6 +3,11 @@
 
 from collections import defaultdict
 from pathlib import Path
+import re
+
+
+def installation(name):
+    return re.fullmatch(r"rattle_(?:scope|direct)_[0-9]+", name) is not None
 
 
 def sequence(items):
@@ -52,6 +57,21 @@ def qualified(crate, path):
     return path if '::' in path else crate + '::' + path
 
 
+def lookup_mir(route, params, bindings):
+    params = dict(params)
+    for local, (number, _) in bindings.items():
+        if number < 0 or number in params.values() or local in params:
+            raise ValueError('ambiguous handler local')
+        params[local] = number
+    if route['receiver'] not in {local for _, _, local in route['frames'][-1]}:
+        label = route['receiver']
+        if label not in bindings or bindings[label][1] != route.get('binding_byte'):
+            raise ValueError('missing or misplaced handler local in linked projection')
+    if route['receiver'] not in params:
+        raise ValueError('missing handler parameter in linked projection')
+    return lookup(route, params)
+
+
 def links(routes, rows, events):
     """Match direct receiver uses injectively, independently of block order."""
     functions, methods, arguments = {}, {}, defaultdict(dict)
@@ -63,7 +83,7 @@ def links(routes, rows, events):
             methods[fields[0]] = fields[1]
         elif tag == 'local':
             owner, slot, offset, label = fields
-            if label.startswith('rattle_scope_'):
+            if installation(label):
                 if label in installed[owner]:
                     raise ValueError('ambiguous handler declaration')
                 installed[owner][label] = (int(slot), int(offset))
@@ -75,23 +95,12 @@ def links(routes, rows, events):
     for index, route in enumerate(routes):
         # Coroutine conversion and closure capture can relocate the receiver
         # into an aggregate. The projection has no local names for fields.
-        if route['mixed'] or route['callback']:
+        if (route['mixed'] and not route.get('ordinary')) or route['callback']:
             continue
         crate, slot = route['crate'], route['slot']
         owner = functions[qualified(crate, route['function'])]
-        params = dict(arguments[owner])
         bindings = installed[owner]
-        for local, (number, _) in bindings.items():
-            if number < 0 or number in params.values() or local in params:
-                raise ValueError('ambiguous handler local')
-            params[local] = number
-        if route['receiver'] not in {local for _, _, local in route['frames'][-1]}:
-            label = route['receiver']
-            if label not in bindings or bindings[label][1] != route.get('binding_byte'):
-                raise ValueError('missing or misplaced handler local in linked projection')
-        if route['receiver'] not in params:
-            raise ValueError('missing handler parameter in linked projection')
-        term, selected = lookup(route, params)
+        term, selected = lookup_mir(route, arguments[owner], bindings)
         destination = qualified(crate, route['target'])
         if slot == 0:
             destination += '::' + route['method']

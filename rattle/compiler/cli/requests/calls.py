@@ -4,6 +4,7 @@ from collections import defaultdict
 from pathlib import Path
 
 from certify import natural
+import routeproof
 
 
 def number(token):
@@ -46,7 +47,7 @@ def checks(rows, routes=()):
     events = defaultdict(list)
     installed = defaultdict(set)
     for row in rows:
-        if row[0] == 'local' and row[4].startswith('rattle_scope_'):
+        if row[0] == 'local' and routeproof.installation(row[4]):
             installed[number(row[1])].add('v' + row[2])
 
     def walk(table, index):
@@ -118,7 +119,6 @@ sites_{owner} = (refl, (refl, (refl, refl)))
 sites_{owner} = refl
 ''')
     if routes:
-        import routeproof
         output.append(routeproof.checks(routes))
         output.append(routeproof.links(routes, rows, events))
     return '\n'.join(output)

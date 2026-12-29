@@ -13,6 +13,24 @@ READ = 'fn read() -> u8 { perform Clock.now() }'
 
 
 class ScopeTests(unittest.TestCase):
+    def test_body_relation(self):
+        import receivers
+        p = Program((CASES/'forward.rt').read_text())
+        code = p.emit()
+        # Preserve the sequence of observed receivers in every mutation.
+        for old, new in [
+            ('rattle_scope_arg0, 1)', 'rattle_scope_arg0, 2)'),
+            ('(first, second)', '(second, first)'),
+            ('if a.value == 19', 'if a.value != 19'),
+            ('Counter::advance(', 'Other::advance('),
+            ('let first = Counter::', 'if false { return (0, 0); } let first = Counter::'),
+        ]:
+            with self.subTest(old=old):
+                self.assertIn(old, code)
+                with self.assertRaisesRegex(Diagnostic, 'body mismatch'):
+                    receivers.validate(p, code.replace(old, new, 1))
+        receivers.validate(p, code.replace('let first', 'let /* ordinary comment */ first'))
+
     def test_receiver_position(self):
         import receivers
         p = Program(CLOCK + """
