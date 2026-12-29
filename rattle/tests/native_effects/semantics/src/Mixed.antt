@@ -1,7 +1,8 @@
 -- SPDX-License-Identifier: Apache-2.0
-from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌
+from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌≤◌
 from std.List use List, [], ◌∷◌
-from std.Path use ◌≡◌
+from std.Path use ◌≡◌, refl, subst
+from std.Logic use ◌⊎◌, inl, inr, ⊎_elim
 from effects.Direct use Outline, requires, checked, charge, label
 from effects.Source use Code as Plan, lower as plan
 from effects.Budget use summary
@@ -134,3 +135,85 @@ mod _ {I J G S A : Type 0} (R D : I → Type 0) (U V : J → Type 0)
                     omega in
         (run.0, (spent p c m run.1.0,
           (within U V G reserve drop before after owns released cap result canceled p t m run.1.1, run.1.1)))
+
+  -- Polls may stutter. Every other action follows one edge of this
+  -- well-founded relation, even if every operation and drop is free.
+  abbrev pub smaller : Point → Point → Type 0
+  smaller p (running (done _)) = ⊥
+  smaller p (running (ask (q, gs) k)) = parked q gs k ≡ p
+  smaller p (parked q gs k) =
+      (dropping gs ≡ p) ⊎ ((r : Reply U V G q) × running (k r) ≡ p)
+  smaller p (dropping []) = ⊥
+  smaller p (dropping (_ ∷ gs)) = dropping gs ≡ p
+
+  pub data Acc (r : Point → Point → Type 0) : Point → Type 0 where
+    intro : (p : Point) → ((q : Point) → r q p → Acc r q) → Acc r p
+
+  pub finite_cleanup : (gs : List G) → Acc smaller (dropping gs)
+  finite_cleanup [] = intro _ (λ _ h. absurd h)
+  finite_cleanup (g ∷ gs) = intro _ (λ p h. subst (Acc smaller) h (finite_cleanup gs))
+
+  pub finite_parked : (q : Request U V G) (gs : List G) (k : Reply U V G q → Code U V G A)
+      → ((r : Reply U V G q) → Acc smaller (running (k r)))
+      → Acc smaller (parked q gs k)
+  finite_parked q gs k ih = intro _ λ p. ⊎_elim
+      (λ h. subst (Acc smaller) h (finite_cleanup gs))
+      (λ reply. subst (Acc smaller) reply.1 (ih reply.0))
+
+  pub finite_code : (code : Code U V G A) → Acc smaller (running code)
+  finite_code (done _) = intro _ (λ _ h. absurd h)
+  finite_code (ask (q, gs) k) = intro _ λ p h.
+      subst (Acc smaller) h (finite_parked q gs k (λ r. finite_code (k r)))
+
+  pub accessible : (p : Point) → Acc smaller p
+  accessible (running code) = finite_code code
+  accessible (parked q gs k) = finite_parked q gs k (λ r. finite_code (k r))
+  accessible (dropping gs) = finite_cleanup gs
+
+  abbrev pub active : {p : Point} {s : S} {n b : ℕ} {q : Point} {t : S} {m c : ℕ}
+      → Action p s n b q t m c → Type 0
+  active (publish _ _ _ _ _ _) = Unit
+  active (poll _ _ _ _ _ _) = ⊥
+  active (abort _ _ _ _ _ _) = Unit
+  active (dispose _ _ _ _ _) = Unit
+  active (dispatch _ _ _ _ _ _ _ _ _ _ _ _) = Unit
+
+  pub decreases : {p : Point} {s : S} {n b : ℕ} {q : Point} {t : S} {m c : ℕ}
+      → (a : Action p s n b q t m c) → active a → smaller q p
+  decreases (publish _ _ _ _ _ _) h = refl
+  decreases (poll _ _ _ _ _ _) h = absurd h
+  decreases (abort _ _ _ _ _ _) h = inl refl
+  decreases (dispose _ _ _ _ _) h = refl
+  decreases (dispatch _ _ _ _ _ _ _ _ _ _ _ _) h = inr (_, refl)
+
+  pub classify : {p : Point} {s : S} {n b : ℕ} {q : Point} {t : S} {m c : ℕ}
+      → (a : Action p s n b q t m c) → (q ≡ p) ⊎ active a
+  classify (publish _ _ _ _ _ _) = inr tt
+  classify (poll _ _ _ _ _ _) = inl refl
+  classify (abort _ _ _ _ _ _) = inr tt
+  classify (dispose _ _ _ _ _) = inr tt
+  classify (dispatch _ _ _ _ _ _ _ _ _ _ _ _) = inr tt
+
+  abbrev pub later : ℕ → ℕ → ℕ
+  later i zero = i
+  later i (suc d) = later (suc i) d
+
+  -- A hypothetical infinite execution. The scheduler can insert a
+  -- different, arbitrarily long finite delay after each publication.
+  mod _ (point : ℕ → Point) (state : ℕ → S) (credit paid : ℕ → ℕ)
+      (tick : (i : ℕ) → Action (point i) (state i) (credit i) (paid i)
+          (point (suc i)) (state (suc i)) (credit (suc i)) (paid (suc i))) where
+    pub advance : (i d : ℕ) → active (tick (later i d))
+        → (j : ℕ) × smaller (point j) (point i)
+    advance i zero h = (suc i, decreases (tick i) h)
+    advance i (suc d) h = ⊎_elim
+        (λ eq. subst (λ p. (j : ℕ) × smaller (point j) p) eq (advance (suc i) d h))
+        (λ live. (suc i, decreases (tick i) live)) (classify (tick i))
+
+    pub no_spin : ((i : ℕ) → (d : ℕ) × active (tick (later i d))) → ⊥
+    no_spin fair = descend (point 0) (accessible (point 0)) 0 refl
+      where
+        descend : (p : Point) → Acc smaller p → (i : ℕ) → point i ≡ p → ⊥
+        descend p (intro _ sub) i eq =
+            let step = advance i (fair i).0 (fair i).1 in
+            descend (point step.0) (sub (point step.0) (subst (smaller (point step.0)) eq step.1)) step.0 refl

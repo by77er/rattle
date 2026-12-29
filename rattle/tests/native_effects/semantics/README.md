@@ -501,3 +501,22 @@ The suite tries charging one unit on each wait and omitting the reservation
 for cleanup. Both fail in `simulate`. A path can contain any finite number
 of waits. This safety result does not show that waiting terminates or that
 linked coroutine executions can always be decoded into such paths.
+
+### Can a handler keep the computation running forever?
+
+A cost cap alone cannot rule out a loop of free steps. In this model,
+`Mixed.no_spin` rules out an infinite execution in which every position
+is followed, after some finite delay, by a non-poll action. The delay can
+be zero and need not have a uniform bound.
+
+The proof orders phases by the work still to do. Publishing moves from
+a request to its parked continuation. Dispatch selects a strict subtree
+for the actual reply. Cancellation switches to the saved stack, and each
+disposal removes its first frame. `accessible` proves this order is
+well founded. `decreases` checks every non-poll action against that order.
+The suite rejects treating an unchanged parked poll as progress.
+
+The model treats each direct handler and destructor as a total operation.
+The theorem leaves open whether a linked implementation can loop inside
+one of these operations, whether the scheduler eventually replies or
+cancels, and whether a particular program can get stuck.

@@ -41,11 +41,11 @@ check() {
         tee "$out/$name.summary"
 }
 
-check abstract 7 --allow-native-ext nat --show effects.Lower.correct \
+check abstract 8 --allow-native-ext nat --show effects.Lower.correct \
     --show effects.Suspension.exact --show effects.Suspension.verified \
     --show effects.Suspension.cancel_all \
     --show effects.Direct.checked --show effects.Mixed.resume_checked \
-    --show effects.Mixed.verified "$out/model"
+    --show effects.Mixed.verified --show effects.Mixed.no_spin "$out/model"
 
 if [[ ${2:-} == --native || ${2:-} == --all ]]; then
     # The same input and proof module paths as correspondence/check.sh.
