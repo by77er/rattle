@@ -1,0 +1,120 @@
+-- SPDX-License-Identifier: Apache-2.0
+from Prim.Native.Nat use ℕ, ◌<◌, ◌+◌, ◌*◌
+from native.Bool use leb, eqb
+from std.Option use Option, some, none
+from std.Bool use Bool, true, false, cond, not, ◌&&◌
+from std.List use List, [], ◌∷◌, ◌++◌
+from std.Path use ◌≡◌, refl, sym, ap, ◌∙◌
+use Rattle.Orders as F
+use Rattle.Carrier as D
+use Rattle.Continuations as E
+use Rattle.Unwind as U
+use Rattle.Ledger as L
+use Rattle.OneShot as O
+
+abbrev Output : Type 0
+Output = Bool × (F.Bin × List F.Event)
+
+abbrev stock : ℕ → ℕ × F.Bin
+stock n = D.send (D.reserve n) F.start
+
+abbrev offer : ℕ → F.Bin → Option ℕ → Output
+offer g b (some cents) =
+    let t = (D.send (D.dispatch cents) b).1 in
+    (true, (t, [ E.publish (F.quote g), E.reply (F.quote g) cents,
+      E.publish (F.dispatch cents), E.relay (F.dispatch cents), E.mutation b t,
+      E.reply (F.dispatch cents) tt ]))
+offer g b none =
+    let t = (D.send D.release b).1 in
+    (false, (t, [ E.publish (F.quote g), E.canceled (F.quote g),
+      E.publish F.release, E.mutation b t, E.reply F.release tt ]))
+
+abbrev pub run : ℕ → Output
+run n =
+    let r = stock n in
+    let out = cond (eqb r.0 0) (false, (r.1, [])) (offer r.0 r.1 (D.verdict (leb r.0 1000))) in
+    (out.0, (out.1.0, [ E.publish (F.reserve n), E.relay (F.reserve n),
+        E.mutation F.start r.1, E.reply (F.reserve n) r.0 ] ++ out.1.1))
+
+abbrev Need : ℕ → ℕ → Bool → Type 1
+Need n d true = Unit
+Need n d false = D.Cross (stock n).1 (stock n).0 d
+
+aligned : (n : ℕ) (flag : Bool) → leb n 8 ≡ flag → (stock n).0 ≡ (stock n).1.held * 250
+aligned n true h = rw (h) refl
+aligned n false h = rw (h) refl
+
+matched : (n d : ℕ) (fits skip allowed : Bool) → leb n 8 ≡ fits →
+    eqb (n * 250) 0 ≡ skip → leb (n * 250) 1000 ≡ allowed →
+    F.order n ≡ run n × Need n d (eqb (stock n).0 0)
+matched n d false _ _ h _ _ = rw (h) (refl, tt)
+matched n d true true _ h k _ = rw (h, k) (refl, tt)
+matched n d true false true h k l = rw (h, k, l) (refl, D.cross (stock n).1 (stock n).0 d (aligned n true h))
+matched n d true false false h k l = rw (h, k, l) (refl, D.cross (stock n).1 (stock n).0 d (aligned n true h))
+
+abbrev pub local : ℕ → Output
+local n = O.run F.Response Unit F.Bin (λ _ b. b) Bool F.root (F.client n) F.start
+
+pub c1 : (n : ℕ) → F.order n ≡ local n
+c1 n = F.input n ∙ O.preserves F.Response Unit F.Bin (λ _ b. b) Bool F.root (F.client n) F.start
+
+abbrev pub trace : ℕ → List (U.Observation F.Response Unit F.Bin)
+trace n = (U.observe F.Response Unit F.Bin F.root (λ _ b. b) (F.client n) F.start).0
+
+-- The two carrier exits are distinct. In particular release runs on
+-- the reserved bin, outside the canceled continuation, not in its place.
+pub agreement : (n d : ℕ) →
+    local n ≡ run n ×
+    Need n d (eqb (stock n).0 0) ×
+    U.erase F.Response Unit F.Bin (trace n) ≡ (run n).1.1 ×
+    U.closed F.Response Unit F.Bin (trace n) []
+agreement n d =
+    let proof = matched n d _ _ _ refl refl refl in
+    let audit = U.conservative F.Response Unit F.Bin F.root (λ _ b. b) (F.client n) F.start in
+    (sym (c1 n) ∙ proof.0, proof.1,
+     ap (λ (v : Output). v.1.1) (audit.0 ∙ sym (F.input n) ∙ proof.0), audit.1)
+
+abbrev issued : List F.Event → ℕ
+issued = L.issued F.Response Unit F.Bin (λ _. 1)
+
+abbrev resolved : List F.Event → ℕ
+resolved = L.resolved F.Response Unit F.Bin (λ _. 1)
+
+abbrev count : ℕ → ℕ
+count n = cond (eqb (stock n).0 0) 1 3
+
+cost : (n : ℕ) (skip allowed : Bool) →
+    eqb (stock n).0 0 ≡ skip → leb (stock n).0 1000 ≡ allowed →
+    issued (run n).1.1 ≡ count n × resolved (run n).1.1 ≡ count n
+cost n true _ h _ = rw (h) (refl, refl)
+cost n false true h k = rw (h, k) (refl, refl)
+cost n false false h k = rw (h, k) (refl, refl)
+
+pub charged : (n : ℕ) →
+    issued (local n).1.1 ≡ count n × resolved (local n).1.1 ≡ count n ×
+    U.lost F.Response Unit F.Bin (λ _. 1) (trace n) ≡ 0
+charged n =
+    let eq = ap (λ (v : Output). v.1.1) (agreement n 0).0 in
+    let c = cost n _ _ refl refl in
+    let f = ap issued eq ∙ c.0 in
+    let r = ap resolved eq ∙ c.1 in
+    let src = ap (λ (v : Output). v.1.1) (sym (F.input n) ∙ c1 n) in
+    let a = U.accounting F.Response Unit F.Bin (λ _. 1) (F.client n) F.root (λ _ b. b) F.start in
+    (f, r, omega (a, ap issued src ∙ f, ap resolved src ∙ r))
+
+abbrev pub intact : ℕ → Output → Bool
+intact n out =
+    let b = out.1.0 in
+    let valid = leb 1 n && leb n 8 in
+    let sent = valid && leb n 4 in
+    eqb b.held 0 && eqb (b.available + b.shipped) 8 &&
+    eqb b.shipped (cond sent n 0) &&
+    eqb b.released (cond (valid && not sent) n 0) &&
+    eqb b.freight (cond sent 475 0) &&
+    cond out.0 sent (not sent) &&
+    eqb (E.charge F.Response Unit F.Bin out.1.1) (cond valid 3 1)
+
+pub inventory : (n : ℕ) → n < 256 → intact n (local n) ≡ true × intact n (run n) ≡ true
+inventory n byte =
+    let ok = sym (ap (intact n) (c1 n)) ∙ F.every_order n byte in
+    (ok, sym (ap (intact n) (agreement n 0).0) ∙ ok)

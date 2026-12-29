@@ -1,0 +1,152 @@
+-- SPDX-License-Identifier: Apache-2.0
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌-◌, ◌*◌
+from std.Bool use Bool, true, false, cond
+from native.Bool use leb
+from std.List use List, []
+from std.Option use Option, some, none
+from std.Path use ap
+from std.Path use ◌≡◌, refl
+from Rattle.Orders use Bin
+use Rattle.Lower as D
+use Rattle.Direct as Direct
+use Rattle.Source as Plan
+use Rattle.Suspension as S
+use Rattle.Mixed as M
+use Rattle.Trees as T
+
+pub data Stock : Type 0 where
+  reserve : ℕ → Stock
+  dispatch : ℕ → Stock
+  release : Stock
+
+abbrev pub Reply : Stock → Type 0
+Reply (reserve _) = ℕ
+Reply _ = Unit
+
+-- One receiver identity, supplied separately from the argument.
+abbrev pub Dict : Stock → Type 0
+Dict _ = Unit
+
+abbrev pub step : (op : D.Op Reply Dict) → Bin → D.Answer Reply Dict op × Bin
+step (reserve n, _) b = cond (leb n b.available)
+    (n * 250, record { available = b.available - n; held = n; shipped = b.shipped;
+                        released = b.released; freight = b.freight })
+    (0, b)
+step (dispatch cents, _) b = (tt, record { available = b.available; held = 0; shipped = b.held;
+                                             released = b.released; freight = cents })
+step (release, _) b = (tt, record { available = b.available + b.held; held = 0; shipped = b.shipped;
+                                      released = b.held; freight = b.freight })
+
+abbrev pub send : (i : Stock) → Bin → Reply i × Bin
+send i b = T.stateful step (D.lower Reply Dict (D.perform i) (λ _. tt)) b
+
+pub direct : (i : Stock) (b : Bin) →
+    send i b ≡ D.run Reply Dict step (D.perform i) (λ _. tt) b
+direct i b = D.correct Reply Dict step (D.perform i) (λ _. tt) b
+
+abbrev Rate : ℕ → Type 0
+Rate _ = ℕ
+
+abbrev Carrier : ℕ → Type 0
+Carrier _ = Unit
+
+abbrev ask : ℕ → S.Op Rate Carrier Unit
+ask grams = (grams, tt)
+
+abbrev pre : D.Op Reply Dict → Bin → Type 0
+pre _ _ = Unit
+
+abbrev post : (op : D.Op Reply Dict) → Bin → D.Answer Reply Dict op → Bin → Type 0
+post op b r t = step op b ≡ (r, t)
+
+abbrev fee : Stock → ℕ
+fee _ = 1
+
+abbrev price : S.Op Rate Carrier Unit → ℕ
+price _ = 1
+
+abbrev drop : Unit {0} → Bin → Bin × ℕ
+drop _ b = (b, 0)
+
+abbrev owns : Unit {0} → Bin → Type 0
+owns _ _ = ⊥
+
+abbrev freed : Unit {0} → Bin → Bin → Type 0
+freed _ b t = b ≡ t
+
+abbrev before : S.Op Rate Carrier Unit → Bin → Type 0
+before q b = q.0 ≡ b.held * 250
+
+abbrev after : (q : S.Op Rate Carrier Unit) → Bin → S.Reply Rate Carrier Unit q → Bin → Type 0
+after q b r t = leb q.0 1000 ≡ true × r ≡ 475 × t ≡ b
+
+abbrev pub verdict : Bool → Option ℕ
+verdict true = some 475
+verdict false = none
+
+mod _ (b : Bin) (g : ℕ) where
+  abbrev sent : ℕ → Bin → ℕ → Type 0
+  sent r t m = r ≡ 475 × t ≡ b × m ≡ 1
+
+  abbrev refused : Bin → ℕ → Type 0
+  refused t m = t ≡ b × m ≡ 1
+
+  abbrev Point : Type 0
+  Point = S.Phase Rate Carrier Unit price drop before after owns freed 1 sent refused
+
+  abbrev Path : Point → Bin → ℕ → ℕ → Point → Bin → ℕ → ℕ → Type 1
+  Path = M.Path Reply Dict Rate Carrier step fee pre post price drop before after owns freed 1 sent refused
+
+  abbrev start : Point
+  start = S.running (S.lower Rate Carrier Unit (S.perform g) (λ _. tt) [] T.done)
+
+  abbrev parked : Point
+  parked = S.parked (ask g) [] T.done
+
+  abbrev exit : Option ℕ → Point
+  exit (some cents) = S.running (T.done cents)
+  exit none = S.dropping []
+
+  abbrev wait : (d : ℕ) {q : Point} → Path parked b 1 0 q b 1 0 → Path parked b 1 0 q b 1 0
+  wait zero path = path
+  wait (suc d) path = M.next (M.poll (ask g) [] T.done b 1 0) (wait d path)
+
+  abbrev act : (ok : Bool) → leb g 1000 ≡ ok → Path parked b 1 0 (exit (verdict ok)) b 1 0
+  act true allow =
+      M.next (M.dispatch (ask g) [] T.done b 0 0 (D.value 475) (λ _. tt) Plan.pure
+          (Direct.constant 475) omega (λ _. (allow, refl, refl)))
+        (M.here _ b 1 0)
+  act false _ = M.next (M.abort (ask g) [] T.done b 1 0) (M.here _ b 1 0)
+
+  abbrev path : (d : ℕ) → Path start b 0 0 (exit (verdict (leb g 1000))) b 1 0
+  path d = M.next (M.publish (ask g) [] T.done b 0 0) (wait d (act (leb g 1000) refl))
+
+  abbrev polls : {p q : Point} {s t : Bin} {n m k l : ℕ} → Path p s n k q t m l → ℕ
+  polls (M.here _ _ _ _) = 0
+  polls (M.next (M.poll _ _ _ _ _ _) xs) = suc (polls xs)
+  polls (M.next _ xs) = polls xs
+
+  abbrev log : {p q : Point} {s t : Bin} {n m k l : ℕ} → Path p s n k q t m l → List (Unit {0})
+  log xs = M.log Reply Dict Rate Carrier step fee pre post price drop before after owns freed 1 sent refused xs []
+
+  delay : (d : ℕ) (ok : Bool) (h : leb g 1000 ≡ ok) →
+      polls (wait d (act ok h)) ≡ d × log (wait d (act ok h)) ≡ []
+  delay zero true _ = (refl, refl)
+  delay zero false _ = (refl, refl)
+  delay (suc d) ok h = (ap suc (delay d ok h).0, (delay d ok h).1)
+
+  abbrev pub Cross : ℕ → Type 1
+  Cross d = (execution : Path start b 0 0 (exit (verdict (leb g 1000))) b 1 0) ×
+      polls execution ≡ d × log execution ≡ [] ×
+      S.Steps Rate Carrier Unit price drop before after owns freed 1 sent refused
+          start b 0 (exit (verdict (leb g 1000))) b 1 ×
+      S.safe Rate Carrier Unit price drop before after owns freed 1 sent refused
+          (exit (verdict (leb g 1000))) b 1
+
+  pub cross : (d : ℕ) → g ≡ b.held * 250 → Cross d
+  cross d good =
+      let checked = M.verified Reply Dict Rate Carrier step fee pre post price drop before after owns freed
+          1 sent refused (λ _ _ _. refl) (S.perform g) (λ _. tt) b
+          (good, (omega, ((omega, (refl, refl)), λ r t h. (omega, (h.1, h.2, refl)))))
+          _ b 1 0 (path d) in
+      (path d, (delay d (leb g 1000) refl).0, (delay d (leb g 1000) refl).1, checked.0, checked.1.1.1)

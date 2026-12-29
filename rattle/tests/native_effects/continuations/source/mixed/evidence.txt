@@ -1,0 +1,55 @@
+python3 -Bu tests/native_effects/continuations/source/mixed/check.py
+95ff7f8a2cffa3594a5e001694d16ee356e0c3446f9e930d81fb4a05bc81a8d4  Bridge.antt
+47ae5e7ddcfb5e72807feaf5ffdfcbe476cc6478439be7c869633e09f07ba23d  Carrier.antt
+aeb01a92a227cd8752b596df68052c74c25ab5dd634fefb1676317c77b033479  Interface.antt.in
+c6f2e662f386ce9deb77bdd43351be74576396a625e0cf5613a22b48a1a2ecaa  check.py
+15ac6330696ddd461a692edd83d0cb4fcbb6cef76fbbcc0e7278d4a4ba1a210c  ../Freight.antt
+51d444c04f939aad5b460a2362ca4abfedc63647e74b374974763765ca68d538  ../Ledger.antt
+5e62f0bbe836cc5e612f6394c32dccb508c561a6cf5f8cfe42f3a90e8116a7a1  ../ScopedFold.antt
+0da3d2a63dcb7d88668f777939b18e04646bebfbdf03101f57161bdcea07f14d  ../OneShot.antt
+d3615c85eb3f253f68138c45faf74b67dd0b7c7ac3451cb87d2cb4d8a1f6504d  ../clause/Unwind.antt
+f80a48b3e50019e0f961e86550a25d7939fee66ab70f2c99ab29e45465042c36  ../../../semantics/src/Trees.antt
+3930accf00a45b0d97ab8e1373f286cac75d3393076498b88ed59b9f67684757  ../../../semantics/src/Budget.antt
+91ba95fad80a5650b3e871b45d2a935917cf1bcf2b84b3f1a4cb790efc6f9ef4  ../../../semantics/src/Source.antt
+0eac9e66912757a8943bb81508e8d8657d000921e423c3c34b49023ec188cc5c  ../../../semantics/src/Lower.antt
+ed129fdb427bd72a19b2aaff709ae4a6c1aac6e96fd5e09f59f24cb5d6525e62  ../../../semantics/src/Direct.antt
+fbf137c71dec4417384b156ad13c41477c125bcdb1695f9020715bcb64f353b2  ../../../semantics/src/Suspension.antt
+d5ad2db78d9ea7fe6da8ae908614839510a17293c1b9f2bfe2d98c5faf417495  ../../../semantics/src/Mixed.antt
+5a9065cb4717c6b2daf3ab9b9ed6223ff781715a0dbcd95aae219e2571266a75  ../../../semantics/src/Continuations.antt
+d0c5009a2caf3a12c0257a93821281ee17e197efe77560d6b2658cbfbcccb6fe  build/antt
+eeaae7dcb2a071323c1d20c9e89b950165b7c3408f8baf635ec1a1262f391253  antt-core
+Rejected Bridge.matched D.send D.release b => D.send D.release F.start
+Rejected Bridge.matched D.send (D.dispatch cents) b => D.send (D.dispatch cents) F.start
+Rejected Bridge.matched E.canceled (F.quote g) => E.reply (F.quote g) 0
+Rejected Bridge.cost 0) 1 3 => 0) 1 2
+Rejected Carrier.act D.value 475 => D.value 476
+Rejected Carrier.wait T.done b 1 0) (wait d => T.done b 1 1) (wait d
+Rejected Carrier.delay suc (polls xs) => polls xs
+kernel: new
+kernel: proved
+checked: 6175 items
+-- content hash of the statement of "Rattle.Orders.input": f5fbe3154b682f12cfad1855c5109339a12dc3fc441b64901cac7b2f2eba37ac; 0 level parameters
+-- it rests on 74 other items; items that took an answer from native code: 22; axioms: none
+-- content hash of the statement of "Rattle.Carrier.direct": d9e6266ca9ee88586e95f8f31dfbf2a9eba7773d081eac9164c15a515cee26ab; 0 level parameters
+-- it rests on 48 other items; items that took an answer from native code: 8; axioms: none
+-- content hash of the statement of "Rattle.Carrier.cross": 6f66716ed23fe85060b8cde8861c26f8189ca839523c10aa3a96766a3d6742e4; 0 level parameters
+-- it rests on 1407 other items; items that took an answer from native code: 158; axioms: none
+-- content hash of the statement of "Rattle.Bridge.c1": 3877ba070ac54e5148250d21f9d415c28c5061666e7ee9aacbf1412b4b8748e4; 0 level parameters
+-- it rests on 174 other items; items that took an answer from native code: 25; axioms: none
+-- content hash of the statement of "Rattle.Bridge.agreement": 70e0c98ab2c136f78a2e56a47b201352426e672677ef8e5e1a6f8c79bef73489; 0 level parameters
+-- it rests on 1596 other items; items that took an answer from native code: 199; axioms: none
+-- content hash of the statement of "Rattle.Bridge.charged": 2b32be15fc70e7037aa629ab1e4dbff4f39f8cf4187068960e6f0a41f785fe46; 0 level parameters
+-- it rests on 1628 other items; items that took an answer from native code: 226; axioms: none
+-- content hash of the statement of "Rattle.Bridge.inventory": 3e649d0775098b859ec6d857febdf14149030cbc500dd22d21bf578064f2f2ea; 0 level parameters
+-- it rests on 1619 other items; items that took an answer from native code: 210; axioms: none
+-- content hash of the statement of "Rattle.Orders.every_order": 219f16c666e11ae563b1afa89b812cad823960758522db3afb28f63ffd8944fb; 0 level parameters
+-- it rests on 202 other items; items that took an answer from native code: 25; axioms: none
+-- content hash of the statement of "Rattle.Mixed.verified": a1bcdc8cce96c990ca1c28b70f14c50dfd2039bf0e67726265f1d2f34513eb9a; 0 level parameters
+-- it rests on 1356 other items; items that took an answer from native code: 124; axioms: none
+-- content hash of the statement of "Rattle.OneShot.preserves": 3bafb1805fe42008b2333f8c92e05f51e98fcb404a9923852c0274b5561abc4c; 0 level parameters
+-- it rests on 119 other items; items that took an answer from native code: 1; axioms: none
+-- content hash of the statement of "Rattle.Unwind.conservative": b955bce23b86a9cc525ac601adf362427a545506a5665ab49ab198c2c9e8a9f8; 0 level parameters
+-- it rests on 57 other items; items that took an answer from native code: 1; axioms: none
+-- content hash of the statement of "Rattle.Unwind.accounting": 90f5e29aac81f04305373f917cb2af3cde8cd69ee610247580daebe69f465254; 0 level parameters
+-- it rests on 201 other items; items that took an answer from native code: 18; axioms: none
+passed

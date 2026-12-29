@@ -1,0 +1,14 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Give the program used by order and its initial environment names.
+abbrev pub client : ℕ → C.Source Response Unit Bin Bool
+client n = C.delimit (place n) C.pure (λ i. not (isCarrier i)) stock
+
+abbrev pub root : (i : Request) → Response i
+root = ambient
+
+abbrev pub start : Bin
+start = initial
+
+pub input : (n : ℕ) → order n ≡ C.run Response Unit Bin root (λ _ b. b)
+    (C.lower Response Unit Bin (client n)) start
+input n = refl
