@@ -58,6 +58,25 @@ corresponding safe parked state with the same bin, one reserved carrier
 unit, zero internal spend and any finite number of polls. Only the
 subsequent reply or refusal settles that open request.
 
+The stock methods also have observable intermediate states. After a
+mutation the bin has changed, but the caller has yet to receive a reply.
+[DirectSteps.checked](../DirectSteps.antt) gives `Carrier.stock_prefix`
+the result and budget for every path cut from entry through reply.
+`Carrier.stock_pause` exhibits the exact cursor after the mutation.
+It retains the new bin and the typed return value. Completing the direct
+call emits only the saved reply, so it cannot repeat the mutation.
+
+| Cut in the one-shot order | Issued | Resolved | Outstanding |
+| --- | ---: | ---: | ---: |
+| After reserve mutation | 1 | 0 | 1 |
+| Waiting for the quote | 2 | 1 | 1 |
+| After dispatch or release mutation | 3 | 2 | 1 |
+
+`Bridge.reserve_cut` applies even when no stock was available.
+`Bridge.settlement_cut` covers both carrier decisions when stock was
+reserved. These counts include the whole order through each cut.
+A direct call alone has one issue and zero resolutions at its mutation.
+
 ## Machine boundary
 
 This is a proof about the freight models. The constructed path implements
@@ -88,6 +107,6 @@ python3 -B tests/native_effects/continuations/source/mixed/check.py
 ```
 
 The script stages the modules in a single namespace, appends the input
-aliases and equality to the staged freight module, checks ten negative
+aliases and equality to the staged freight module, checks thirteen negative
 controls and replays both kernels. Set `ANTT` and `ANTT_CORE` for alternate
 tool paths. See [recorded results](evidence.txt).

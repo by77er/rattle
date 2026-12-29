@@ -23,7 +23,7 @@ def stage(work):
     files = {'Orders': HERE.parent / 'Freight.antt'}
     for folder, modules in [
             (HERE.parents[2] / 'semantics/src', 'Trees Budget Source Lower Direct Suspension Mixed Continuations Observations'),
-            (HERE.parent, 'Ledger ScopedFold OneShot DirectAction ActionMixed'),
+            (HERE.parent, 'Ledger ScopedFold OneShot DirectAction DirectSteps ActionMixed'),
             (HERE.parent / 'clause', 'Unwind'),
             (HERE, 'Carrier Bridge')]:
         for name in modules.split():
@@ -50,7 +50,12 @@ def run(work):
             ('Carrier', 'delay', 'suc (polls xs)', 'polls xs'),
             ('Carrier', 'stock_exact', 'E.mutation b r.1 ∷ ', ''),
             ('Carrier', 'stock_fee', '(post (i, tt) b) 1 (evaluate', '(post (i, tt) b) 0 (evaluate'),
-            ('Bridge', 'pending', 'issued (open_quote n) ≡ 2', 'issued (open_quote n) ≡ 1')]:
+            ('Bridge', 'pending', 'issued (open_quote n) ≡ 2', 'issued (open_quote n) ≡ 1'),
+            ('Bridge', 'reserve_cut', 'resolved (reserved n) ≡ 0', 'resolved (reserved n) ≡ 1'),
+            ('Carrier', 'stock_pause', 'tail changed ≡ [ E.reply (inl (i, tt)) (send i b).0 ]',
+             'tail changed ≡ []'),
+            ('Carrier', 'stock_pause', 'DS.changed (i, tt) T.done (send i b).0 (send i b).1',
+             'DS.changed (i, tt) T.done (send i b).0 b')]:
         path = work / 'src' / (module + '.antt')
         source = path.read_text()
         need(source.count(old) == 1, 'stale control ' + old)
@@ -68,7 +73,9 @@ def run(work):
              'OneShot.preserves', 'Unwind.conservative', 'Unwind.accounting',
              'DirectAction.checked', 'ActionMixed.reflect_path', 'ActionMixed.project_path',
              'ActionMixed.verified', 'Carrier.stock_exact', 'Carrier.stock_fee',
-             'Carrier.prefix', 'Carrier.paused', 'Bridge.prefixes', 'Bridge.pending']
+             'Carrier.prefix', 'Carrier.paused', 'Bridge.prefixes', 'Bridge.pending',
+             'DirectSteps.checked', 'Carrier.stock_prefix', 'Carrier.stock_pause',
+             'Bridge.reserve_cut', 'Bridge.settlement_cut']
     kernels(work, ['Rattle.' + goal for goal in goals])
 
 

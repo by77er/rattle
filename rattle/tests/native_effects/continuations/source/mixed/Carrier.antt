@@ -2,15 +2,17 @@
 from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌-◌, ◌*◌, ◌≤◌
 from std.Bool use Bool, true, false, cond
 from native.Bool use leb
-from std.List use List, [], ◌∷◌
+from std.List use List, [], ◌∷◌, ◌++◌
 from std.Logic use ◌⊎◌, inl, inr
 from Rattle.Observations use response
 use Rattle.ActionMixed as A
 use Rattle.DirectAction as DA
+use Rattle.DirectSteps as DS
+use Rattle.Ledger as L
 use Rattle.OneShot as O
 use Rattle.Continuations as E
 from std.Option use Option, some, none
-from std.Path use ap
+from std.Path use ap, sym
 from std.Path use ◌≡◌, refl
 from Rattle.Orders use Bin
 use Rattle.Lower as D
@@ -229,3 +231,67 @@ mod _ (b : Bin) (g : ℕ) where
       duration : (n : ℕ) → polls (wait n (M.here parked b 1 0)) ≡ n
       duration zero = refl
       duration (suc n) = ap suc (duration n)
+
+abbrev Event : Type 0
+Event = E.Event Result Unit Bin
+
+abbrev issued : List Event → ℕ
+issued = L.issued Result Unit Bin (DA.price {B = Unit} Reply Dict Rate Carrier step free fee price)
+
+abbrev resolved : List Event → ℕ
+resolved = L.resolved Result Unit Bin (DA.price {B = Unit} Reply Dict Rate Carrier step free fee price)
+
+mod _ (i : Stock) (b : Bin) where
+  abbrev Cursor : Type 0
+  Cursor = DS.Cursor {G = Unit} {A = Reply i} Reply Dict Rate Carrier step
+
+  abbrev Steps : List Event → Cursor → Type 0
+  Steps = DS.Path Reply Dict Rate Carrier step
+      (DS.ready (D.lower Reply Dict (D.perform i) (λ _. tt)) b)
+
+  abbrev pending_fee : Cursor → ℕ
+  pending_fee = DS.outstanding Reply Dict Rate Carrier step fee price free
+
+  abbrev tail : Cursor → List Event
+  tail = DS.remaining Reply Dict Rate Carrier step
+
+  abbrev answer : Cursor → Reply i × Bin
+  answer = DS.outcome Reply Dict Rate Carrier step
+
+  -- A direct stock call can be paused before entry, on publication,
+  -- on mutation or after reply. Either side of the cut identifies the
+  -- same one-shot execution and retains precisely its outstanding fee.
+  pub stock_prefix : (xs : List Event) (q : Cursor) → Steps xs q →
+      answer q ≡ send i b × (evaluate i b).1.1 [] ≡ xs ++ tail q ×
+      issued xs + DS.future Reply Dict Rate Carrier step fee price free q ≡ 1 ×
+      resolved xs + pending_fee q ≡ issued xs
+  stock_prefix xs q p =
+      let ok = DS.checked Reply Dict Rate Carrier step fee price free pre post
+          (D.perform i) (λ _. tt) b (post (i, tt) b) (Plan.perform i) 1
+          (Direct.operation i) omega (λ _ _ _. refl) (tt, λ _ _ h. h) p in
+      let cut = DS.split Reply Dict Rate Carrier step p in
+      let exact = DS.balance Reply Dict Rate Carrier step fee price free p in
+      (sym ok.0, cut.1, exact.0, ok.2)
+
+  abbrev changed : Cursor
+  changed = DS.changed (i, tt) T.done (send i b).0 (send i b).1
+
+  abbrev before_reply : List Event
+  before_reply = [ E.publish (inl (i, tt)), E.mutation b (send i b).1 ]
+
+  abbrev pub Pause : Type 0
+  Pause = Steps before_reply changed ×
+      answer changed ≡ send i b × (evaluate i b).1.1 [] ≡ before_reply ++ tail changed ×
+      resolved before_reply + pending_fee changed ≡ issued before_reply ×
+      issued before_reply ≡ 1 × resolved before_reply ≡ 0 × pending_fee changed ≡ 1 ×
+      tail changed ≡ [ E.reply (inl (i, tt)) (send i b).0 ] ×
+      DS.Path Reply Dict Rate Carrier step changed (tail changed)
+          (DS.ready (T.done (send i b).0) (send i b).1)
+
+  pub stock_pause : Pause
+  stock_pause =
+      let p : Steps before_reply changed =
+          DS.more (DS.enter (i, tt) T.done b)
+            (DS.more (DS.change (i, tt) T.done b) (DS.stop changed)) in
+      let balanced = stock_prefix before_reply changed p in
+      (p, balanced.0, balanced.1, balanced.3, refl, refl, omega (balanced.3), refl, DS.complete Reply Dict Rate Carrier step changed)
