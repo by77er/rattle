@@ -1,0 +1,44 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Cut an actual machine execution after k steps. A cut beyond the
+-- last step returns the full prefix and a zero-step suffix.
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌
+from RattleDenotation.Program use Program
+from RattleLanguage.Value use Value
+from RattleMachine.Machine use State, Steps, no_steps, first_step
+from std.List use List, [], ◌++◌
+from std.Path use ◌≡◌, refl, ap, ◌∙◌
+use Rattle.Steps as T
+use Rattle.Forced as F
+use Rattle.Monitor as M
+use Rattle.Protocol as P
+
+mod _ (p : Program) (v : Value) where
+  abbrev pub split : {a b : State} → Steps p a b → ℕ →
+      (c : State) × Steps p a c × Steps p c b
+  split {a} run zero = (a, no_steps a, run)
+  split (no_steps a) (suc _) = (a, no_steps a, no_steps a)
+  split (first_step s rest) (suc k) =
+      let cut = split rest k in
+      (cut.0, first_step s cut.1, cut.2)
+
+  pub stitch : {a b : State} (run : Steps p a b) (k : ℕ) →
+      let cut = split run k in
+      F.history p v cut.1 (F.history p v cut.2 []) ≡ F.history p v run []
+  stitch _ zero = refl
+  stitch (no_steps _) (suc _) = refl
+  stitch (first_step s rest) (suc k) = ap (F.detailed p v s) (stitch rest k)
+
+  mod _ (S A : Type 0) (step : S → T.Event → S × List A)
+      (close : S → List A) (initial : S) where
+    pub every : {a b : State} (run : Steps p a b) (source : List A) →
+        M.scan S A step close initial (F.history p v run []) ≡ source →
+        (k : ℕ) →
+        let cut = split run k in
+        let past = M.pending S A step initial (F.history p v cut.1 []) in
+        let future = λ (q : S). M.scan S A step close q (F.history p v cut.2 []) in
+        (q : S) × past ++ future q ≡ source ×
+          ((fee : A → ℕ) → P.bill A fee past + P.bill A fee (future q) ≡ P.bill A fee source)
+    every run source same k =
+        let cut = split run k in
+        M.prefix S A step close p v cut.1 initial (F.history p v cut.2 []) source
+          (ap (M.scan S A step close initial) (stitch run k) ∙ same)

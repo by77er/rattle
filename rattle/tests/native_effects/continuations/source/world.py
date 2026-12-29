@@ -25,7 +25,7 @@ def prepare(root):
                HERE.parent / 'local/Execution.antt', HERE.parent / 'local/Forced.antt', HERE.parent / 'local/Recorded.antt',
                HERE / 'Legal.antt', HERE / 'Choices.antt',
                HERE / 'Limit.antt', HERE.parent / 'local/Meter.antt', HERE / 'AutoWorld.antt',
-               HERE / 'Counter.antt', HERE / 'Protocol.antt', HERE / 'Monitor.antt',
+               HERE / 'Counter.antt', HERE / 'Protocol.antt', HERE / 'Monitor.antt', HERE / 'Cut.antt',
                HERE / 'ReadProtocol.antt', HERE / 'Preservation.antt',
                HERE / 'Grammar.antt', HERE / 'Projection.antt', HERE / 'StackSource.antt',
                HERE / 'Parse.antt', HERE.parents[1] / 'semantics/src/Continuations.antt',
@@ -72,6 +72,7 @@ def mutations(root):
     source.write_text(original)
 
     for module, label, before, after, claim in [
+            ('Cut', 'drop prefix at split', 'cut.1 (F.history p v cut.2 [])', 'cut.1 []', 'stitch'),
             ('Monitor', 'forget monitor state', 'let h = split (step s x).0 xs ys', 'let h = split s xs ys', 'split'),
             ('Recorded', 'erase history', 'F.history p v path [] ≡ xs', 'F.history p v path [] ≡ []', 'run'),
             ('Forced', 'missing invocation', '= T.invoke c ∷ xs', '= xs', 'recorded'),
@@ -130,6 +131,7 @@ if __name__ == '__main__':
                            'Rattle.Protocol.remaining', 'Rattle.Protocol.within',
                            'Rattle.ReadProtocol.lexical', 'Rattle.ReadProtocol.receipt', 'Rattle.ReadProtocol.counted',
                            'Rattle.ReadProtocol.conserved', 'Rattle.SourceRun.charged',
+                           'Rattle.Cut.stitch', 'Rattle.Cut.every',
                            'Rattle.Monitor.split', 'Rattle.Monitor.prefix', 'Rattle.Monitor.covered',
                            'Rattle.Protocol.split', 'Rattle.Protocol.prefix', 'Rattle.Protocol.complete',
                            'Rattle.Recorded.run', 'Rattle.Forced.extends_visible', 'Rattle.Forced.extends',

@@ -44,3 +44,10 @@ definitions. The executable exited with zero and both builds had SHA-256
 The checker rejected a missing case, exchanged cancellations, charging
 both relays twice, a missing parent call and an extra parent call.
 Independent linked replay is pending.
+
+`every_step` splits the recorded execution after any number of machine
+steps. It accounts for the events observed so far and those yet to come
+at any choice of prices. A cut between forwarding and the parent's reply
+keeps the pending call stack. Only the end of the execution checks that
+the stack is empty. [Cut](../Cut.antt) proves that rejoining the two
+histories recovers the original, including a cut beyond the last step.

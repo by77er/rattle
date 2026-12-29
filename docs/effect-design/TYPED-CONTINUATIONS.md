@@ -619,8 +619,8 @@ changing a resume target without changing the final output.
   items with 22 axiom-free statements.
 - [x] The cross-crate read now follows the actual allocation choices
   on every machine path. [Both kernels](../../rattle/tests/native_effects/continuations/source/world-evidence.txt)
-  checked the allocation and path arguments on 8,989 items with 46
-  axiom-free statements. All 31 controls failed as expected. The
+  checked the allocation and path arguments on 8,997 items with 48
+  axiom-free statements. All 32 controls failed as expected. The
   compiler accepted `safety` and `every_return` on eight linked bodies
   with an unchanged executable. Independent linked replay is pending.
   The native verdict also checks a uniform non-pause step bound for
@@ -687,7 +687,10 @@ changing a resume target without changing the final output.
   matches fourteen typed functions to the linked program. One machine
   execution covers a successful lookup, local cancellation and parent
   cancellation. It issues seven requests and forwards two. The native
-  check rejected all five false observations.
+  check rejected all five false observations. The compiler checks
+  the observation and budget at every cut of this execution. Both
+  kernels checked the generic [cut theorem](../../rattle/tests/native_effects/continuations/source/Cut.antt)
+  in the focused suite. The elaborator rejected a missing suffix.
 - [x] At `21fd223f9` the [mixed freight client](../../rattle/tests/native_effects/continuations/source/freight.md)
   checks seven publications, six replies and one refusal. The pending
   request's destructor returns before release. Both examples ran unchanged

@@ -12,6 +12,7 @@ from std.List use List, [], ◌∷◌, ◌++◌
 from std.Bool use Bool, true, false, cond
 from std.Option use none, some
 from native.Bool use eqb
+use TreeBudget.Monitor as Mtr
 use TreeBudget.Steps as T
 use TreeBudget.SourceExecution as X
 use TreeBudget.Continuations as E
@@ -85,20 +86,26 @@ closing id args v = cond (eqb id test) [ result_of v ]
     (cond (eqb id local_arm) [ arm local args v ]
       (cond (eqb id parent_arm) [ arm parent args v ] []))
 
-abbrev pub read : List Invocation → List T.Event → List Mark
-read [] [] = []
-read (_ ∷ _) [] = [ malformed ]
-read stack (T.invoke (call k args ty) ∷ rest) =
-    opening k.id args ++ read (call k args ty ∷ stack) rest
-read [] (T.reply _ ∷ _) = [ malformed ]
-read (call k args _ ∷ stack) (T.reply v ∷ rest) =
-    closing k.id args v ++ read stack rest
-read (call k args ty ∷ stack) (T.access (store _ (suc zero) _ bytes) _ ∷ rest) =
-    let tail = read (call k args ty ∷ stack) rest in
+abbrev pub transition : List Invocation → T.Event → List Invocation × List Mark
+transition stack (T.invoke (call k args ty)) =
+    (call k args ty ∷ stack, opening k.id args)
+transition [] (T.reply _) = ([], [ malformed ])
+transition (call k args _ ∷ stack) (T.reply v) = (stack, closing k.id args v)
+transition (call k args ty ∷ stack) (T.access (store _ (suc zero) _ bytes) _) =
     let mark : (ℕ → Mark) → Mark = λ f. elim (bytes 0) [ byte n no_provenance ↦ f n | _ ↦ malformed ] in
-    cond (eqb k.id local_arm) (mark hit ∷ tail)
-        (cond (eqb k.id parent_arm) (mark visit ∷ tail) tail)
-read stack (T.access _ _ ∷ rest) = read stack rest
+    (call k args ty ∷ stack, cond (eqb k.id local_arm) [ mark hit ]
+        (cond (eqb k.id parent_arm) [ mark visit ] []))
+transition stack _ = (stack, [])
+
+abbrev pub close : List Invocation → List Mark
+close [] = []
+close (_ ∷ _) = [ malformed ]
+
+abbrev pub read : List Invocation → List T.Event → List Mark
+read = Mtr.scan (List Invocation) Mark transition close
+
+abbrev pub pending : List Invocation → List T.Event → List Mark
+pending = Mtr.pending (List Invocation) Mark transition
 
 abbrev encode : Bool → X.Events → List Mark
 encode _ [] = []

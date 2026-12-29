@@ -120,7 +120,9 @@ rejected five incorrect histories or counts. Independent replay is pending.
 can stop inside an operation. Both kernels checked that the observed
 prefix and remaining events account for the complete cost at every
 price, given a matching execution. This includes observers that inspect
-stores as well as calls and replies.
+stores as well as calls and replies. The cache client instantiates the
+[cut theorem](rattle/tests/native_effects/continuations/source/Cut.antt)
+at every step of its recorded execution.
 
 ## Next acceptance work
 

@@ -1,4 +1,10 @@
 -- SPDX-License-Identifier: Apache-2.0
+use TreeBudget.Cut as C
+from RattleDenotation.Operations use Invocation
+from RattleMachine.Machine use State
+from std.List use ◌++◌
+use TreeBudget.Monitor as Mtr
+use TreeBudget.Protocol as P
 from RattleLanguage.Value use Value
 from RattleMachine.Statics use Placement, initial_memory
 from RattleMachine.History use empty_history
@@ -102,3 +108,29 @@ observed =
     let seen = E.visible linked.declarations.target (W.accesses script) image physical.0 physical.1 in
     let h = Recorded.run linked R.status thread image physical.0 refl physical.1 in
     (physical.0.trace, seen.0, h.0, ap (O.read []) h.1 ∙ correspondence)
+
+-- A cut can fall between forwarding and the parent's answer. Do not
+-- finalize the observation stack or charge a second request at the cut.
+pub cuts : (b : State)
+    (run : Steps linked (running [ new_thread (T.main linked) ] image) b)
+    (ys : List Step.Event) → F.history linked R.status run ys ≡ script →
+    (stack : List Invocation) ×
+      O.pending [] (F.history linked R.status run []) ++ O.read stack ys ≡ O.expected ×
+      ((fee : O.Mark → ℕ) →
+         P.bill O.Mark fee (O.pending [] (F.history linked R.status run [])) +
+         P.bill O.Mark fee (O.read stack ys) ≡ P.bill O.Mark fee O.expected)
+cuts b run ys same =
+    Mtr.prefix (List Invocation) O.Mark O.transition O.close linked R.status run [] ys O.expected
+        (ap (O.read []) same ∙ correspondence)
+
+-- Specialize to the very path produced by the memory and call checks.
+pub every_step : (k : ℕ) →
+    let cut = C.split linked R.status observed.2 k in
+    let past = O.pending [] (F.history linked R.status cut.1 []) in
+    let future = λ (stack : List Invocation). O.read stack (F.history linked R.status cut.2 []) in
+    (stack : List Invocation) × past ++ future stack ≡ O.expected ×
+      ((fee : O.Mark → ℕ) →
+        P.bill O.Mark fee past + P.bill O.Mark fee (future stack) ≡ P.bill O.Mark fee O.expected)
+every_step =
+    C.every linked R.status (List Invocation) O.Mark O.transition O.close []
+      observed.2 O.expected observed.3

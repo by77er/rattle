@@ -24,8 +24,8 @@ def stage(work, library, emitted):
     files = {'Call': PROOFS / 'erasure/poll/Call.antt',
              'Continuations': PROOFS.parent / 'semantics/src/Continuations.antt'}
     for directory, names in [
-            (HERE.parent, 'World Install Callback Return Replay Auto Closure CallTree AutoWorld Parse'),
-            (PROOFS / 'local', 'Walk Bindings Boundary Publication Reply Trace Steps Execution Forced Recorded'),
+            (HERE.parent, 'World Install Callback Return Replay Auto Closure CallTree AutoWorld Parse Protocol Monitor Cut'),
+            (PROOFS / 'local', 'Walk Bindings Boundary Publication Reply Trace Steps Execution Forced Recorded Meter'),
             (HERE, 'Observe')]:
         for name in names.split():
             files[name] = directory / (name + '.antt')
@@ -46,7 +46,7 @@ def reject(work, src, library, app):
     original = path.read_text()
     bad = (HERE / 'Invalid.antt.in').read_text()
     try:
-        path.write_text('from std.List use ◌++◌\n' + original + '\n' + bad)
+        path.write_text(original + '\n' + bad)
         result = link.placement.verdict(work, src, 'wrong', [library, app])
         if (not result.returncode or (work / 'wrong').exists()
                 or result.stdout.count('error:') != 5):
@@ -60,7 +60,7 @@ def kernels(work, library, app):
     text = (work / 'src/Coverage.antt').read_text()
     goals = re.findall(r'^pub (\w+) :', text, re.M)
     if (not {'functions', 'start', 'found', 'calls', 'memory', 'thread', 'machine',
-             'correspondence', 'accounting', 'observed'} <= set(goals)
+             'correspondence', 'accounting', 'observed', 'cuts', 'every_step'} <= set(goals)
             or len([name for name in goals if name.startswith('linked_')]) != 14):
         raise ValueError('incomplete linked cache proof')
     link.placement.kernels(work, goals=(), coverage_goals=goals, caches=[
