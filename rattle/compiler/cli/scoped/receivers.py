@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Check the binding at each hidden argument, before MIR erases captures."""
 
+from collections import defaultdict, deque
 import re
 
 from lower import CLOSE, Diagnostic, NAME, lex, path, word
@@ -46,12 +47,58 @@ def installations(program, fn, nodes):
             j = end + 1
 
 
+def validate_rows(program, scopes):
+    """Recompute minimal receiver needs without using inferred rows or site.env."""
+    calls = defaultdict(list)
+    queue = deque()
+    rows = {name: {} for name in program.functions}
+
+    def require(owner, offset, key, exclusive):
+        for block, name, alias, expr in reversed(scopes[owner]):
+            if key != name or not block.start < offset < block.end:
+                continue
+            if expr is not None:
+                if exclusive and expr[:2] != ['&', 'mut']:
+                    program.fail(block, f'{name} needs an exclusive handler')
+                return
+            # Forwarding consults the environment outside the entire group.
+            key, offset = alias, block.start
+        row = rows[owner]
+        if key not in row or (exclusive and not row[key]):
+            row[key] = exclusive
+            queue.append((owner, key, exclusive))
+
+    for fn in program.functions.values():
+        for site in fn.sites:
+            at = site.node.start
+            if site.operation:
+                effect = program.instances.get(site.target, site.target)
+                require(fn.name, at, site.target, program.effects[effect][site.operation])
+            elif site.target in rows:
+                calls[site.target].append((fn.name, at))
+            else:
+                for key, exclusive in program.external[site.target].items():
+                    require(fn.name, at, key, exclusive)
+
+    while queue:
+        target, key, exclusive = queue.popleft()
+        for owner, at in calls[target]:
+            require(owner, at, key, exclusive)
+    for name, row in rows.items():
+        fn = program.functions[name]
+        if row != fn.row:
+            program.fail(fn.body, f'direct receiver requirements disagree for {name}')
+
+
 def expected(program, routes, bindings):
     events = []
     count = 0
+    installed = {fn.name: list(installations(program, fn, fn.body.kids))
+                 for fn in program.functions.values()}
+    validate_rows(program, installed)
     for fn in program.functions.values():
         scopes = []
-        for block, key, alias, expr in installations(program, fn, fn.body.kids):
+        for block, key, alias, expr in installed[fn.name]:
             variable = None
             intro = bindings.setdefault(block.start, [])
             if expr is not None:

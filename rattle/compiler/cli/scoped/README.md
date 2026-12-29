@@ -81,7 +81,11 @@ resolution are trusted. A verdict concerns the generated program. Inspecting
 or running `lower.py` alone never constitutes a proof.
 
 Before checking MIR, [a receiver audit](receivers.py) walks the original
-scope intervals again. It compares the initializer tokens and the ordered
+scope intervals again. It derives the smallest receiver requirements by
+propagating requests and imported requirements back to callers. Local
+installations stop propagation. Each receiver needs a shared borrow until
+some reachable request requires exclusive access. A recursive cycle alone
+cannot justify adding a receiver. The audit compares the initializer tokens and the ordered
 handler uses in emitted direct code. This catches a callback that captures
 the wrong same-typed port even when the projected MIR exposes only its
 callee. Forwarding walks out of the entire installing scope, so a sibling

@@ -13,6 +13,23 @@ READ = 'fn read() -> u8 { perform Clock.now() }'
 
 
 class ScopeTests(unittest.TestCase):
+    def test_recursive_receiver_without_request(self):
+        p = Program(CLOCK + ' fn a() -> u8 { b() } fn b() -> u8 { a() }')
+        # A consistent, nonminimal fixed point would introduce unused borrows.
+        for fn in p.functions.values():
+            fn.row['Clock'] = False
+        with self.assertRaisesRegex(Diagnostic, 'direct receiver requirements disagree'):
+            p.emit()
+
+    def test_receiver_exclusivity(self):
+        for exclusive in (True, False):
+            with self.subTest(exclusive=exclusive):
+                clock = CLOCK.replace('now()', 'now(&mut self)') if exclusive else CLOCK
+                p = Program(clock + READ + ' fn wrap() -> u8 { read() }')
+                p.functions['wrap'].row['Clock'] = not exclusive
+                with self.assertRaisesRegex(Diagnostic, 'direct receiver requirements disagree'):
+                    p.emit()
+
     def test_same_type_direct_operation_substitution(self):
         p = Program("""
             effect Prices { fn posted() -> u8; fn estimate() -> u8; }
