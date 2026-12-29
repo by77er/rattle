@@ -1,0 +1,118 @@
+{
+  "compiler": "7dc6c5ac38c66ef2ab1375c87dc6c7b1833734944ae881728f1d9ea022078783",
+  "crates": {
+    "async_core": {
+      "counts": [
+        0,
+        0,
+        0
+      ],
+      "frames": "9a3c4160f32fcefc10f74ee4c81f3d6f5a805dc13aab30769a69187ec612d665",
+      "mir": "5aa2b5775e041c4e3e23c1db9f86db5ecc82ac444ecb588444758ad04c6a31c4",
+      "projection": "d8ebbe2d2efe7c9345b15c27f93a2181b3ef6ed5ec5f6666dcac3eda7f2401a6"
+    },
+    "async_kit": {
+      "counts": [
+        11,
+        14,
+        32
+      ],
+      "frames": "7ed89cacda9e0fa3c3301c1c808732f03899bdc060d0f5bd77acb4e23417c5a6",
+      "mir": "91bda3a6e3c4997448c9e814708df23aa4e2d3d7ee353e654f181385611c8fb7",
+      "projection": "b6a1b3853d2e7a1381d2f69f57968b72d581a0e808d00ab648edf4e7dc7945fb"
+    },
+    "context": {
+      "counts": [
+        3,
+        3,
+        4
+      ],
+      "frames": "c5a8a9eed37a2eb5d1d453b59368a489e3400d5ef4d1e5b7cbd13e27589b9709",
+      "mir": "4c95410c17d6b5f9d2b852185371fdcf65386fdabfb08c8acf7849ef83d6e345",
+      "projection": "b56d4933bfdee99dab579ecd9342064d4bffb246440f3ad3503611d4fbd2b08b"
+    },
+    "echo": {
+      "counts": [
+        2,
+        3,
+        11
+      ],
+      "frames": "321420461ce5a1bb29f9c0e4d846a37263abd62554e57c8d5a7df5faebc8d38a",
+      "mir": "43389af6ddb4ff55c229918c9bb935ab4acd8c4a9f5e35a0dc237ae397d0df7a",
+      "projection": "46d18ed4f1b6521ba62fd7a4df3dafd99e3b4117219969e1f1d0f0b8be49f1e5"
+    },
+    "rattle_async": {
+      "counts": [
+        28,
+        34,
+        54
+      ],
+      "frames": "dfabc17c7f01cbfa1e177fe421c6e7d7ef4b0b177c39c5b4a62a0f9d77a2d793",
+      "mir": "7bb5a983af140f108dd280c6270b86a91356d4cd8a8e7a8cd20895ed9c47f35c",
+      "projection": "4511d5187881eab3bf9df2f45345bb2b02d2cc81c5d5b99524c70d51b9e52c14"
+    },
+    "rattle_service": {
+      "counts": [
+        0,
+        0,
+        0
+      ],
+      "frames": "9a3c4160f32fcefc10f74ee4c81f3d6f5a805dc13aab30769a69187ec612d665",
+      "mir": "5c57cfe73544a02f8f34750f86c025d1b34dc16f8016ed8d30a8e2e121794538",
+      "projection": "850327f56ea51814616a7ce44c2e89952c41c62f585eb4fffdf70f08e1b068b6"
+    },
+    "stack": {
+      "counts": [
+        1,
+        1,
+        1
+      ],
+      "frames": "a99311b7df6e2fe8ccb820f5b4877e5320d16e699397617f6dd0a333be7efa80",
+      "mir": "52f502d9a9322e637560154fa3a10abc416578109a0bbfddb4eac9e8c0cb8a4f",
+      "projection": "c0a108615881d78336e4569eb2e8ea084f5e6d5fe21c1c2de4bb4004429270a3"
+    },
+    "toy": {
+      "counts": [
+        0,
+        0,
+        0
+      ],
+      "frames": "9a3c4160f32fcefc10f74ee4c81f3d6f5a805dc13aab30769a69187ec612d665",
+      "mir": "233297ef57a226f1ccc6c79ba055eebdedd5068d84a33e87ca0ebbf476ebf5e5",
+      "projection": "2a2520371ee1a0ae45c890d2cc2d897d1b388cff7cedaeac9652ec90a0a60673"
+    },
+    "workload": {
+      "counts": [
+        4,
+        7,
+        15
+      ],
+      "frames": "211e4a773c4de8a16fdf58ac6e8be5c90e4792db9684e311417aeb8db445dc48",
+      "mir": "bd8a453cde755078c7dee8e2504481385fde5eb01cc7b9924a0255f0ab54891d",
+      "projection": "98256a8405fe428cb865d38b2fbee17017f640369da77427321e81f6fb4afc51"
+    }
+  },
+  "extractor": "8eb77ea439cff8fcda1b6db593d38a325948f6a4e3beafaeaeec2a0a6d831ae6",
+  "format": 1,
+  "interfaces": {
+    "bazel-bin/library/access/access.rtc": "90db4e4c89c44a84e244c93a724f15b49528cbb19ba7e6f29461139210a8cd54",
+    "bazel-bin/library/access/access.rti": "769fd5ec9529088d0f0fd4a37b7217bc8888c322701d4c907e2726e2e9b3aea1",
+    "bazel-bin/library/alloc/alloc.rtc": "5ca504e0c4bb92d335c3e4a31aa4d36160ed8c4a0c2506397045217d037ea141",
+    "bazel-bin/library/alloc/alloc.rti": "2f1015de1e7823f95f033e3eae0cdc6da4dcf739770f8294afc41f9c5f2e2dc0",
+    "bazel-bin/library/core/core.rtc": "1ca2d06d57d1d569db47057a23cd8e98a34f17b075d833e9d25a41bb4b3f6232",
+    "bazel-bin/library/core/core.rti": "4d5ec8b6558493bf9d8dfc5aca7200382455f6765bebee6f6d75b199151b0ff7",
+    "bazel-bin/library/global/global.rtc": "14321d2a805cfc9e1e7b78d9d820c75cb9f1e2aa1536a3b5072ea4032350461e",
+    "bazel-bin/library/global/global.rti": "bb18ebe856b9cf041b0f0b46d59522cf8f7d9d4a5bab55b8b0acae0e20512210",
+    "bazel-bin/library/heap/heap.rtc": "57507b1b2c4a6de8b3fad92efab00266b21b8256f90ee16a9d198492aee3d170",
+    "bazel-bin/library/heap/heap.rti": "52cc00d53052d81bff6025eb9e0b5b0b95854e2118230c70c1373049e8b5a71b",
+    "bazel-bin/library/os/os.rtc": "8174d267788bc61dc33f63c2cf6d6165356f39b1dbe659b72ac0be7edf25a2aa",
+    "bazel-bin/library/os/os.rti": "305bf442e51df8f3efbd5fe0eabee449fcd35c1c1ca9bb8878f225ecade504fa",
+    "bazel-bin/library/std/std.rtc": "0d5914a5f85e24335adfeeea33d626f5e9ea15af93701f8dccb7c5953eb16081",
+    "bazel-bin/library/std/std.rti": "587216388068271081f6b3184e7f2896102aeae9fdbbee53a3ee879b9ae8667b"
+  },
+  "pins": {
+    "rattle-async": "9760a3cc0c571c3e7591f9cf216fabe855634e33",
+    "rattle-service": "789d9fb93e6ef798697026e61920ef11f444fd8e"
+  },
+  "workload": "f540bf55acea53fdef196389de18f8e15ca41bb9e7630d1d692b1b86d22e9f91"
+}

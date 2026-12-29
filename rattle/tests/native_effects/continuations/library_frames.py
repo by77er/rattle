@@ -2,6 +2,8 @@
 # SPDX-License-Identifier: Apache-2.0
 """Check real library MIR with and without the optional typed frame extraction."""
 import argparse
+from hashlib import sha256
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -43,7 +45,15 @@ def prepare(repos, work):
     (work/'workload.rt').write_text(Program(source, 'workload').emit())
 
 
-def inspect(work, compiler, extractor, name, source, deps, expected):
+def digest(path):
+    with path.open('rb') as stream:
+        h = sha256()
+        for chunk in iter(lambda: stream.read(1024 * 1024), b''):
+            h.update(chunk)
+        return h.hexdigest()
+
+
+def inspect(work, compiler, extractor, name, source, deps, expected, *, record=False):
     base = work/name
     inputs = measure.STD + [work/dep for dep in deps]
     args = [*measure.FLAGS, '--crate-name', name, *measure.interfaces(inputs)]
@@ -66,18 +76,59 @@ def inspect(work, compiler, extractor, name, source, deps, expected):
     print(f'{name}: identical MIR projection, {counts[0]} frames, {counts[1]} awaits, '
           f'{counts[2]} loan origins', flush=True)
 
+    if record:
+        # The request tool emits a projection. Hash the entire serialized MIR
+        # from the compiler independently to catch instructions outside it.
+        full = base.with_suffix('.mir')
+        subprocess.run([compiler, 'mir', *args, '--output', full, work/source], cwd=ROOT, check=True)
+        if not full.stat().st_size:
+            raise ValueError(f'{name}: missing compiler MIR')
+        return dict(mir=digest(full), projection=digest(ordinary), frames=digest(frames),
+                    counts=list(counts))
+
+
+def compare(before, after):
+    for key in ('format', 'pins', 'interfaces', 'workload'):
+        if before[key] != after[key]:
+            raise ValueError(f'changed benchmark input: {key}')
+    if before['crates'].keys() != after['crates'].keys():
+        raise ValueError('changed crate set')
+    for crate, evidence in after['crates'].items():
+        for field, result in evidence.items():
+            if before['crates'][crate].get(field) != result:
+                raise ValueError(f'{crate}: changed {field}')
+
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('repos', type=Path, help='parent of the two pinned library clones')
     parser.add_argument('--extractor', type=Path, default=ROOT/'bazel-bin/compiler/cli/requests/requests')
     parser.add_argument('--compiler', type=Path, default=os.environ.get('RATTLE', ROOT/'build/effects'))
+    parser.add_argument('--record', type=Path, help='write hashes of complete MIR, projections and frames')
+    parser.add_argument('--baseline', type=Path, help='require equality with a prior --record file')
     args = parser.parse_args()
+    recording = bool(args.record or args.baseline)
+    compiler = Path(args.compiler).absolute()
+    extractor = args.extractor.absolute()
+    results = {}
     with tempfile.TemporaryDirectory() as temp:
         work = Path(temp)
         prepare(args.repos, work)
         for case in CASES:
-            inspect(work, args.compiler.absolute(), args.extractor.absolute(), *case)
+            results[case[0]] = inspect(work, compiler, extractor, *case, record=recording)
+        if recording:
+            data = dict(format=1, pins=measure.PINS, crates=results,
+                        compiler=digest(compiler), extractor=digest(extractor),
+                        workload=digest(work/'workload.rt'),
+                        interfaces={str(base.with_suffix(ext)): digest(ROOT/base.with_suffix(ext))
+                                    for base in measure.STD for ext in ('.rti', '.rtc')})
+            if args.baseline:
+                compare(json.loads(args.baseline.read_text()), data)
+                print('PASS complete MIR, projections and typed frame inventories match')
+            if args.record:
+                with args.record.open('x') as out:
+                    json.dump(data, out, sort_keys=True, indent=2)
+                    out.write('\n')
 
 
 if __name__ == '__main__':

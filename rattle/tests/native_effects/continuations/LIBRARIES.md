@@ -115,3 +115,25 @@ step to functions listed in MIR caused the solver to reject this example.
 
 These are static counts. The check does not run the servers, prove that
 each await is reachable or establish equivalence of compiled executables.
+
+### Compare compiler revisions
+
+Use the compiler and request extractor built from each revision. Keep the
+standard library interfaces fixed. The baseline and candidate can use
+different compiler and extractor executables. The driver records their
+hashes for attribution and requires the same pinned library inputs.
+
+```sh
+python3 -B tests/native_effects/continuations/library_frames.py "$repos" \
+  --compiler "$old_compiler" --extractor "$old_extractor" --record old.json
+python3 -B tests/native_effects/continuations/library_frames.py "$repos" \
+  --compiler "$new_compiler" --extractor "$new_extractor" --baseline old.json --record new.json
+```
+
+The [development control](results/b165f7c70/library-frames.json) matched
+on two independent runs with the same tools. Each crate has three hashes.
+The compiler writes the complete serialized MIR, the request extractor
+writes a projection, and its typed reader records the frame inventory.
+An exact match catches changes outside the projection as well as altered
+saved fields, flags and loan sets. It does not measure heap traffic,
+wakeups or executable behavior.
