@@ -71,3 +71,31 @@ item environment. The compiler interprets names through an opaque
 `text_of`, so this test quotes names as `text_of (codes "name")`. The
 standalone lowering and placement checks use literal names. These checks
 do not establish a verified path from source text to the final program.
+
+## Checking language items and method dispatch
+
+Run the following with matching compiler contracts and interfaces. If
+`base.rti`, `types.rti`, `mir.rti` and their `.rtc` files are in a separate
+directory, pass that directory with `--headers`.
+
+```sh
+python3 -B tests/native_effects/continuations/erasure/quote/lang_link.py --negative
+```
+
+Pass `--kernels` to recheck the typed body, language item, method slot and
+state machine equalities plus the two generic storage lemmas in both AnTT
+kernels. Set `ANTT_CORE` if the checker lives outside
+`build/cargo/release/antt-core`.
+
+The reader reports which trait each impl implements, the declared
+method names in order and each impl's set of members. The check uses this
+information to construct a finite `Known`. For each declared slot it derives
+the candidate member with the compiler's `child_id` and tests membership.
+An absent member selects the trait default.
+
+For all seven bodies AnTT checks the language items computed by
+`Lang.lang_of`, the answer for every declared method slot of each quoted
+impl and the complete result of `Lowers.coroutine_lowering` against the
+standalone renderer. The negative test puts `finish` in the renderer's
+`poll` slot and requires the slot equality to fail. This still relies on
+the extracted headers and covers only the items visible to these bodies.

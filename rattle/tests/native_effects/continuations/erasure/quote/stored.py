@@ -194,7 +194,7 @@ def body_tables(rows):
 }}'''
 
 
-def raw(rows):
+def raw(rows, *, impl_shows='λ _. none', own_method='λ _ _ _. none'):
     [(id, count, result, frame, poll, linear, lo, hi, cancel, end)] = rows['frame']
     if hi != cancel or int(end) != len(rows['stmt']):
         raise ValueError('expected cancellation immediately after the body')
@@ -210,7 +210,7 @@ abbrev pub known_{id} : Known
 known_{id} = record {{
   lang = λ x. elim x [ {lang} _ ↦ none ];
   is_marker = λ x. {marker}; part_shows = λ _ _. none;
-  impl_shows = λ _. none; own_method = λ _ _ _. none;
+  impl_shows = {impl_shows}; own_method = {own_method};
   has_item = λ _. false; implementation = λ _. none
 }}
 

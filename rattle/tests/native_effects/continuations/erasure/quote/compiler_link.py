@@ -43,7 +43,13 @@ from std.List use List
 ''' + low[low.index('mod _ (known : Known)'):low.index('  abbrev pub typed_with')]
         + low[low.index('abbrev pub typed_coroutine_with'):low.index('unfoldable pub coroutine_lowering_with')])
 
-    rows = bodies(facts)
+    put('Quoted', compiler_quote(facts, mutate))
+    put('Raw', stored.IMPORTS + ''.join(map(stored.raw, bodies(facts))))
+    put('Lib', ''.join(f'pub mod {name}\n' for name in names))
+    (work / 'link.rt').write_text('#![targets("x86_64-linux")]\n')
+
+
+def compiler_quote(facts, mutate=False):
     # Compiler contracts keep text_of opaque. Use their interpretation
     # of the names for this check instead of the verdict's string literals.
     quoted = re.sub(r'"\w*"', r'(text_of (codes \g<0>))', render(facts))
@@ -51,10 +57,7 @@ from std.List use List
         quoted, count = re.subn(r'T\.inferred', '(T.declared 0)', quoted, count=1)
         if not count:
             raise ValueError('expected an inferred lifetime')
-    put('Quoted', 'from RattleLemmas.Text use text_of, codes\n' + quoted)
-    put('Raw', stored.IMPORTS + ''.join(map(stored.raw, rows)))
-    put('Lib', ''.join(f'pub mod {name}\n' for name in names))
-    (work / 'link.rt').write_text('#![targets("x86_64-linux")]\n')
+    return 'from RattleLemmas.Text use text_of, codes\n' + quoted
 
 
 def command(work):
@@ -78,7 +81,7 @@ def command(work):
             *logic, *args, '--output', work / 'link.contracts', '--untracked', work / 'link.rt']
 
 
-def check(work, negative):
+def fixtures(work):
     source, runtime = make_input(work)
     facts = collect(ROOT / 'tests/native_effects/correspondence/loans.rt')
     facts += collect(source, crate='input', dependencies=[runtime])
@@ -94,7 +97,11 @@ def check(work, negative):
     if sorted(len([row for row in group['stmt'] if row[4] == 'await'])
               for group in bodies(nested_facts)) != [1, 1, 3]:
         raise ValueError('expected two handler blocks and three combine suspensions')
-    facts += nested_facts
+    return facts + nested_facts
+
+
+def check(work, negative):
+    facts = fixtures(work)
     write_modules(work, facts)
     subprocess.run(command(work), cwd=ROOT, check=True)
     if not (work / 'link.contracts.cache/Rattle-typed_link-specs.Raw.oantt').is_file():

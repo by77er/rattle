@@ -202,8 +202,13 @@ fn emit(id: u64, items: &Items, local: &[Item], frame: RangedCoroutine<'_>, out:
                 let Some(tr) = items.find(trait_id) else { return Err(String::from("missing trait")) };
                 let ItemKind::Trait(info) = tr.kind() else { return Err(String::from("expected trait")) };
                 if info.is_marker() { return Err(String::from("marker witness")); }
+                out.push_str(&format!("implements {} {}\n", x.to_bits(), trait_id.to_bits()));
+                for member in def.members() {
+                    out.push_str(&format!("member {} {}\n", x.to_bits(), member.to_bits()));
+                }
                 for (i, method) in info.methods().iter().enumerate() {
                     let Some(m) = items.find(*method) else { return Err(String::from("missing method")) };
+                    out.push_str(&format!("declares {} {i} {:?}\n", trait_id.to_bits(), m.name()));
                     let member = x.child(m.name());
                     if def.members().contains(&member) {
                         out.push_str(&format!("method {} {i} {}\n", x.to_bits(), member.to_bits()));
