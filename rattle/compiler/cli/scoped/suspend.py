@@ -8,6 +8,7 @@ source. The output and any dependencies must be checked together by Rattle.
 from __future__ import annotations
 
 import argparse
+from copy import deepcopy
 from dataclasses import dataclass, field
 import hashlib
 import json
@@ -72,6 +73,9 @@ class Program:
         self.instances = {}
         self.boxed = {}
         self.index = 0
+        # Preserve the supplied ABI independently of the mutable lowering tables.
+        deps = tuple(deps)
+        self.imports = deepcopy(deps)
         for dep in deps:
             if not isinstance(dep, dict) or dep.get("format") not in ("rattle-suspend-1", "rattle-suspend-counted-1"):
                 raise Diagnostic("incompatible suspension summary")

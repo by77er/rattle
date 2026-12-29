@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Validate the complete token stream after suspension lowering.
 
-Trust the lexer, declaration types, imports and frame decisions.
+Trust the lexer, supplied import summaries and frame decisions.
 Walk the source trees independently of the emitter's edits and generated arm
 strings. Compare all tokens, even those outside suspension sites. This checks
 the translation schema, not the semantics of Rattle futures or the driver.
@@ -90,6 +90,42 @@ def validate_plan(program):
         if not ok:
             raise Diagnostic(f'{program.crate}: suspension source mismatch: {what}')
 
+    # Rebuild the declaration tables from the pre-lowering input. In particular,
+    # checking request_counted against program.charges alone would allow a lost
+    # charge to disappear from both the executable and its expected token stream.
+    declarations = {}
+    instances = {}
+    external = {}
+    for dep in program.imports:
+        prefix = dep['crate'] + '::'
+        charges = dep['charges'] if dep['format'] == 'rattle-suspend-counted-1' else {}
+        for op, types in dep['operations'].items():
+            declarations[prefix + op] = (tuple(types), charges.get(op))
+        for name, row in dep['rows'].items():
+            external[prefix + name] = tuple(op if '::' in op else prefix + op for op in row)
+    require(external == program.external, 'imported function rows')
+
+    def declare(owner, group):
+        start = 0
+        for end, node in enumerate(group.kids):
+            if node.text != ';':
+                continue
+            method = group.kids[start:end]
+            start = end + 1
+            require(word(method, 0) == 'fn' and word(method, 2) == '(', 'operation header')
+            key = owner + '.' + method[1].text
+            require(key not in declarations, 'duplicate operation')
+            args = method[2].kids
+            payload = word(args, 2) if args else '()'
+            tail = [part.text for part in method[3:]]
+            charge = None
+            if len(tail) >= 2 and tail[-2] == 'charges':
+                charge = tail[-1]
+                tail = tail[:-2]
+            require(not tail or (len(tail) == 2 and tail[0] == '->'), 'operation signature')
+            declarations[key] = ((payload, tail[1] if tail else '()'), charge)
+        require(start == len(group.kids), 'unterminated operation')
+
     def inspect(plan, nodes):
         key = id(plan)
         require(key not in bodies, 'aliased body plans')
@@ -166,6 +202,15 @@ def validate_plan(program):
     found = set()
     i = 0
     while i < len(nodes):
+        if nodes[i].text == 'suspend' and word(nodes, i+1) == 'effect':
+            declare(nodes[i+2].text, nodes[i+3])
+            i += 4
+            continue
+        if nodes[i].text == 'instance' and word(nodes, i+2) == ':':
+            origin, end = path(nodes, i+3)
+            instances[nodes[i+1].text] = origin
+            i = end + 1
+            continue
         if nodes[i].text == 'fn' and NAME.fullmatch(word(nodes, i+1)):
             name = nodes[i+1].text
             params, end = signature(nodes, i)
@@ -177,6 +222,19 @@ def validate_plan(program):
             i = end
         i += 1
     require(found == program.functions.keys(), 'function inventory')
+
+    # Instances may precede their declaration. They inherit the original
+    # operation's charge as well as its payload and reply types.
+    operations = dict(declarations)
+    for alias, owner in instances.items():
+        for key, spec in declarations.items():
+            effect, _, method = key.partition('.')
+            if effect == owner:
+                operations[alias + '.' + method] = spec
+    require(program.effects == {op: sig for op, (sig, _) in operations.items()},
+            'operation signatures')
+    require(program.charges == {op: fee for op, (_, fee) in operations.items() if fee is not None},
+            'operation charges')
 
     # Seed only source requests and imported requirements. A recursive cycle
     # cannot justify a spurious operation merely by passing it around.

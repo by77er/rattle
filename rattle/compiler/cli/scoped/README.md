@@ -144,7 +144,12 @@ checks five ordinary uses against linked operands in this example. Three
 uses captured inside suspended code require separate checks.
 
 In `routes.json`, `suspension: true` marks a port use. Its source offset
-refers to the input of the suspension pass. The driver checks the channel
+refers to the input of the suspension pass. Before checking routes, the
+driver reads the suspended declarations again, including the payload,
+reply and counter of each instance. It checks imported rows in the
+producer’s argument order against the supplied summaries. This catches
+a missing charge even if the lowered signature and every call agree on
+the same omission. The driver checks the channel
 split, borrowed port, handler clause and forwarding destination. For a
 relay the lookup starts outside the forwarding scope. AnTT checks each
 projected lookup.

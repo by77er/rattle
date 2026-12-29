@@ -95,6 +95,48 @@ class SuspensionTranslation(unittest.TestCase):
             ('work(false,', 'work(true,'),
         ])
 
+    def test_erased_charge_in_both_plan_and_output(self):
+        p = Program("""
+            suspend effect Pay { fn send() -> u8 charges fee; }
+            fn pay() -> u8 { perform Pay.send() }
+        """).suspended
+        p.charges.clear()
+        code = p.emit()
+        self.assertNotIn('request_counted', code)
+        with self.assertRaisesRegex(Diagnostic, 'operation charges'):
+            ports.validate(p, code)
+
+    def test_reassigned_instance_charge(self):
+        p = Program("""
+            instance debit: Payment;
+            suspend effect Payment { fn send(amount: u8) charges fee; }
+            fn pay() { perform debit.send(7); }
+        """).suspended
+        ports.validate(p, p.emit())
+        p.charges['debit.send'] = 'other'
+        with self.assertRaisesRegex(Diagnostic, 'operation charges'):
+            ports.validate(p, p.emit())
+
+    def test_changed_reply_type(self):
+        p = Program("""
+            suspend effect Pay { fn send(amount: u8) -> u8; }
+            fn pay() { perform Pay.send(7); }
+        """).suspended
+        p.effects['Pay.send'] = ('u8', 'u16')
+        with self.assertRaisesRegex(Diagnostic, 'operation signatures'):
+            ports.validate(p, p.emit())
+
+    def test_swapped_imported_row_with_identical_port_types(self):
+        dep = Program("""
+            suspend effect E { fn read() -> u8; fn write() -> u8; }
+            pub fn both() { perform E.read(); perform E.write(); }
+        """, 'data').summary()
+        p = Program('fn caller() { data::both(); }', deps=[dep]).suspended
+        ports.validate(p, p.emit())
+        p.external['data::both'] = p.external['data::both'][::-1]
+        with self.assertRaisesRegex(Diagnostic, 'imported function rows'):
+            ports.validate(p, p.emit())
+
     def test_same_type_request_substitution(self):
         p = Program("""
             suspend effect Prices { fn posted() -> u8; fn estimate() -> u8; }
