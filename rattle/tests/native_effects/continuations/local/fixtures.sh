@@ -3,6 +3,11 @@
 # Build the synchronous cross-crate and nested fixtures against core only.
 set -euo pipefail
 out=$1
+case ${2:-default} in
+    default) provider=input; client=handled ;;
+    charged) provider=charged; client=counted ;;
+    *) echo "usage: $0 output-directory [charged]" >&2; exit 2 ;;
+esac
 mkdir "$out"
 root=tests/native_effects/resumable
 cli=compiler/cli/scoped/suspend.py
@@ -31,17 +36,21 @@ app() {
     timeout 15 "$base"
     echo "PASS $base"
 }
-python3 -B "$cli" --backend local "$root/nested.rt" -o "$out/nested.rt"
-app "$out/nested"
+if [[ $provider == charged ]]; then
+    root=tests/native_effects/continuations/source
+else
+    python3 -B "$cli" --backend local "$root/nested.rt" -o "$out/nested.rt"
+    app "$out/nested"
+fi
 proofs=("$core.theorem")
 input=$out/input
-python3 -B "$cli" --backend local --crate input --summary "$input.json" "$root/input.rt" -o "$input.rt"
+python3 -B "$cli" --backend local --crate input --summary "$input.json" "$root/$provider.rt" -o "$input.rt"
 "$compiler" interface --crate-name input "${args[@]}" --output "$input.rti" --codegen-output "$input.rtc" "$input.rt"
 "$compiler" contracts --crate-name input "${args[@]}" "${logic[@]}" "${contracts[@]}" --untracked \
     --output "$input.contracts" "$input.rt"
 contracts+=(--contracts "$input.contracts")
 check input "$input"
 args+=(--interface "$input.rti" --codegen-interface "$input.rtc")
-python3 -B "$cli" --backend local --dep input "$root/input.rt" "$input.json" \
-    "$root/handled.rt" -o "$out/handled.rt"
+python3 -B "$cli" --backend local --dep input "$root/$provider.rt" "$input.json" \
+    "$root/$client.rt" -o "$out/handled.rt"
 app "$out/handled"

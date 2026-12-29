@@ -1,0 +1,84 @@
+# Charging a request before dispatch
+
+The [provider](charged.rt) increments a caller-owned byte for each
+`Input.read`. Its parser adds one to the reply. The [client](counted.rt)
+installs a handler returning 41 and starts with zero calls. It returns
+success only if the parser produced 42 and the counter is one.
+
+A final counter of one alone leaves room for an error. The handler
+could have run before the counter changed. In the checked execution
+the order is observable.
+
+| Event | Counter |
+| --- | ---: |
+| Initialize the byte | 0 |
+| Reader loads the byte | 0 |
+| Reader stores the increment | 1 |
+| Enter the adapter | 1 |
+| Caller loads the byte | 1 |
+| Release the counter block | |
+
+[Counter](Counter.antt) projects every byte-wide allocation, read, write
+and free, together with every entry to the adapter. The expected history
+names the same block and provenance throughout. The source interpreter
+supplies the expected count and the typed reply. The comparison also
+checks the parser's return and the program's exit status.
+
+## From a proposed trace to a proof
+
+The [driver](charged_link.py) checks both complete source files against
+the emitted units. It connects their operation and helper sites to
+quoted typed bodies and looks up those bodies in the linked program.
+[Auto](Auto.antt) searches the linked functions for a candidate execution
+using space for twelve nested calls and a new address every 4,096 bytes.
+A failed search yields no certificate. These search settings place no
+limits on the language.
+
+[Closure](Closure.antt) checks every call edge, callee environment,
+argument, return and continuation against Rattle's denotation.
+[AutoWorld](AutoWorld.antt) independently reconstructs the memory
+responses with the machine's memory and history operations. The two
+proofs use the same event list. Together they establish a terminating
+execution from machine initialization. The output executable must equal
+the original byte for byte.
+
+## Reproduction
+
+From `rattle/`, with the compiler, core, typed extractor and kernel
+checker configured as in the [source checks](README.md#reproduction),
+run the following commands.
+
+```sh
+dir=tests/native_effects/continuations
+out=$(mktemp -d)
+bash "$dir/local/fixtures.sh" "$out/charged" charged
+python3 -B "$dir/source/charged_link.py" "$out/charged" \
+    --work "$out/proof" --mutations --kernels
+```
+
+The negative checks keep the linked program fixed. They propose a
+delayed write, two writes, an omitted write, a total of two and a
+missing dispatch. Each must fail independently of the exit status.
+
+## All schedules
+
+[Rebase](Rebase.antt) proposes new arguments, payloads and pointers
+for arbitrary addresses. The [linked proof](ChargedThread.antt.in)
+rechecks all eight call frames with those arguments. It checks the
+[17 memory operations](charged-memory.md) in order against the same
+addresses, including the counter update before the arm pointer load.
+
+Every legal initial state is the same. The proof extracts allocation
+choices from each run. Every finite prefix stays within one request.
+Every normal return agrees with the source on the handler reply, parser
+result and exit status. No live stack blocks remain at the final return
+node. The number of non-pause steps is bounded independently of these
+choices. The machine can still exhaust stack or table space or pause
+forever. The byte-level timeline above uses the concrete witness.
+The all-paths observation projects calls and replies.
+
+The compiler accepted the combined proof. Both executables have
+SHA-256 `afdea6deb14e9207c0dbd8ae61e5f25bb4d1ef146f7fe2eed2629cd8d02ea002`.
+Independent kernel replay of the linked proof is pending. The source
+grammar here admits a single charged read with an immediate reply.
+This example has no cancellation, retry or forwarding.

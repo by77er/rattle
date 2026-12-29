@@ -1,0 +1,75 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Propose the same call tree with four different stack addresses.
+-- Every pointer-bearing value, load, store and call is checked anew.
+use TreeBudget.Slots as S
+use TreeBudget.ChargedWorld as Physical
+use TreeBudget.Auto as A
+use TreeBudget.CallTree as C
+use TreeBudget.Replay as R
+use TreeBudget.Boundary as D
+from Prim.Native.Nat use zero, suc
+from RattleLanguage.Bytes use Bytes
+from RattleLanguage.MemoryOp use allocate_stack, free_stack, load, store
+from RattleLanguage.Value use byte, Pointer, Value, Values, ptr, aggregate, next_value, no_values, to_block
+from RattleDenotation.Operations use call
+from RattleDenotation.Program use Program
+from RattleLanguage.Syntax use Function
+from std.List use map
+from std.Option use Option, some, none
+
+mod _ (p : S.Cells) where
+  abbrev address : Pointer → Pointer
+  address q = elim q.provenance [ to_block i ↦ S.address p i | _ ↦ q ]
+
+  abbrev mutual
+    value : Value → Value
+    value (ptr q) = ptr (address q)
+    value (aggregate t n vs) = aggregate t n (values vs)
+    value v = v
+
+    values : Values → Values
+    values no_values = no_values
+    values (next_value x xs) = next_value (value x) (values xs)
+
+  abbrev pub move : A.Plan → A.Plan
+  move A.end = A.end
+  move (A.invoke (call k args ty) v child rest) =
+      A.invoke (call k (map value args) ty) (value v) (move child) (move rest)
+  move (A.access (allocate_stack n k) q rest) = A.access (allocate_stack n k) (address q) (move rest)
+  move (A.access (free_stack q n) _ rest) = A.access (free_stack (address q) n) tt (move rest)
+  move (A.access (store q n k b) _ rest) =
+      let bytes : Bytes = elim q.provenance [ to_block zero ↦ (elim (b 0) [ byte n _ ↦ Physical.counter n | _ ↦ b ])
+                                   | to_block (suc (suc zero)) ↦ S.bytes (S.address p 1)
+                                   | to_block (suc (suc (suc zero))) ↦ S.bytes (S.address p 2) | _ ↦ b ] in
+      A.access (store (address q) n k bytes) tt (move rest)
+  move (A.access (load q n k) b rest) =
+      let bytes : Bytes = elim q.provenance [ to_block zero ↦ (elim (b 0) [ byte n _ ↦ Physical.read n | _ ↦ b ])
+                                   | to_block (suc (suc zero)) ↦ S.bytes (S.address p 1)
+                                   | to_block (suc (suc (suc zero))) ↦ S.bytes (S.address p 2) | _ ↦ b ] in
+      A.access (load (address q) n k) bytes (move rest)
+  move (A.access m a rest) = A.access m a (move rest)
+
+mod _ (program : Program) where
+  abbrev pub check : A.Plan → Type 0
+  check A.end = Unit
+  check (A.access _ _ rest) = check rest
+  check (A.invoke (call k args ty) v body rest) =
+      let c = C.ctx program k.id k.generic_args in
+      let steps = A.cues body in
+      let f = program.functions k.id in
+      D.prepared program.declarations f c k ty ×
+      (elim f [ none ↦ ⊥ | some g ↦ R.symbolic c g args (C.inputs steps) (C.events steps) v ]) ×
+      check body × check rest
+
+  pub conclude : (plan : A.Plan) → check plan → A.checks program plan
+  conclude A.end _ = tt
+  conclude (A.access _ _ rest) ok = conclude rest ok
+  conclude (A.invoke (call k args ty) v body rest) ok =
+      (lift (program.functions k.id) ok.0 ok.1, conclude body ok.2, conclude rest ok.3)
+    where
+      lift : (f : Option Function) → D.prepared program.declarations f (C.ctx program k.id k.generic_args) k ty →
+          (elim f [ none ↦ ⊥ | some g ↦ R.symbolic (C.ctx program k.id k.generic_args) g args (C.inputs (A.cues body)) (C.events (A.cues body)) v ]) →
+          C.accepts program k args ty v (A.cues body) f
+      lift none bad _ = absurd bad
+      lift (some g) prepared path =
+          (prepared, R.conclude (C.ctx program k.id k.generic_args) g args (C.inputs (A.cues body)) (C.events (A.cues body)) v path)

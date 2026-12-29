@@ -1,0 +1,204 @@
+-- SPDX-License-Identifier: Apache-2.0
+abbrev initial : A.Cursor
+initial = record { world = W.initial; next = 4096; log = λ x. x }
+
+abbrev path : Option (Value × A.Cursor)
+path = A.search linked 12 (T.main linked) initial
+
+pub found : elim path [ none ↦ ⊥ | some out ↦ out.0 ≡ R.status ]
+unfolding TreeBudget.base.specs.Item.child_id
+found = refl
+
+abbrev plan : A.Plan
+plan = elim path [ none ↦ A.end | some out ↦ out.1.log A.end ]
+
+abbrev script : List Step.Event
+script = T.one (T.main linked) R.status (Z.log (A.cues plan)) []
+
+pub calls : Close.valid linked (T.main linked) R.status plan
+unfolding TreeBudget.base.specs.Item.child_id
+calls = refl
+
+pub thread : Z.thread linked (A.cues plan)
+thread =
+    let h = Close.checked linked (A.invoke (T.main linked) R.status plan A.end) calls in
+    Z.close linked (A.cues plan) h.0 (A.ready linked plan h.1)
+
+pub memory : Memory.matches linked.declarations.target {w = W.initial} (W.accesses script)
+    (Memory.compute linked.declarations.target (W.accesses script) W.initial)
+unfolding TreeBudget.base.specs.Item.child_id
+memory = refl
+
+pub machine : MayEnd linked (T.main linked) (returned R.status) []
+unfolding TreeBudget.base.specs.Item.child_id
+machine =
+    let physical = Memory.verified linked.declarations.target (W.accesses script) W.initial memory in
+    E.execution linked (T.main linked) R.status script physical.0 refl thread physical.1
+
+abbrev counter : Pointer
+counter = pointer_into 0 4096
+
+abbrev adapter : ℕ
+adapter = 9433403617509275079
+
+abbrev expected : ℕ → List Counter.Action
+expected n =
+    let empty = byte 0 no_provenance in
+    let used = byte n no_provenance in
+    [ Counter.begin counter, Counter.write counter empty, Counter.read counter empty,
+      Counter.write counter used, Counter.publish, Counter.read counter used, Counter.release counter ]
+
+pub accounting : Counter.timeline adapter script ≡ expected (X.source checked).quantity
+unfolding TreeBudget.base.specs.Item.child_id
+accounting = refl
+
+abbrev replies : ℕ → Step.Calls → List Value
+replies _ [] = []
+replies id ((call k _ _, v) ∷ rest) =
+    cond (eqb k.id id) (v ∷ replies id rest) (replies id rest)
+
+abbrev encode : X.Events → Option (List Value)
+encode [] = some []
+encode (L.publish X.read ∷ L.reply X.read n ∷ rest) =
+    elim (encode rest) [
+        none ↦ none
+      | some xs ↦ some (Q.answer (B.result B.byte) 0 (Q.byte n) ∷ xs) ]
+encode _ = none
+
+abbrev agrees : Option Step.Calls → Type 0
+agrees none = ⊥
+agrees (some xs) =
+    let source = X.source checked in
+    encode source.trace ≡ some (replies adapter xs) ×
+    replies 8108154784680491596 xs ≡ [ Q.answer (B.result B.word) 0 (Q.word source.returned) ] ×
+    R.status ≡ Q.byte source.exit
+
+pub responses : agrees (Step.completed [] script)
+unfolding TreeBudget.base.specs.Item.child_id
+responses = (refl, refl, refl)
+
+zero_offset : (n : ℕ) → n + 0 ≡ n
+zero_offset n = omega
+
+mod _ (p : Slots.Cells) (ok : Physical.Legal p linked.declarations.target) where
+  abbrev placed : A.Plan
+  placed = Rebase.move p plan
+
+  abbrev events : List Step.Event
+  events = T.one (T.main linked) R.status (Z.log (A.cues placed)) []
+
+  pub physical : W.accesses events ≡ Physical.operations p
+  unfolding TreeBudget.base.specs.Item.child_id
+  physical = refl
+
+  abbrev lo0 : leb 1 (p 0) ≡ true
+  lo0 = grind_qf only ok.count.positive
+  abbrev hi0 : ltb (p 0) (address_space linked.declarations.target) ≡ true
+  hi0 = grind_qf only ok.count.small
+  abbrev lo1 : leb 1 (p 1) ≡ true
+  lo1 = grind_qf only ok.arm.positive
+  abbrev hi1 : ltb (p 1) (address_space linked.declarations.target) ≡ true
+  hi1 = grind_qf only ok.arm.small
+  abbrev dec1 : (pointer_layout linked.declarations.target 1).decode (Slots.bytes (Slots.address p 1)) ≡ some (ptr (Slots.address p 1))
+  dec1 =
+      let q = Slots.address p 1 in
+      let b = number_bytes little_endian 8 q.address q.provenance in
+      let a : I.Address linked.declarations.target q = record {
+          positive = grind_qf only ok.arm.positive; small = grind_qf only ok.arm.small
+        } in
+      subst (λ bs. (pointer_layout linked.declarations.target 1).decode bs ≡ some (ptr q))
+         (Y.zero_offset (Slots.bytes q)) (C.decoded linked.declarations.target q _ a.positive a.small
+         (overwrite_inside (range 0 8) b I.padding))
+  abbrev lo2 : leb 1 (p 2) ≡ true
+  lo2 = grind_qf only ok.action.positive
+  abbrev hi2 : ltb (p 2) (address_space linked.declarations.target) ≡ true
+  hi2 = grind_qf only ok.action.small
+  abbrev dec2 : (pointer_layout linked.declarations.target 1).decode (Slots.bytes (Slots.address p 2)) ≡ some (ptr (Slots.address p 2))
+  dec2 =
+      let q = Slots.address p 2 in
+      let b = number_bytes little_endian 8 q.address q.provenance in
+      let a : I.Address linked.declarations.target q = record {
+          positive = grind_qf only ok.action.positive; small = grind_qf only ok.action.small
+        } in
+      subst (λ bs. (pointer_layout linked.declarations.target 1).decode bs ≡ some (ptr q))
+         (Y.zero_offset (Slots.bytes q)) (C.decoded linked.declarations.target q _ a.positive a.small
+         (overwrite_inside (range 0 8) b I.padding))
+  abbrev lo3 : leb 1 (p 3) ≡ true
+  lo3 = grind_qf only ok.wrapper.positive
+  abbrev hi3 : ltb (p 3) (address_space linked.declarations.target) ≡ true
+  hi3 = grind_qf only ok.wrapper.small
+
+  pub replay : Rebase.check linked (A.invoke (T.main linked) R.status placed A.end)
+  unfolding TreeBudget.base.specs.Item.child_id
+  replay = ((refl, refl, refl), simp (zero_offset (p 0), zero_offset (p 1), zero_offset (p 2), zero_offset (p 3), lo0, hi0, lo1, hi1, lo2, hi2, lo3, hi3, dec1, dec2) (refl, refl, refl), ((refl, refl, refl), simp (zero_offset (p 0), zero_offset (p 1), zero_offset (p 2), zero_offset (p 3), lo0, hi0, lo1, hi1, lo2, hi2, lo3, hi3, dec1, dec2) (refl, refl, refl), ((refl, refl, refl), simp (zero_offset (p 0), zero_offset (p 1), zero_offset (p 2), zero_offset (p 3), lo0, hi0, lo1, hi1, lo2, hi2, lo3, hi3, dec1, dec2) (refl, refl, refl), ((refl, refl, refl), simp (zero_offset (p 0), zero_offset (p 1), zero_offset (p 2), zero_offset (p 3), lo0, hi0, lo1, hi1, lo2, hi2, lo3, hi3, dec1, dec2) (refl, refl, refl), ((refl, refl, refl), simp (zero_offset (p 0), zero_offset (p 1), zero_offset (p 2), zero_offset (p 3), lo0, hi0, lo1, hi1, lo2, hi2, lo3, hi3, dec1, dec2) (refl, refl, refl), ((refl, refl, refl), simp (zero_offset (p 0), zero_offset (p 1), zero_offset (p 2), zero_offset (p 3), lo0, hi0, lo1, hi1, lo2, hi2, lo3, hi3, dec1, dec2) (refl, refl, refl), ((refl, refl, refl), simp (zero_offset (p 0), zero_offset (p 1), zero_offset (p 2), zero_offset (p 3), lo0, hi0, lo1, hi1, lo2, hi2, lo3, hi3, dec1, dec2) (refl, refl, refl), ((refl, refl, refl), simp (zero_offset (p 0), zero_offset (p 1), zero_offset (p 2), zero_offset (p 3), lo0, hi0, lo1, hi1, lo2, hi2, lo3, hi3, dec1, dec2) (refl, refl, refl), tt, tt), tt), tt), tt), tt), tt), tt), tt)
+
+  pub scheduled : Z.thread linked (A.cues placed)
+  scheduled =
+      let h = Rebase.conclude linked (A.invoke (T.main linked) R.status placed A.end) replay in
+      Z.close linked (A.cues placed) h.0 (A.ready linked placed h.1)
+
+  pub matched : agrees (Step.completed [] events)
+  unfolding TreeBudget.base.specs.Item.child_id
+  matched = (refl, refl, refl)
+
+abbrev start : State
+start = running [ new_thread (T.main linked) ] W.initial
+
+abbrev fee : Invocation → ℕ
+fee (call k _ _) = cond (eqb k.id adapter) 1 0
+
+pub certify : (xs : Slots.Cells) →
+    (n : ℕ) × (log : List Step.Event) × agrees (Step.completed [] log) ×
+    Meter.charge fee (F.visible log) ≡ (X.source checked).quantity ×
+    ((tape : F.Tape) → Tape.maps linked R.status tape xs →
+       F.valid linked R.status n (F.visible log) tape start)
+unfolding TreeBudget.base.specs.Item.child_id
+certify xs =
+    let h = Tape.choose linked.declarations.target refl xs in
+    let proof = scheduled h.0 h.1 in
+    (F.span linked R.status proof, events h.0 h.1, matched h.0 h.1, refl,
+      λ tape maps.
+        F.prepend linked R.status proof W.initial (Physical.finish h.0) refl refl tape
+          (subst⁻¹ (λ ops. F.script linked R.status ops W.initial (Physical.finish h.0) tape)
+              (physical h.0 h.1) (Tape.replay linked R.status refl xs h.0 h.1 h.2 tape maps))
+          (Tape.clean h.0))
+
+pub limit : (n : ℕ) × ((end : State) (run : Steps linked start end) → F.active linked R.status run ≤ n)
+limit = Tape.uniform linked R.status start refl (λ xs.
+    let cert = certify xs in (cert.0, cert.1, cert.4))
+
+pub budget : (end : State) (run : Steps linked start end) →
+    Meter.charge fee (F.events linked R.status run []) ≤ (X.source checked).quantity
+budget end run =
+    let tape = F.choices linked R.status run in
+    let c = certify (Tape.raw tape) in
+    let fin = F.bounded linked R.status c.0 run (F.visible c.1) (c.4 tape (Tape.same linked R.status tape)) in
+    Meter.prefix fee linked R.status run (F.visible c.1) fin.2 (X.source checked).quantity fin.3 c.3
+
+pub safety : (out : Outcome) (tr : List Platform) → Steps linked start (halted out tr) →
+    tr ≡ [] × F.allowed R.status out
+safety out tr run =
+    let tape = F.choices linked R.status run in
+    let c = certify (Tape.raw tape) in
+    let fin = F.bounded linked R.status c.0 run (F.visible c.1) (c.4 tape (Tape.same linked R.status tape)) in
+    (fin.4.0, fin.4.1)
+
+pub every_return : (v : Value) (tr : List Platform) (run : Steps linked start (halted (returned v) tr)) →
+    v ≡ R.status × tr ≡ [] × agrees (Step.completed [] (F.events linked R.status run []))
+every_return v tr run =
+    let tape = F.choices linked R.status run in
+    let c = certify (Tape.raw tape) in
+    let fin = F.bounded linked R.status c.0 run (F.visible c.1) (c.4 tape (Tape.same linked R.status tape)) in
+    let same = ap (F.events linked R.status run) (sym fin.4.2) ∙ fin.3 in
+    (fin.4.1, fin.4.0, subst⁻¹ agrees (ap (Step.completed []) same ∙ F.projection [] c.1) c.2)
+
+pub released : (v : Value) (w : World) → Steps linked start (running [ at_node (ret v) [] ] w) →
+    v ≡ R.status × w.trace ≡ [] × F.clean w
+released v w run =
+    let tape = F.choices linked R.status run in
+    let c = certify (Tape.raw tape) in
+    let fin = F.bounded linked R.status c.0 run (F.visible c.1) (c.4 tape (Tape.same linked R.status tape)) in
+    F.released linked R.status fin.0 fin.2 [] v w fin.4
+
+pub unique_start : (s : State) → Starts linked (T.main linked) s → start ≡ s
+unique_start s started = some-injective start s started.1

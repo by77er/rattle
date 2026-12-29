@@ -630,6 +630,16 @@ changing a resume target without changing the final output.
   12,751 items with 136 axiom-free statements and 54 mutations rejected.
   `5b93a6f2b` follows context setup and the first guarded poll. Callee
   behavior and whole-program frame consumption remain open.
+- [x] [Charged client](../../rattle/tests/native_effects/continuations/source/charged-client.md)
+  connects the typed counter update to 17 machine memory operations
+  and proves the source request bound on every finite path. The
+  independent memory checks at `2649407f9` passed 8,363 items and
+  nine axiom-free statements. The native verdict checked all four
+  allocation choices and normal returns. Linked kernel replay is pending.
+- [x] `887966233` checks a complete linked driver execution with the
+  eight cancellation cases. `700b12dad` checks 10 child requests,
+  six completions and 23 destructor entries with matching writes.
+  This is one schedule and placement. Linked kernel replay is pending.
 - [ ] Discharge the C3 input assumptions for each reachable arm. Relate
   the compiler's move analysis to dynamic initialization, prove untouched
   flags survive intervening instructions, and derive the storage premises

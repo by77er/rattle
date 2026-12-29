@@ -552,6 +552,14 @@ Independent replay of its linked instance is pending.
 The nested compiled read client also reaches a machine return with nine stack
 blocks released at one placement. Neither result covers arbitrary mixed MIR.
 
+The [charged cross-crate client](rattle/tests/native_effects/continuations/source/charged-client.md)
+ties a caller-owned byte to the source charge. The compiler checked
+a complete execution with the write before dispatch and a uniform
+request bound over all legal placements. The cancellation driver
+also has a complete linked execution and eight driver cases. These
+examples leave general preservation open. Linked kernel replays are
+in progress.
+
 Current evidence includes the [translation audit](rattle/compiler/cli/scoped/suspendcheck.py),
 [linked channels](rattle/compiler/cli/requests/Channels.antt.in),
 [poll transitions](rattle/compiler/cli/requests/Calls.antt.in) and
