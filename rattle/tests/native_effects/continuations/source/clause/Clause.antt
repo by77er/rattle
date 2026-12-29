@@ -8,6 +8,7 @@ from std.Option use Option, some, none
 from std.Path use ◌≡◌, refl, ap
 use Rattle.Continuations as C
 use Rattle.Ledger as L
+from Rattle.Unwind use observe, Observation, original, abandoned as lost
 
 pub data Op : Type 0 where
   authorize limit : ℕ → Op
@@ -69,9 +70,11 @@ abbrev body : ℕ → Source ℕ
 body ticket = C.sequence (settle ticket) [ 1 ] λ amount.
     C.update (cleanup 1) λ _. C.pure amount
 
+abbrev request : ℕ → Source (Option ℕ)
+request ticket = C.delimit (body ticket) (λ n. C.pure (some n)) handles (approve [ 3 ])
+
 abbrev pub attempt : Bool → ℕ → Answer × (ℕ × List Event)
-attempt allow ticket = execute (driver allow (C.delimit (body ticket)
-    (λ n. C.pure (some n)) handles (approve [ 3 ]))) 0
+attempt allow ticket = execute (driver allow (request ticket)) 0
 
 pub granted : attempt true 8 ≡ (some (some 41), (321, [
     C.publish (authorize 8), C.publish (limit 8), C.reply (limit 8) (cap 40),
@@ -108,9 +111,11 @@ recover (authorize id) _ =
       (λ _ _. C.pure (C.refuse (C.resume 9)))
 recover (limit _) bad = absurd (false≢true bad)
 
+abbrev recoverable : Source Answer
+recoverable = driver false (C.delimit (body 7) (λ n. C.pure (some n)) handles recover)
+
 abbrev pub recovered : Answer × (ℕ × List Event)
-recovered = execute (driver false (C.delimit (body 7)
-    (λ n. C.pure (some n)) handles recover)) 0
+recovered = execute recoverable 0
 
 pub fallback : recovered ≡ (some (some 10), (321,
     prefix ++ [ C.reply (authorize 7) 9, C.mutation 3 32, C.mutation 32 321 ]))
@@ -126,3 +131,34 @@ pub charges :
     L.resolved Response ℕ ℕ parent (attempt false 7).1.1 ≡ 0 ×
     L.resolved Response ℕ ℕ parent recovered.1.1 ≡ 1
 charges = (refl, refl, refl, refl)
+
+-- One refusal consumes only the prefix above the delimiter. The closer
+-- handler in recoverable leaves the authorization waiting for a reply.
+abbrev audit : Source Answer → List (Observation Response ℕ ℕ)
+audit p = (observe Response ℕ ℕ ambient cleanup p 0).0
+
+pub crossed : audit (driver false (request 7)) ≡ [
+    original (C.publish (authorize 7)), original (C.publish (limit 7)),
+    original (C.canceled (limit 7)), lost (authorize 7),
+    original (C.cleanup 3 0 3), original (C.cleanup 2 3 32), original (C.cleanup 1 32 321) ]
+crossed = refl
+
+pub retained : audit recoverable ≡ [
+    original (C.publish (authorize 7)), original (C.publish (limit 7)),
+    original (C.canceled (limit 7)), original (C.cleanup 3 0 3),
+    original (C.reply (authorize 7) 9), original (C.mutation 3 32), original (C.mutation 32 321) ]
+retained = refl
+
+-- Risk in turn needs a separate authorization before it can answer.
+-- The outer handler refuses that third request, crossing both clauses.
+abbrev collateral : (i : Op) → true ≡ true → Source (C.Choice Response (Option ℕ) i)
+collateral (limit _) _ = C.call (authorize 99) [ 4 ] λ n. C.pure (C.resume (cap n))
+collateral (authorize _) _ = C.pure (C.refuse none)
+
+pub two_frames : audit (driver false (C.delimit (request 7) C.pure (λ _. true) collateral)) ≡ [
+    original (C.publish (authorize 7)), original (C.publish (limit 7)),
+    original (C.publish (authorize 99)), original (C.canceled (authorize 99)),
+    lost (limit 7), lost (authorize 7),
+    original (C.cleanup 4 0 4), original (C.cleanup 3 4 43), original (C.cleanup 2 43 432),
+    original (C.cleanup 1 432 4321) ]
+two_frames = refl

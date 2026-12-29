@@ -1,0 +1,246 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- An open publication belongs to the continuation of the clause making
+from Prim.Native.Nat use ℕ, suc, ◌+◌
+-- its decision. Refusing a younger request can discard that continuation.
+from std.Path use ◌≡◌, refl, ap, sym, subst, ◌∙◌
+from std.List use List, [], ◌∷◌, ◌++◌, append_assoc
+from std.Bool use Bool, true, false
+use Rattle.Continuations as E
+use Rattle.Ledger as L
+
+mod _ {I : Type 0} (R : I → Type 0) (G S : Type 0) where
+  abbrev Event : Type 0
+  Event = E.Event R G S
+
+  -- Stack order is youngest first. The explicit canceled occurrence
+  -- comes first. Only the prefix cut away by this refusal follows it.
+  abbrev before : Event → List I → List I → List I
+  before (E.reply i _) _ rest = i ∷ rest
+  before (E.relay i) _ rest = i ∷ rest
+  before (E.canceled i) gone rest = i ∷ (gone ++ rest)
+  before _ _ rest = rest
+
+  abbrev after : Event → List I → List I
+  after (E.publish i) rest = i ∷ rest
+  after (E.relay i) rest = i ∷ rest
+  after _ rest = rest
+
+  abbrev extend : (e : Event) (gone rest tail : List I) →
+      before e gone (rest ++ tail) ≡ before e gone rest ++ tail
+  extend (E.publish _) _ _ _ = refl
+  extend (E.reply _ _) _ _ _ = refl
+  extend (E.relay _) _ _ _ = refl
+  extend (E.canceled i) gone rest tail = ap (λ xs. i ∷ xs) (sym (append_assoc gone rest tail))
+  extend (E.mutation _ _) _ _ _ = refl
+  extend (E.cleanup _ _ _) _ _ _ = refl
+  extend (E.wake _) _ _ _ = refl
+
+  abbrev keep : (e : Event) (rest tail : List I) → after e rest ++ tail ≡ after e (rest ++ tail)
+  keep (E.publish _) _ _ = refl
+  keep (E.reply _ _) _ _ = refl
+  keep (E.relay _) _ _ = refl
+  keep (E.canceled _) _ _ = refl
+  keep (E.mutation _ _) _ _ = refl
+  keep (E.cleanup _ _ _) _ _ = refl
+  keep (E.wake _) _ _ = refl
+
+  abbrev pub safe : {A : Type 0} → E.Program R G S A → List I → Type 0
+  safe (E.done _) stack = [] ≡ stack
+  safe (E.notice e p) stack = (gone rest : List I) × before e gone rest ≡ stack × safe p (after e rest)
+  safe (E.change _ k) stack = (s : S) → safe (k s) stack
+  safe (E.dispose _ p) stack = safe p stack
+  safe (E.request i _ k) stack = (rest : List I) × i ∷ rest ≡ stack × ((r : R i) → safe (k r) rest)
+
+  -- Transport changes only the evidence, never the computed prefix.
+  abbrev cast : {A : Type 0} (p : E.Program R G S A) {xs ys : List I} →
+      xs ≡ ys → safe p xs → safe p ys
+  cast (E.done _) eq h = h ∙ eq
+  cast (E.notice _ _) eq h = (h.0, h.1, h.2 ∙ eq, h.3)
+  cast (E.change _ k) eq h = λ s. cast (k s) eq (h s)
+  cast (E.dispose _ p) eq h = cast p eq h
+  cast (E.request _ _ _) eq h = (h.0, h.1 ∙ eq, h.2)
+
+  -- A local refusal in p cannot cancel anyone in the protected tail.
+  abbrev pub seq : {A B : Type 0} (p : E.Program R G S A) (gs : List G)
+      (k : A → E.Program R G S B) (stack tail : List I) → safe p stack →
+      ((a : A) → safe (k a) tail) → safe (E.bind R G S p gs k) (stack ++ tail)
+  seq (E.done a) _ k stack tail h f =
+      cast (k a) (ap (λ xs. xs ++ tail) h) (f a)
+  seq (E.notice e p) gs k stack tail h f =
+      (h.0, h.1 ++ tail, extend e h.0 h.1 tail ∙ ap (λ xs. xs ++ tail) h.2,
+       cast (E.bind R G S p gs k) (keep e h.1 tail)
+         (seq p gs k (after e h.1) tail h.3 f))
+  seq (E.change _ next) gs k stack tail h f = λ s. seq (next s) gs k stack tail (h s) f
+  seq (E.dispose _ p) gs k stack tail h f = seq p gs k stack tail h f
+  seq (E.request _ _ next) gs k stack tail h f =
+      (h.0 ++ tail, ap (λ xs. xs ++ tail) h.1, λ r. seq (next r) gs k h.0 tail (h.2 r) f)
+
+  abbrev drained : {B : Type 0} (gs : List G) (b : B) → safe (E.drain R G S gs b) []
+  drained [] _ = refl
+  drained (_ ∷ gs) b = drained gs b
+
+  abbrev right : (xs : List I) → xs ++ [] ≡ xs
+  right [] = refl
+  right (i ∷ xs) = ap (λ zs. i ∷ zs) (right xs)
+
+  abbrev accepted : {B : Type 0} (i : I) → E.Route R G S B i → Type 0
+  accepted _ E.forward = Unit
+  accepted _ (E.catch p) = safe p []
+
+  mod _ {B : Type 0} (i : I) (gs : List G) (k : R i → E.Program R G S B)
+      (stack : List I) (resumed : (r : R i) → safe (k r) stack) where
+    abbrev decision : (c : E.Choice R B i) → safe (E.decide R G S i gs k c) (i ∷ stack)
+    decision (E.resume r) = ([], stack, refl, resumed r)
+    decision (E.refuse b) = (stack, [], ap (λ xs. i ∷ xs) (right stack), drained gs b)
+
+    abbrev routed : (route : E.Route R G S B i) → accepted i route →
+        safe (E.select R G S i gs k route) (i ∷ stack)
+    routed E.forward _ = ([], stack, refl, (stack, refl, resumed))
+    routed (E.catch clause) ok =
+        seq clause gs (E.decide R G S i gs k) [] (i ∷ stack) ok decision
+
+  abbrev pub delimiter : {A B : Type 0} (ret : A → E.Program R G S B) (op : (i : I) → E.Route R G S B i)
+      (p : E.Program R G S A) (stack : List I) → safe p stack →
+      ((a : A) → safe (ret a) []) → ((i : I) → accepted i (op i)) →
+      safe (E.handle R G S ret op p) stack
+  delimiter ret op (E.done a) stack h f _ = cast (ret a) h (f a)
+  delimiter ret op (E.notice _ p) stack h f g = (h.0, h.1, h.2, delimiter ret op p _ h.3 f g)
+  delimiter ret op (E.change _ k) stack h f g = λ s. delimiter ret op (k s) stack (h s) f g
+  delimiter ret op (E.dispose _ p) stack h f g = delimiter ret op p stack h f g
+  delimiter ret op (E.request i gs k) stack h f g =
+      cast (E.select R G S i gs (λ r. E.handle R G S ret op (k r)) (op i)) h.1
+        (routed i gs (λ r. E.handle R G S ret op (k r)) h.0
+          (λ r. delimiter ret op (k r) h.0 (h.2 r) f g) (op i) (g i))
+
+  abbrev clause : {B : Type 0} (i : I) (b : Bool) (f : b ≡ true → E.Program R G S (E.Choice R B i)) →
+      ((h : b ≡ true) → safe (f h) []) → accepted i (E.route R G S i b f)
+  clause _ false _ _ = tt
+  clause _ true _ h = h refl
+
+  abbrev pub source : {A : Type 0} (p : E.Source R G S A) → safe (E.lower R G S p) []
+  source (E.pure _) = refl
+  source (E.update _ k) = λ s. source (k s)
+  source (E.call i _ k) = ([], [], refl, ([], refl, λ r. source (k r)))
+  source (E.sequence p gs k) = seq (E.lower R G S p) gs (λ a. E.lower R G S (k a)) [] []
+      (source p) (λ a. source (k a))
+  source (E.delimit p ret accept ops) =
+      delimiter (λ a. E.lower R G S (ret a))
+        (λ i. E.route R G S i (accept i) (λ h. E.lower R G S (ops i h)))
+        (E.lower R G S p) [] (source p) (λ a. source (ret a))
+        (λ i. clause i (accept i) (λ h. E.lower R G S (ops i h)) (λ h. source (ops i h)))
+
+  pub data Observation : Type 0 where
+    original : Event → Observation
+    abandoned : I → Observation
+
+  abbrev pub erase : List Observation → List Event
+  erase [] = []
+  erase (abandoned _ ∷ xs) = erase xs
+  erase (original e ∷ xs) = e ∷ erase xs
+
+  -- Independent observer specification. Pop exactly one matching
+  -- occurrence per terminal event, and require an empty stack at exit.
+  abbrev pub closed : List Observation → List I → Type 0
+  closed [] stack = [] ≡ stack
+  closed (abandoned i ∷ xs) stack = (rest : List I) × i ∷ rest ≡ stack × closed xs rest
+  closed (original e ∷ xs) stack =
+      (rest : List I) × before e [] rest ≡ stack × closed xs (after e rest)
+
+  abbrev pub Checked : List Event → List I → Type 0
+  Checked events stack = (xs : List Observation) × erase xs ≡ events × closed xs stack
+
+  abbrev abandon : (gone : List I) {events : List Event} (rest : List I) →
+      Checked events rest → Checked events (gone ++ rest)
+  abandon [] _ h = h
+  abandon (i ∷ gone) rest h =
+      let t = abandon gone rest h in
+      (abandoned i ∷ t.0, t.1, (gone ++ rest, refl, t.2))
+
+  abbrev step : (e : Event) {events : List Event} (gone rest : List I) →
+      Checked events (after e rest) → Checked (e ∷ events) (before e gone rest)
+  step (E.canceled i) gone rest h =
+      let t = abandon gone rest h in
+      (original (E.canceled i) ∷ t.0, ap (λ xs. E.canceled i ∷ xs) t.1,
+       (gone ++ rest, refl, t.2))
+  step (E.publish i) _ rest h =
+      (original (E.publish i) ∷ h.0, ap (λ xs. E.publish i ∷ xs) h.1, (rest, refl, h.2))
+  step (E.reply i r) _ rest h =
+      (original (E.reply i r) ∷ h.0, ap (λ xs. E.reply i r ∷ xs) h.1, (rest, refl, h.2))
+  step (E.relay i) _ rest h =
+      (original (E.relay i) ∷ h.0, ap (λ xs. E.relay i ∷ xs) h.1, (rest, refl, h.2))
+  step (E.wake n) _ rest h =
+      (original (E.wake n) ∷ h.0, ap (λ xs. E.wake n ∷ xs) h.1, (rest, refl, h.2))
+  step (E.cleanup g s t) _ rest h =
+      (original (E.cleanup g s t) ∷ h.0, ap (λ xs. E.cleanup g s t ∷ xs) h.1, (rest, refl, h.2))
+  step (E.mutation s t) _ rest h =
+      (original (E.mutation s t) ∷ h.0, ap (λ xs. E.mutation s t ∷ xs) h.1, (rest, refl, h.2))
+
+  mod _ (ambient : (i : I) → R i) (drop : G → S → S) where
+    abbrev execute : {A : Type 0} (p : E.Program R G S A) (s : S) (stack : List I) →
+        safe p stack → Checked (E.run R G S ambient drop p s).1.1 stack
+    execute (E.done _) _ stack h = ([], refl, h)
+    execute (E.notice e p) s stack h =
+        let out = step e h.0 h.1 (execute p s (after e h.1) h.3) in
+        (out.0, out.1, subst (closed out.0) h.2 out.2)
+    execute (E.change f k) s stack h =
+        step (E.mutation s (f s)) [] stack (execute (k (f s)) (f s) stack (h (f s)))
+    execute (E.dispose g p) s stack h =
+        step (E.cleanup g s (drop g s)) [] stack (execute p (drop g s) stack h)
+    execute (E.request i _ k) s stack h =
+        let out = step (E.reply i (ambient i)) [] h.0 (execute (k (ambient i)) s h.0 (h.2 (ambient i))) in
+        (out.0, out.1, (out.2.0, h.1, out.2.2))
+
+    abbrev pub observe : {A : Type 0} (p : E.Source R G S A) (s : S) →
+        Checked (E.run R G S ambient drop (E.lower R G S p) s).1.1 []
+    observe p s = execute (E.lower R G S p) s [] (source p)
+
+    pub conservative : {A : Type 0} (p : E.Source R G S A) (s : S) →
+        let out = E.run R G S ambient drop (E.lower R G S p) s in
+        let trace = (observe p s).0 in
+        (out.0, (out.1.0, erase trace)) ≡ out × closed trace []
+    conservative p s =
+        let out = E.run R G S ambient drop (E.lower R G S p) s in
+        let t = observe p s in
+        (ap (λ xs. (out.0, (out.1.0, xs))) t.1, t.2)
+
+pub same_key : (observe E.Response ℕ ℕ E.outer (λ _ s. suc s)
+    (E.cancel (E.interrupted [ 3, 1 ])) 0).0 ≡ [
+        original (E.publish E.enabled), original (E.publish E.enabled),
+        original (E.canceled E.enabled), abandoned E.enabled, original (E.cleanup 7 0 1),
+        original (E.cleanup 3 1 2), original (E.cleanup 1 2 3) ]
+same_key = refl
+
+mod _ {I : Type 0} (R : I → Type 0) (G S : Type 0) (price : I → ℕ) where
+  abbrev pending : List I → ℕ
+  pending [] = 0
+  pending (i ∷ stack) = price i + pending stack
+
+  abbrev pub lost : List (Observation R G S) → ℕ
+  lost [] = 0
+  lost (original _ ∷ xs) = lost xs
+  lost (abandoned i ∷ xs) = price i + lost xs
+
+  -- Every occurrence has precisely one of the three exits. An
+  -- abandonment carries the original price without charging again.
+  pub balance : (xs : List (Observation R G S)) (stack : List I) →
+      closed R G S xs stack →
+      L.issued R G S price (erase R G S xs) + pending stack ≡
+      L.resolved R G S price (erase R G S xs) + lost xs
+  balance [] stack h = omega (ap pending h)
+  balance (abandoned _ ∷ xs) stack h = omega (ap pending h.1, balance xs h.0 h.2)
+  balance (original (E.publish i) ∷ xs) stack h = omega (ap pending h.1, balance xs (i ∷ h.0) h.2)
+  balance (original (E.relay i) ∷ xs) stack h = omega (ap pending h.1, balance xs (i ∷ h.0) h.2)
+  balance (original (E.reply _ _) ∷ xs) stack h = omega (ap pending h.1, balance xs h.0 h.2)
+  balance (original (E.canceled _) ∷ xs) stack h = omega (ap pending h.1, balance xs h.0 h.2)
+  balance (original (E.wake _) ∷ xs) stack h = omega (ap pending h.1, balance xs h.0 h.2)
+  balance (original (E.mutation _ _) ∷ xs) stack h = omega (ap pending h.1, balance xs h.0 h.2)
+  balance (original (E.cleanup _ _ _) ∷ xs) stack h = omega (ap pending h.1, balance xs h.0 h.2)
+
+  pub accounting : {A : Type 0} (p : E.Source R G S A) (ambient : (i : I) → R i)
+      (drop : G → S → S) (s : S) →
+      let events = (E.run R G S ambient drop (E.lower R G S p) s).1.1 in
+      L.issued R G S price events ≡ L.resolved R G S price events +
+          lost (observe R G S ambient drop p s).0
+  accounting p ambient drop s =
+      let t = observe R G S ambient drop p s in
+      omega (balance t.0 [] t.2, ap (L.issued R G S price) t.1, ap (L.resolved R G S price) t.1)

@@ -31,10 +31,11 @@ def model(work):
         'mounts': {'std': str(ROOT / 'antt/lib'), 'native': str(ROOT / 'antt/lib/native')},
         'native-extensions': ['nat', 'char', 'string'],
     }))
-    (src / 'Lib.antt').write_text('pub mod Continuations\npub mod Ledger\npub mod Clause\n')
+    (src / 'Lib.antt').write_text('pub mod Continuations\npub mod Ledger\npub mod Unwind\npub mod Clause\n')
     (src / 'Continuations.antt').write_bytes(
         (SOURCE.parents[1] / 'semantics/src/Continuations.antt').read_bytes())
     (src / 'Ledger.antt').write_bytes((SOURCE / 'Ledger.antt').read_bytes())
+    (src / 'Unwind.antt').write_bytes((HERE / 'Unwind.antt').read_bytes())
     path = src / 'Clause.antt'
     original = (HERE / 'Clause.antt').read_text()
     path.write_text(original)
@@ -42,8 +43,12 @@ def model(work):
     for name, old, new in [
             ('interrupted', 'prefix ++ [ C.cleanup 2', 'prefix ++ [ C.canceled (authorize 7), C.cleanup 2'),
             ('abandoned', 'cleanup (clause ++ saved) s in', 'cleanup (saved ++ clause) s in'),
-            ('fallback', 'C.reply (authorize 7) 9', 'C.canceled (authorize 7)'),
-            ('charges', '7).1.1 ≡ 2 ×', '7).1.1 ≡ 1 ×')]:
+            ('fallback', '[ C.reply (authorize 7) 9', '[ C.canceled (authorize 7)'),
+            ('charges', '7).1.1 ≡ 2 ×', '7).1.1 ≡ 1 ×'),
+            ('crossed', 'lost (authorize 7),\n    original (C.cleanup 3', 'original (C.cleanup 3'),
+            ('retained', 'original (C.canceled (limit 7)), original (C.cleanup 3',
+             'original (C.canceled (limit 7)), lost (authorize 7), original (C.cleanup 3'),
+            ('two_frames', 'lost (limit 7), lost (authorize 7)', 'lost (authorize 7), lost (limit 7)')]:
         path.write_text(replace(original, old, new))
         result = elaborate(work, capture_output=True, text=True)
         log = result.stdout + result.stderr
@@ -51,8 +56,11 @@ def model(work):
     path.write_text(original)
     elaborate(work, check=True)
     print('Rejected invented cancellation, reversed cleanup, lost fallback and refunded request')
-    kernels(work, ['Rattle.Clause.' + key for key in
-                   ('granted', 'interrupted', 'abandoned', 'fallback', 'charges')])
+    print('Rejected missing abandonment, false abandonment on fallback and reversed cut')
+    cases = ['granted', 'interrupted', 'abandoned', 'fallback', 'charges', 'crossed', 'retained', 'two_frames']
+    generic = ['source', 'conservative', 'same_key', 'balance', 'accounting']
+    kernels(work, ['Rattle.Clause.' + key for key in cases] +
+            ['Rattle.Unwind.' + key for key in generic])
 
 
 def probe(work):
