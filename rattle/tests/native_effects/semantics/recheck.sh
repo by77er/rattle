@@ -86,6 +86,9 @@ check abstract 47 --allow-native-ext nat --show effects.Lower.correct \
     --show effects.FrameCheck.changed_instance "$out/model"
 
 if [[ ${2:-} == --native || ${2:-} == --all ]]; then
+    ANTT="$antt" ANTT_CORE="$checker" python3 -B "$dir/continuations/erasure/check.py" --kernels \
+        >"$out/erasure.log" 2>&1 || { tail -c 1400 "$out/erasure.log" >&2; exit 1; }
+    sed -n '/^kernel: new$/,/^passed$/p' "$out/erasure.log" | tee "$out/erasure.summary"
     # The same input and proof module paths as correspondence/check.sh.
     mkdir -p "$out/input"/{src,proofs}
     cp "$dir/resumable/nested.rt" "$out/input/src/"
@@ -114,7 +117,11 @@ if [[ ${2:-} == --native || ${2:-} == --all ]]; then
         --show Rattle-app-crate-proofs.Bridge.bounded \
         --show TreeBudget.sites_8531378633731166868 \
         --show TreeBudget.port_operand_2 \
-        --show TreeBudget.channel_pair_4
+        --show TreeBudget.channel_pair_4 \
+        --show TreeBudget.typed_8531378633731166868 \
+        --show TreeBudget.resumes_8531378633731166868 \
+        --show TreeBudget.binding_8531378633731166868 \
+        --show TreeBudget.cancel_storage_8531378633731166868
 
     mkdir "$out/reservation"
     python3 -B - "$out/reservation" <<'PYTHON'
@@ -136,7 +143,11 @@ PYTHON
         --show TreeBudget.port_operand_0 \
         --show TreeBudget.channel_pair_1 \
         --show TreeBudget.charge_operand_0 \
-        --show Rattle-refinement-crate-proofs.mandatory-returns
+        --show Rattle-refinement-crate-proofs.mandatory-returns \
+        --show TreeBudget.typed_6179645482965663227 \
+        --show TreeBudget.resumes_6179645482965663227 \
+        --show TreeBudget.binding_6179645482965663227 \
+        --show TreeBudget.cancel_storage_6179645482965663227
 fi
 if [[ ${2:-} == --checkout || ${2:-} == --all ]]; then
     # Recompile the exact checked input to retain the application and

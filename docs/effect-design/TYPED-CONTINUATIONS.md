@@ -159,6 +159,18 @@ certification. These are the source and binding obligations of P1 and P2.
   from the verified program, lowering and placement. Uniqueness follows
   from the program's existing typing guarantee. [Both kernels](evidence/composable/published-79c6b01e3.txt)
   checked 8,902 items. The three selected statements reported no axioms.
+- [x] `23cc583e1` checks [nine pinned library inputs](../../rattle/tests/native_effects/continuations/LIBRARIES.md).
+  Recording 49 frames, 62 awaits and 117 loan origins left the MIR
+  projection byte-identical. This measures extraction compatibility.
+- [x] `c23911dbc` instantiates the [placement proof](../../rattle/tests/native_effects/continuations/erasure/Placement.antt)
+  for two ordinary coroutines in the loans fixture. Changing a recovery
+  label breaks lowering. `43dd4fce4` checks lowering for the generated
+  `input::parse` body with an imported witness. These checks still take
+  the [typed quotation](../../rattle/tests/native_effects/continuations/erasure/quote/) as input.
+- [x] `a1a9a1457` rejects an await moved to a different nesting depth
+  within the same function. Constructor ancestry matched 80 sites in 16
+  fixtures. This check alone cannot distinguish siblings at equal depth
+  or identify the caller of an ordinary closure.
 - [ ] Derive the type and provenance tables used by the certificate and
   check coverage across crates. Establish the link to the source program
   or diagnose unsupported forms before certification.
