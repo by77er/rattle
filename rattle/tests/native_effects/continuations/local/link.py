@@ -76,7 +76,7 @@ def with_source(src, originals, emitted, libraries, groups):
     modules['Continuations'] = (HERE.parents[1]/'semantics/src/Continuations.antt').read_text()
     modules['Receivers'] = (HERE.parent/'source/Receivers.antt').read_text()
     modules['Call'] = (HERE.parent/'erasure/poll/Call.antt').read_text()
-    for module in ('Parse', 'Callback', 'Install', 'Frame', 'Return', 'World', 'Choices', 'Legal'):
+    for module in ('Parse', 'Callback', 'Install', 'Frame', 'Return', 'World', 'Choices', 'Legal', 'Limit'):
         modules[module] = (HERE.parent/'source'/(module+'.antt')).read_text().replace('Rattle.', 'TreeBudget.')
     for module in ('Reply', 'Publication', 'Boundary', 'Bindings', 'Walk', 'Witness', 'Steps', 'Trace', 'Execution', 'Forced', 'SourceRun', 'Observation'):
         modules[module] = (HERE/(module+'.antt')).read_text().replace('Rattle.', 'TreeBudget.')
@@ -191,6 +191,8 @@ def linked(work, source, theorem, binary, deps=(), *, kernels=False, providers=(
                  'use TreeBudget.World as World\n'
                  'use TreeBudget.Execution as E\n'
                  'use TreeBudget.Forced as Paths\n'
+                 'from Prim.Native.Nat use ◌≤◌\n'
+                 'use TreeBudget.Limit as Limit\n'
                  'use TreeBudget.Legal as Legal\n'
                  'from RattleMachine.Statics use initial_memory\n'
                  'use TreeBudget.Choices as Choices\n'

@@ -1,0 +1,71 @@
+-- SPDX-License-Identifier: Apache-2.0
+from Prim.Native.Nat use ℕ, zero, suc, ◌≤◌, ◌+◌
+from std.Path use ◌≡◌, ◌∙◌
+use Rattle.Forced as F
+use Rattle.Legal as L
+use Rattle.Choices as C
+use Rattle.Steps as T
+from RattleLanguage.MemoryOp use allocate_stack
+from RattleLanguage.Target use address_space, bits64
+from RattleLanguage.Value use Value
+from RattleMachine.World use World, perform_plain
+from RattleMachine.Machine use State, Steps
+from RattleDenotation.Program use Program
+from RattleMemory.Result use impossible
+from std.List use List
+from std.Logic use inl, inr, ◌⊎◌
+
+-- A finite family of traces admits a common bound. No execution of
+-- the program constructs or enumerates this proof-level family.
+pub bound : (k : ℕ) (f : ℕ → ℕ) → (n : ℕ) × ((a : ℕ) → a ≤ k → f a ≤ n)
+bound zero f = (f 0, λ a h. let eq : a ≡ 0 = omega in rw (eq) omega)
+bound (suc k) f =
+    let prev = bound k (λ a. f (suc a)) in
+    (f 0 + prev.0, step prev.0 prev.1)
+  where
+    step : (n : ℕ) → ((a : ℕ) → a ≤ k → f (suc a) ≤ n) →
+        (a : ℕ) → a ≤ suc k → f a ≤ f 0 + n
+    step n h zero _ = omega
+    step n h (suc a) small = omega (h a (omega (small)))
+
+pub three : (k : ℕ) (f : ℕ → ℕ → ℕ → ℕ) →
+    (n : ℕ) × ((a b c : ℕ) → a ≤ k → b ≤ k → c ≤ k → f a b c ≤ n)
+three k f =
+    let inner = λ (a b : ℕ). bound k (f a b) in
+    let middle = λ (a : ℕ). bound k (λ b. (inner a b).0) in
+    let outer = bound k (λ a. (middle a).0) in
+    (outer.0, λ a b c x y z. omega ((inner a b).1 c z, (middle a).1 b y, outer.1 a x))
+
+mod _ (p : Program) (v : Value) where
+  abbrev pub maps : ℕ → ℕ → ℕ → ℕ → Type 0
+  maps size align raw x = (raw ≡ x) ⊎ ((w : World) →
+      perform_plain p.declarations.target 0 (allocate_stack size align) raw w ≡ impossible)
+
+  pub adapt : (w : World) (size align raw x a : ℕ) → maps size align raw x →
+      C.pick p v w size align x a → C.pick p v w size align raw a
+  adapt w _ _ _ _ _ (inr bad) _ = inr (bad w)
+  adapt _ _ _ _ _ _ (inl h) (inl eq) = inl (h ∙ eq)
+  adapt _ _ _ _ _ _ (inl h) (inr bad) = inr (rw (h) bad)
+
+  abbrev pub family : State → ℕ → ℕ → ℕ → Type 0
+  family start x y z = (n : ℕ) × (xs : List T.Event) ×
+      ((tape : F.Tape) →
+       maps 0 1 (C.first tape) x → maps 8 8 (C.first (C.later tape)) y →
+       maps 8 8 (C.first (C.later (C.later tape))) z →
+       F.valid p v n (F.visible xs) tape start)
+
+  pub uniform : (start : State) → p.declarations.target.pointer_size ≡ bits64 →
+      ((x y z : ℕ) → family start x y z) →
+      (n : ℕ) × ((end : State) (run : Steps p start end) → F.active p v run ≤ n)
+  uniform start wide build =
+      let t = p.declarations.target in
+      let cap = three (address_space t) (λ x y z. (build x y z).0) in
+      (cap.0, λ end run.
+          let tape = F.choices p v run in
+          let a = L.normalize t wide 0 1 (C.first tape) in
+          let b = L.normalize t wide 8 8 (C.first (C.later tape)) in
+          let c = L.normalize t wide 8 8 (C.first (C.later (C.later tape))) in
+          let cert = build a.0 b.0 c.0 in
+          let start_ok = cert.2 tape a.2 b.2 c.2 in
+          let fin = F.bounded p v cert.0 run (F.visible cert.1) start_ok in
+          omega (fin.1, cap.1 a.0 b.0 c.0 a.1 b.1 c.1))

@@ -613,11 +613,12 @@ changing a resume target without changing the final output.
   static placement. Linked kernel replay is pending.
 - [x] The cross-crate read now follows the actual allocation choices
   on every machine path. [Both kernels](../../rattle/tests/native_effects/continuations/source/world-evidence.txt)
-  checked the allocation and path arguments on 8,129 items with 14
+  checked the allocation and path arguments on 8,149 items with 17
   axiom-free statements. All 16 controls failed as expected. The
   compiler accepted `safety` and `every_return` on eight linked bodies
   with an unchanged executable. Independent linked replay is pending.
-  This covers a specific client with three stack objects.
+  The native verdict also checks a uniform non-pause step bound for
+  this client with three stack objects.
 - [x] `b5da1602e` covers flag clears, unit replies and at-most-once
   use of each flag on the two guarded drop paths. Both kernels passed
   12,751 items with 136 axiom-free statements and 54 mutations rejected.

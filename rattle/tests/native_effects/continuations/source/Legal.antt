@@ -1,7 +1,7 @@
 -- SPDX-License-Identifier: Apache-2.0
 -- Complete any prefix of legal allocations. A replacement is permitted
 -- only if the raw allocator choice has no machine transition.
-from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌
+from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌≤◌
 from RattleLanguage.Bytes use Bytes, overlap, range
 from RattleLanguage.MemoryOp use allocate_stack
 from RattleLanguage.Target use Target, address_space, bits64
@@ -107,3 +107,12 @@ mod _ (t : Target) (wide : t.pointer_size ≡ bits64) where
        }, i.2,
        elim j.2 [ inl e ↦ inl e | inr bad ↦ inr (λ p q. bad (W.a i.0 j.0 k.0 p q)) ],
        elim k.3 [ inl e ↦ inl e | inr bad ↦ inr (bad k.0) ])
+
+  -- For a uniform bound only, compress arbitrary raw choices into the
+  -- finite target domain. Out-of-domain choices have no transition.
+  pub normalize : (size align raw : ℕ) → (a : ℕ) × a ≤ address_space t ×
+      ((raw ≡ a) ⊎ ((w : World) → perform_plain t 0 (allocate_stack size align) raw w ≡ impossible))
+  normalize size align raw = elim (decide size align raw) [
+      inl ok ↦ (raw, grind (ok.2), inl refl)
+    | inr bad ↦ (0, omega, inr bad)
+  ]

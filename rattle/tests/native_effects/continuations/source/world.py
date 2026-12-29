@@ -22,7 +22,8 @@ def prepare(root):
     }))
     modules = [HERE.parent / 'erasure/poll/Call.antt', HERE.parent / 'local/Steps.antt',
                HERE / 'Callback.antt', HERE / 'Install.antt', HERE / 'World.antt',
-               HERE.parent / 'local/Execution.antt', HERE.parent / 'local/Forced.antt', HERE / 'Legal.antt', HERE / 'Choices.antt']
+               HERE.parent / 'local/Execution.antt', HERE.parent / 'local/Forced.antt', HERE / 'Legal.antt', HERE / 'Choices.antt',
+               HERE / 'Limit.antt']
     for path in modules:
         (src / path.name).write_bytes(path.read_bytes())
     (src / 'Lib.antt').write_text(''.join(f'pub mod {p.stem}\n' for p in modules))
@@ -99,6 +100,7 @@ if __name__ == '__main__':
                            'Rattle.Execution.visible', 'Rattle.Execution.execution',
                            'Rattle.Forced.advance', 'Rattle.Forced.bounded',
                            'Rattle.Forced.all_paths', 'Rattle.Forced.projection',
-                           'Rattle.Legal.choose', 'Rattle.Choices.replay', 'Rattle.Choices.clean'])
+                           'Rattle.Legal.choose', 'Rattle.Choices.replay', 'Rattle.Choices.clean',
+                           'Rattle.Legal.normalize', 'Rattle.Limit.adapt', 'Rattle.Limit.uniform'])
         if args.mutations:
             mutations(root)

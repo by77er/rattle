@@ -291,6 +291,8 @@ these choices in order. The linked `safety` theorem allows a normal exit,
 stack exhaustion or table exhaustion, with no platform events.
 `every_return` collects calls and replies from the scheduled thread
 and checks their projection against the source response and charge.
-The native verdict covers one uncharged read. A paused scheduler need
-never finish, and this argument alone gives no uniform step bound
-independent of the chosen addresses.
+The native verdict covers one uncharged read. The [uniform bound](../source/Limit.antt)
+uses the finite target address space to bound the number of non-pause
+steps independently of the three choices. A choice outside this space
+has no machine transition. The bound is an existence result and makes
+no prediction about execution time. The scheduler can pause forever.

@@ -146,13 +146,16 @@ start = running [ new_thread (T.main linked) ] World.initial
 
 -- The addresses are read from the run itself. A missing or impossible
 -- choice is completed only to obtain a reference trace for its prefix.
-pub certified : (tape : Paths.Tape) →
+pub build_schedule : (a b c : ℕ) →
     (n : ℕ) × (xs : List Steps.Event) × O.refines checked xs ×
-    Paths.valid linked R.status n (Paths.visible xs) tape start
-certified tape =
+    ((tape : Paths.Tape) →
+       Limit.maps linked R.status 0 1 (Choices.first tape) a →
+       Limit.maps linked R.status 8 8 (Choices.first (Choices.later tape)) b →
+       Limit.maps linked R.status 8 8 (Choices.first (Choices.later (Choices.later tape))) c →
+       Paths.valid linked R.status n (Paths.visible xs) tape start)
+build_schedule a b c =
     let d = linked.declarations in
-    let picks = Legal.choose d.target refl (Choices.first tape) (Choices.first (Choices.later tape))
-        (Choices.first (Choices.later (Choices.later tape))) in
+    let picks = Legal.choose d.target refl a b c in
     let x = picks.0 in
     let y = picks.1 in
     let z = picks.2 in
@@ -166,14 +169,30 @@ certified tape =
     let end = World.finished x y z u v in
     let exact : World.accesses (log_at s) ≡ World.operations x y z u v =
         rw ((readback s).0, (readback s).1, zero_offset z, zero_offset y) refl in
-    let memory = Choices.replay linked R.status tape x y z u v picks.3 picks.4
-        (elim picks.5 [ inl eq ↦ inl eq | inr bad ↦ inr (bad u v) ])
-        (elim picks.6 [ inl eq ↦ inl eq | inr bad ↦ inr (bad u v) ]) in
     let paths = placement p q r ok.0 ok.1 ok.2 in
     (Paths.span linked R.status paths.0, log_at s, paths.2,
+      λ tape ha hb hc.
+      let memory = Choices.replay linked R.status tape x y z u v picks.3
+        (Limit.adapt linked R.status World.initial 0 1 (Choices.first tape) a x ha picks.4)
+        (Limit.adapt linked R.status (World.a x y z u v) 8 8 (Choices.first (Choices.later tape)) b y hb
+            (elim picks.5 [ inl eq ↦ inl eq | inr bad ↦ inr (bad u v) ]))
+        (Limit.adapt linked R.status (World.d x y z u v) 8 8 (Choices.first (Choices.later (Choices.later tape))) c z hc
+            (elim picks.6 [ inl eq ↦ inl eq | inr bad ↦ inr (bad u v) ])) in
       Paths.prepend linked R.status paths.0 World.initial end refl refl tape
         (subst⁻¹ (λ xs. Paths.script linked R.status xs World.initial end tape) exact memory)
         (Choices.clean x y z u v))
+
+pub certified : (tape : Paths.Tape) →
+    (n : ℕ) × (xs : List Steps.Event) × O.refines checked xs ×
+    Paths.valid linked R.status n (Paths.visible xs) tape start
+certified tape =
+    let c = build_schedule (Choices.first tape) (Choices.first (Choices.later tape))
+        (Choices.first (Choices.later (Choices.later tape))) in
+    (c.0, c.1, c.2, c.3 tape (inl refl) (inl refl) (inl refl))
+
+pub uniform : (n : ℕ) × ((end : State) (run : Run linked start end) → Paths.active linked R.status run ≤ n)
+uniform = Limit.uniform linked R.status start refl (λ a b c.
+    let cert = build_schedule a b c in (cert.0, cert.1, cert.3))
 
 pub safety : (out : Outcome) (tr : List Platform) → Run linked start (halted out tr) →
     tr ≡ [] × Paths.allowed R.status out

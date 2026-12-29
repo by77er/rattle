@@ -1,6 +1,6 @@
 kernel: new
 kernel: proved
-checked: 8129 items
+checked: 8149 items
 -- content hash of the statement of "Rattle.World.run": ddfcdfddceb0bae043bc5d17ba53c4b433cfdf375623eb2f23de79eac4c2e370; 0 level parameters
 -- it rests on 369 other items; items that took an answer from native code: 102; axioms: none
 -- content hash of the statement of "Rattle.World.retired": 8914c0a7a4b634f1b11d2043f93787616d6db09223b7e8d66e9a1e6645881f9b; 0 level parameters
@@ -29,6 +29,12 @@ checked: 8129 items
 -- it rests on 461 other items; items that took an answer from native code: 150; axioms: none
 -- content hash of the statement of "Rattle.Choices.clean": 5544fcdc9e78d78d89a572c17a098f45aa63a208c774f31325168e9285b406cb; 0 level parameters
 -- it rests on 113 other items; items that took an answer from native code: 58; axioms: none
+-- content hash of the statement of "Rattle.Legal.normalize": da5bc5aed9ca9ed9f545d7ea03c156ce79c34badeab420abc87ace852476b8ad; 0 level parameters
+-- it rests on 282 other items; items that took an answer from native code: 71; axioms: none
+-- content hash of the statement of "Rattle.Limit.adapt": 5204ea007dd10c5cb07051e7f3af6db23474fbe766bf6730b9889179f3e8030d; 0 level parameters
+-- it rests on 230 other items; items that took an answer from native code: 102; axioms: none
+-- content hash of the statement of "Rattle.Limit.uniform": d826c8a961c4177ec42e84f8cc2197952f1a3ace7cc8cc399f63ddc416eb093a; 0 level parameters
+-- it rests on 1075 other items; items that took an answer from native code: 499; axioms: none
 passed
 rejected aliased allocation
 rejected unaligned allocation
