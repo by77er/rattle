@@ -136,15 +136,56 @@ def members(group):
     yield '}'
 
 
-def surrounding(nodes, source=None):
-    """Compare the context around free functions, including ordinary impls.
+def header(program, fn, nodes, start, params, end, candidates):
+    """Require the original signature plus exactly the resolved handler ABI."""
+    keys = sorted(fn.row)
+    if not keys:
+        yield from flatten(nodes[start:end])
+        return
 
-    Collapse each free function to a named placeholder on both sides. Its
-    body is checked separately. Signatures can acquire generics, parameters
-    and inferred clauses and are outside this comparison.
-    """
+    yield from ('fn', nodes[start+1].text, '<')
+    original = nodes[start+3:params-1]  # inside optional generic brackets
+    yield from flatten(original)
+    for i, key in enumerate(keys):
+        if i or (original and original[-1].text != ','):
+            yield ','
+        yield from (f'{program.type_prefix}{i}', ':')
+        yield from flatten(lex(program.trait_path(fn.name, key)))
+        if key in program.arguments:
+            yield '<'
+            for j, argument in enumerate(program.arguments[key]):
+                if j:
+                    yield ','
+                yield argument
+            yield '>'
+    yield from ('>', '(')
+    written = nodes[params].kids
+    yield from flatten(written)
+    for i, key in enumerate(keys):
+        if i or (written and written[-1].text != ','):
+            yield ','
+        yield from (f'{program.prefix}arg{i}', ':', '&')
+        if fn.row[key]:
+            yield 'mut'
+        yield f'{program.type_prefix}{i}'
+    yield ')'
+    yield from flatten(nodes[params+1:end])
+    if fn.name in candidates:
+        yield from flatten(lex(candidates[fn.name], emitted=True))
+
+
+def surrounding(nodes, source=None, infer_allowances=False):
+    """Compare all module tokens outside the separately checked free bodies."""
     erased = {}
+    candidates = {}
     if source:
+        functions = {fn.params.start: fn for fn in source.functions.values()}
+        if infer_allowances:
+            # Trust the inference decision, but check its placement and
+            # exact text without consulting the emitter's edits.
+            from allowances import explain
+            candidates = {name: item['clause'] for name, item in explain(source).items()
+                          if item['kind'] == 'candidate'}
         for alias, (start, end, _) in source.import_spans.items():
             if source.aliases[alias] in source.instances:
                 erased[start] = end
@@ -160,8 +201,13 @@ def surrounding(nodes, source=None):
                 yield '}'
                 i += 3
             elif node.text == 'fn' and NAME.fullmatch(name):
-                _, end = signature(nodes, i)
-                yield ('fn', name)
+                params, end = signature(nodes, i)
+                if source:
+                    fn = functions[nodes[params].start]
+                    yield from header(source, fn, nodes, i, params, end, candidates)
+                else:
+                    yield from flatten(nodes[i:end])
+                yield ('body', name)
                 i = end + 1
             elif node.start in erased:
                 end = erased[node.start]
@@ -187,7 +233,7 @@ def surrounding(nodes, source=None):
     yield from items(nodes)
 
 
-def validate(program, emitted, routes, bindings):
+def validate(program, emitted, routes, bindings, *, infer_allowances=False):
     uses = defaultdict(list)
     for route in routes:
         uses[route['offset']].append(route['receiver'])
@@ -201,7 +247,7 @@ def validate(program, emitted, routes, bindings):
                 raise Diagnostic(f'{program.crate}::{name}: body mismatch at token {index+1}: '
                                  f'expected {want!r}, got {got!r}')
 
-    context = surrounding(program.nodes, program)
+    context = surrounding(program.nodes, program, infer_allowances)
     for index, (want, got) in enumerate(zip_longest(context, surrounding(emitted)), 1):
         if want != got:
             raise Diagnostic(f'{program.crate}: declaration mismatch at token {index}: '

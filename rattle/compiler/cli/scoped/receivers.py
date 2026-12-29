@@ -121,7 +121,7 @@ def observed(nodes, variable, owner=None):
             yield from observed(node.kids, variable, word(nodes, i-1))
 
 
-def validate(program, code):
+def validate(program, code, *, infer_allowances=False):
     variable = re.compile(re.escape(program.prefix) + r'(?:arg)?[0-9]+')
     routes = []
     bindings = {}
@@ -146,5 +146,5 @@ def validate(program, code):
         if name in offsets:
             route['binding_byte'] = offsets[name]
     import bodycheck
-    bodycheck.validate(program, emitted, ordered, bindings)
+    bodycheck.validate(program, emitted, ordered, bindings, infer_allowances=infer_allowances)
     return ordered

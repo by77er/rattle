@@ -99,7 +99,56 @@ class ScopeTests(unittest.TestCase):
                 for name in group:
                     program = Program((CASES/f'{name}.rt').read_text(), name, deps)
                     program.emit()
+                    program.emit(infer_allowances=True)
                     deps.append(program.summary())
+
+    def test_free_signature_relation(self):
+        import receivers
+        p = Program("""
+            effect Cell<T> { fn read() -> T; fn write(&mut self, n: T); }
+            instance A: Cell<u8>;
+            instance B: Cell<u16>;
+            #[unconfined]
+            pub fn sample<F: Fn(u8), /* keep */ >(f: &F, n: u8,) -> u8
+                requires guard { n > 0 }
+                ensures { result ≡ n }
+                effects { panics }
+                canceled { true }
+            {
+                f(n);
+                perform B.write(7);
+                perform A.read()
+            }
+            fn plain(n: u8) -> u8 spec { manual } { n }
+        """)
+        code = p.emit()
+        self.assertIn('Fn(u8), /* keep */ RattleScope0', code)
+        for old, new in [
+            ('#[unconfined]', ''),
+            ('pub fn sample', 'fn sample'),
+            ('F: Fn(u8)', 'F: FnMut(u8)'),
+            ('RattleScope0: Cell<u8>', 'RattleScope0: Other<u8>'),
+            ('RattleScope1: Cell<u16>', 'RattleScope1: Cell<u8>'),
+            ('f: &F, n: u8', 'n: u8, f: &F'),
+            ('rattle_scope_arg0: &RattleScope0', 'rattle_scope_arg0: &mut RattleScope0'),
+            ('rattle_scope_arg1: &mut RattleScope1', 'rattle_scope_arg1: &RattleScope1'),
+            ('rattle_scope_arg0: &RattleScope0', 'rattle_scope_arg0: &RattleScope1'),
+            ('rattle_scope_arg0:', 'other:'),
+            ('RattleScope1) -> u8', 'RattleScope1) -> u16'),
+            ('requires guard { n > 0 }', 'requires guard { n > 1 }'),
+            ('requires guard', 'requires other'),
+            ('ensures { result ≡ n }', ''),
+            ('effects { panics }', 'effects {}'),
+            ('canceled { true }', 'canceled { false }'),
+            ('plain(n: u8)', 'plain(n: u16)'),
+            ('spec { manual }', 'spec { other }'),
+        ]:
+            with self.subTest(old=old, new=new):
+                self.assertIn(old, code)
+                with self.assertRaisesRegex(Diagnostic, 'declaration mismatch'):
+                    receivers.validate(p, code.replace(old, new, 1))
+        with self.assertRaisesRegex(Diagnostic, 'changed free function declarations'):
+            receivers.validate(p, code.replace('fn sample', 'fn other'))
 
     def test_receiver_position(self):
         import receivers

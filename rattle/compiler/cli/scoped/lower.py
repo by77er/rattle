@@ -139,6 +139,7 @@ class Function:
     body: Node
     generic: int | None
     explicit_limit: bool = False
+    generic_separator: bool = False
     sites: list[Site] = field(default_factory=list)
     invokes: list[tuple[str, Node]] = field(default_factory=list)
     row: dict[str, bool] = field(default_factory=dict)
@@ -386,7 +387,8 @@ class Program:
                 self.record_signature(name,nodes,i,p,b)
                 self.functions[name] = Function(name,nodes[p],nodes[b],
                     nodes[p-1].start if p != i+2 else None,
-                    any(n.text in ("effects", "spec") for n in nodes[p+1:b]))
+                    any(n.text in ("effects", "spec") for n in nodes[p+1:b]),
+                    generic_separator=p != i+2 and nodes[p-2].text not in (",", "<"))
                 i = b
             elif tok in ('effect','handler') and NAME.fullmatch(name):
                 b = i+2
@@ -728,7 +730,7 @@ class Program:
                 if f.generic is None:
                     edits[f.params.start] = (f.params.start+1, '<'+args+'>(')
                 else:
-                    sep = '' if self.source[:f.generic].rstrip().endswith((',', '<')) else ', '
+                    sep = ', ' if f.generic_separator else ''
                     edits[f.generic] = (f.generic,sep+args)
                 end = f.params.end-1
                 sep = ', ' if f.params.kids and f.params.kids[-1].text != ',' else ''
@@ -771,7 +773,7 @@ class Program:
             pos = end
         code = ''.join(output)+self.source[pos:]
         from receivers import validate
-        self.routes = validate(self, code)
+        self.routes = validate(self, code, infer_allowances=infer_allowances)
         return code
 
 

@@ -9,6 +9,44 @@ READ = 'fn read() -> u8 { perform Clock.now() }'
 
 
 class AllowanceTests(unittest.TestCase):
+    def test_checkout_translation(self):
+        from pathlib import Path
+        import receivers
+        from lower import Diagnostic
+        path = Path(__file__).resolve().parents[3]/'tests/native_effects/checkout/src/main.rt'
+        program = Program(path.read_text(), 'checkout')
+        inferred = program.emit(infer_allowances=True)
+        plain = program.emit()
+        # Never accept a default in place of an inferred limit or vice versa.
+        for code, enabled in [(plain, True), (inferred, False)]:
+            with self.assertRaisesRegex(Diagnostic, 'declaration mismatch'):
+                receivers.validate(program, code, infer_allowances=enabled)
+        for old, new in [
+            ('approved-allows', 'authorize-allows'),
+            ('λ v1.', 'λ v2.'),
+            (' ∪ ', ' ∩ '),
+            ('effects { λ', 'effects {} effects { λ'),
+        ]:
+            with self.subTest(old=old):
+                self.assertIn(old, inferred)
+                with self.assertRaisesRegex(Diagnostic, 'declaration mismatch'):
+                    receivers.validate(program, inferred.replace(old, new, 1), infer_allowances=True)
+
+    def test_callback_limit_translation(self):
+        import receivers
+        from lower import Diagnostic
+        program = Program('effect Audit { fn record(n: u8); }'
+                          'fn both<F: Fn(u8)>(f: &F, n: u8) requires { n > 0 }'
+                          ' { perform Audit.record(n); f(n); }')
+        code = program.emit(infer_allowances=True)
+        for old, new in [('this-call f n', 'this-call f 0'),
+                         ('this-call rattle_scope_arg0 n', 'this-call rattle_scope_arg0 0'),
+                         ('requires { n > 0 }', '')]:
+            with self.subTest(old=old):
+                self.assertIn(old, code)
+                with self.assertRaisesRegex(Diagnostic, 'declaration mismatch'):
+                    receivers.validate(program, code.replace(old, new), infer_allowances=True)
+
     def test_direct_and_indirect(self):
         program = Program(CLOCK + READ + 'fn helper(t: u8) -> bool { read() == t }')
         self.assertNotIn('effects {', program.emit())
