@@ -1,0 +1,48 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- The checked binding for this binary places tag 1's Wait in field 4.
+-- Check the entire corresponding arm, including its destructor target.
+abbrev pub revoke_arm : Option Body → Bool
+revoke_arm (some
+    (assign p (address_of (field_of (deref (copy zero) _) zero f))
+     ⨾ assign q (address_of (deref (copy r) _))
+     ⨾ call _ (function target _) (copy s ∷ [])
+     ⨾ return _ ⨾ skip)) =
+    eqb f 4 && eqb p r && eqb q s && eqb target 14051474207894476492
+revoke_arm _ = false
+
+abbrev pub revoke_counted : Option Function → Bool
+revoke_counted none = false
+revoke_counted (some f) = elim (resume_dispatch f.body) [
+  none ↦ false | some arms ↦ revoke_arm (cancel_arm 1 arms) ]
+
+pub revokes_pending_wait :
+    revoke_counted (executable_program.functions 15549185744049474544) ≡ true
+revokes_pending_wait = refl
+
+-- Wait::drop follows self.channel.stage and writes Phase::Idle with
+-- core::cell::plain_cell::Cell::set. Pin this call independently of
+-- the call inventory, which cannot observe constructor discriminants.
+abbrev pub reset_slot : Body → Bool
+reset_slot
+    (assign a (address_of (deref (copy zero) _))
+     ⨾ assign b (load (field_of (deref (copy c) _) zero zero))
+     ⨾ assign d (address_of (field_of (deref (copy e) _) zero zero))
+     ⨾ assign i (construct _ zero [])
+     ⨾ call _ (function target _) (copy p ∷ copy q ∷ [])
+     ⨾ return _ ⨾ skip) =
+    eqb a c && eqb b e && eqb d p && eqb i q && cancel_fresh i (d ∷ [])
+      && eqb target 5136462543255861942
+reset_slot _ = false
+
+abbrev pub revoke_wait : Option Function → Bool
+revoke_wait none = false
+revoke_wait (some f) = reset_slot f.body
+
+pub reset_before_return :
+    revoke_wait (executable_program.functions 14051474207894476492) ≡ true
+reset_before_return = refl
+
+pub counted_resident :
+    linked_bindings (executable_program.functions 1094501054310746410) ≡
+      some (some (recovery_at 1 12 13 5 (resident 12 4 ∷ [])) ∷ [])
+counted_resident = refl

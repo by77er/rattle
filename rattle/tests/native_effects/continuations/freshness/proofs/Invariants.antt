@@ -1,0 +1,13 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Rattle.app.crate.given use batch-given
+from Rattle.app.contracts use exchange-future-Hidden
+from RattleGenerated.Prelude use ◌+◌, ◌≤◌, ◌≡◌
+
+abbrev pub batch {𝓁} : ⦃the-exchange-future : exchange-future-Hidden {𝓁}⦄ → batch-given {𝓁, _}
+batch = record {
+  loop-remaining = λ now.
+      (now.remaining ≤ now.args.remaining)
+      × (now.issued.old + now.remaining ≡ now.args.issued.old + now.args.remaining);
+}

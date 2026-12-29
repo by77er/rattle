@@ -1,0 +1,100 @@
+// SPDX-License-Identifier: Apache-2.0
+use core::cell::Cell;
+use core::future::Future;
+use core::task::{Context, Poll, Waker};
+use resumable::{Channel, Port};
+
+struct Ticket<'a> {
+    serial: u8,
+    released: &'a Cell<u8>,
+}
+
+impl Drop for Ticket<'_> {
+    fn drop(&mut self)
+        effects {}
+    {
+        self.released.set(self.released.get().saturating_add(1));
+    }
+}
+
+async fn exchange<'a>(
+    port: &mut Port<'_, Ticket<'a>, Ticket<'a>>, released: &'a Cell<u8>,
+    issued: &mut u8, accepted: &mut u8,
+) -> bool
+    ensures { issued.new ≡ cond (eqb issued.old 255) 255 (issued.old + 1) }
+    ensures { result ≡ true → accepted.new ≡ issued.old + 1 × accepted.new ≡ issued.new }
+    ensures { result ≡ false → accepted.new ≡ accepted.old }
+    canceled { issued.old ≤ issued.new × issued.new ≤ issued.old + 1 × accepted.new ≡ accepted.old }
+{
+    if *issued == 255 { return false; }
+    let serial = *issued + 1;
+    let reply = port.request_counted(issued, Ticket { serial, released }).await;
+    if reply.serial != *issued { return false; }
+    *accepted = reply.serial;
+    true
+}
+
+async fn batch<'a>(
+    port: &mut Port<'_, Ticket<'a>, Ticket<'a>>, released: &'a Cell<u8>,
+    issued: &mut u8, accepted: &mut u8, mut remaining: u8,
+) -> bool
+    ensures { issued.old ≤ issued.new × issued.new ≤ issued.old + remaining }
+    ensures { result ≡ true → issued.new ≡ issued.old + remaining }
+    canceled { issued.old ≤ issued.new × issued.new ≤ issued.old + remaining }
+{
+    while remaining != 0 {
+        if !exchange(port, released, issued, accepted).await { return false; }
+        remaining -= 1;
+    }
+    true
+}
+
+fn drive<F: Future + Drop>(mut task: F, mut polls: u8) -> Option<F::Output> {
+    let mut context = Context::from_waker(Waker::noop());
+    while polls > 0 {
+        if let Poll::Ready(value) = F::poll(&pin mut task, &mut context) {
+            return Some(value);
+        }
+        polls -= 1;
+    }
+    None
+}
+
+fn session<'a>(
+    channel: &mut Channel<Ticket<'a>, Ticket<'a>>, released: &'a Cell<u8>,
+    issued: &mut u8, accepted: &mut u8, rounds: u8, polls: u8, replay: Option<u8>,
+) -> Option<Option<bool>> {
+    let (mut port, handler) = channel.split();
+    let work = batch(&mut port, released, issued, accepted, rounds);
+    let scope = handler.handle(work, |mut ticket: Ticket<'a>| -> Option<Ticket<'a>> {
+        if let Some(id) = replay { ticket.serial = id; }
+        Some(ticket)
+    });
+    drive(scope, polls)
+}
+
+fn main() -> u8 {
+    let released = Cell::new(0u8);
+    let mut channel = Channel::new();
+    let mut issued = 0u8;
+    let mut accepted = 0u8;
+    let a = session(&mut channel, &released, &mut issued, &mut accepted, 1, 0, None);
+    match a { None if issued == 0 && accepted == 0 && released.get() == 0 => (), _ => return 1 }
+    let b = session(&mut channel, &released, &mut issued, &mut accepted, 1, 1, None);
+    match b { None if issued == 1 && accepted == 0 && released.get() == 1 => (), _ => return 2 }
+    let c = session(&mut channel, &released, &mut issued, &mut accepted, 1, 2, Some(1));
+    match c { Some(Some(false)) if issued == 2 && accepted == 0 && released.get() == 2 => (), _ => return 3 }
+    let d = session(&mut channel, &released, &mut issued, &mut accepted, 3, 2, None);
+    match d { None if issued == 4 && accepted == 3 && released.get() == 4 => (), _ => return 4 }
+    let e = session(&mut channel, &released, &mut issued, &mut accepted, 3, 4, None);
+    match e { Some(Some(true)) if issued == 7 && accepted == 7 && released.get() == 7 => (), _ => return 5 }
+    {
+        let (mut port, _unused) = channel.split();
+        let waiting = exchange(&mut port, &released, &mut issued, &mut accepted);
+        match drive(waiting, 1) { None => (), _ => return 6 }
+    }
+    if issued != 8 || accepted != 7 || released.get() != 8 { return 7; }
+    issued = 254;
+    let f = session(&mut channel, &released, &mut issued, &mut accepted, 2, 3, None);
+    match f { Some(Some(false)) if issued == 255 && accepted == 255 && released.get() == 9 => 0, _ => 8 }
+}
