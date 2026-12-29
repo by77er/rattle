@@ -100,6 +100,7 @@ pub struct Scope<'a, Q, R, F, H> {
     pin inner: F,
     handler: Handler<'a, Q, R>,
     action: H,
+    terminal: bool,
 }
 
 impl<'a, Q: Drop, R: Drop> Handler<'a, Q, R> {
@@ -110,13 +111,17 @@ impl<'a, Q: Drop, R: Drop> Handler<'a, Q, R> {
     ) -> Scope<'a, Q, R, F, H>
         ensures { result.inner ≡ inner × result.action ≡ action }
     {
-        Scope { inner, handler: self, action }
+        Scope { inner, handler: self, action, terminal: false }
     }
 }
 
 impl<level m, Q: Drop, R: Drop, F: Future<m> + Drop, H: FnMut<m, (Q,), Output = Option<R>> + Unconditional + Drop>
     Future<m> for Scope<'_, Q, R, F, H> {
     type Output = Option<F::Output>;
+
+    // Repeated polls after completion or refusal are inert. The inner
+    // computation remains pinned until the owner finishes or drops us.
+    ghost suspends = { λ it. it.terminal };
 
     // Pending transports an arbitrary valid history so an unpolled scope
     // needs only the identity proof. On return we seed it with the empty
@@ -147,7 +152,9 @@ impl<level m, Q: Drop, R: Drop, F: Future<m> + Drop, H: FnMut<m, (Q,), Output = 
     };
 
     fn poll(&pin mut self, context: &mut Context<'_>) -> Poll<Self::Output> {
+        if self.terminal { return Poll::Pending; }
         if let Poll::Ready(value) = F::poll(&pin mut self.inner, context) {
+            self.terminal = true;
             return Poll::Ready(Some(value));
         }
         let slot = &self.handler.channel.stage;
@@ -159,7 +166,10 @@ impl<level m, Q: Drop, R: Drop, F: Future<m> + Drop, H: FnMut<m, (Q,), Output = 
                         context.waker().wake_by_ref();
                         return Poll::Pending;
                     }
-                    None => return Poll::Ready(None),
+                    None => {
+                        self.terminal = true;
+                        return Poll::Ready(None);
+                    }
                 }
             }
             other => {
@@ -191,6 +201,7 @@ pub struct Relay<'a, Q: Drop, R: Drop, F, H> {
     action: H,
     upstream: Wait<'a, Q, R>,
     waiting: bool,
+    terminal: bool,
 }
 
 impl<'a, Q: Drop, R: Drop> Handler<'a, Q, R> {
@@ -202,7 +213,7 @@ impl<'a, Q: Drop, R: Drop> Handler<'a, Q, R> {
     ) -> Relay<'a, Q, R, F, H>
         ensures { result.inner ≡ inner × result.action ≡ action }
     {
-        Relay { inner, handler: self, action, upstream: Wait { channel: parent.channel }, waiting: false }
+        Relay { inner, handler: self, action, upstream: Wait { channel: parent.channel }, waiting: false, terminal: false }
     }
 }
 
@@ -210,6 +221,10 @@ impl<level m, Q: Drop, R: Drop, F: Future<m> + Drop,
     H: FnMut<m, (Q,), Output = Route<Q, R>> + Unconditional + Drop>
     Future<m> for Relay<'_, Q, R, F, H> {
     type Output = Option<F::Output>;
+
+    // Repeated polls after completion or refusal are inert. The inner
+    // computation remains pinned until the owner finishes or drops us.
+    ghost suspends = { λ it. it.terminal };
 
     // Each nonterminal step records either a local reply or the payload
     // sent upstream. Waiting for the parent does not re-run the callback.
@@ -242,6 +257,7 @@ impl<level m, Q: Drop, R: Drop, F: Future<m> + Drop,
     };
 
     fn poll(&pin mut self, context: &mut Context<'_>) -> Poll<Self::Output> {
+        if self.terminal { return Poll::Pending; }
         let parent = &self.upstream.channel.stage;
         if self.waiting {
             match parent.replace(Phase::Idle) {
@@ -256,6 +272,7 @@ impl<level m, Q: Drop, R: Drop, F: Future<m> + Drop,
             }
         }
         if let Poll::Ready(value) = F::poll(&pin mut self.inner, context) {
+            self.terminal = true;
             return Poll::Ready(Some(value));
         }
         let slot = &self.handler.channel.stage;
@@ -267,7 +284,10 @@ impl<level m, Q: Drop, R: Drop, F: Future<m> + Drop,
                         context.waker().wake_by_ref();
                         return Poll::Pending;
                     }
-                    Route::Cancel => return Poll::Ready(None),
+                    Route::Cancel => {
+                        self.terminal = true;
+                        return Poll::Ready(None);
+                    }
                     Route::Forward(payload) => {
                         parent.set(Phase::Asked(payload));
                         self.waiting = true;

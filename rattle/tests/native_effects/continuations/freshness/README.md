@@ -51,3 +51,18 @@ contents, so the linked equations establish the reset instructions and
 the binary tests their effects. This fixture does not prove arbitrary
 handler behavior, exactly-once cleanup for every execution, or freshness
 for clients that reset their counters.
+
+## Polling after completion
+
+Both `Scope` and `Relay` set a private terminal bit before returning
+either a successful value or a refusal. A later poll immediately returns
+`Pending` without polling the child, dispatching another callback or
+waking the driver. The owner still needs to finish or drop the adapter.
+`Future.suspends` rules out another ready result from a terminal state.
+
+`Terminal.antt.in` checks the guard and both explicit ready sequences
+on each linked poll body. For each adapter and each outcome, the native
+test polls twice more and checks exactly one callback, one child poll on
+refusal and two on success. Two deliberately unproved builds omit the
+refusal write from one adapter at a time. The extra child polls must
+trigger the corresponding failures, exits 9 and 10.

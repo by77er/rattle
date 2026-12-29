@@ -1,0 +1,48 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Check the terminal branch before any work on the child, callback,
+-- channel or parent. This branch only builds Pending and returns it.
+abbrev pub quiet_repoll : ℕ → Body → Bool
+quiet_repoll field
+    (assign b (load (field_of (deref (copy zero) _) zero f))
+    ⨾ Statement.cond (copy c)
+         (assign p (construct _ zero []) ⨾ return (copy q) ⨾ skip)
+         skip ⨾ _) =
+    eqb field f && eqb b c && eqb p q
+quiet_repoll _ _ = false
+
+-- Collect explicit Ready(Some(_)) and Ready(None) return sequences.
+-- Each must first set the same terminal bit. An unguarded explicit
+-- Ready constructor immediately before return inserts an invalid tag.
+abbrev mutual
+  pub terminal_marks : ℕ → Body → List ℕ
+  terminal_marks _ skip = []
+  terminal_marks field
+      (store (field_of (deref (copy zero) _) zero f) (constant bool_ty (suc zero))
+      ⨾ assign a (construct _ tag _)
+      ⨾ assign r (construct _ (suc zero) (copy b ∷ []))
+      ⨾ return (copy q) ⨾ skip) =
+      cond (eqb field f && eqb a b && eqb r q) (tag ∷ []) (2 ∷ [])
+  terminal_marks _ (assign _ (construct _ (suc zero) (_ ∷ [])) ⨾ return _ ⨾ _) = 2 ∷ []
+  terminal_marks f (block b ⨾ rest) = terminal_marks f b ++ terminal_marks f rest
+  terminal_marks f (Statement.cond _ a b ⨾ rest) =
+      terminal_marks f a ++ (terminal_marks f b ++ terminal_marks f rest)
+  terminal_marks f (switch _ arms ⨾ rest) = terminal_arms f arms ++ terminal_marks f rest
+  terminal_marks f (loop b ⨾ rest) = terminal_marks f b ++ terminal_marks f rest
+  terminal_marks f (with_storage _ _ b ⨾ rest) = terminal_marks f b ++ terminal_marks f rest
+  terminal_marks f (_ ⨾ rest) = terminal_marks f rest
+
+  pub terminal_arms : ℕ → Arms → List ℕ
+  terminal_arms f (otherwise b) = terminal_marks f b
+  terminal_arms f (arm _ b rest) = terminal_marks f b ++ terminal_arms f rest
+
+abbrev pub terminal_paths : ℕ → Option Function → List ℕ
+terminal_paths _ none = []
+terminal_paths n (some f) = cond (quiet_repoll n f.body) (terminal_marks n f.body) []
+
+pub scope_terminal :
+    terminal_paths 3 (executable_program.functions 16680855119787987359) ≡ (1 ∷ 0 ∷ [])
+scope_terminal = refl
+
+pub relay_terminal :
+    terminal_paths 5 (executable_program.functions 8204124616592146362) ≡ (1 ∷ 0 ∷ [])
+relay_terminal = refl

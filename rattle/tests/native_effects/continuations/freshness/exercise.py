@@ -4,6 +4,7 @@
 import argparse
 import os
 import re
+import shutil
 from pathlib import Path
 import subprocess
 import sys
@@ -73,7 +74,8 @@ def audit(work, theorems):
     module = work / 'Freshness.antt'
     proof = calls.standalone(projections, bind_frames=True)
     check_sites(projections, proof)
-    module.write_text(proof + '\n' + (HERE / 'Revoke.antt.in').read_text())
+    module.write_text(proof + '\n' + (HERE / 'Revoke.antt.in').read_text()
+                      + '\n' + (HERE / 'Terminal.antt.in').read_text())
     binary = work / 'checked'
     result = subprocess.run(['bash', enforce.HERE / 'verdict.sh', binary, module,
                              '--threads', '1', '--crate-name', 'app',
@@ -85,10 +87,34 @@ def audit(work, theorems):
     print('native reuse, cancellation, replay and exhaustion cases passed')
 
 
+def reject_reentry(work):
+    # Only these deliberately broken runtimes use the unproved builder.
+    runtime = SOURCES[0][1]
+    for clause, status in [('None', 9), ('Route::Cancel', 10)]:
+        source = runtime.read_text()
+        mark = f'{clause} => {{\n                        self.terminal = true;'
+        if source.count(mark) != 1:
+            raise ValueError(f'cannot locate refusal for {clause}')
+        folder = work / f'reenter-{status}'
+        shutil.copytree(runtime.parent, folder)
+        mutated = folder / runtime.name
+        mutated.write_text(source.replace(mark, f'{clause} => {{'))
+        exe = folder / 'mutant'
+        subprocess.run([enforce.COMPILER, 'build', '--unproved', '--threads', '1',
+                        '--crate-name', 'app', '--output', exe, '--library-crates', 'core',
+                        'core=library/core/src/lib.rt', f'resumable={mutated},core',
+                        f'app={APP},core,resumable'], check=True)
+        code = subprocess.run([exe], timeout=15).returncode
+        if code != status:
+            raise ValueError(f'{clause} expected reentry exit {status}, got {code}')
+        print(f'{clause} missing terminal write detected on repeat poll')
+
+
 def check(work):
     _, theorems = enforce.build(work, SOURCES, ['core'], bind_frames=True)
     audit(work, theorems)
     reject_replay(work)
+    reject_reentry(work)
 
 
 if __name__ == '__main__':

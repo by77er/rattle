@@ -2,7 +2,7 @@
 use core::cell::Cell;
 use core::future::Future;
 use core::task::{Context, Poll, Waker};
-use resumable::{Channel, Port};
+use resumable::{Channel, Port, Route};
 
 struct Ticket<'a> {
     serial: u8,
@@ -73,7 +73,71 @@ fn session<'a>(
     drive(scope, polls)
 }
 
+// Observe attempted polls even after a refusal leaves the child Pending.
+#[derive(Drop)]
+struct CountPolls<'a, F: Drop> {
+    pin inner: F,
+    polls: &'a Cell<u8>,
+}
+
+impl<F: Future + Drop> Future for CountPolls<'_, F> {
+    type Output = F::Output;
+
+    fn poll(&pin mut self, context: &mut Context<'_>) -> Poll<Self::Output> {
+        self.polls.set(self.polls.get().saturating_add(1));
+        F::poll(&pin mut self.inner, context)
+    }
+
+    fn finish(pin self) {}
+}
+
+fn repoll<F: Future<Output = Option<u8>> + Drop>(mut task: F, refuse: bool) -> Option<Option<u8>> {
+    let mut ctx = Context::from_waker(Waker::noop());
+    if !refuse {
+        if let Poll::Ready(_) = F::poll(&pin mut task, &mut ctx) { return None; }
+    }
+    if let Poll::Ready(out) = F::poll(&pin mut task, &mut ctx) {
+        if let Poll::Ready(_) = F::poll(&pin mut task, &mut ctx) { return None; }
+        if let Poll::Ready(_) = F::poll(&pin mut task, &mut ctx) { return None; }
+        return Some(out);
+    }
+    None
+}
+
+fn terminal(relay: bool, refuse: bool) -> bool {
+    let polls = Cell::new(0u8);
+    let calls = Cell::new(0u8);
+    let mut channel = Channel::<u8, u8>::new();
+    let (mut port, handler) = channel.split();
+    let child = CountPolls { inner: port.request(9), polls: &polls };
+    let result = if relay {
+        let mut outer = Channel::<u8, u8>::new();
+        let (mut parent, _unused) = outer.split();
+        let task = handler.relay(child, &mut parent, |q: u8| -> Route<u8, u8> {
+            calls.set(calls.get().saturating_add(1));
+            if refuse { Route::Cancel } else { Route::Reply(q) }
+        });
+        repoll(task, refuse)
+    } else {
+        let task = handler.handle(child, |q: u8| -> Option<u8> {
+            calls.set(calls.get().saturating_add(1));
+            if refuse { None } else { Some(q) }
+        });
+        repoll(task, refuse)
+    };
+    if calls.get() != 1 { return false; }
+    match result {
+        Some(None) => refuse && polls.get() == 1,
+        Some(Some(9)) => !refuse && polls.get() == 2,
+        _ => false,
+    }
+}
+
 fn main() -> u8 {
+    if !terminal(false, true) { return 9; }
+    if !terminal(true, true) { return 10; }
+    if !terminal(false, false) { return 11; }
+    if !terminal(true, false) { return 12; }
     let released = Cell::new(0u8);
     let mut channel = Channel::new();
     let mut issued = 0u8;

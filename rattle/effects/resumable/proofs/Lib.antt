@@ -29,7 +29,7 @@ impl-Future-for-Scope-Q-R-F-H-poll-returns-in-Ready generics known =
       can_finish = λ _ _. (known.args.self.old,
           ((λ seed valid. rw known.in-Ready.is at (next seed valid)),
           ([], record { lower = refl })));
-      waits = λ _ _. refl;
+      waits = λ _ _. known.if-terminal.is;
     })
 
 pub impl-Future-for-Scope-Q-R-F-H-poll-returns-in-Some {m 𝓁} :
@@ -45,7 +45,7 @@ impl-Future-for-Scope-Q-R-F-H-poll-returns-in-Some generics known =
              ((known.args.self.old.action, known.in-Asked.field-0, known.in-Some.field-0) ∷ events,
               (accepted, steps)));
       can_finish = λ _ impossible. grind only impossible;
-      waits = λ _ _. refl;
+      waits = λ _ _. known.if-terminal.is;
     })
 
 pub impl-Future-for-Scope-Q-R-F-H-poll-returns-in-None {m 𝓁} :
@@ -62,7 +62,7 @@ impl-Future-for-Scope-Q-R-F-H-poll-returns-in-None generics known =
           ((λ seed valid. rw known.in-Pending.is at (next seed valid)),
           (known.args.self.old.action, known.in-Asked.field-0,
           ([], record { lower = refl }), refused)));
-      waits = λ _ _. refl;
+      waits = λ _ _. known.if-terminal.is;
     })
 
 pub impl-Future-for-Relay-Q-R-F-H-poll-returns-in-Ready {m 𝓁} :
@@ -76,7 +76,7 @@ impl-Future-for-Relay-Q-R-F-H-poll-returns-in-Ready generics known =
       can_finish = λ _ _. (known.args.self.old,
           ((λ seed valid. rw known.in-Ready.is at (next seed valid)),
           ([], record { lower = refl })));
-      waits = λ _ _. refl;
+      waits = λ _ _. known.if-terminal.is;
     })
 
 pub impl-Future-for-Relay-Q-R-F-H-poll-returns-in-Reply {m 𝓁} :
@@ -92,7 +92,7 @@ impl-Future-for-Relay-Q-R-F-H-poll-returns-in-Reply generics known =
              ((known.args.self.old.action, known.in-Asked.field-0, inl known.in-Reply.field-0) ∷ events,
               (accepted, steps)));
       can_finish = λ _ impossible. grind only impossible;
-      waits = λ _ _. refl;
+      waits = λ _ _. known.if-terminal.is;
     })
 
 pub impl-Future-for-Relay-Q-R-F-H-poll-returns-in-Forward {m 𝓁} :
@@ -108,7 +108,7 @@ impl-Future-for-Relay-Q-R-F-H-poll-returns-in-Forward generics known =
              ((known.args.self.old.action, known.in-Asked.field-0, inr known.in-Forward.field-0) ∷ events,
               (accepted, steps)));
       can_finish = λ _ impossible. grind only impossible;
-      waits = λ _ _. refl;
+      waits = λ _ _. known.if-terminal.is;
     })
 
 pub impl-Future-for-Relay-Q-R-F-H-poll-returns-in-Cancel {m 𝓁} :
@@ -125,7 +125,7 @@ impl-Future-for-Relay-Q-R-F-H-poll-returns-in-Cancel generics known =
           ((λ seed valid. rw known.in-Pending.is at (next seed valid)),
           (known.args.self.old.action, known.in-Asked.field-0,
           ([], record { lower = refl }), refused)));
-      waits = λ _ _. refl;
+      waits = λ _ _. known.if-terminal.is;
     })
 
 -- The local polling invariant and proof follow tests/programs/blocks.
