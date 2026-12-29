@@ -1,8 +1,14 @@
 -- SPDX-License-Identifier: Apache-2.0
-from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌-◌, ◌*◌
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌-◌, ◌*◌, ◌≤◌
 from std.Bool use Bool, true, false, cond
 from native.Bool use leb
-from std.List use List, []
+from std.List use List, [], ◌∷◌
+from std.Logic use ◌⊎◌, inl, inr
+from Rattle.Observations use response
+use Rattle.ActionMixed as A
+use Rattle.DirectAction as DA
+use Rattle.OneShot as O
+use Rattle.Continuations as E
 from std.Option use Option, some, none
 from std.Path use ap
 from std.Path use ◌≡◌, refl
@@ -36,13 +42,6 @@ step (dispatch cents, _) b = (tt, record { available = b.available; held = 0; sh
                                              released = b.released; freight = cents })
 step (release, _) b = (tt, record { available = b.available + b.held; held = 0; shipped = b.shipped;
                                       released = b.held; freight = b.freight })
-
-abbrev pub send : (i : Stock) → Bin → Reply i × Bin
-send i b = T.stateful step (D.lower Reply Dict (D.perform i) (λ _. tt)) b
-
-pub direct : (i : Stock) (b : Bin) →
-    send i b ≡ D.run Reply Dict step (D.perform i) (λ _. tt) b
-direct i b = D.correct Reply Dict step (D.perform i) (λ _. tt) b
 
 abbrev Rate : ℕ → Type 0
 Rate _ = ℕ
@@ -83,6 +82,52 @@ after q b r t = leb q.0 1000 ≡ true × r ≡ 475 × t ≡ b
 abbrev pub verdict : Bool → Option ℕ
 verdict true = some 475
 verdict false = none
+
+abbrev Key : Type 0
+Key = D.Op Reply Dict ⊎ S.Op Rate Carrier Unit
+
+abbrev Result : Key → Type 0
+Result = response {G = Unit} {S = Bin} Reply Dict Rate Carrier
+
+abbrev free : Unit {0} → Bin → Bin
+free _ b = b
+
+-- Stock evaluation cannot invoke this suspended branch. The quote
+-- evaluator receives this same table and can return just one rate.
+abbrev waiter : (q : S.Op Rate Carrier Unit) → List (Unit {0}) → O.World Result Unit Bin free →
+    O.Out Result Unit Bin free (S.Reply Rate Carrier Unit q) (Unit {0})
+waiter q _ w = cond (leb q.0 1000) (inl 475, w) (inr tt, w)
+
+abbrev evaluate : (i : Stock) → Bin → O.Out Result Unit Bin free (Reply i) (Unit {0})
+evaluate i b = O.eval Result Unit Bin free
+    (DA.embed {B = Unit} Reply Dict Rate Carrier step free (D.lower Reply Dict (D.perform i) (λ _. tt)))
+    (DA.table Reply Dict Rate Carrier step free waiter) (b, λ xs. xs)
+
+pub stock_fee : (i : Stock) (b : Bin) →
+    DA.holds {B = Unit} Reply Dict Rate Carrier step free fee price (post (i, tt) b) 1 (evaluate i b)
+stock_fee i b = DA.checked Reply Dict Rate Carrier step free fee price waiter pre post
+    (D.perform i) (λ _. tt) b (post (i, tt) b) (Plan.perform i) 1
+    (Direct.operation i) omega (λ _ _ _. refl) (tt, λ _ _ h. h)
+
+-- Extract only the resumed branch. DA.checked rules out refusal.
+abbrev extract : (i : Stock) (b : Bin) (out : O.Out Result Unit Bin free (Reply i) (Unit {0})) →
+    DA.holds {B = Unit} Reply Dict Rate Carrier step free fee price (post (i, tt) b) 1 out →
+    Reply i × Bin
+extract _ _ (inl r, w) _ = (r, w.0)
+extract _ _ (inr _, _) h = absurd h
+
+abbrev pub send : (i : Stock) → Bin → Reply i × Bin
+send i b = extract i b (evaluate i b) (stock_fee i b)
+
+pub direct : (i : Stock) (b : Bin) →
+    send i b ≡ D.run Reply Dict step (D.perform i) (λ _. tt) b
+direct i b = D.correct Reply Dict step (D.perform i) (λ _. tt) b
+
+pub stock_exact : (i : Stock) (b : Bin) →
+    let r = send i b in
+    let key : Key = inl (i, tt) in
+    evaluate i b ≡ (inl r.0, (r.1, λ xs. E.publish key ∷ E.mutation b r.1 ∷ E.reply key r.0 ∷ xs))
+stock_exact i b = DA.through Reply Dict Rate Carrier step free waiter (D.perform i) (λ _. tt) b (λ xs. xs)
 
 mod _ (b : Bin) (g : ℕ) where
   abbrev sent : ℕ → Bin → ℕ → Type 0
@@ -135,9 +180,23 @@ mod _ (b : Bin) (g : ℕ) where
   delay zero false _ = (refl, refl)
   delay (suc d) ok h = (ap suc (delay d ok h).0, (delay d ok h).1)
 
+  abbrev pub Evaluated : Point → Bin → ℕ → ℕ → Type 1
+  Evaluated = A.Path Reply Dict Rate Carrier step fee pre post price drop before after owns freed
+      1 sent refused waiter start b 0 0
+
+  pub prefix : g ≡ b.held * 250 → (p : Point) (t : Bin) (m c : ℕ) → Evaluated p t m c →
+      S.Steps Rate Carrier Unit price drop before after owns freed 1 sent refused start b 0 p t m ×
+      (c ≤ m × (m ≤ 1 × S.safe Rate Carrier Unit price drop before after owns freed 1 sent refused p t m))
+  prefix good = A.verified Reply Dict Rate Carrier step fee pre post price drop before after owns freed
+      1 sent refused waiter (λ _ _ _. refl) (S.perform g) (λ _. tt) b
+      (good, (omega, ((omega, (refl, refl)), λ r t h. (omega, (h.1, h.2, refl)))))
+
   abbrev pub Cross : ℕ → Type 1
   Cross d = (execution : Path start b 0 0 (exit (verdict (leb g 1000))) b 1 0) ×
       polls execution ≡ d × log execution ≡ [] ×
+      (evaluation : Evaluated (exit (verdict (leb g 1000))) b 1 0) ×
+      evaluation ≡ A.reflect_path Reply Dict Rate Carrier step fee pre post price drop before after
+          owns freed 1 sent refused waiter execution ×
       S.Steps Rate Carrier Unit price drop before after owns freed 1 sent refused
           start b 0 (exit (verdict (leb g 1000))) b 1 ×
       S.safe Rate Carrier Unit price drop before after owns freed 1 sent refused
@@ -145,8 +204,28 @@ mod _ (b : Bin) (g : ℕ) where
 
   pub cross : (d : ℕ) → g ≡ b.held * 250 → Cross d
   cross d good =
-      let checked = M.verified Reply Dict Rate Carrier step fee pre post price drop before after owns freed
-          1 sent refused (λ _ _ _. refl) (S.perform g) (λ _. tt) b
-          (good, (omega, ((omega, (refl, refl)), λ r t h. (omega, (h.1, h.2, refl)))))
-          _ b 1 0 (path d) in
-      (path d, (delay d (leb g 1000) refl).0, (delay d (leb g 1000) refl).1, checked.0, checked.1.1.1)
+      let evaluated = A.reflect_path Reply Dict Rate Carrier step fee pre post price drop before after
+          owns freed 1 sent refused waiter (path d) in
+      let checked = prefix good _ b 1 0 evaluated in
+      let clock = delay d (leb g 1000) refl in
+      (path d, clock.0, clock.1, evaluated, refl, checked.0, checked.1.1.1)
+
+  -- The published request has one reserved unit even when the carrier
+  -- has not answered. Waiting spends nothing and leaves the same bin.
+  abbrev pub Waiting : ℕ → Type 1
+  Waiting d =
+      (execution : Path start b 0 0 parked b 1 0) × polls execution ≡ d ×
+      (observed : Evaluated parked b 1 0) ×
+      observed ≡ A.reflect_path Reply Dict Rate Carrier step fee pre post price drop before after
+          owns freed 1 sent refused waiter execution ×
+      S.safe Rate Carrier Unit price drop before after owns freed 1 sent refused parked b 1
+  pub paused : (d : ℕ) → g ≡ b.held * 250 → Waiting d
+  paused d good =
+      let cut = M.next (M.publish (ask g) [] T.done b 0 0) (wait d (M.here parked b 1 0)) in
+      let observed = A.reflect_path Reply Dict Rate Carrier step fee pre post price drop before after
+          owns freed 1 sent refused waiter cut in
+      (cut, duration d, observed, refl, (prefix good parked b 1 0 observed).1.1.1)
+    where
+      duration : (n : ℕ) → polls (wait n (M.here parked b 1 0)) ≡ n
+      duration zero = refl
+      duration (suc n) = ap suc (duration n)

@@ -1,5 +1,5 @@
 -- SPDX-License-Identifier: Apache-2.0
-from Prim.Native.Nat use ℕ, ◌<◌, ◌+◌, ◌*◌
+from Prim.Native.Nat use ℕ, ◌<◌, ◌≤◌, ◌+◌, ◌*◌
 from native.Bool use leb, eqb
 from std.Option use Option, some, none
 from std.Bool use Bool, true, false, cond, not, ◌&&◌
@@ -118,3 +118,55 @@ pub inventory : (n : ℕ) → n < 256 → intact n (local n) ≡ true × intact 
 inventory n byte =
     let ok = sym (ap (intact n) (c1 n)) ∙ F.every_order n byte in
     (ok, sym (ap (intact n) (agreement n 0).0) ∙ ok)
+
+additive : (xs ys : List F.Event) → issued (xs ++ ys) ≡ issued xs + issued ys
+additive [] ys = omega
+additive (E.publish _ ∷ xs) ys = omega (additive xs ys)
+additive (E.relay _ ∷ xs) ys = additive xs ys
+additive (E.reply _ _ ∷ xs) ys = additive xs ys
+additive (E.canceled _ ∷ xs) ys = additive xs ys
+additive (E.mutation _ _ ∷ xs) ys = additive xs ys
+additive (E.cleanup _ _ _ ∷ xs) ys = additive xs ys
+additive (E.wake _ ∷ xs) ys = additive xs ys
+
+-- Cut the one-shot output at any event, including immediately after
+-- publication. A relay and its eventual reply draw on the same balance.
+pub prefixes : (n : ℕ) (xs ys : List F.Event) → (local n).1.1 ≡ xs ++ ys →
+    resolved xs ≤ issued xs × issued xs ≤ count n × issued xs + issued ys ≡ count n ×
+    ((e : F.Event) (rest : List F.Event) → ys ≡ e ∷ rest →
+       resolved xs + L.debit F.Response Unit F.Bin (λ _. 1) e ≤ issued xs)
+prefixes n xs ys split =
+    let src = ap (λ (v : Output). v.1.1) (sym (F.input n) ∙ c1 n) in
+    let ok = L.prefixes F.Response Unit F.Bin (λ _. 1) (F.client n) F.root (λ _ b. b) F.start
+        xs ys (src ∙ split) in
+    let bill = sym (ap issued split ∙ additive xs ys) ∙ (charged n).0 in
+    (ok.0, omega (bill), bill, ok.1)
+
+abbrev pub open_quote : ℕ → List F.Event
+open_quote n =
+    let r = stock n in
+    [ E.publish (F.reserve n), E.relay (F.reserve n), E.mutation F.start r.1,
+      E.reply (F.reserve n) r.0, E.publish (F.quote r.0) ]
+
+abbrev suffix : ℕ → Bool → List F.Event
+suffix n true =
+    let r = stock n in
+    [ E.reply (F.quote r.0) 475, E.publish (F.dispatch 475), E.relay (F.dispatch 475),
+      E.mutation r.1 (D.send (D.dispatch 475) r.1).1, E.reply (F.dispatch 475) tt ]
+suffix n false =
+    let r = stock n in
+    [ E.canceled (F.quote r.0), E.publish F.release,
+      E.mutation r.1 (D.send D.release r.1).1, E.reply F.release tt ]
+
+cut : (n : ℕ) (ok : Bool) → eqb (stock n).0 0 ≡ false → leb (stock n).0 1000 ≡ ok →
+    (run n).1.1 ≡ open_quote n ++ suffix n ok
+cut n true h k = rw (h, k) refl
+cut n false h k = rw (h, k) refl
+
+pub pending : (n d : ℕ) → eqb (stock n).0 0 ≡ false →
+    (local n).1.1 ≡ open_quote n ++ suffix n (leb (stock n).0 1000) ×
+    issued (open_quote n) ≡ 2 × resolved (open_quote n) ≡ 1 ×
+    D.Waiting (stock n).1 (stock n).0 d
+pending n d h =
+    (ap (λ (v : Output). v.1.1) (agreement n d).0 ∙ cut n _ h refl, refl, refl,
+     D.paused (stock n).1 (stock n).0 d (aligned n _ refl))

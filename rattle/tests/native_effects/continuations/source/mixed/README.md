@@ -18,10 +18,21 @@ that the input used here gives the original `order` evaluation.
 | 1 to 4 | reserve holds n | 475 cents | dispatch | n shipped, 8 − n available | 3 |
 | 5 to 8 | reserve holds n | refusal | release | n released, 8 available | 3 |
 
+Each stock call evaluates the resolved operation through the
+[one-shot action table](../DirectAction.antt). `Carrier.stock_exact`
+checks its publication, mutation and typed reply. `Carrier.stock_fee`
+applies `DirectAction.checked` to rule out a refusal and certify the
+one-unit budget. `Carrier.send` extracts the new bin and result directly
+from that evaluation.
+
 The middle segment has a [Mixed.Path](../../../semantics/src/Mixed.antt)
 witness for every finite poll count. [Carrier.cross](Carrier.antt) proves
 the exact count, empty abstract disposal log and projection to safe
-suspension steps using `Mixed.verified`. The request weighs 250 grams per
+suspension steps. It reflects the path into [ActionMixed](../ActionMixed.antt),
+whose dispatch evidence includes the one-shot evaluator result and fee.
+`Carrier.prefix` applies `ActionMixed.verified` to any such finite path
+from the quote. At every endpoint, direct spend fits the amount reserved
+and the reservation fits one unit. The request weighs 250 grams per
 held unit. The path ends with the **same reserved bin** and the same
 verdict consumed by the next direct call. A reply delivers the rate.
 A refusal reaches the empty dropping phase. The caller then runs
@@ -35,6 +46,17 @@ operation is abandoned. The [Unwind](../clause/Unwind.antt) observer
 recovers the same C1 trace and ends with an empty request stack.
 `Bridge.inventory` transfers the stock, freight and charge invariant to
 both evaluations for all 256 byte inputs.
+
+## Before the answer
+
+`Bridge.prefixes` covers every split of the full one-shot event list.
+The prefix has resolved at most what it issued. Its charges plus the
+suffix charges equal the order's total. For example, `Bridge.pending`
+cuts immediately after publication of a nonzero quote. Exactly two
+requests have been issued and one resolved. `Carrier.paused` gives the
+corresponding safe parked state with the same bin, one reserved carrier
+unit, zero internal spend and any finite number of polls. Only the
+subsequent reply or refusal settles that open request.
 
 ## Machine boundary
 
@@ -66,6 +88,6 @@ python3 -B tests/native_effects/continuations/source/mixed/check.py
 ```
 
 The script stages the modules in a single namespace, appends the input
-aliases and equality to the staged freight module, checks seven negative
+aliases and equality to the staged freight module, checks ten negative
 controls and replays both kernels. Set `ANTT` and `ANTT_CORE` for alternate
 tool paths. See [recorded results](evidence.txt).

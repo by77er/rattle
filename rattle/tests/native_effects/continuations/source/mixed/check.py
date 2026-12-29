@@ -22,15 +22,15 @@ def stage(work):
     }))
     files = {'Orders': HERE.parent / 'Freight.antt'}
     for folder, modules in [
-            (HERE.parents[2] / 'semantics/src', 'Trees Budget Source Lower Direct Suspension Mixed Continuations'),
-            (HERE.parent, 'Ledger ScopedFold OneShot'),
+            (HERE.parents[2] / 'semantics/src', 'Trees Budget Source Lower Direct Suspension Mixed Continuations Observations'),
+            (HERE.parent, 'Ledger ScopedFold OneShot DirectAction ActionMixed'),
             (HERE.parent / 'clause', 'Unwind'),
             (HERE, 'Carrier Bridge')]:
         for name in modules.split():
             files[name] = folder / (name + '.antt')
     with (src / 'Lib.antt').open('w') as lib:
         for name, path in files.items():
-            text = path.read_text().replace('effects.', 'Rattle.').replace('Freight.', 'Rattle.')
+            text = path.read_text().replace('effects.', 'Rattle.').replace('Freight.', 'Rattle.').replace('direct.', 'Rattle.')
             if name == 'Orders':
                 text += '\n' + (HERE / 'Interface.antt.in').read_text()
             (src / (name + '.antt')).write_text(text)
@@ -47,7 +47,10 @@ def run(work):
             ('Bridge', 'cost', '0) 1 3', '0) 1 2'),
             ('Carrier', 'act', 'D.value 475', 'D.value 476'),
             ('Carrier', 'wait', 'T.done b 1 0) (wait d', 'T.done b 1 1) (wait d'),
-            ('Carrier', 'delay', 'suc (polls xs)', 'polls xs')]:
+            ('Carrier', 'delay', 'suc (polls xs)', 'polls xs'),
+            ('Carrier', 'stock_exact', 'E.mutation b r.1 ∷ ', ''),
+            ('Carrier', 'stock_fee', '(post (i, tt) b) 1 (evaluate', '(post (i, tt) b) 0 (evaluate'),
+            ('Bridge', 'pending', 'issued (open_quote n) ≡ 2', 'issued (open_quote n) ≡ 1')]:
         path = work / 'src' / (module + '.antt')
         source = path.read_text()
         need(source.count(old) == 1, 'stale control ' + old)
@@ -62,7 +65,10 @@ def run(work):
     elaborate(work, check=True)
     goals = ['Orders.input', 'Carrier.direct', 'Carrier.cross', 'Bridge.c1', 'Bridge.agreement',
              'Bridge.charged', 'Bridge.inventory', 'Orders.every_order', 'Mixed.verified',
-             'OneShot.preserves', 'Unwind.conservative', 'Unwind.accounting']
+             'OneShot.preserves', 'Unwind.conservative', 'Unwind.accounting',
+             'DirectAction.checked', 'ActionMixed.reflect_path', 'ActionMixed.project_path',
+             'ActionMixed.verified', 'Carrier.stock_exact', 'Carrier.stock_fee',
+             'Carrier.prefix', 'Carrier.paused', 'Bridge.prefixes', 'Bridge.pending']
     kernels(work, ['Rattle.' + goal for goal in goals])
 
 
