@@ -1,0 +1,161 @@
+-- SPDX-License-Identifier: Apache-2.0
+from Prim.Native.Nat use ℕ
+from Rattle.body.specs.Types.Function use Function
+from Rattle.driver.specs.Lowering use
+    Call, Follows, Does, LowersDeclared, LowersBody, body, item, reader, scalar, string, built_ins
+from Rattle.lower.specs.Lowers use defined, functions_of, LowersFunction
+from Rattle.lower.specs.Opens use own_parameters, LowersWithOpenings
+from Rattle.lower.types use context-Lowered as Lowered
+from Rattle.mir.specs.Items use function_of
+from Rattle.mir.specs.Types.Items.ItemFunction use Function as Packed
+from Rattle.types.specs.Items use in_mir, find, lang_id
+from Rattle.types.specs.Layout.Lookup use Items
+from Rattle.types.specs.Types.ItemHeader use Header
+from Rattle.types.specs.Views use world_of
+from RattleLemmas.Options use IsSomeAnd, IfSome
+use RattleLanguage.Syntax as M
+from std.List use List, [], ◌∷◌, ◌++◌, IsPrefix, append_assoc, append-nil, map, map-append
+from std.Option use Option, some, none
+from std.Path use ◌≡◌, ap, sym, ◌∙◌, refl, subst
+from Rattle.foreign.specs.Crossing use is_needed
+from Rattle.lower.specs.Known use Known, known_of, as_impl, as_trait, bind, trait_in
+from Rattle.lower.specs.Items use LowersItem, is_declared, IsOnlyNamed, Declares, DefinesUpcast
+from Rattle.lower.specs.OfImpls use LowersImpl
+from Rattle.lower.specs.Foreign use Crosses
+from Rattle.types.specs.Checks.Kinds use World
+from Rattle.types.types use
+    item-ItemKind as Kind, item-Impl as Impl, item-signature-Implementation as Implementation,
+    item-signature-Signature as Signature, lang-LangItem as LangItem
+from RattleGenerated.Prelude use Ok
+from std.Bool use Bool, true, false
+from std.Logic use inl, inr, ◌≢◌, ◌⊎◌
+
+-- A prefix of the interpreted functions is enough for linked lookup.
+-- A successful driver call need not expose the same packed representation.
+abbrev pub Grows : Lowered → Lowered → Type 0
+Grows old new = IsPrefix (defined old) (defined new)
+
+same : (old new : Lowered) → defined new ≡ defined old → Grows old new
+same old new h = ([], append-nil (defined old) ∙ sym h)
+
+unchanged : (old new : Lowered) → new.functions ≡ old.functions → Grows old new
+unchanged old new h = same old new (ap (map (λ it. (it.0, function_of it.1))) h)
+
+added : (old new : Lowered) (more : List (ℕ × M.Function))
+    → defined new ≡ defined old ++ more → Grows old new
+added old new more h = (more, sym h)
+
+then : (a b c : Lowered) → Grows a b → Grows b c → Grows a c
+then a b c p q = (p.0 ++ q.0, sym (append_assoc (defined a) p.0 q.0)
+    ∙ ap (λ fs. fs ++ q.0) p.1 ∙ q.1)
+
+at_some : {A B : Type 0} (it : Option A) (P : A → Type 0)
+    → IsSomeAnd it P → ((x : A) → P x → B) → B
+at_some none _ h f = absurd h
+at_some (some x) _ h f = f x h
+
+mod _ (items : Items) where
+  ordinary : (local : List Header) (id : ℕ) (f : Function) (old new : Lowered)
+      → LowersBody items local id f old new → Grows old new
+  ordinary local id f old new = inspect (own_parameters items local id f)
+    where
+      inspect : (own : Option ℕ)
+          → elim own [
+              none ↦ LowersFunction (known_of items local) id f old new
+            | some k ↦ LowersWithOpenings (known_of items local) id f k old new ]
+          → Grows old new
+      inspect none h = added old new [ (id, h.function) ] h.defines
+      inspect (some _) h = added old new [ (id, h.function) ] h.defines
+
+  abbrev pub ItemsGrow : Type 0
+  ItemsGrow = (local : List Header) (id : ℕ) (old new : Lowered)
+      → LowersDeclared items local id old new → Grows old new
+
+  pub step : ItemsGrow → (call : Call) (old new : Lowered)
+      → Does items call old new → Grows old new
+  step decl (item local id) old new (inl h) = decl local id old new h
+  step decl (item local id) old new (inr h) = unchanged old new h.declares.functions
+  step decl (string _ _) old new h = same old new h.0
+  step decl (body local id (inl f)) old new h = ordinary local (in_mir items id) f old new h
+  step decl (body local id (inr c)) old new h = added old new (functions_of id h.machine) h.defines
+  step decl (scalar id bits) old new h =
+      at_some (world_of items [] id) _ h (λ it proof. same old new proof.defines)
+  step decl (reader id) old new h =
+      at_some (world_of items [] id) _ h (λ it proof. added old new _ proof.defines)
+  step decl built_ins old new h =
+      at_some (lang_id items LangItem.Drop) _ h (λ drop proof. added old new _ proof.0)
+
+  pub grows : ItemsGrow → (calls : List Call) (old new : Lowered)
+      → Follows items calls old new → Grows old new
+  grows decl [] old new h = same old new (ap defined h)
+  grows decl (call ∷ calls) old new h =
+      then old h.0 new (step decl call old h.0 h.1) (grows decl calls h.0 new h.2)
+
+upcast : (i : Implementation) → (i ≡ Implementation.Upcast) ⊎ (i ≢ Implementation.Upcast)
+upcast Implementation.Upcast = inl refl
+upcast _ = inr (λ h. grind only h)
+
+choice : (b : Bool) → (b ≡ false) ⊎ (b ≡ true)
+choice false = inl refl
+choice true = inr refl
+
+cases : {A : Type 0} (o : Option A) → (o ≡ none) ⊎ ((x : A) × o ≡ some x)
+cases none = inl refl
+cases (some x) = inr (x, refl)
+
+mod _ (known : Known) (global world : World) (it : Header) (old new : Lowered) where
+  -- An impl can add a declaration, but never changes functions. Rule
+  -- out unresolved trait and witness lookups through LowersImpl itself.
+  impl : (i : Impl) → LowersImpl known global world it i old new → Grows old new
+  impl i h = elim (cases i.implements) [
+      inl absent ↦ unchanged old new (rw absent at h).functions
+    | inr (header, present) ↦ elim (cases (bind (trait_in it.table header) global)) [
+        inl lacks ↦ absurd (rw (present, lacks) at h)
+      | inr (trait, found) ↦ elim (cases (as_trait trait)) [
+          inl missing ↦ absurd (rw (present, found, missing) at h)
+        | inr (its, actual) ↦ elim (choice its.is_marker) [
+            inl regular ↦ unchanged old new (rw (present, found, actual, regular) at h).declares.functions
+          | inr marker ↦ unchanged old new (rw (present, found, actual, marker) at h).functions ] ] ] ]
+
+  -- The upcast and foreign cases can each emit code. A declaration
+  -- without either role leaves the function prefix unchanged.
+  function : (sig : Signature) → it.kind ≡ Kind.Function sig
+      → ((IsOnlyNamed known it sig → Declares old new []) ×
+          (sig.implementation ≡ Implementation.Upcast → DefinesUpcast known it sig old new))
+      → Crosses known it old new (Ok tt) → Grows old new
+  function sig kind contract cross = elim (upcast sig.implementation) [
+      inl cast ↦
+        let made = contract.1 cast in
+        let more = [ (it.path.id, made.defined) ] in
+        let pack : ℕ × Packed → ℕ × M.Function = λ row. (row.0, function_of row.1) in
+        added old new (map pack more) (ap (map pack) made.defines ∙ map-append pack old.functions more)
+    | inr other ↦ elim (choice (is_needed it)) [
+        inl not_needed ↦ unchanged old new (contract.0 (not_needed, other)).functions
+      | inr needed ↦ added old new _ ((cross sig kind needed other).defines []) ] ]
+
+  header : LowersItem known it old new
+      → IfSome (as_impl it) (λ i. LowersImpl known global world it i old new)
+      → Crosses known it old new (Ok tt)
+      → Grows old new
+  header contract impls cross = inspect it.kind refl
+    where
+      inspect : (kind : Kind) → it.kind ≡ kind → Grows old new
+      inspect (Kind.«Type» d) eq = elim (choice (is_declared d.origin)) [
+          inl absent ↦ unchanged old new (rw (eq, absent) at contract).functions
+        | inr present ↦ unchanged old new (rw (eq, present) at contract).declares.functions ]
+      inspect (Kind.ThreadLocal _) eq = unchanged old new (rw eq at contract).declares.functions
+      inspect (Kind.Impl i) eq =
+          let is_impl : as_impl it ≡ some i = rw (eq) refl in
+          impl i (rw is_impl at impls)
+      inspect (Kind.Function sig) eq =
+          let restore = ap (λ k. record it { kind = k }) (sym eq) in
+          let needs = λ (x : Header).
+              ((IsOnlyNamed known x sig → Declares old new []) ×
+               (sig.implementation ≡ Implementation.Upcast → DefinesUpcast known x sig old new)) in
+          function sig eq (subst needs restore (rw eq at contract)) cross
+      inspect _ eq = unchanged old new (rw eq at contract).functions
+
+pub items_grow : (items : Items) → ItemsGrow items
+items_grow items local id old new h =
+    at_some (world_of items local id) _ h λ it done.
+      header (known_of items local) (find items) (world_of items local) it old new done.0 done.1 done.2

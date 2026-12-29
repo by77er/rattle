@@ -1,0 +1,119 @@
+-- SPDX-License-Identifier: Apache-2.0
+from Prim.Native.Nat use ℕ
+from Rattle.driver.specs.Lowering use Call, Follows, Does, body, item, string, code, for_body
+from Rattle.elaborate.specs.Bodies use Body
+from Rattle.elaborate.specs.Input use Elaborated
+from RattleLanguage.Options use is_some
+from RattleLemmas.Lists use flat_map
+from Rattle.lower.types use context-Lowered as Lowered
+from Rattle.types.specs.Layout.Lookup use Items
+from std.List use List, [], map, ◌∷◌, ◌++◌, append_assoc
+from Prim.Native.String use String
+from Rattle.body.specs.Types.FunctionCoroutine use Coroutine
+from Rattle.driver.specs.Growth use Grows, grows, items_grow
+from Rattle.driver.specs.StorageLink use in_order, stored_bindings
+from Rattle.driver.specs.Published use agrees
+from Rattle.lower.specs.Known use known_of
+from Rattle.lower.specs.Lowers use LowersCoroutine, defined, functions_of
+from Rattle.types.specs.Types.ItemHeader use Header
+from RattleDenotation.Platform use SystemCall
+from RattleGuarantees.Crates use CrateCode, all_code, link
+from RattleGuarantees.Guarantee use Claim
+from RattleGuarantees.Verified use Loader, IsVerified
+from RattleLanguage.Limits use CompilationConfig
+from RattleLanguage.Target use Target
+from std.Logic use inr
+from std.Option use Option
+from std.Path use ◌≡◌, refl, subst, ap, sym, ◌∙◌
+
+mod _ (items : Items) where
+  pub selected : (prefix : List Call) (chosen : Call) (suffix : List Call) (first last : Lowered)
+      → Follows items (prefix ++ (chosen ∷ suffix)) first last
+      → (old : Lowered) × (new : Lowered) × Does items chosen old new × Follows items suffix new last
+  selected [] chosen suffix first last h = (first, h.0, h.1, h.2)
+  selected (_ ∷ more) chosen suffix first last h = selected more chosen suffix h.0 last h.2
+
+mod _ (items : Items) (local : List Header) (id : ℕ) (c : Coroutine) where
+  pub coroutine : (prefix suffix : List Call) (first last : Lowered)
+      → Follows items (prefix ++ (body local id (inr c) ∷ suffix)) first last
+      → (old : Lowered) × (new : Lowered) ×
+        LowersCoroutine (known_of items local) id c old new × Grows new last
+  coroutine prefix suffix first last trace =
+      let h = selected items prefix (body local id (inr c)) suffix first last trace in
+      (h.0, h.1, h.2, grows items (items_grow items) suffix h.1 last h.3)
+
+  pub linked {κ μ} : (target : Target) (limits : CompilationConfig)
+      (system : String → Option SystemCall) (crates : List CrateCode)
+      {Input : Type 0} {loader : Loader Input} {main : ℕ} {claim : Input → Claim {κ, μ}}
+      → IsVerified target limits system loader crates main claim
+      → (prefix suffix : List Call) (first last : Lowered)
+      → Follows items (prefix ++ (body local id (inr c) ∷ suffix)) first last
+      → (earlier later : List CrateCode) (producer : CrateCode)
+      → crates ≡ earlier ++ (producer ∷ later)
+      → producer.functions ≡ defined last
+      → (old : Lowered) × (new : Lowered) ×
+        (lowered : LowersCoroutine (known_of items local) id c old new) ×
+        agrees (link target limits system crates).functions (functions_of id lowered.machine)
+  linked target limits system crates verdict prefix suffix first last trace earlier later producer order packed =
+      let h = coroutine prefix suffix first last trace in
+      let head = (all_code earlier).functions in
+      let tail = (all_code later).functions in
+      let at_crate = packed ∙ sym h.3.1 in
+      let placement = ap (λ cs. (all_code cs).functions) order
+          ∙ in_order earlier (producer ∷ later)
+          ∙ ap (λ fs. head ++ fs)
+              (ap (λ fs. fs ++ tail) at_crate ∙ append_assoc (defined h.1) h.3.0 tail) in
+      (h.0, h.1, h.2, (stored_bindings target limits system crates (known_of items local)
+          id c h.0 h.1 h.2 verdict head (h.3.0 ++ tail) placement).0)
+
+-- Plan.code starts with the local headers and strings. The selected
+-- coroutine can appear anywhere in the list of elaborated bodies.
+flatten : (f : ℕ × Body → List Call) (xs ys : List (ℕ × Body))
+    → flat_map f (xs ++ ys) ≡ flat_map f xs ++ flat_map f ys
+flatten f [] ys = refl
+flatten f (x ∷ xs) ys = ap (λ calls. f x ++ calls) (flatten f xs ys)
+    ∙ sym (append_assoc (f x) (flat_map f xs) (flat_map f ys))
+
+mod _ (items : Items) (typed : Elaborated) (own : Option ℕ) (id : ℕ) (c : Coroutine) where
+  abbrev calls : ℕ × Body → List Call
+  calls = for_body items typed.items (is_some own)
+
+  abbrev head : List Call
+  head = map (λ it. item typed.items it.path.id) typed.items ++ map (λ it. string it.0 it.1) typed.strings
+
+  pub chosen : (before after : List (ℕ × Body)) (extra : List Call)
+      → typed.bodies ≡ before ++ ((id, inr c) ∷ after)
+      → calls (id, inr c) ≡ body typed.items id (inr c) ∷ extra
+      → code items typed own ≡ (head ++ flat_map calls before)
+          ++ (body typed.items id (inr c) ∷ (extra ++ flat_map calls after))
+  chosen before after extra bodies selects =
+      let rest : List (ℕ × Body) = (id, inr c) ∷ after in
+      let seen = ap (flat_map calls) bodies ∙ flatten calls before rest
+            ∙ ap (λ cs. flat_map calls before ++ (cs ++ flat_map calls after)) selects in
+      ap (λ cs. head ++ cs) seen
+        ∙ sym (append_assoc head (flat_map calls before)
+                 (body typed.items id (inr c) ∷ (extra ++ flat_map calls after)))
+
+  -- Selection matters. A promoted static or thread local can have a
+  -- typed body without any corresponding body call in the driver plan.
+  -- The remaining boundaries are successful lowering and crate packing.
+  pub from_code {κ μ} : (target : Target) (limits : CompilationConfig)
+      (system : String → Option SystemCall) (crates : List CrateCode)
+      {Input : Type 0} {loader : Loader Input} {main : ℕ} {claim : Input → Claim {κ, μ}}
+      → IsVerified target limits system loader crates main claim
+      → (before after : List (ℕ × Body)) (extra : List Call)
+      → typed.bodies ≡ before ++ ((id, inr c) ∷ after)
+      → calls (id, inr c) ≡ body typed.items id (inr c) ∷ extra
+      → (first last : Lowered)
+      → Follows items (code items typed own) first last
+      → (earlier later : List CrateCode) (producer : CrateCode)
+      → crates ≡ earlier ++ (producer ∷ later)
+      → producer.functions ≡ defined last
+      → (old : Lowered) × (new : Lowered) ×
+        (lowered : LowersCoroutine (known_of items typed.items) id c old new) ×
+        agrees (link target limits system crates).functions (functions_of id lowered.machine)
+  from_code target limits system crates verdict before after extra bodies selects first last trace =
+      let split = chosen before after extra bodies selects in
+      linked items typed.items id c target limits system crates verdict
+        (head ++ flat_map calls before) (extra ++ flat_map calls after)
+        first last (subst (λ cs. Follows items cs first last) split trace)
