@@ -10,6 +10,7 @@ from RattleLanguage.Value use Value
 from RattleMachine.Thread use Thread, ThreadStep, Caller, Computation, at_node, calls, returns, reserves, chooses
 from RattleTrees.Proofs.Tree use root-node
 from RattleTrees.Tree use root, ret, pure, op
+from std.Option use Option, some, none
 from std.Bool use Bool, true, false
 from std.List use List, [], ◌∷◌
 from std.Logic use inl, inr
@@ -19,6 +20,18 @@ pub data Event : Type 0 where
   invoke : Invocation → Event
   reply : Value → Event
   access : (m : MemoryOp) → MemoryAnswer m → Event
+
+abbrev pub Calls : Type 0
+Calls = List (Invocation × Value)
+
+abbrev pub completed : List Invocation → List Event → Option Calls
+completed [] [] = some []
+completed (_ ∷ _) [] = none
+completed stack (access _ _ ∷ rest) = completed stack rest
+completed stack (invoke target ∷ rest) = completed (target ∷ stack) rest
+completed [] (reply _ ∷ _) = none
+completed (target ∷ stack) (reply v ∷ rest) =
+    elim (completed stack rest) [ none ↦ none | some xs ↦ some ((target, v) ∷ xs) ]
 
 abbrev pub Log : Type 0
 Log = List Event → List Event

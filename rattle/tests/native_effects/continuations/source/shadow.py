@@ -131,7 +131,7 @@ def stage(work, stem, groups, original, replies):
                               [stem.with_suffix('.rt'), work / 'app.rt'], libraries, groups).split('pub dispatch :')[0]
     need('pub routes :' in proof, 'missing source proof')
     template = (HERE / 'Receipt.antt.in').read_text()
-    modules = ('Shadow', 'Order', 'Requests', 'Replay', 'Nesting', 'NestedWorld', 'NestedObservation')
+    modules = ('Shadow', 'Order', 'Requests', 'Replay', 'CallTree', 'Nesting', 'NestedWorld', 'NestedObservation')
     with (src / 'Lib.antt').open('a') as lib:
         for module in modules:
             file = module + '.antt'

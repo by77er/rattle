@@ -1,105 +1,18 @@
 -- SPDX-License-Identifier: Apache-2.0
--- Fill the call nodes of a checked MIR execution with actual open
--- thread traces. Only the plain memory answers remain external.
 from Prim.Native.Nat use ℕ, ◌+◌, ◌*◌
-from RattleDenotation.Context use Context
-from RattleDenotation.Denotation use run_function, prologue
-from RattleDenotation.Operations use Invocation, call
-from RattleDenotation.Program use Program, enter
+from RattleDenotation.Operations use call
 from RattleLanguage.Bytes use Bytes, overwrite, range, number_bytes
-from RattleLanguage.MemoryOp use MemoryOp, MemoryAnswer, allocate_stack, store, load, free_stack
-from RattleLanguage.Syntax use Function
+from RattleLanguage.MemoryOp use allocate_stack, store, load, free_stack
 from RattleLanguage.Target use little_endian
-from RattleLanguage.Value use Pointer, Value, ptr, Callee
-from RattleLanguage.Types use Concrete
+from RattleLanguage.Value use Value, ptr, Pointer
 from RattleMemory.Memory use pointer_into
-from RattleMachine.Thread use Computation, new_thread, at_node, calls, returns
-from RattleTrees.Proofs.Tree use root-node
-from RattleTrees.Tree use ret, pure
-from TreeBudget.Replay use Input, region, contents, result, checks, verified
-from TreeBudget.Steps use Runs, Log, Trace, step, done, reply, push, memory, finish, access
-use TreeBudget.Trace as T
-use TreeBudget.Return as R
+from TreeBudget.Steps use Log
+pub from TreeBudget.CallTree use Cue, external, nested, checked, log, expand, ready, thread, close
 use TreeBudget.Install as I
 use TreeBudget.Shadow as N
 use TreeBudget.Requests as J
 use TreeBudget.Callback as C
-use TreeBudget.Bindings as B
-use TreeBudget.Boundary as D
 from std.List use List, [], ◌∷◌, ◌++◌
-from std.Option use Option, some, none
-from std.Path use refl, ◌≡◌
-
-pub data Cue : Type 0 where
-    external : (m : MemoryOp) → MemoryAnswer m → Cue
-    nested : Invocation → Value → Log → Cue
-
-abbrev events : List Cue → List R.Event
-events [] = []
-events (external m a ∷ rest) = R.mem (m, a) ∷ events rest
-events (nested target v _ ∷ rest) = R.answered target v ∷ events rest
-
-abbrev inputs : List Cue → List Input
-inputs [] = []
-inputs (external (allocate_stack _ _) p ∷ rest) = region p ∷ inputs rest
-inputs (external (load _ _ _) b ∷ rest) = contents b ∷ inputs rest
-inputs (nested _ v _ ∷ rest) = result v ∷ inputs rest
-inputs (_ ∷ rest) = inputs rest
-
-abbrev pub log : List Cue → Log
-log [] = T.empty
-log (external m a ∷ rest) = λ xs. access m a ∷ log rest xs
-log (nested target v child ∷ rest) = λ xs. T.one target v child (log rest xs)
-
-mod _ (p : Program) where
-  abbrev pub ready : List Cue → Type 0
-  ready [] = Unit
-  ready (external _ _ ∷ rest) = ready rest
-  ready (nested target v child ∷ rest) =
-      Runs p (enter p target) v child × ready rest
-
-  lift : (steps : List Cue) (t : Computation) (out : Value) →
-      R.runs (events steps) t out → ready steps → Runs p t out (log steps)
-  lift [] t out ran _ = finish p t out ran
-  lift (external m a ∷ rest) t out ran ok =
-      memory p t m a ran.0 out (log rest) ran.1.0
-        (lift rest (ran.0 a) out ran.1.1 ok)
-  lift (nested target v child ∷ rest) t out ran ok =
-      push p t target ran.0 v out child (log rest) ran.1.0 ok.0
-        (lift rest (ran.0 v) out ran.1.1 ok.1)
-
-  mod _ (callee : Callee) (args : List Value) (ty : Concrete)
-        (out : Value) (steps : List Cue) where
-    abbrev c : Context
-    c = N.ctx p callee.id callee.generic_args
-
-    abbrev accepts : Option Function → Type 0
-    accepts none = ⊥
-    accepts (some f) = D.prepared p.declarations (some f) c callee ty ×
-        checks c f args (inputs steps) (events steps) out
-
-    abbrev pub checked : Type 0
-    checked = accepts (p.functions callee.id)
-
-    start : (f : Function) (ctx : Context) → p.functions callee.id ≡ some f →
-        D.prepared p.declarations (some f) ctx callee ty →
-        enter p (call callee args ty) ≡ prologue f (run_function ctx f args)
-    start f ctx found valid =
-        rw (found) (D.begin p.declarations (some f) ctx callee args ty valid)
-
-    pub expand : checked → ready steps →
-        Runs p (enter p (call callee args ty)) out (log steps)
-    expand ok active = obtain (p.functions callee.id) refl ok
-      where
-        obtain : (entry : Option Function) → p.functions callee.id ≡ entry → accepts entry →
-            Runs p (enter p (call callee args ty)) out (log steps)
-        obtain none _ bad = absurd bad
-        obtain (some f) found valid =
-            T.opens p (call callee args ty) f (run_function c f args)
-              (start f c found valid.0)
-              out (log steps)
-              (lift steps (run_function c f args) out
-                 (verified c f args (inputs steps) (events steps) out valid.1) active)
 
 -- Stack blocks are fresh in allocation order. Each wrapper receives
 -- a pointer to its action, which contains a pointer to the arm.
@@ -138,17 +51,3 @@ abbrev pub parse : ℕ → N.Edge → ℕ → Log → List Cue
 parse i e n child =
     [ external (load (wrapper i) 8 8) (bytes (action i)),
       nested (J.parser e (action i)) (J.answer n) child ]
-
-mod _ (p : Program) (steps : List Cue) where
-  abbrev pub thread : Type 0
-  thread = Trace p (new_thread (T.main p)) (at_node (ret R.status) [])
-      (T.one (T.main p) R.status (log steps) [])
-
-  pub close : checked p (C.callee 12930405624297993497) [] B.byte R.status steps →
-      ready p steps → thread
-  close ok children =
-      let begin = expand p (C.callee 12930405624297993497) [] B.byte R.status steps ok children in
-      let halt = at_node (ret R.status) [] in
-      let end : Trace p (at_node (ret R.status) [ pure ]) halt [ reply R.status ] =
-          step (returns R.status pure []) (rw (root-node (ret R.status)) (done halt)) in
-      step (calls (T.main p) pure []) (begin [ pure ] halt [ reply R.status ] end)

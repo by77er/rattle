@@ -65,7 +65,7 @@ physical = subst⁻¹ (λ ops. World.replay linked.declarations.target ops World
               script (Y.physical linked.declarations.target refl)
 
 pub machine : MayEnd linked (T.main linked) (returned R.status) []
-machine = E.scheduled linked (T.main linked) R.status observed Y.final refl refl nested_thread physical
+machine = E.execution linked (T.main linked) R.status observed Y.final refl nested_thread physical
 
 abbrev adapters : List N.Edge
 adapters = [ edge_Outer, edge_Middle, edge_Inner ]

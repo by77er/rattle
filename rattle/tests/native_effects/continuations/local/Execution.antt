@@ -11,7 +11,7 @@ from RattleDenotation.Program use Program
 from RattleDenotation.Operations use Invocation, plain
 from RattleLanguage.Target use Target
 from RattleLanguage.Value use Value
-from RattleMachine.Machine use State, Steps, no_steps, first_step, running, halted, schedules, moves,
+from RattleMachine.Machine use State, Steps, Starts, no_steps, first_step, running, halted, schedules, moves,
     performs, halts, returned, MayEnd
 from RattleMachine.Statics use Placement
 from RattleMachine.Thread use Thread, ThreadStep, at_node, calls, returns, reserves, chooses, new_thread
@@ -81,16 +81,17 @@ mod _ (p : Program) where
   append (no_steps _) more = more
   append (first_step s rest) more = first_step s (append rest more)
 
-  pub scheduled : (target : Invocation) (value : Value) (xs : List Event) (end : World) →
-      p.statics ≡ [] → end.sleepers ≡ [] →
+  pub placed : (target : Invocation) (value : Value) (xs : List Event) (begin end : World) →
+      Starts p target (running [ new_thread target ] begin) →
+      begin.sleepers ≡ [] → end.sleepers ≡ [] →
       Trace p (new_thread target) (at_node (ret value) []) xs →
-      replay p.declarations.target (accesses xs) initial end →
+      replay p.declarations.target (accesses xs) begin end →
       MayEnd p target (returned value) end.trace
-  scheduled target value xs end statics awake trace log =
-      let first = running [ new_thread target ] initial in
+  placed target value xs begin end started live awake trace log =
+      let first = running [ new_thread target ] begin in
       let last = at_node (ret value) [] in
-      (first, (empty p.declarations.target, rw (statics) refl),
-       append (schedule trace initial end refl log)
+      (first, started,
+       append (schedule trace begin end live log)
            (first_step (schedules [ last ] end 0 last refl (rw (awake) refl)
                (halts last (returned value) refl))
              (no_steps (halted (returned value) end.trace))))
@@ -103,4 +104,5 @@ pub execution : (p : Program) (target : Invocation) (value : Value) (xs : List E
 execution p target value xs end statics trace log =
     let seen = visible p.declarations.target (accesses xs) initial end log in
     subst (MayEnd p target (returned value)) seen.0
-        (scheduled p target value xs end statics seen.1 trace log)
+        (placed p target value xs initial end (empty p.declarations.target, rw (statics) refl)
+          refl seen.1 trace log)

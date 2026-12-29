@@ -11,7 +11,7 @@ from RattleDenotation.Denotation use Flow, normally, returning, exiting, after_b
     write, finish_with, returned_value, reserving, aborting
 from RattleDenotation.Tables use late_method
 from RattleLanguage.Bytes use Bytes
-from RattleLanguage.MemoryOp use allocate_stack, store, load, free_stack
+from RattleLanguage.MemoryOp use allocate_stack, store, load, free_stack, find_static
 from RattleLanguage.Options use bind, only_if, find, is_some, traverse
 use RattleLanguage.Syntax as M
 from RattleLanguage.Syntax use ◌⨾◌
@@ -77,6 +77,7 @@ Answer = (Op ⊕ Call).Answer
 
 abbrev feed : (o : OpCode) → Inputs → Option (Answer o × Inputs)
 feed (inl (on_world (plain (allocate_stack _ _)))) (region p ∷ xs) = some (p, xs)
+feed (inl (on_world (plain (find_static _)))) (region p ∷ xs) = some (p, xs)
 feed (inl (on_world (plain (load _ _ _)))) (contents b ∷ xs) = some (b, xs)
 feed (inl (on_world (plain (store _ _ _ _)))) xs = some (tt, xs)
 feed (inl (on_world (plain (free_stack _ _)))) xs = some (tt, xs)
@@ -109,6 +110,7 @@ rhs _ (M.construct _ _ _) a = act a
 rhs _ (M.extract _ _ _) a = act a
 rhs _ (M.variant_of _) a = act a
 rhs _ (M.address_of _) a = act a
+rhs _ (M.static_pointer _) a = act a
 rhs _ (M.load _) a = act a
 rhs _ _ _ = λ _. none
 

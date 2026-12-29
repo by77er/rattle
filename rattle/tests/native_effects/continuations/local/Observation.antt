@@ -7,10 +7,10 @@ from std.Path use refl
 -- and reply. Any return without a caller or unfinished call is invalid.
 from Prim.Native.Nat use ℕ, ◌+◌
 from Prim.Native.String use String
-from RattleDenotation.Operations use Invocation, call
+from RattleDenotation.Operations use call
 from RattleLanguage.Value use Value, ptr, aggregate, to_values
 from RattleLanguage.Types use instance_of, to_args, Declarations
-from Rattle.Steps use Event, invoke, reply, access
+from Rattle.Steps use Event, Calls, completed
 use Rattle.Bindings as B
 use Rattle.Callback as C
 use Rattle.Install as I
@@ -22,18 +22,6 @@ from std.Bool use false, true, cond
 from std.List use List, [], ◌∷◌
 from std.Option use Option, some, none
 from std.Path use ◌≡◌
-
-abbrev Calls : Type 0
-Calls = List (Invocation × Value)
-
-abbrev completed : List Invocation → List Event → Option Calls
-completed [] [] = some []
-completed (_ ∷ _) [] = none
-completed stack (access _ _ ∷ rest) = completed stack rest
-completed stack (invoke target ∷ rest) = completed (target ∷ stack) rest
-completed [] (reply _ ∷ _) = none
-completed (target ∷ stack) (reply v ∷ rest) =
-    elim (completed stack rest) [ none ↦ none | some xs ↦ some ((target, v) ∷ xs) ]
 
 abbrev expected : {d : Declarations} → I.Frame d → ℕ → Calls
 expected s v =
