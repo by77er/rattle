@@ -73,8 +73,10 @@ accepts optional `u8` suffixes. It does not model arbitrary method calls.
 [Both kernels](arithmetic-kernels.txt) checked 7,183 items including
 42 axiom-free claims. Both native verdicts passed, their emitted sources,
 summaries and receiver routes matched the reader, and both executables
-returned 41. The executables differed. These are separate source proofs
-and native tests. The linked machine-path proof still uses `nested.rt`.
+returned 41. The executables differed. [Linked replay](Service.md#recovering-the-call-tree) uses a manual
+witness for `nested.rt` and recovers the calls automatically for
+`values.rt` and `extended.rt`. The arithmetic client also needs a
+[record of stack allocations](Service.md#stack-allocations).
 
 ## Reproduction
 

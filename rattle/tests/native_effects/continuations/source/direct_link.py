@@ -14,7 +14,7 @@ import placement
 from tap import AUDIT
 
 
-def companion(work, bundle, source_path=None):
+def companion(work, bundle, source_path=None, *, recorded=False):
     src = work / 'src'
     src.mkdir(parents=True)
     source = (source_path or HERE / 'nested.rt').read_text()
@@ -30,7 +30,17 @@ def companion(work, bundle, source_path=None):
         before, rest = files['Coverage'].split('-- BEGIN manual path')
         _, after = rest.split('-- END manual path')
         imports, search = (HERE / 'AutoService.antt.in').read_text().split('-- BEGIN search')
-        files['Coverage'] = imports + before + search + after
+        if recorded:
+            extra, body = (HERE / 'RecordedService.antt.in').read_text().split('-- BEGIN lookup')
+            lookup, result = body.split('-- BEGIN recorded')
+            head, body = before.split('-- BEGIN fixed lookup')
+            _, ids = body.split('-- END fixed lookup')
+            common, _ = after.split('-- BEGIN all schedules')
+            files['Coverage'] = imports + extra + head + search + lookup + ids + common + result
+            for module in ('Monitor', 'Cut', 'ReplayTape'):
+                files[module] = (HERE / (module + '.antt')).read_text()
+        else:
+            files['Coverage'] = imports + before + search + after
         for folder, names in [(HERE.parent / 'erasure/ownership', 'Reach Turn Search TurnsLinked'),
                               (HERE, 'Auto Closure AutoWorld')]:
             for name in names.split():
@@ -92,6 +102,13 @@ undercharge = refl
 
 '''
     auto = 'pub found :' in original
+    recorded = (src / 'ReplayTape.antt').exists()
+    if recorded:
+        automatic += '''
+pub bogus_allocation : Tape.prefix [ 0 ] addresses
+bogus_allocation = (refl, tt)
+'''
+    count = 8 if recorded else 7
     proof.write_text(original + (automatic if auto else manual) + '''
 -- Keep every returned value. Only the publication labels change.
 abbrev mislabeled : Invocation → List ReadEvent
@@ -106,11 +123,13 @@ silent_entries = refl
     try:
         result = placement.verdict(work, src, 'wrong', [theorem])
         log = result.stdout
-        need(result.returncode and not (work / 'wrong').exists() and log.count('error:') == 7
+        need(result.returncode and not (work / 'wrong').exists() and log.count('error:') == count
              and not any(text in log for text in ('not in scope', 'broke off', "can't infer", 'Parse:')),
-             'expected seven rejected claims\n' + log)
+             f'expected {count} rejected claims\n' + log)
     finally:
         proof.write_text(original)
+    if recorded:
+        print('PASS rejected an allocation at address zero')
     if auto:
         print('PASS rejected empty plan, wrong result, missing replies, missing accesses, wrong quota and two publication errors')
         return
@@ -119,13 +138,23 @@ silent_entries = refl
 
 def kernels(work, src, theorem):
     goals = re.findall(r'^pub (\w+) :', (src / 'Coverage.antt').read_text(), re.M)
-    need({'thread', 'memory', 'execution', 'accounting', 'correspondence', 'all_paths', 'every_return', 'budget', 'reserved', 'deliver', 'protocol', 'trace_prefix', 'trace_complete', 'action_protocol', 'action_prefix', 'action_returns', 'action_dispatch', 'cursor_prefix', 'cursor_return', 'cursor_cost', 'cursor_meter', 'cursor_continuation'} <= set(goals),
-         'incomplete direct execution goals')
-    placement.kernels(work, goals=(), coverage_goals=goals, caches=[theorem.with_suffix('.theorem.cache')])
+    common = {'start', 'clock_id', 'price_id', 'thread', 'reads', 'memory', 'execution', 'accounting',
+              'correspondence', 'protocol', 'action_protocol', 'cursor_cost', 'clean'}
+    required = ({'found', 'valid', 'recorded', 'quote_id', 'full_protocol', 'every_cut', 'continue_cut', 'same_run', 'scheduled', 'returned_path',
+                 'scheduled_cursor', 'scheduled_delivery'}
+                if (src / 'ReplayTape.antt').exists() else
+                {'all_paths', 'every_return', 'budget', 'reserved', 'deliver', 'trace_prefix', 'trace_complete',
+                 'action_prefix', 'action_returns', 'action_dispatch', 'cursor_prefix', 'cursor_return',
+                 'cursor_meter', 'cursor_continuation'})
+    need(common | required <= set(goals), 'incomplete direct execution goals')
+    extra = ['TreeBudget.ReplayTape.' + key for key in ('realize', 'replay', 'scheduled', 'returned_path')] if (src / 'ReplayTape.antt').exists() else []
+    placement.kernels(work, goals=(), coverage_goals=goals, extra_goals=extra,
+                      caches=[theorem.with_suffix('.theorem.cache')])
 
 
-def run(work, bundle, replay, mutations, source=None):
-    src = companion(work, bundle, source)
+def run(work, bundle, replay, mutations, source=None, *, recorded=False):
+    need(not recorded or source, '--recorded requires --source')
+    src = companion(work, bundle, source, recorded=recorded)
     theorem = bundle / 'app/app.theorem'
     result = placement.verdict(work, src, 'checked', [theorem])
     need(result.returncode == 0 and AUDIT in result.stdout.splitlines()
@@ -144,7 +173,9 @@ if __name__ == '__main__':
     parser.add_argument('bundle', type=Path)
     parser.add_argument('--work', type=Path, required=True)
     parser.add_argument('--source', type=Path, help='recover a clock/price execution from linked functions')
+    parser.add_argument('--recorded', action='store_true',
+                        help='check every cut of one execution when the client allocates stack storage')
     parser.add_argument('--kernels', action='store_true')
     parser.add_argument('--mutations', action='store_true')
     args = parser.parse_args()
-    run(args.work, args.bundle, args.kernels, args.mutations, args.source)
+    run(args.work, args.bundle, args.kernels, args.mutations, args.source, recorded=args.recorded)

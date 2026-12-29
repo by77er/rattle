@@ -1,0 +1,125 @@
+-- SPDX-License-Identifier: Apache-2.0
+use TreeBudget.Cut as Cut
+use TreeBudget.ReplayTape as Tape
+
+-- BEGIN lookup
+-- Stack-based construction can change the position of the main call.
+-- Read the concrete generic arguments from a completed quote invocation
+-- and resolve both method identities from its actual linked body.
+abbrev lookup : Calls → Callee
+lookup [] = callee 0
+lookup ((call k _ _, _) ∷ more) =
+    cond (eqb k.id 1422648060093285093) k (lookup more)
+
+abbrev quote : Callee
+quote = elim (completed [] events) [ none ↦ callee 0 | some calls ↦ lookup calls ]
+
+abbrev clock : Callee
+clock = child quote 0
+
+abbrev read : Callee
+read = child (child quote 1) 0
+
+pub quote_id : quote.id ≡ 1422648060093285093
+quote_id = refl
+
+-- BEGIN recorded
+abbrev addresses : F.Tape
+addresses = Tape.addresses linked status (W.accesses events) {w = begin} {end = final} memory
+
+pub recorded :
+    (path : Steps linked (running [ new_thread (T.main linked) ] begin) (halted (returned status) final.trace)) ×
+      F.history linked status path [] ≡ events × F.choices linked status path ≡ addresses
+recorded = Tape.realize linked status thread begin final refl memory
+
+pub full_protocol : observe events ≡ expected_reads
+full_protocol = refl
+
+pub every_cut : (k : ℕ) →
+    let past = (Cut.split linked status recorded.0 k).1 in
+    let xs = F.history linked status past [] in
+    (q : Caller.Cursor) × (es : Caller.Events) ×
+    DS.Path Service.ByteResult Service.ByteResult Service.ByteResult Service.ByteResult Caller.step Caller.start es q ×
+    Caller.expose ReadEvent visible_read es ≡ observe xs × Caller.covered q es ×
+    Caller.amount es ≡ Meter.charge cost (F.events linked status past [])
+every_cut k =
+    let cut = Cut.split linked status recorded.0 k in
+    let xs = F.history linked status cut.1 [] in
+    let ys = F.history linked status cut.2 [] in
+    let prefix = Protocol.split ReadEvent entering leaving [] xs ys in
+    let whole = F.extends linked status cut.1 ys ∙ Cut.stitch linked status recorded.0 k ∙ recorded.1 in
+    let same = prefix.1 ∙ ap observe whole ∙ full_protocol in
+    let h = Caller.recover ReadEvent visible_read (observe xs) prefix.0 same in
+    (h.0, h.1, h.2, h.3, h.4,
+      cursor_cost h.2 ∙ ap (Protocol.bill ReadEvent read_fee) h.3 ∙
+        Protocol.exact_cost ReadEvent entering leaving read_fee cost entry_paid exit_free linked status cut.1)
+
+pub continue_cut : (wait : Caller.Wait) (k : ℕ) →
+    let past = (Cut.split linked status recorded.0 k).1 in
+    let h = every_cut k in
+    Caller.continues h.0 h.1 ×
+    Meter.charge cost (F.events linked status past []) +
+      DS.future Service.ByteResult Service.ByteResult Service.ByteResult Service.ByteResult Caller.step
+        Caller.price Caller.reserve Caller.release h.0 ≡ Caller.quota
+continue_cut wait k =
+    let h = every_cut k in
+    let resumed = Caller.resume_cut wait h.0 h.1 h.2 in
+    (resumed, omega (resumed.1, h.5))
+
+pub same_run :
+    decode status ≡ Caller.answer ×
+    observe (F.history linked status recorded.0 []) ≡ expected_reads ×
+    Meter.charge cost (F.events linked status recorded.0 []) ≡ Caller.quota ×
+    Caller.delivered (decode status) (Meter.charge cost (F.events linked status recorded.0 []))
+same_run =
+    let paid : Meter.charge cost (F.events linked status recorded.0 []) ≡ Caller.quota =
+        ap (Meter.charge cost) (sym (F.projected linked status recorded.0 []) ∙ ap F.visible recorded.1) in
+    (refl, ap observe recorded.1 ∙ full_protocol, paid,
+      subst (λ n. Caller.delivered (decode status) n) (sym paid) Caller.dispatch)
+
+-- The scheduler can insert arbitrary pauses. Only the observed allocation
+-- prefix has to agree. This includes paths that stop before any allocation.
+pub scheduled : (b : State) (run : Steps linked (running [ new_thread (T.main linked) ] begin) b) →
+    Tape.prefix (F.choices linked status run) addresses →
+    F.active linked status run ≤ F.span linked status thread ×
+      ((suffix : List Event) × F.events linked status run suffix ≡ F.visible events)
+scheduled = Tape.scheduled linked status thread begin final refl refl memory tt clean
+
+pub returned_path : (u : Value) (tr : List Platform)
+    (run : Steps linked (running [ new_thread (T.main linked) ] begin) (halted (returned u) tr)) →
+    Tape.prefix (F.choices linked status run) addresses →
+    u ≡ status × tr ≡ [] × F.events linked status run [] ≡ F.visible events
+returned_path = Tape.returned_path linked status thread begin final refl refl memory tt clean
+
+pub scheduled_cursor : (wait : Caller.Wait) (b : State)
+    (run : Steps linked (running [ new_thread (T.main linked) ] begin) b) →
+    Tape.prefix (F.choices linked status run) addresses →
+    let xs = F.events linked status run [] in
+    (q : Caller.Cursor) × (es : Caller.Events) ×
+    DS.Path Service.ByteResult Service.ByteResult Service.ByteResult Service.ByteResult Caller.step Caller.start es q ×
+    Caller.expose ReadEvent visible_read es ≡ observe xs × Caller.continues q es ×
+    Meter.charge cost xs +
+      DS.future Service.ByteResult Service.ByteResult Service.ByteResult Service.ByteResult Caller.step
+        Caller.price Caller.reserve Caller.release q ≡ Caller.quota
+scheduled_cursor wait b run agrees =
+    let xs = F.events linked status run [] in
+    let cut = (scheduled b run agrees).1 in
+    let prefix = Protocol.split ReadEvent entering leaving [] xs cut.0 in
+    let whole = F.extends_visible linked status run cut.0 ∙ cut.1 in
+    let same = prefix.1 ∙ ap observe whole ∙ protocol in
+    let h = Caller.recover ReadEvent visible_read (observe xs) prefix.0 same in
+    let paid = cursor_cost h.2 ∙ ap (Protocol.bill ReadEvent read_fee) h.3 ∙
+        Protocol.metered ReadEvent entering leaving read_fee cost entry_paid exit_free [] xs ∙ visible_cost xs in
+    let resumed = Caller.resume_cut wait h.0 h.1 h.2 in
+    (h.0, h.1, h.2, h.3, resumed, omega (resumed.1, paid))
+
+pub scheduled_delivery : (u : Value) (tr : List Platform)
+    (run : Steps linked (running [ new_thread (T.main linked) ] begin) (halted (returned u) tr)) →
+    Tape.prefix (F.choices linked status run) addresses →
+    Caller.delivered (decode u) (Meter.charge cost (F.events linked status run []))
+scheduled_delivery u tr run agrees =
+    let h = returned_path u tr run agrees in
+    let paid : Meter.charge cost (F.events linked status run []) ≡ Caller.quota =
+        ap (Meter.charge cost) h.2 in
+    subst (λ answer. Caller.delivered answer (Meter.charge cost (F.events linked status run [])))
+        (sym (ap decode h.0)) (subst (Caller.delivered (decode status)) (sym paid) Caller.dispatch)

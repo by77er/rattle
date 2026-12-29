@@ -799,6 +799,10 @@ changing a resume target without changing the final output.
   passed native checks on eight and twelve reads with the same final
   answer. The proof recovers the quota and actual calls separately.
   Both kernels checked the extended source on 7,257 items.
+- [x] [Arithmetic stack replay](../../rattle/tests/native_effects/continuations/source/Service.md#stack-allocations)
+  passed the linked native verdict and rejected eight corruptions.
+  It proves existence and bounded resumption for schedules agreeing on
+  allocations so far. Arbitrary address choices remain open here.
 - [x] `9958173a1` checks transformed exits on four reader clients. Both
   kernels passed 6,063 items with 12 axiom-free statements. All 12
   mutations failed. At `5ba42adbb` the inventory covers 33 families,

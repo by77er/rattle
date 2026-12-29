@@ -115,6 +115,7 @@ bytes id = elim (load_bytes begin.memory (pointer id) 1 1) [
     done raw ↦ raw | _ ↦ padding ]
 
 
+-- BEGIN fixed lookup
 abbrev main : Callee
 main = callee 12930405624297993497
 abbrev sample : Callee
@@ -128,6 +129,7 @@ price = child quote 1
 abbrev read : Callee
 read = child price 0
 
+-- END fixed lookup
 pub clock_id : clock.id ≡ 5995121507414955318
 clock_id = refl
 pub price_id : read.id ≡ 2313620125295559221
@@ -305,42 +307,8 @@ idle i = subst (λ n. bind (get_elem? final.memory i) (cleanup 0 n) ≡ none)
 pub clean : F.clean final
 clean = (idle, refl)
 
-pub all_paths : F.guarantee linked status (running [ new_thread (T.main linked) ] begin) (F.visible events)
-all_paths = F.all_paths linked status thread begin final refl refl memory tt refl refl clean
-
-pub every_return : (u : Value) (tr : List Platform)
-    (run : Steps linked (running [ new_thread (T.main linked) ] begin) (halted (returned u) tr)) →
-    u ≡ status × tr ≡ [] × matches (completed [] (F.events linked status run []))
-every_return u tr run =
-    let end = all_paths.2 (returned u) tr run in
-    (end.1, end.0, subst matches (sym (ap (completed []) (all_paths.3 u tr run) ∙ F.projection [] events)) accounting)
-
 abbrev cost : Invocation → ℕ
 cost (call k _ _) = cond (eqb k.id clock.id) 1 (cond (eqb k.id read.id) 1 0)
-
-pub budget : (end : State) (run : Steps linked (running [ new_thread (T.main linked) ] begin) end) →
-    Meter.charge cost (F.events linked status run []) ≤ allowance
-budget end run =
-    let prefix = (all_paths.1 end run).1 in
-    Meter.prefix cost linked status run (F.visible events) prefix.0 allowance prefix.1 refl
-
--- Count calls at entry, even on an incomplete execution, and retain
--- the unit that the parked caller needs to release its saved token.
-pub reserved : (end : State) (run : Steps linked (running [ new_thread (T.main linked) ] begin) end) →
-    Meter.charge cost (F.events linked status run []) + (Caller.drop true 0).1 ≤ Caller.limit
-reserved end run =
-    let fits : Meter.charge cost (F.events linked status run []) ≤ Caller.quota = budget end run in
-    omega
-
-pub deliver : (u : Value) (tr : List Platform)
-    (run : Steps linked (running [ new_thread (T.main linked) ] begin) (halted (returned u) tr)) →
-    Caller.delivered (decode u) (Meter.charge cost (F.events linked status run []))
-deliver u tr run =
-    let reply : decode u ≡ Caller.answer = ap decode (every_return u tr run).0 in
-    let count : Meter.charge cost (F.events linked status run []) ≡ Caller.quota =
-        ap (Meter.charge cost) (all_paths.3 u tr run) in
-    subst (λ answer. Caller.delivered answer (Meter.charge cost (F.events linked status run [])))
-        (sym reply) (subst (Caller.delivered (Caller.answer)) (sym count) Caller.dispatch)
 
 -- Compare publication and reply separately. A partial run can stop
 -- after reading the clock but before beginning the price lookup.
@@ -373,18 +341,6 @@ expected_reads = expand_reads (D.trace witness false).1
 pub protocol : observe (F.visible events) ≡ expected_reads
 protocol = refl
 
-pub trace_prefix : (end : State) (run : Steps linked (running [ new_thread (T.main linked) ] begin) end) →
-    (rest : List ReadEvent) × observe (F.events linked status run []) ++ rest ≡ expected_reads
-trace_prefix end run =
-    let prefix = (all_paths.1 end run).1 in
-    let h = Protocol.split ReadEvent entering leaving [] (F.events linked status run []) prefix.0 in
-    (h.0, h.1 ∙ ap observe (F.extends_visible linked status run prefix.0 ∙ prefix.1) ∙ protocol)
-
-pub trace_complete : (u : Value) (tr : List Platform)
-    (run : Steps linked (running [ new_thread (T.main linked) ] begin) (halted (returned u) tr)) →
-    observe (F.events linked status run []) ≡ expected_reads
-trace_complete u tr run = ap observe (all_paths.3 u tr run) ∙ protocol
-
 -- Compare actual machine method entries and returns to the one-shot
 -- execution. The state update is a ghost counter in this client.
 abbrev expose : Caller.Events → List ReadEvent
@@ -400,61 +356,11 @@ action_events wait = expose ((Caller.drive wait).1.1 [])
 pub action_protocol : (wait : Caller.Wait) → expected_reads ≡ action_events wait
 action_protocol wait = sym (ap (λ out. expose (out.1.1 [])) (Caller.actions wait))
 
-pub action_prefix : (wait : Caller.Wait) (end : State)
-    (run : Steps linked (running [ new_thread (T.main linked) ] begin) end) →
-    (rest : List ReadEvent) × observe (F.events linked status run []) ++ rest ≡ action_events wait
-action_prefix wait end run =
-    let h = trace_prefix end run in (h.0, h.1 ∙ action_protocol wait)
-
-pub action_returns : (wait : Caller.Wait) (u : Value) (tr : List Platform)
-    (run : Steps linked (running [ new_thread (T.main linked) ] begin) (halted (returned u) tr)) →
-    observe (F.events linked status run []) ≡ action_events wait
-action_returns wait u tr run = trace_complete u tr run ∙ action_protocol wait
-
--- The resumed caller consumes exactly the answer and state computed
--- by the action table, on the same path as every acknowledged request.
-pub action_dispatch : (wait : Caller.Wait) (u : Value) (tr : List Platform)
-    (run : Steps linked (running [ new_thread (T.main linked) ] begin) (halted (returned u) tr)) →
-    let used = Meter.charge cost (F.events linked status run []) in
-    (Caller.drive wait).0 ≡ inl (decode u) ×
-    (Caller.drive wait).1.0 ≡ used ×
-    observe (F.events linked status run []) ≡ action_events wait ×
-    Caller.delivered (decode u) used
-action_dispatch wait u tr run =
-    let reply : decode u ≡ Caller.answer = ap decode (every_return u tr run).0 in
-    let paid : Meter.charge cost (F.events linked status run []) ≡ Caller.quota =
-        ap (Meter.charge cost) (all_paths.3 u tr run) in
-    (ap (λ x. x.0) (Caller.actions wait) ∙ ap inl (sym reply),
-     ap (λ x. x.1.0) (Caller.actions wait) ∙ sym paid,
-     action_returns wait u tr run, deliver u tr run)
-
 abbrev visible_read : EC.Event Caller.Response Bool ℕ → Option ReadEvent
 visible_read (EC.publish (inl op)) = some (issued op.0)
 visible_read (EC.reply (inl op) r) = some (answered op.0 r)
 visible_read (EC.mutation _ _) = none
 visible_read _ = some unmatched
-
--- Every prefix of machine execution has a reachable method cursor.
--- Ghost mutations are hidden, so the cursor need not be unique.
-pub cursor_prefix : (end : State)
-    (run : Steps linked (running [ new_thread (T.main linked) ] begin) end) →
-    (q : Caller.Cursor) × (es : Caller.Events) ×
-    DS.Path Service.ByteResult Service.ByteResult Service.ByteResult Service.ByteResult Caller.step Caller.start es q ×
-    Caller.expose ReadEvent visible_read es ≡ observe (F.events linked status run []) × Caller.covered q es
-cursor_prefix end run =
-    let h = trace_prefix end run in Caller.recover ReadEvent visible_read _ h.0 h.1
-
-pub cursor_return : (wait : Caller.Wait) (u : Value) (tr : List Platform)
-    (run : Steps linked (running [ new_thread (T.main linked) ] begin) (halted (returned u) tr)) →
-    let used = Meter.charge cost (F.events linked status run []) in
-    Caller.prefix wait (Suspend.running (Trees.done (decode u))) used Caller.quota used
-cursor_return wait u tr run =
-    let reply : decode u ≡ Caller.answer = ap decode (every_return u tr run).0 in
-    let paid : Meter.charge cost (F.events linked status run []) ≡ Caller.quota =
-        ap (Meter.charge cost) (all_paths.3 u tr run) in
-    subst (λ v. Caller.prefix wait (Suspend.running (Trees.done v)) (Meter.charge cost (F.events linked status run [])) Caller.quota (Meter.charge cost (F.events linked status run []))) (sym reply)
-      (subst (λ n. Caller.prefix wait (Suspend.running (Trees.done (Caller.answer))) n Caller.quota n)
-        (sym paid) (Caller.polled wait))
 
 abbrev read_fee : ReadEvent → ℕ
 read_fee (issued _) = 1
@@ -493,6 +399,103 @@ cursor_cost (DS.stop _) = refl
 cursor_cost (DS.more (DS.enter _ _ _) tail) = omega (cursor_cost tail)
 cursor_cost (DS.more (DS.change _ _ _) tail) = cursor_cost tail
 cursor_cost (DS.more (DS.send _ _ _ _) tail) = omega (cursor_cost tail)
+
+-- BEGIN all schedules
+pub all_paths : F.guarantee linked status (running [ new_thread (T.main linked) ] begin) (F.visible events)
+all_paths = F.all_paths linked status thread begin final refl refl memory tt refl refl clean
+
+pub every_return : (u : Value) (tr : List Platform)
+    (run : Steps linked (running [ new_thread (T.main linked) ] begin) (halted (returned u) tr)) →
+    u ≡ status × tr ≡ [] × matches (completed [] (F.events linked status run []))
+every_return u tr run =
+    let end = all_paths.2 (returned u) tr run in
+    (end.1, end.0, subst matches (sym (ap (completed []) (all_paths.3 u tr run) ∙ F.projection [] events)) accounting)
+
+pub budget : (end : State) (run : Steps linked (running [ new_thread (T.main linked) ] begin) end) →
+    Meter.charge cost (F.events linked status run []) ≤ allowance
+budget end run =
+    let prefix = (all_paths.1 end run).1 in
+    Meter.prefix cost linked status run (F.visible events) prefix.0 allowance prefix.1 refl
+
+-- Count calls at entry, even on an incomplete execution, and retain
+-- the unit that the parked caller needs to release its saved token.
+pub reserved : (end : State) (run : Steps linked (running [ new_thread (T.main linked) ] begin) end) →
+    Meter.charge cost (F.events linked status run []) + (Caller.drop true 0).1 ≤ Caller.limit
+reserved end run =
+    let fits : Meter.charge cost (F.events linked status run []) ≤ Caller.quota = budget end run in
+    omega
+
+pub deliver : (u : Value) (tr : List Platform)
+    (run : Steps linked (running [ new_thread (T.main linked) ] begin) (halted (returned u) tr)) →
+    Caller.delivered (decode u) (Meter.charge cost (F.events linked status run []))
+deliver u tr run =
+    let reply : decode u ≡ Caller.answer = ap decode (every_return u tr run).0 in
+    let count : Meter.charge cost (F.events linked status run []) ≡ Caller.quota =
+        ap (Meter.charge cost) (all_paths.3 u tr run) in
+    subst (λ answer. Caller.delivered answer (Meter.charge cost (F.events linked status run [])))
+        (sym reply) (subst (Caller.delivered (Caller.answer)) (sym count) Caller.dispatch)
+
+pub trace_prefix : (end : State) (run : Steps linked (running [ new_thread (T.main linked) ] begin) end) →
+    (rest : List ReadEvent) × observe (F.events linked status run []) ++ rest ≡ expected_reads
+trace_prefix end run =
+    let prefix = (all_paths.1 end run).1 in
+    let h = Protocol.split ReadEvent entering leaving [] (F.events linked status run []) prefix.0 in
+    (h.0, h.1 ∙ ap observe (F.extends_visible linked status run prefix.0 ∙ prefix.1) ∙ protocol)
+
+pub trace_complete : (u : Value) (tr : List Platform)
+    (run : Steps linked (running [ new_thread (T.main linked) ] begin) (halted (returned u) tr)) →
+    observe (F.events linked status run []) ≡ expected_reads
+trace_complete u tr run = ap observe (all_paths.3 u tr run) ∙ protocol
+
+pub action_prefix : (wait : Caller.Wait) (end : State)
+    (run : Steps linked (running [ new_thread (T.main linked) ] begin) end) →
+    (rest : List ReadEvent) × observe (F.events linked status run []) ++ rest ≡ action_events wait
+action_prefix wait end run =
+    let h = trace_prefix end run in (h.0, h.1 ∙ action_protocol wait)
+
+pub action_returns : (wait : Caller.Wait) (u : Value) (tr : List Platform)
+    (run : Steps linked (running [ new_thread (T.main linked) ] begin) (halted (returned u) tr)) →
+    observe (F.events linked status run []) ≡ action_events wait
+action_returns wait u tr run = trace_complete u tr run ∙ action_protocol wait
+
+-- The resumed caller consumes exactly the answer and state computed
+-- by the action table, on the same path as every acknowledged request.
+pub action_dispatch : (wait : Caller.Wait) (u : Value) (tr : List Platform)
+    (run : Steps linked (running [ new_thread (T.main linked) ] begin) (halted (returned u) tr)) →
+    let used = Meter.charge cost (F.events linked status run []) in
+    (Caller.drive wait).0 ≡ inl (decode u) ×
+    (Caller.drive wait).1.0 ≡ used ×
+    observe (F.events linked status run []) ≡ action_events wait ×
+    Caller.delivered (decode u) used
+action_dispatch wait u tr run =
+    let reply : decode u ≡ Caller.answer = ap decode (every_return u tr run).0 in
+    let paid : Meter.charge cost (F.events linked status run []) ≡ Caller.quota =
+        ap (Meter.charge cost) (all_paths.3 u tr run) in
+    (ap (λ x. x.0) (Caller.actions wait) ∙ ap inl (sym reply),
+     ap (λ x. x.1.0) (Caller.actions wait) ∙ sym paid,
+     action_returns wait u tr run, deliver u tr run)
+
+-- Every prefix of machine execution has a reachable method cursor.
+-- Ghost mutations are hidden, so the cursor need not be unique.
+pub cursor_prefix : (end : State)
+    (run : Steps linked (running [ new_thread (T.main linked) ] begin) end) →
+    (q : Caller.Cursor) × (es : Caller.Events) ×
+    DS.Path Service.ByteResult Service.ByteResult Service.ByteResult Service.ByteResult Caller.step Caller.start es q ×
+    Caller.expose ReadEvent visible_read es ≡ observe (F.events linked status run []) × Caller.covered q es
+cursor_prefix end run =
+    let h = trace_prefix end run in Caller.recover ReadEvent visible_read _ h.0 h.1
+
+pub cursor_return : (wait : Caller.Wait) (u : Value) (tr : List Platform)
+    (run : Steps linked (running [ new_thread (T.main linked) ] begin) (halted (returned u) tr)) →
+    let used = Meter.charge cost (F.events linked status run []) in
+    Caller.prefix wait (Suspend.running (Trees.done (decode u))) used Caller.quota used
+cursor_return wait u tr run =
+    let reply : decode u ≡ Caller.answer = ap decode (every_return u tr run).0 in
+    let paid : Meter.charge cost (F.events linked status run []) ≡ Caller.quota =
+        ap (Meter.charge cost) (all_paths.3 u tr run) in
+    subst (λ v. Caller.prefix wait (Suspend.running (Trees.done v)) (Meter.charge cost (F.events linked status run [])) Caller.quota (Meter.charge cost (F.events linked status run []))) (sym reply)
+      (subst (λ n. Caller.prefix wait (Suspend.running (Trees.done (Caller.answer))) n Caller.quota n)
+        (sym paid) (Caller.polled wait))
 
 pub cursor_meter : (end : State)
     (run : Steps linked (running [ new_thread (T.main linked) ] begin) end) →

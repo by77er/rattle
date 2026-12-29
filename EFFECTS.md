@@ -127,6 +127,10 @@ clients returned 41. Three overflow mutations failed.
 [Automatic call-tree recovery](rattle/tests/native_effects/continuations/source/Service.md#recovering-the-call-tree)
 checks clients with eight and twelve reads at one placement. The larger
 client adds an installation and two quotes without changing the result.
+[Stack replay](rattle/tests/native_effects/continuations/source/Service.md#stack-allocations)
+constructs a linked execution for the arithmetic client and checks
+paused callers for schedules matching its allocation prefix. The native
+verdict passed and eight mutations failed.
 
 ## Next acceptance work
 

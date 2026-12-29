@@ -1,0 +1,126 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- A scheduler may stop before the next allocation. Only the addresses
+-- actually supplied by this path must agree with the replay.
+from Prim.Native.Nat use ℕ, ◌≤◌
+from RattleDenotation.Program use Program
+from RattleDenotation.Operations use plain
+from RattleMachine.Machine use no_steps, first_step, schedules, moves, performs, halts
+use Rattle.Execution as E
+from RattleLanguage.MemoryOp use allocate_stack, free_stack, load, store, find_static
+from RattleLanguage.Value use Value
+from RattleDenotation.Platform use Event as Platform
+from RattleMachine.Machine use State, Steps, running, halted, returned
+from RattleMachine.Thread use Thread, at_node
+from RattleMachine.World use World
+from RattleTrees.Tree use ret
+from std.Logic use inr
+from std.List use List, [], ◌∷◌
+from std.Path use ◌≡◌, refl, subst, ap, sym, ◌∙◌
+use Rattle.Steps as T
+use Rattle.Install as I
+use Rattle.World as W
+use Rattle.Forced as F
+
+abbrev pub prefix : F.Tape → F.Tape → Type 0
+prefix [] _ = Unit
+prefix (_ ∷ _) [] = ⊥
+prefix (a ∷ xs) (b ∷ ys) = a ≡ b × prefix xs ys
+
+abbrev pub supported : List I.Event → Type 0
+supported [] = Unit
+supported ((allocate_stack _ _, _) ∷ es) = supported es
+supported ((free_stack _ _, _) ∷ es) = supported es
+supported ((store _ _ _ _, _) ∷ es) = supported es
+supported ((load _ _ _, _) ∷ es) = supported es
+supported ((find_static _, _) ∷ es) = supported es
+supported _ = ⊥
+
+abbrev first : F.Tape → ℕ
+first [] = 0
+first (i ∷ _) = i
+
+abbrev rest : F.Tape → F.Tape
+rest [] = []
+rest (_ ∷ xs) = xs
+
+abbrev empty : F.Tape → Type 0
+empty [] = Unit
+empty (_ ∷ _) = ⊥
+
+mod _ (p : Program) (v : Value) where
+  abbrev pub addresses : (es : List I.Event) → {w end : World} →
+      W.replay p.declarations.target es w end → F.Tape
+  addresses [] _ = []
+  addresses ((m, _) ∷ es) log = F.feed (plain m) log.0 (addresses es log.3)
+
+  -- Record actual allocator choices together with the event trace.
+  -- Transport the replay and address equality as one dependent pair.
+  pub realize : {a : Thread} {xs : List T.Event} →
+      T.Trace p a (at_node (ret v) []) xs →
+      (w end : World) → w.sleepers ≡ [] →
+      (memory : W.replay p.declarations.target (W.accesses xs) w end) →
+      (path : Steps p (running [ a ] w) (halted (returned v) end.trace)) ×
+        F.history p v path [] ≡ xs × F.choices p v path ≡ addresses (W.accesses xs) memory
+  realize (T.done _) w end awake same =
+      rw (← same)
+        (first_step (schedules [ at_node (ret v) [] ] w 0 _ refl (rw (awake) refl)
+          (halts (at_node (ret v) []) (returned v) refl))
+          (no_steps (halted (returned v) w.trace)), refl, refl)
+  realize (T.step {a} {xs = xs} move fixed rest) w end awake log =
+      let kept = subst (λ es. (next : W.replay p.declarations.target es w end) ×
+              addresses es next ≡ addresses (W.accesses (T.observe p move xs)) log)
+              (E.unchanged p move xs) (log, refl) in
+      let tail = realize rest w end awake kept.0 in
+      (first_step (schedules [ a ] w 0 a refl (rw (awake) refl) (moves move)) tail.0,
+       ap (F.mark a) tail.1 ∙ F.recorded p v move xs, tail.2 ∙ kept.1)
+  realize (T.external m answer k stack rest) w end awake log =
+      let one = E.visible p.declarations.target [ (m, answer) ] w log.1
+          (log.0, log.1, log.2, refl) in
+      let tail = realize rest log.1 end (one.1 ∙ awake) log.3 in
+      (first_step (schedules [ _ ] w 0 _ refl (rw (awake) refl)
+          (performs (plain m) k stack log.0 answer log.1 log.2)) tail.0,
+       ap (λ xs. T.access m answer ∷ xs) tail.1, ap (F.feed (plain m) log.0) tail.2)
+
+  pub replay : (es : List I.Event) → {w end : World} →
+      (log : W.replay p.declarations.target es w end) → supported es →
+      (xs : F.Tape) → prefix xs (addresses es log) → F.script p v es w end xs
+  replay [] log _ _ _ = log
+  replay ((allocate_stack _ _, _) ∷ es) log ok [] h =
+      (log.0, log.1, [], log.2, refl, (λ d ts eq. absurd (subst empty (sym eq) tt)),
+        replay es log.3 ok [] tt)
+  replay ((allocate_stack _ _, _) ∷ es) log ok (a ∷ xs) h =
+      (log.0, log.1, xs, log.2, refl, (λ d ts eq. inr (ap first eq ∙ h.0, ap rest eq)),
+        replay es log.3 ok xs h.1)
+  replay ((load _ _ _, _) ∷ es) log ok xs h =
+      (log.0, log.1, xs, log.2, refl, (λ d ts eq. inr (refl, eq)), replay es log.3 ok xs h)
+  replay ((store _ _ _ _, _) ∷ es) log ok xs h =
+      (log.0, log.1, xs, log.2, refl, (λ d ts eq. inr (refl, eq)), replay es log.3 ok xs h)
+  replay ((free_stack _ _, _) ∷ es) log ok xs h =
+      (log.0, log.1, xs, log.2, refl, (λ d ts eq. inr (refl, eq)), replay es log.3 ok xs h)
+  replay ((find_static _, _) ∷ es) log ok xs h =
+      (log.0, log.1, xs, log.2, refl, (λ d ts eq. inr (refl, eq)), replay es log.3 ok xs h)
+  replay _ _ bad _ _ = absurd bad
+
+  mod _ {a : Thread} {events : List T.Event}
+      (path : T.Trace p a (at_node (ret v) []) events)
+      (w end : World) (awake : w.sleepers ≡ []) (quiet : w.trace ≡ [])
+      (memory : W.replay p.declarations.target (W.accesses events) w end)
+      (ok : supported (W.accesses events)) (clean : F.clean end) where
+    pub scheduled : (b : State) (run : Steps p (running [ a ] w) b) →
+        prefix (F.choices p v run) (addresses (W.accesses events) memory) →
+        F.active p v run ≤ F.span p v path ×
+          ((suffix : List T.Event) × F.events p v run suffix ≡ F.visible events)
+    scheduled b run agrees =
+        let script = replay (W.accesses events) memory ok (F.choices p v run) agrees in
+        let full = F.certify p v path w end awake quiet (F.choices p v run) script clean in
+        let h = F.bounded p v (F.span p v path) run (F.visible events) (events, refl, full) in
+        (omega (h.1), (h.2, h.3))
+
+    pub returned_path : (u : Value) (tr : List Platform) (run : Steps p (running [ a ] w) (halted (returned u) tr)) →
+        prefix (F.choices p v run) (addresses (W.accesses events) memory) →
+        u ≡ v × tr ≡ [] × F.events p v run [] ≡ F.visible events
+    returned_path u tr run agrees =
+        let script = replay (W.accesses events) memory ok (F.choices p v run) agrees in
+        let full = F.certify p v path w end awake quiet (F.choices p v run) script clean in
+        let h = F.bounded p v (F.span p v path) run (F.visible events) (events, refl, full) in
+        (h.4.1, h.4.0, ap (F.events p v run) (sym h.4.2) ∙ h.3)

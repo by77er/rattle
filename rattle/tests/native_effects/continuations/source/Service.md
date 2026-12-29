@@ -250,3 +250,27 @@ covers the original eight-read client's continuation from any prefix.
 Both kernels checked 800,391 items. The 36 selected statements reported
 no axiom dependencies. For `cursor_continuation`, 14,522 of 29,201
 supporting items used native answers.
+
+## Stack allocations
+
+The arithmetic client uses stack storage. Two executions can choose
+different addresses even when they return the same byte. [ReplayTape](ReplayTape.antt)
+extracts the allocation sequence from the checked memory operations.
+`realize` constructs an execution with that sequence and the recorded
+history. For another schedule, only the allocations made so far must
+match. A pause before the first allocation therefore needs no address
+assumption. A different address at an allocation falls outside this proof.
+
+[RecordedService](RecordedService.antt.in) bounds active steps under
+that condition. At any cut the caller can continue from the observed
+requests within its reservation. At return it can consume the decoded
+reply. The native verdict passed with identical executable bytes.
+Eight mutations failed, including an incorrect first allocation at zero.
+
+```sh
+dir=tests/native_effects/continuations/source
+out=$(mktemp -d)
+python3 -B compiler/cli/scoped/check.py --core --native -o "$out/arithmetic" "app=$dir/arithmetic.rt" &&
+python3 -B "$dir/direct_link.py" "$out/arithmetic" --source "$dir/arithmetic.rt" \
+  --work "$out/recorded" --recorded --mutations --kernels
+```
