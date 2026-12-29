@@ -1,0 +1,17 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- The linked plan and result code are fixed throughout these tests.
+pub missing_case : O.read [] script ≡ O.episode false false ++ O.episode true false
+missing_case = refl
+
+pub swapped_scope : O.read [] script ≡
+    O.episode false false ++ O.episode false true ++ O.episode true false
+swapped_scope = refl
+
+pub counted_relays : O.publications (O.read [] script) ≡ 9
+counted_relays = refl
+
+pub forwarded_stop : O.deliveries (O.read [] script) ≡ 3
+forwarded_stop = refl
+
+pub dropped_relay : O.deliveries (O.read [] script) ≡ 1
+dropped_relay = refl

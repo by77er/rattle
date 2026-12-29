@@ -108,6 +108,15 @@ deps
 library resumable effects/resumable/src/lib.rt --antt Lib.antt=effects/resumable/proofs/Lib.antt \
     --antt Invariants.antt=effects/resumable/proofs/Invariants.antt
 deps "$out/resumable"
+if [[ ${1:-} == --forward-proof ]]; then
+    shift
+    python3 -B "$cli/suspend.py" --backend local "$root/forward.rt" -o "$out/app.rt"
+    app app "$out/app.rt"
+    python3 -B "$root/../continuations/source/forward/run.py" \
+        --work "$out/proof" --library "$out/resumable.theorem" \
+        --app "$out/app.theorem" --emitted "$out/app.rt" --binary "$out/app" "$@"
+    exit 0
+fi
 if [[ ${1:-} == --local-only ]]; then
     python3 -B "$cli/test_local_transfer.py"
     for case in nested instances forward ../continuations/mandatory/review ../continuations/local/million; do

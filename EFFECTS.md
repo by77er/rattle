@@ -108,6 +108,14 @@ also passed both kernels for ordered prefixes at `bcdbe6bd8`. Later
 native checks extend the shared read theorem to both nested clients.
 These checks cover specific source grammars. P1–P6 remain open.
 
+The [cache](rattle/tests/native_effects/continuations/source/forward/README.md)
+and [freight](rattle/tests/native_effects/continuations/source/freight.md)
+examples now check specific linked executions. The first distinguishes
+cancellation in the inner handler from refusal by its parent. The second
+checks recovery of a borrowed receiver across suspension and completion
+of the refused request's destructor before release. Each native check
+rejected five incorrect histories or counts. Independent replay is pending.
+
 ## Next acceptance work
 
 1. Complete [E24-P, continuation preservation](#e24-p--continuation-preservation). Generalize the E24 proofs from typed direct expressions, checked coroutine arms, the nested capture proof and the reservation client to the executable frontend. Direct parameters and installed locals now have linked operand equations. The remaining work includes proving completeness of the source projection, establishing that the static capture and spill equations describe live values on every resume path, and deriving a path and cost bound for each producer.

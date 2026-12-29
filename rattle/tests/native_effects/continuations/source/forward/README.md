@@ -1,0 +1,46 @@
+# Forwarding through a cache
+
+[The client](../../../resumable/forward.rt) asks for keys 1, 2 and 1.
+A cache answers key 1 with 20. For key 2 it can cancel or ask its parent.
+The parent can reply with the key or cancel the outer computation.
+A forwarded lookup still counts as one request.
+
+| Path | Answer | Requests | Cache hits | Parent calls |
+| --- | --- | ---: | ---: | ---: |
+| Parent replies | `Some(Some(42))` | 3 | 2 | 1 |
+| Cache cancels | `Some(None)` | 2 | 1 | 0 |
+| Parent cancels | `None` | 2 | 1 | 1 |
+
+Run from `rattle/` with the development compiler, core and
+[typed body extractor](../../erasure/quote/README.md) built.
+
+```sh
+bash tests/native_effects/resumable/check.sh --forward-proof --mutations
+```
+
+Add `--kernels` for independent replay. The driver compiles the local
+lowering, runs the ordinary executable and compares its bytes with the
+executable produced with the extra proof.
+
+[SourceText](SourceText.antt) checks the original and emitted text for
+this grammar. [SourceExecution](SourceExecution.antt) evaluates the three
+paths using the source semantics. [Observe](Observe.antt) separately
+reads the machine history. It counts entries to `fetch`, checks the key
+passed on to the parent, reads each handler's one-byte counter stores
+and decodes the two layers of `Option` on return. Exchanging the two
+cancellations would preserve the total number of requests.
+
+[Run](Run.antt.in) compares both sequences. Search proposes a call tree.
+The proof checks its calls and physical memory responses and constructs
+a machine execution whose recorded events yield those observations.
+The observation uses this client's function IDs, value layouts and
+counter-store shapes. The witness covers one static placement and one
+choice of allocation addresses. General preservation across all
+placements, schedules and client programs remains open.
+
+The focused native check matched all fourteen typed bodies to their linked
+definitions. The executable exited with zero and both builds had SHA-256
+`39953260b406c235f689d0ff2664e006b2cbe568fff92394bf443e766dd6a9eb`.
+The checker rejected a missing case, exchanged cancellations, charging
+both relays twice, a missing parent call and an extra parent call.
+Independent linked replay is pending.

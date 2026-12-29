@@ -1,0 +1,154 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Reconstruct request and caller observations from nested invocation and
+-- memory events. Reject unsupported shapes on the observed boundaries.
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌
+from std.Path use ◌≡◌, refl, ap, ◌∙◌
+from RattleDenotation.Operations use call, Invocation
+from RattleLanguage.Value use Value, bool, int, aggregate, no_values, next_value, byte, no_provenance
+from RattleLanguage.MemoryOp use store
+from RattleIntegers.Integer use pos
+use RattleLanguage.Syntax as M
+from std.List use List, [], ◌∷◌, ◌++◌
+from std.Bool use Bool, true, false, cond
+from std.Option use none, some
+from native.Bool use eqb
+use TreeBudget.Steps as T
+use TreeBudget.SourceExecution as X
+use TreeBudget.Continuations as E
+
+pub data Mark : Type 0 where
+  begin : Bool → Bool → Mark
+  finish : X.Answer → ℕ → ℕ → Mark
+  issue relay arrive local_stop parent_stop : ℕ → Mark
+  reply : ℕ → ℕ → Mark
+  hit visit : ℕ → Mark
+  malformed : Mark
+
+abbrev fetch : ℕ
+fetch = 6712272368024641864
+abbrev local_arm : ℕ
+local_arm = 15962400810950883583
+abbrev parent_arm : ℕ
+parent_arm = 844022525975489153
+abbrev test : ℕ
+test = 11753102404703045402
+
+abbrev opening : ℕ → List Value → List Mark
+opening id args =
+    cond (eqb id test) (start args) (cond (eqb id fetch) (request args)
+      (cond (eqb id parent_arm) (accept args) []))
+  where
+    start : List Value → List Mark
+    start (bool stop ∷ bool miss ∷ []) = [ begin stop miss ]
+    start _ = [ malformed ]
+    accept : List Value → List Mark
+    accept (_ ∷ aggregate _ zero (next_value (int M.u8 (pos key)) no_values) ∷ []) = [ arrive key ]
+    accept _ = [ malformed ]
+    request : List Value → List Mark
+    request (int M.u8 (pos key) ∷ _ ∷ []) = [ issue key ]
+    request _ = [ malformed ]
+
+abbrev inside : Value → ℕ → ℕ → Mark
+inside (aggregate _ zero no_values) h c = finish (some none) h c
+inside (aggregate _ (suc zero) (next_value (int M.u16 (pos n)) no_values)) h c =
+    finish (some (some n)) h c
+inside _ _ _ = malformed
+
+abbrev outside : Value → ℕ → ℕ → Mark
+outside (aggregate _ zero no_values) h c = finish none h c
+outside (aggregate _ (suc zero) (next_value x no_values)) h c = inside x h c
+outside _ _ _ = malformed
+
+abbrev result_of : Value → Mark
+result_of (aggregate _ zero (next_value x (next_value (int M.u8 (pos h))
+    (next_value (int M.u8 (pos c)) no_values)))) = outside x h c
+result_of _ = malformed
+
+abbrev local : ℕ → Value → Mark
+local key (aggregate _ zero (next_value (int M.u8 (pos n)) no_values)) = reply key n
+local key (aggregate _ (suc zero) no_values) = local_stop key
+local key (aggregate _ (suc (suc zero)) (next_value (int M.u8 (pos n)) no_values)) =
+    cond (eqb key n) (relay n) malformed
+local _ _ = malformed
+
+abbrev parent : ℕ → Value → Mark
+parent key (aggregate _ zero no_values) = parent_stop key
+parent key (aggregate _ (suc zero) (next_value (int M.u8 (pos n)) no_values)) = reply key n
+parent _ _ = malformed
+
+abbrev arm : (ℕ → Value → Mark) → List Value → Value → Mark
+arm f (_ ∷ aggregate _ zero (next_value (int M.u8 (pos key)) no_values) ∷ []) v = f key v
+arm _ _ _ = malformed
+
+abbrev closing : ℕ → List Value → Value → List Mark
+closing id args v = cond (eqb id test) [ result_of v ]
+    (cond (eqb id local_arm) [ arm local args v ]
+      (cond (eqb id parent_arm) [ arm parent args v ] []))
+
+abbrev pub read : List Invocation → List T.Event → List Mark
+read [] [] = []
+read (_ ∷ _) [] = [ malformed ]
+read stack (T.invoke (call k args ty) ∷ rest) =
+    opening k.id args ++ read (call k args ty ∷ stack) rest
+read [] (T.reply _ ∷ _) = [ malformed ]
+read (call k args _ ∷ stack) (T.reply v ∷ rest) =
+    closing k.id args v ++ read stack rest
+read (call k args ty ∷ stack) (T.access (store _ (suc zero) _ bytes) _ ∷ rest) =
+    let tail = read (call k args ty ∷ stack) rest in
+    let mark : (ℕ → Mark) → Mark = λ f. elim (bytes 0) [ byte n no_provenance ↦ f n | _ ↦ malformed ] in
+    cond (eqb k.id local_arm) (mark hit ∷ tail)
+        (cond (eqb k.id parent_arm) (mark visit ∷ tail) tail)
+read stack (T.access _ _ ∷ rest) = read stack rest
+
+abbrev encode : Bool → X.Events → List Mark
+encode _ [] = []
+encode _ (E.publish i ∷ xs) = issue i ∷ encode false xs
+encode _ (E.relay i ∷ xs) = relay i ∷ arrive i ∷ encode true xs
+encode _ (E.reply i v ∷ xs) = reply i v ∷ encode false xs
+encode outer (E.mutation _ s ∷ xs) = cond outer (visit s.1) (hit s.0) ∷ encode outer xs
+encode outer (E.canceled i ∷ xs) = cond outer (parent_stop i) (local_stop i) ∷ encode false xs
+encode outer (_ ∷ xs) = malformed ∷ encode outer xs
+
+abbrev pub episode : Bool → Bool → List Mark
+episode stop miss =
+    let o = X.run stop miss in
+    [ begin stop miss ] ++ encode false o.1.1 ++ [ finish o.0 o.1.0.0 o.1.0.1 ]
+
+abbrev pub expected : List Mark
+expected = episode false false ++ episode true false ++ episode false true
+
+abbrev pub publications : List Mark → ℕ
+publications [] = 0
+publications (issue _ ∷ xs) = suc (publications xs)
+publications (_ ∷ xs) = publications xs
+
+abbrev pub deliveries : List Mark → ℕ
+deliveries [] = 0
+deliveries (arrive _ ∷ xs) = suc (deliveries xs)
+deliveries (_ ∷ xs) = deliveries xs
+
+-- A relay emits both the inner decision and the outer call. Neither is
+-- a fresh publication, including in traces that end before a reply.
+pub charge : (outer : Bool) (xs : X.Events) →
+    publications (encode outer xs) ≡ E.charge X.Reply Unit X.State xs
+charge _ [] = refl
+charge _ (E.publish _ ∷ xs) = ap suc (charge false xs)
+charge _ (E.relay _ ∷ xs) = charge true xs
+charge _ (E.reply _ _ ∷ xs) = charge false xs
+charge true (E.mutation _ _ ∷ xs) = charge true xs
+charge false (E.mutation _ _ ∷ xs) = charge false xs
+charge true (E.canceled _ ∷ xs) = charge false xs
+charge false (E.canceled _ ∷ xs) = charge false xs
+charge outer (E.wake _ ∷ xs) = charge outer xs
+charge outer (E.cleanup _ _ _ ∷ xs) = charge outer xs
+
+sum : (xs ys : List Mark) →
+    publications (xs ++ ys) ≡ publications xs + publications ys
+sum [] _ = omega
+sum (issue i ∷ xs) ys = omega (sum xs ys)
+sum (_ ∷ xs) ys = sum xs ys
+
+pub count : (stop miss : Bool) → publications (episode stop miss) ≡ X.quantity stop miss
+count stop miss =
+    let o = X.run stop miss in
+    sum (encode false o.1.1) [ finish o.0 o.1.0.0 o.1.0.1 ] ∙ omega (charge false o.1.1)

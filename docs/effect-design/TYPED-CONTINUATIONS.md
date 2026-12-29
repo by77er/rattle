@@ -675,6 +675,15 @@ changing a resume target without changing the final output.
   guard decisions against generated async derivations. `418f31d1c`
   numbers the child visits and checks the prefix balance.
   This is one schedule and placement. Linked kernel replay is pending.
+- [x] The [cache client](../../rattle/tests/native_effects/continuations/source/forward/README.md)
+  matches fourteen typed functions to the linked program. One machine
+  execution covers a successful lookup, local cancellation and parent
+  cancellation. It issues seven requests and forwards two. The native
+  check rejected all five false observations.
+- [x] At `21fd223f9` the [mixed freight client](../../rattle/tests/native_effects/continuations/source/freight.md)
+  checks seven publications, six replies and one refusal. The pending
+  request's destructor returns before release. Both examples ran unchanged
+  binaries with their extra proofs. Linked kernel replay remains pending.
 - [ ] Discharge the C3 input assumptions for each reachable arm. Relate
   the compiler's move analysis to dynamic initialization, prove untouched
   flags survive intervening instructions, and derive the storage premises

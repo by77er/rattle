@@ -1,0 +1,104 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleLanguage.Value use Value
+from RattleMachine.Statics use Placement, initial_memory
+from RattleMachine.History use empty_history
+from RattleMachine.World use World
+from RattleMachine.Thread use new_thread
+from RattleMachine.Machine use Starts, running
+from RattleMemory.Result use done
+from std.Path use subst, ap, ◌∙◌
+from RattleDenotation.Platform use Event as Platform
+from RattleMachine.Machine use Steps, halted
+use TreeBudget.Recorded as Recorded
+use TreeBudget.Forced as F
+from std.Bool use true
+from Prim.Native.Nat use ◌+◌
+from RattleMachine.Machine use MayEnd, returned
+use TreeBudget.Auto as A
+use TreeBudget.AutoWorld as Memory
+use TreeBudget.CallTree as Z
+use TreeBudget.Closure as Close
+use TreeBudget.Return as R
+use TreeBudget.Trace as T
+use TreeBudget.World as W
+use TreeBudget.Execution as E
+use TreeBudget.Steps as Step
+
+use TreeBudget.Observe as O
+use TreeBudget.SourceExecution as X
+
+-- The linked support library contains the static noop waker.
+abbrev placement : Placement linked.declarations.target
+placement = record {
+    of_static = λ _. 4096; of_nans = λ _. 0;
+    of_function = λ _ _. (0, omega); of_table = λ _ _. (0, omega)
+  }
+
+abbrev image : World
+image = record {
+    memory = elim (initial_memory linked placement) [ done mem ↦ mem | _ ↦ [] ];
+    history = empty_history; sleepers = []; trace = []
+  }
+
+pub start : Starts linked (T.main linked) (running [ new_thread (T.main linked) ] image)
+start = (placement, refl)
+
+abbrev initial : A.Cursor
+initial = record { world = image; next = 8192; log = λ x. x }
+
+abbrev path : Option (Value × A.Cursor)
+path = A.search linked 32 (T.main linked) initial
+
+pub found : elim path [ none ↦ ⊥ | some out ↦ out.0 ≡ R.status ]
+unfolding TreeBudget.base.specs.Item.child_id
+found = refl
+
+abbrev plan : A.Plan
+plan = elim path [ none ↦ A.end | some out ↦ out.1.log A.end ]
+
+abbrev script : List Step.Event
+script = T.one (T.main linked) R.status (Z.log (A.cues plan)) []
+
+pub calls : Close.valid linked (T.main linked) R.status plan
+unfolding TreeBudget.base.specs.Item.child_id
+calls = refl
+
+pub thread : Z.thread_for linked (A.cues plan) R.status
+thread =
+    let h = Close.checked linked (A.invoke (T.main linked) R.status plan A.end) calls in
+    Z.close_for linked (A.cues plan) R.status h.0 (A.ready linked plan h.1)
+
+pub memory : Memory.matches linked.declarations.target {w = image} (W.accesses script)
+    (Memory.compute linked.declarations.target (W.accesses script) image)
+unfolding TreeBudget.base.specs.Item.child_id
+memory = refl
+
+pub machine : MayEnd linked (T.main linked) (returned R.status) []
+unfolding TreeBudget.base.specs.Item.child_id
+machine =
+    let physical = Memory.verified linked.declarations.target (W.accesses script) image memory in
+    let seen = E.visible linked.declarations.target (W.accesses script) image physical.0 physical.1 in
+    subst (MayEnd linked (T.main linked) (returned R.status)) seen.0
+      (E.placed linked (T.main linked) R.status script image physical.0 start refl seen.1 thread physical.1)
+
+pub correspondence : O.read [] script ≡ O.expected
+unfolding TreeBudget.base.specs.Item.child_id
+correspondence = refl
+
+pub accounting :
+    O.publications (O.read [] script) ≡ X.quantity false false + X.quantity true false + X.quantity false true ×
+    O.deliveries (O.read [] script) ≡ 2
+accounting = (ap O.publications correspondence, ap O.deliveries correspondence)
+
+
+-- The trace equality concerns the same execution as the return value.
+pub observed :
+    (tr : List Platform) × tr ≡ [] ×
+    (run : Steps linked (running [ new_thread (T.main linked) ] image) (halted (returned R.status) tr)) ×
+    O.read [] (F.history linked R.status run []) ≡ O.expected
+unfolding TreeBudget.base.specs.Item.child_id
+observed =
+    let physical = Memory.verified linked.declarations.target (W.accesses script) image memory in
+    let seen = E.visible linked.declarations.target (W.accesses script) image physical.0 physical.1 in
+    let h = Recorded.run linked R.status thread image physical.0 refl physical.1 in
+    (physical.0.trace, seen.0, h.0, ap (O.read []) h.1 ∙ correspondence)
