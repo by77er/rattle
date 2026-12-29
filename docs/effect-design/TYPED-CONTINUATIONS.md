@@ -205,6 +205,28 @@ certification. These are the source and binding obligations of P1 and P2.
   leaves lowering possible but fails typed equality. This still trusts
   extraction, the reconstructed backing arrays and the restricted item
   environment.
+- [x] [The loans application](evidence/composable/link-c23911dbc.txt)
+  passed both kernels on 798,240 items. The seven selected statements
+  include the program theorem and both lowered and linked polls.
+- [x] [Entry](evidence/composable/link-8c92f2df9.txt) and
+  [dispatch](evidence/composable/link-31da8f6d1.txt) identify the
+  constructor, pending storage and the arm selected by each tag.
+  Both kernels passed 9,053 items at `31da8f6d1`. The eight selected
+  statements reported no axioms. This determines which code runs,
+  leaving the effect of running that code to the execution proof.
+- [x] [Compiler language items](evidence/composable/link-d0e12218f.txt)
+  were checked for seven stored bodies. Both kernels passed 543,390
+  items. The 62 selected statements cover the two general storage proofs,
+  seven bodies, seven metadata tables, 39 slots and seven full lowerings.
+  The compiler rejected a substitution of finish for poll.
+- [x] [FromStored.initial](../../rattle/tests/native_effects/continuations/erasure/FromStored.antt)
+  transports placement to the stored body using typed equality and
+  agreement on lowering. [Both kernels](evidence/composable/link-18eac1af3.txt)
+  passed 543,268 items with no axioms for the three selected statements.
+  The first route needs a verified program, the actual lowering contract,
+  append-only growth and the final producing crate. The second needs
+  the verified program, typed and machine equalities and checked placement.
+  Neither derives the stored inputs from the original source.
 - [ ] Derive the type and provenance tables used by the certificate and
   check coverage across crates. Establish the link to the source program
   or diagnose unsupported forms before certification.

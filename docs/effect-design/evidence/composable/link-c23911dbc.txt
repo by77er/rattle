@@ -1,0 +1,21 @@
+c23911dbc29ce9c0bb0029bd8b91d9a7b42444e9
+d0c5009a2caf3a12c0257a93821281ee17e197efe77560d6b2658cbfbcccb6fe  antt
+eeaae7dcb2a071323c1d20c9e89b950165b7c3408f8baf635ec1a1262f391253  antt-core
+kernel: new
+kernel: proved
+checked: 798240 items
+-- content hash of the statement of "Program.theorem": 0f8246b5dab08c4e8865107d3b7916c486b8318e08a35d00e295788ddd51e607; 1 level parameter
+-- it rests on 29366 other items; items that took an answer from native code: 14826; axioms: none
+-- content hash of the statement of "TreeBudget.Placement.linked_tick": 94572ae12590ff15a7d044a86498d13868db49ee64cb987ed9b95c79fe1d75b7; 0 level parameters
+-- it rests on 29670 other items; items that took an answer from native code: 15006; axioms: none
+-- content hash of the statement of "TreeBudget.Placement.linked_choose": a6709633ab9ed031ab16843de21baf49aaa8ac4b344003fdf40bfdfd6fc5e807; 0 level parameters
+-- it rests on 29670 other items; items that took an answer from native code: 15006; axioms: none
+-- content hash of the statement of "TreeBudget.Placement.same_verdict": 8506419185c97016fc9b4b0b27f5dd1b46a89b8968c60157ab6d354d34b3e018; 0 level parameters
+-- it rests on 29371 other items; items that took an answer from native code: 14830; axioms: none
+-- content hash of the statement of "TreeBudget.Placement.lowered_tick": 85f07528696ab8d4f4c25a7da5717559f5e229b764305c0e657826d84941a33d; 0 level parameters
+-- it rests on 483 other items; items that took an answer from native code: 175; axioms: none
+-- content hash of the statement of "TreeBudget.Placement.lowered_choose": e2df514a2d28277008626e1670d576c399e0da97dbdd992f7ccf91f17aeda94f; 0 level parameters
+-- it rests on 483 other items; items that took an answer from native code: 175; axioms: none
+-- content hash of the statement of "TreeBudget.Placement.placement": e2239758d7320e003867db44adb12306dea2908a25869514ceeb94e164531326; 0 level parameters
+-- it rests on 157 other items; items that took an answer from native code: 76; axioms: none
+passed

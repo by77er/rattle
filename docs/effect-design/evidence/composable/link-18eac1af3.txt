@@ -1,0 +1,15 @@
+18eac1af3d8fd0ddb426044e24052213e8c323cf
+7dc6c5ac38c66ef2ab1375c87dc6c7b1833734944ae881728f1d9ea022078783  effects
+eeaae7dcb2a071323c1d20c9e89b950165b7c3408f8baf635ec1a1262f391253  antt-core
+PASS LowersCoroutine implies linked methods and poll locals given placement
+kernel: new
+kernel: proved
+checked: 543268 items
+-- content hash of the statement of "Rattle-typed_link-specs.StorageLink.stored_bindings": 7089ed540a72e729c54405a04d48426f2f93aacf99dd7b03b1666477e987d08e; 2 level parameters
+-- it rests on 2134 other items; items that took an answer from native code: 1013; axioms: none
+-- content hash of the statement of "Rattle-typed_link-specs.StorageLink.from_crate": 4ea1e569a439df389fbac1f8674d343741700e8220850ef33bd3d97af2a3e5e8; 2 level parameters
+-- it rests on 2144 other items; items that took an answer from native code: 1018; axioms: none
+-- content hash of the statement of "Rattle-typed_link-specs.FromStored.initial": a744a32ba1df2645c9125bf1119b1ce6421a67afa7b13d3cd14b38d0c1efb65c; 2 level parameters
+-- it rests on 2016 other items; items that took an answer from native code: 1032; axioms: none
+passed
+PASS substituted finish for poll rejected
