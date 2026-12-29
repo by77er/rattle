@@ -243,6 +243,24 @@ pub moved_{name} : R.tracks {parked} (S.field (S.variable 3) 0 2) false ×
 moved_{name} = ((refl, refl), (refl, refl))
 """
         goals.append('moved_' + name)
+    if len(bits) > 1:
+        # The only flag in these fixtures belongs to extra or g. Keep
+        # the place and witness explicit so an emitter change is visible.
+        local, witness = (6, 9) if partial else (2, 4)
+        actual = f'lang_{creator} typed_{creator} {index} (S.variable {local}) {witness}'
+        direct = f'direct_{creator}_{index}'
+        bit = str(bool(variant)).lower()
+        if not variant:
+            text += f"""
+pub {direct} : G.result {actual}
+{direct} = G.specialize {actual} (refl, refl, refl, refl, refl)
+"""
+            goals.append(direct)
+        text += f"""
+pub cancel_{name} : G.selected {actual} {parked} {bit}
+cancel_{name} = G.cancel {actual} {parked} {bit} {direct} (refl, refl, (refl, refl))
+"""
+        goals.append('cancel_' + name)
     return text, goals
 
 
@@ -253,7 +271,7 @@ from std.Bool use Bool
 use Rattle.Order as O
 """, PRELUDE]
     if histories:
-        definitions.append("use Rattle.Route as R\nfrom std.Option use Option\n")
+        definitions.append("use Rattle.Route as R\nuse Rattle.Guard as G\nfrom std.Option use Option\n")
     goals = []
     controls = []
     for source in [HERE / 'partial.rt', HERE.parents[2] / 'correspondence/layout.rt']:
@@ -289,6 +307,20 @@ order_{name} = O.exact lang_{creator} typed_{creator} {index} bits_{name} due_{n
     return ''.join(definitions), goals, controls
 
 
+def guard_mutations(src, cmd, env):
+    from flags import mutations
+    mutations(src / 'Guard.antt', cmd, env, [
+        ('safe (M.call to _ _ ⨾ rest) = cond (eqb x to) false (safe rest)',
+         'safe (M.call to _ _ ⨾ rest) = safe rest', 'checked'),
+        ('safe (M.assign to _ ⨾ rest) = cond (eqb x to) false (safe rest)',
+         'safe (M.assign to _ ⨾ rest) = safe rest', 'checked'),
+        ('direct b tail = front code +++', 'direct b tail = M.skip +++', 'specialize'),
+        ('cond b invoke M.skip +++ rest)) env',
+         'cond true invoke M.skip +++ rest)) env', 'guard'),
+        ('(direct b tail) run.0', '(direct false tail) run.0', 'cancel'),
+    ])
+
+
 def check(work, reader, kernels, histories=False):
     text, goals, controls = fixture(reader, work, histories)
     src = project(work)
@@ -299,10 +331,10 @@ def check(work, reader, kernels, histories=False):
     with (src / 'Lib.antt').open('a') as lib:
         modules = ['Restore', 'Order']
         if histories:
-            modules.extend(['Save', 'Flags', 'History', 'Route'])
+            modules.extend(['Save', 'Flags', 'History', 'Route', 'Guard'])
         for module in modules:
             lib.write(f'pub mod {module}\n')
-            folder = HERE if module in ('Flags', 'History', 'Route') else HERE.parent
+            folder = HERE if module in ('Flags', 'History', 'Route', 'Guard') else HERE.parent
             file = module + '.antt'
             (src / file).write_text((folder / file).read_text())
         lib.write('pub mod Planned\n')
@@ -317,6 +349,8 @@ def check(work, reader, kernels, histories=False):
         wanted = ['Rattle.Planned.' + key for key in goals]
         if histories:
             wanted.extend('Rattle.Route.' + name for name in ('project', 'decides', 'flag', 'declared'))
+            wanted.extend('Rattle.Guard.' + name for name in
+                          ('write', 'assign', 'invoke', 'prefix', 'guard', 'specialize', 'cancel'))
         output = subprocess.check_output([core, '--kernel', 'both', '--hashes',
                     '--allow-native-ext', 'nat,char,string',
                     *(arg for key in wanted for arg in ('--show', key)), cache], text=True)
@@ -332,6 +366,7 @@ def check(work, reader, kernels, histories=False):
     if histories:
         from flags import mutations
         first, second, guard = [name for name, _ in controls]
+        guard_mutations(src, cmd, env)
         mutations(proof, cmd, env, [
             (f'park_{first} = R.park 1 typed_{first.split("_")[0]} [ true ]',
              f'park_{first} = R.park 1 typed_{first.split("_")[0]} [ false ]', 'history_' + first),

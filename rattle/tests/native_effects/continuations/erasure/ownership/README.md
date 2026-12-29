@@ -166,3 +166,41 @@ programs.
 [Both kernels](route-evidence.txt) checked 9,812 items. All 22 selected
 statements reported no axioms. All 16 mutations failed, including the
 six path checks.
+
+## Through the child destructor
+
+The same `--histories` command also checks the cancellation prefix. In
+`partial.rt`, a suspended child must be destroyed before the optional
+mark. The caller has saved a flag saying whether that mark was installed.
+The remaining question is whether the call to the child's destructor
+could change the flag before the caller reads it.
+
+`Guard.prefix` handles sequences of MIR assignments and calls whose
+destination locals differ from the flag. Its statement compares two
+continuations that agree on normal returns with the original flag.
+Running either continuation after the prefix yields equal operation trees.
+The argument preserves memory effects, faults, table reservations and
+calls. It allows arbitrary answers to a call. A callee cannot assign a
+local of its caller, and the proof checks where the caller places the
+answer.
+
+`Guard.specialize` checks the entire lowered arm against its decomposition
+into the prefix, test, exact destructor call, flag clear and remaining
+code. The three single-flag arms in these fixtures have that shape.
+`Guard.cancel` connects a selected typed path to its saved and restored
+flag. It then proves that running the actual arm with any suffix yields
+the same tree as keeping the prefix, choosing the destructor directly
+from the predicted bit and running the clear and suffix. This covers
+both decisions in each arm. The child call stays in the tree even when
+the optional destructor is skipped.
+
+No preservation premise is needed between the restored flag and the
+guard in these arms. The proof still needs a valid history up to Pending,
+the save and restore premises, and the branch and suspension choices.
+It does not establish the behavior of destructor implementations or
+cover arbitrary control flow in a cleanup prefix.
+
+[Both kernels](guard-evidence.txt) checked 9,921 items in the combined
+run. All 38 selected statements reported no axioms. The run rejected 21
+mutations. The five new ones remove a destination check on an assignment
+or call, discard the child prefix, force the call, or force the skip.

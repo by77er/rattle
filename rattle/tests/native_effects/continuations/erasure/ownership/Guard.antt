@@ -1,0 +1,291 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Preserve a reserved flag through MIR calls and scratch assignments.
+from Prim.Native.Nat use ℕ
+use Rattle.body.specs.Lowering as L
+use Rattle.body.specs.Coroutines as C
+use Rattle.Order as O
+from Rattle.Save use append
+use Rattle.Save as S
+use Rattle.Restore as R
+use Rattle.Route as P
+use Rattle.History as H
+use Rattle.Entry as E
+from Rattle.History use Phase, Event, chunk, reset
+from Rattle.body.specs.Erasure use LangItems
+from Rattle.body.specs.Syntax use Coroutine, Place, root_of, statements
+from Rattle.body.specs.Types use Witness
+from Rattle.body.specs.Lowering use ◌+++◌
+from Rattle.Restore use sequence
+from RattleDenotation.Context use Context, concrete, has_type
+from RattleDenotation.Expressions use Locals, evaluate, update, callee_too_deep, read_callee, read
+from RattleDenotation.Operations use Op, Call, for_tables, reserve, call
+from RattleDenotation.Tables use late_method
+from RattleDenotation.Denotation use Flow, normally, run_statement, run_body, and_then, finish_with,
+    run_rvalue, reserving, aborting, or_fault
+from RattleLanguage.Options use bind, only_if, is_some, traverse, any
+use RattleLanguage.Syntax as M
+from RattleLanguage.Syntax use ◌⨾◌
+from RattleLanguage.Value use Value, bool, Pointer, ptr
+from RattleTrees.Proofs.Tree use bind_assoc, pure-bind, node-bind, fault-bind
+from RattleTrees.Tree use Tree, pure, trigger, node, op, fault, ◌⊕◌, ◌>>=◌
+from native.Bool use eqb
+from native.List use get_elem?, length
+from std.Bool use Bool, false, true, cond, false≢true
+from std.Logic use inl, inr
+from std.List use List, [], ◌∷◌, ◌++◌
+from std.Option use Option, none, some
+from std.Path use refl, ap, sym, ◌≡◌, ◌∙◌
+
+abbrev FlowTree : Type 0
+FlowTree = Tree (Op ⊕ Call) Flow
+
+mod _ (x : ℕ) (b : Bool) where
+  abbrev held : Locals → Type 0
+  held env = env x ≡ some (bool b)
+
+  -- Two continuations agreeing on all normal returns with this flag
+  -- yield identical trees. No assumption on the callee's return value,
+  -- memory effects, success or termination enters this definition.
+  abbrev pub preserves : FlowTree → Type 0
+  preserves t = (f g : Flow → FlowTree)
+      → ((env : Locals) → held env → f (normally env) ≡ g (normally env))
+      → (t >>= f) ≡ (t >>= g)
+
+  pass : (env : Locals) → held env → preserves (pure (normally env))
+  pass env bit f g equal = pure-bind (normally env) f ∙ equal env bit ∙ sym (pure-bind (normally env) g)
+
+  fail : preserves (node fault)
+  fail f g equal = fault-bind f ∙ sym (fault-bind g)
+
+  via : {A : Type 0} (t : Tree (Op ⊕ Call) A) (k : A → FlowTree)
+      → ((a : A) → preserves (k a)) → preserves (t >>= k)
+  via t k good f g equal =
+      bind_assoc t k f ∙ ap (λ h. t >>= h) (λ i a. good a f g equal i) ∙ sym (bind_assoc t k g)
+
+  reserve_first : (needed : Bool) (t : FlowTree)
+      → preserves t → preserves (reserving needed for_tables t)
+  reserve_first false t good f g equal = good f g equal
+  reserve_first true t good f g equal =
+      let first = op (inl (reserve for_tables)) (λ _. t) in
+      node-bind first f ∙ (λ i. node (op (inl (reserve for_tables)) λ _. good f g equal i))
+        ∙ sym (node-bind first g)
+
+  mod _ (ctx : Context) (types : List M.Ty) where
+    pub write : (env : Locals) (target : ℕ) → held env → eqb x target ≡ false
+        → (v : Value) → preserves (finish_with ctx types env target v)
+    write env target bit diff v = inspect (get_elem? types target)
+      where
+        accept : (ok : Bool) → preserves
+            (or_fault (bind (only_if ok (update env target v)) λ e. some (normally e)))
+        accept false = fail
+        accept true = pass (update env target v) (rw (diff) bit)
+
+        inspect : (ty : Option M.Ty) → preserves (or_fault
+            (bind (bind ty (λ t. only_if (has_type ctx v t) (update env target v)))
+              λ e. some (normally e)))
+        inspect none = fail
+        inspect (some t) = accept (has_type ctx v t)
+
+    pub assign : (env : Locals) (target : ℕ) (value : M.Rvalue) → held env → eqb x target ≡ false
+        → preserves (run_statement ctx types (M.assign target value) env)
+    assign env target value bit diff =
+        via (run_rvalue ctx.declarations.target value (evaluate ctx env value))
+          (finish_with ctx types env target) (write env target bit diff)
+
+    pub invoke : (env : Locals) (target : ℕ) (name : M.FunctionRef) (args : List M.Operand)
+        → held env → eqb x target ≡ false
+        → preserves (run_statement ctx types (M.call target name args) env)
+    invoke env target name args bit diff =
+        via (cond (callee_too_deep ctx env name) (aborting M.type_overflow)
+          (or_fault (read_callee ctx env name))) _ λ callee.
+        via (or_fault (traverse (read ctx env) args)) _ λ values.
+        via (or_fault (bind (get_elem? types target) (concrete ctx))) _ λ result.
+        via (trigger (inr (call callee values result))) (finish_with ctx types env target)
+          (write env target bit diff)
+
+  abbrev clean : M.Statement → Type 0
+  clean (M.assign target _) = eqb x target ≡ false
+  clean (M.call target _ _) = eqb x target ≡ false
+  clean _ = ⊥
+
+  abbrev pub clear : M.Body → Type 0
+  clear M.skip = Unit
+  clear (s ⨾ rest) = clean s × clear rest
+
+  mod _ (ctx : Context) (types : List M.Ty) where
+    step : (env : Locals) (s : M.Statement) → held env → clean s
+        → preserves (run_statement ctx types s env)
+    step env (M.assign target value) bit safe = assign ctx types env target value bit safe
+    step env (M.call target name args) bit safe = invoke ctx types env target name args bit safe
+    step env _ _ safe = absurd safe
+
+    pub prefix : (code : M.Body) (env : Locals) → held env → clear code
+        → preserves (run_body ctx types code env)
+    prefix M.skip env bit safe = pass env bit
+    prefix (s ⨾ rest) env bit safe =
+        let needed = is_some (late_method s) in
+        let tree = run_statement ctx types s env in
+        let start = reserving needed for_tables tree in
+        let first = reserve_first needed tree (step env s bit safe.0) in
+        let next = and_then (run_body ctx types rest) in
+        λ f g equal.
+          bind_assoc start next f
+          ∙ first (λ flow. next flow >>= f) (λ flow. next flow >>= g)
+              (λ e h. prefix rest e h safe.1 f g equal)
+          ∙ sym (bind_assoc start next g)
+
+    pub guard : (before invoke rest : M.Body) (env : Locals) → held env → clear before
+        → let gate = M.Statement.cond (M.copy x) invoke M.skip in
+          run_body ctx types (before +++ (gate ⨾ rest)) env ≡
+          run_body ctx types (before +++ (cond b invoke M.skip +++ rest)) env
+    guard before invoke rest env bit safe =
+        let gate = M.Statement.cond (M.copy x) invoke M.skip in
+        let branch = gate ⨾ rest in
+        let direct = cond b invoke M.skip +++ rest in
+        sym (sequence ctx types branch before env)
+        ∙ prefix before env bit safe (and_then (run_body ctx types branch))
+            (and_then (run_body ctx types direct)) at_guard
+        ∙ sequence ctx types direct before env
+      where
+        at_guard : (e : Locals) → held e →
+            run_body ctx types (M.Statement.cond (M.copy x) invoke M.skip ⨾ rest) e ≡
+            run_body ctx types (cond b invoke M.skip +++ rest) e
+        at_guard e h =
+            let choose = λ (v : Bool). cond v (run_body ctx types invoke e) (run_body ctx types M.skip e) in
+            let equal : run_statement ctx types (M.Statement.cond (M.copy x) invoke M.skip) e ≡ choose b =
+                rw (h) (pure-bind b choose) in
+            rw (equal) (finish b)
+          where
+            finish : (v : Bool) → (cond v (run_body ctx types invoke e) (run_body ctx types M.skip e)
+                >>= and_then (run_body ctx types rest)) ≡ run_body ctx types (cond v invoke M.skip +++ rest) e
+            finish true = sequence ctx types rest invoke e
+            finish false = sequence ctx types rest M.skip e
+
+  abbrev safe : M.Body → Bool
+  safe M.skip = true
+  safe (M.assign to _ ⨾ rest) = cond (eqb x to) false (safe rest)
+  safe (M.call to _ _ ⨾ rest) = cond (eqb x to) false (safe rest)
+  safe _ = false
+
+  split : (same ok : Bool) → cond same false ok ≡ true → same ≡ false × ok ≡ true
+  split true ok h = absurd (false≢true h)
+  split false ok h = (refl, h)
+
+  checked : (body : M.Body) → safe body ≡ true → clear body
+  checked M.skip h = tt
+  checked (M.assign to _ ⨾ rest) h =
+      let pair = split (eqb x to) (safe rest) h in (pair.0, checked rest pair.1)
+  checked (M.call to _ _ ⨾ rest) h =
+      let pair = split (eqb x to) (safe rest) h in (pair.0, checked rest pair.1)
+  checked _ h = absurd (false≢true h)
+
+-- Only hints. The equality in shape checks the entire emitted code,
+-- including the exact flag, destructor, clear instruction and suffix.
+abbrev front : M.Body → M.Body
+front M.skip = M.skip
+front (M.Statement.cond _ _ _ ⨾ _) = M.skip
+front (s ⨾ rest) = s ⨾ front rest
+
+abbrev back : M.Body → M.Body
+back M.skip = M.skip
+back (M.Statement.cond _ _ _ ⨾ (_ ⨾ rest)) = rest
+back (_ ⨾ rest) = back rest
+
+abbrev hint : Option M.Body → M.Body
+hint (some body) = body
+hint none = M.skip
+
+mod _ (lang : LangItems) (c : Coroutine) (index : ℕ) (p : Place) (w : Witness) where
+  abbrev k : L.Convention
+  k = C.convention lang c
+
+  abbrev x : ℕ
+  x = C.local_of lang c (length c.function.variables)
+
+  abbrev source : Option M.Body
+  source = bind (O.arm lang c index) (L.lower_body lang c.function k)
+
+  abbrev pub code : M.Body
+  code = hint source
+
+  abbrev call_at : Option M.Body
+  call_at = L.call_drop lang c.function k p w
+
+  abbrev destructor : M.Body
+  destructor = hint call_at
+
+  abbrev gate : M.Statement
+  gate = M.Statement.cond (M.copy x) destructor M.skip
+
+  abbrev rest : M.Body
+  rest = M.assign x (M.operand (M.constant M.bool 0)) ⨾ back code
+
+  abbrev pub shape : Type 0
+  shape = c.function.flagged ≡ [ p ] × source ≡ some code × call_at ≡ some destructor ×
+      code ≡ front code +++ (gate ⨾ rest) × safe x false (front code) ≡ true
+
+  abbrev pub direct : Bool → M.Body → M.Body
+  direct b tail = front code +++ (cond b destructor M.skip +++ (rest +++ tail))
+
+  abbrev pub result : Type 0
+  result = shape × ((ctx : Context) (types : List M.Ty) (env : Locals) (b : Bool) (tail : M.Body)
+       → env x ≡ some (bool b)
+       → run_body ctx types (code +++ tail) env ≡ run_body ctx types (direct b tail) env)
+
+  pub specialize : shape → result
+  specialize proof =
+      (proof, λ ctx types env b tail bit.
+         let inner = gate ⨾ rest in
+         let expand = ap (λ body. body +++ tail) proof.3 ∙ append (front code) inner tail in
+         ap (λ body. run_body ctx types body env) expand
+         ∙ guard x b ctx types (front code) destructor (rest +++ tail) env bit
+             (checked x b (front code) proof.4))
+
+  -- Tie the entry bit to a typed path. The only coverage and
+  -- noninterference assumptions are now on the path to Pending.
+  abbrev pub identifies : Option P.Park → Bool → Type 0
+  identifies none _ = ⊥
+  identifies (some r) b =
+      get_elem? (C.awaits (statements c.function.body)) index ≡ some (r.kept, r.cleanup) ×
+      any (eqb (root_of p)) r.kept ≡ true × P.known r.history p b
+
+  abbrev pub selected : Option P.Park → Bool → Type 0
+  selected none _ = ⊥
+  selected (some r) b =
+      result × identifies (some r) b ×
+      ((ctx : Context) (types : List M.Ty)
+       (put : S.Writer) (finished final : R.Snapshot) (base : Pointer) (expected : ℕ → Value)
+       (earlier : List Phase) (locals : List ℕ) (initial : M.Body) (events : List Event) (env : Locals)
+       (before : R.Snapshot) (loads pending tail : M.Body) (binding : E.binding lang c r.kept loads)
+       → let history = chunk (reset locals) initial ∷ events in
+         let parked = H.finish lang c ctx types [] p [] history env in
+         let fields = C.with_flags lang c r.kept in
+         let body = code +++ tail in
+         any (eqb (root_of p)) locals ≡ true
+         → r.history ≡ earlier ++ (reset locals ∷ P.phases events)
+         → H.valid lang c ctx types [] p [] history env
+         → S.plan lang c ctx types put finished final base expected fields before
+         → parked 0 ≡ some (ptr base)
+         → S.available lang c ctx types put finished final base expected fields parked
+         → H.runs lang c ctx types [] p [] history env ×
+           S.saved lang c ctx types put finished final base expected fields before binding.0 pending parked ×
+           ((fresh : Locals) → fresh 0 ≡ some (ptr base) →
+             (run : R.enters lang c ctx types final base expected r.kept
+                (run_body ctx types (loads +++ body) fresh) body) ×
+             (run.0 x ≡ some (bool b) × run_body ctx types body run.0 ≡
+                 run_body ctx types (direct b tail) run.0)))
+
+  pub cancel : (parked : Option P.Park) (b : Bool) → result → identifies parked b → selected parked b
+  cancel none b proof h = absurd h
+  cancel (some r) b proof h =
+      (proof, h, λ ctx types put finished final base expected earlier locals initial events env
+          before loads pending tail binding declared split valid plan frame available.
+        let initial_bit = P.declared lang c ctx types [] p [] r.history earlier locals initial events env b
+              proof.0.0 declared valid split h.2 in
+        let crossing = H.across lang c ctx types [] p [] put finished final base expected
+              locals r.kept initial events env before loads pending (code +++ tail) binding
+              proof.0.0 declared h.1 valid plan frame available in
+        (crossing.0, crossing.1, λ fresh at.
+          let restored = crossing.2 fresh at in
+          let actual = restored.1.0 ∙ initial_bit.1 in
+          (restored.0, (actual, proof.1 ctx types restored.0.0 b tail actual))))
