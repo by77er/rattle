@@ -298,8 +298,10 @@ pub launched_{name} : F.launched {args} {model}
 launched_{name} = F.launch {args} {model} entry_{name} (refl, refl, refl, refl, refl, refl, refl)
 pub cancel_at_{name} : F.cancellation {args} {model}
 cancel_at_{name} = F.cancel {args} {model} refl fresh_{name} (refl, refl, refl, refl, refl)
+pub world_{name} : Park.checked {args} {model}
+world_{name} = Park.certify {args} {model} cancel_at_{name} (refl, refl, refl, refl, refl, refl)
 """
-    goals = ['entry_' + name, 'launched_' + name, 'cancel_at_' + name]
+    goals = ['entry_' + name, 'launched_' + name, 'cancel_at_' + name, 'world_' + name]
     for i in range(index + 1):
         n = f'{name}_{i}'
         selected = f'{args} {i} {index - i} {model}'
@@ -318,7 +320,7 @@ from std.Bool use Bool
 use Rattle.Order as O
 """, PRELUDE]
     if histories:
-        definitions.append("use Rattle.Route as R\nuse Rattle.Guard as G\nuse Rattle.Upstream as U\nuse Rattle.Physical as F\nfrom std.Option use Option\n")
+        definitions.append("use Rattle.Route as R\nuse Rattle.Guard as G\nuse Rattle.Upstream as U\nuse Rattle.Physical as F\nuse Rattle.Parked as Park\nfrom std.Option use Option\n")
     goals = []
     controls = []
     for source in [HERE / 'partial.rt', HERE.parents[2] / 'correspondence/layout.rt']:
@@ -433,18 +435,27 @@ def check(work, reader, kernels, histories=False):
     config = work / 'antt-project.json'
     data = json.loads(config.read_text())
     data['mounts']['RattleTrees'] = str(ROOT / 'logic/semantics/trees')
+    if histories:
+        for name in ('Machine', 'Memory', 'Integers', 'Ieee'):
+            data['mounts']['Rattle' + name] = str(ROOT / 'logic/semantics' / name.lower())
     config.write_text(json.dumps(data))
     with (src / 'Lib.antt').open('a') as lib:
-        modules = ['Restore', 'Order']
-        if histories:
-            modules.extend(['Tag', 'Cancel', 'Call', 'Save', 'Flags', 'History', 'Route', 'Guard', 'Upstream', 'Physical'])
-        for module in modules:
+        def include(folder, module, source=None):
             lib.write(f'pub mod {module}\n')
-            folder = HERE if module in ('Flags', 'History', 'Route', 'Guard', 'Upstream', 'Physical') else HERE.parent
-            if module == 'Call':
-                folder = HERE.parent / 'poll'
-            file = module + '.antt'
-            (src / file).write_text((folder / file).read_text())
+            (src / f'{module}.antt').write_text((folder / f'{source or module}.antt').read_text())
+
+        for module in ('Restore', 'Order'):
+            include(HERE.parent, module)
+        if histories:
+            for module in ('Tag', 'Cancel', 'Save'):
+                include(HERE.parent, module)
+            poll = HERE.parent / 'poll'
+            for module in ('Call', 'Poll', 'Eligible', 'Nested', 'Clear', 'Scope', 'Align',
+                           'Coverage', 'FrameWorld', 'Cells', 'Replay'):
+                include(poll, module)
+            include(poll, 'WorldCycle', 'Physical')
+            for module in ('Flags', 'History', 'Route', 'Guard', 'Upstream', 'Physical', 'Parked'):
+                include(HERE, module)
         lib.write('pub mod Planned\n')
     proof = src / 'Planned.antt'
     proof.write_text(text)
@@ -464,6 +475,8 @@ def check(work, reader, kernels, histories=False):
                 'binding', 'carry', 'start', 'resume'))
             wanted.extend('Rattle.Physical.' + name for name in (
                 'enter', 'run', 'start', 'resume', 'constructor', 'launch', 'cancel'))
+            wanted.extend(('Rattle.Cancel.drop_as', 'Rattle.WorldCycle.decode',
+                           'Rattle.WorldCycle.cycle', 'Rattle.Parked.cycle', 'Rattle.Parked.certify'))
         output = subprocess.check_output([core, '--kernel', 'both', '--hashes',
                     '--allow-native-ext', 'nat,char,string',
                     *(arg for key in wanted for arg in ('--show', key)), cache], text=True)
@@ -481,6 +494,10 @@ def check(work, reader, kernels, histories=False):
         first, second, guard = [name for name, _ in controls]
         upstream_mutations(proof, cmd, env, first, second, guard)
         guard_mutations(src, cmd, env)
+        mutations(src / 'Parked.antt', cmd, env, [
+            ('next bit ≡ some (bool b) ×', 'next bit ≡ some (bool true) ×', 'cycle'),
+            ('Run.run target me reads later', 'Run.run target me 0 later', 'cycle'),
+        ])
         mutations(proof, cmd, env, [
             (f'park_{first} = R.park 1 typed_{first.split("_")[0]} [ true ]',
              f'park_{first} = R.park 1 typed_{first.split("_")[0]} [ false ]', 'history_' + first),

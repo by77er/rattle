@@ -1,0 +1,156 @@
+-- SPDX-License-Identifier: Apache-2.0
+from Prim.Native.Nat use ℕ, suc
+from Rattle.body.specs.Erasure use LangItems
+from Rattle.body.specs.Checking use is_statement, is_well_formed_coroutine
+from Rattle.body.specs.Syntax use Coroutine, await, Place, skip
+use Rattle.body.specs.Coroutines as C
+use Rattle.Coverage as V
+use Rattle.Poll as P
+use Rattle.Restore as R
+use Rattle.Tag as T
+use Rattle.FrameWorld as W
+use Rattle.Replay as Run
+use Rattle.Cells as D
+from Rattle.FrameTypes use read
+from Rattle.Scope use Site, site
+from RattleDenotation.Context use Context, concrete
+from RattleDenotation.Denotation use run_body, returning
+from RattleDenotation.Expressions use Locals
+from RattleLanguage.Bytes use Range
+use RattleLanguage.Syntax as M
+from RattleLanguage.Types use Concrete
+from RattleLanguage.Value use Value, Pointer, ptr, aggregate, to_values, bool
+from RattleMachine.World use World
+from RattleTrees.Tree use pure
+from native.List use length, get_elem?
+from std.Bool use Bool, true
+from std.List use List, [], ◌∷◌
+from std.Option use Option, some, none
+from std.Path use refl, ◌≡◌, ◌∙◌
+
+from Rattle.body.specs.Types use Witness
+from Rattle.body.specs.Lowering use ◌+++◌
+from Rattle.History use seen
+use Rattle.Physical as F
+use Rattle.Upstream as U
+use Rattle.Guard as G
+use Rattle.WorldCycle as WC
+use Rattle.Route as Q
+
+mod _ (lang : LangItems) (c : Coroutine) (i arg : ℕ) (choice b : Bool) (p : Place) (w : Witness) where
+  abbrev x : Site
+  x = elim (read (V.sites lang c) i) [ none ↦ site 0 0 0 0 0 [] skip | some v ↦ v ]
+
+  abbrev scope : List ℕ
+  scope = x.dest ∷ x.polled ∷ x.kept
+
+  abbrev xs : List ℕ
+  xs = C.with_flags lang c x.kept
+
+  abbrev drop : C.StateMachine → M.Function
+  drop = F.destructor lang c i arg choice b p w
+
+  abbrev pub checks : Option C.StateMachine → Type 0
+  checks none = ⊥
+  checks (some m) =
+      is_well_formed_coroutine lang c ≡ true × read (V.sites lang c) i ≡ some x ×
+      is_statement lang c.function true scope 0
+          (await x.dest x.future x.polled x.witness x.state x.kept x.cleanup) ≡ true ×
+      x.state ≡ suc i × F.fields lang c (suc i) ≡ xs × M.local_types (drop m) ≡ M.local_types m.poll
+
+  abbrev bit : ℕ
+  bit = C.local_of lang c (length c.function.variables)
+
+  mod _ (m : C.StateMachine) (r : Q.Park)
+      (cancel : F.cancellation lang c i arg choice b p w (some m) (some r)) (ok : checks (some m)) where
+    abbrev types : List M.Ty
+    types = M.local_types m.poll
+    abbrev dt : List M.Ty
+    dt = M.local_types (drop m)
+
+    -- The same publication licenses either next operation. Both must
+    -- recover the branch bit, even if unrelated memory changed meanwhile.
+    abbrev outcomes : Type 0
+    outcomes =
+        (ctx : Context) (base loc : Pointer) (expected : ℕ → Value) (me id : ℕ) (region : Range)
+        (cells : List D.Cell) (env : Locals) (child_type own : Concrete) (before : World) →
+        let target = ctx.declarations.target in
+        let pending = aggregate child_type 0 (to_values []) in
+        let saved = P.tagged ctx types env (C.local_of lang c x.polled) (C.tag lang c) pending 0 in
+        let tag = D.tag ctx loc x.state in
+        let final = D.write id region tag (D.fold id region cells W.empty) in
+        let steps = suc (R.reads lang c ctx types final base expected xs) in
+        let reads = suc (R.reads lang c ctx dt (W.physical final) base expected (F.fields lang c (suc i))) in
+        let answer = WC.resume lang c m cancel.1 ok.0 ctx types i x ok.1 env pending in
+        let child = WC.child lang c m cancel.1 ok.0 ctx types i x ok.1 in
+        let cleanup = G.direct lang c i p w b (M.skip +++ C.return_unit) in
+        W.Owns me id region before W.empty
+        → T.TagAt lang c ctx base loc → T.valid x.state → env 0 ≡ some (ptr base)
+        → R.fits ctx types (C.local_of lang c x.polled) pending
+        → R.fits ctx types (C.tag lang c) (T.value 0)
+        → R.fits ctx types (C.tag lang c) (T.value x.state)
+        → concrete ctx (C.mir_ty lang c c.poll) ≡ some own
+        → R.fits ctx types (C.local_of lang c (length (C.locals lang c))) (aggregate own 0 (to_values []))
+        → D.fields lang c ctx types base expected xs cells
+        → D.legal id region cells tag
+        → ((y : ℕ) → R.member y xs → saved (C.local_of lang c y) ≡ some (expected y))
+        → U.carries lang c i arg choice b p w r ctx types saved
+        → (published : World) × (park : W.Owns me id region published final) ×
+           (Run.run target me steps before answer ≡ some (published, pure (returning (aggregate own 0 (to_values []))))
+            × published.trace ≡ before.trace
+            × ((later : World) (fresh : Locals) → fresh 0 ≡ some (ptr base)
+                → get_elem? later.memory id ≡ some park.block → W.safe me id region later.history
+                → ((next : Locals) ×
+                    (Run.sim target me id region later final (child next)
+                      (Run.run target me steps later (run_body ctx types m.poll.body fresh)) ×
+                     next 0 ≡ some (ptr base) × next bit ≡ some (bool b) ×
+                     next (C.local_of lang c x.future) ≡ env (C.local_of lang c x.future)))
+                  × ((next : Locals) ×
+                    (Run.sim target me id region later final (run_body ctx dt cleanup next)
+                      (Run.run target me reads later (run_body ctx dt (drop m).body fresh)) ×
+                     next 0 ≡ some (ptr base) × next bit ≡ some (bool b)))))
+
+    pub cycle : outcomes
+    cycle ctx base loc expected me id region cells env child_type own before owner slot small frame
+        child_fit zero_fit state_fit known result_fit fields legal available carried =
+        let target = ctx.declarations.target in
+        let tag = D.tag ctx loc x.state in
+        let mid = D.fold id region cells W.empty in
+        let final = D.write id region tag mid in
+        let saved = P.tagged ctx types env (C.local_of lang c x.polled) (C.tag lang c)
+                      (aggregate child_type 0 (to_values [])) 0 in
+        let published = WC.cycle lang c m cancel.1 ok.0 ctx types i x ok.1 base loc expected me id region
+            cells env child_type own scope 0 before owner ok.2 slot small frame child_fit zero_fit state_fit
+            known result_fit fields legal available in
+        let plan = D.plan lang c ctx types base expected id region xs cells tag W.empty fields legal in
+        let ready = D.ready lang c ctx types base expected id region xs W.empty mid final plan in
+        let allowed = D.last_valid id region cells tag legal in
+        let visible = W.visible id region mid loc 4 (T.layout ctx).align (T.bytes ctx x.state) allowed in
+        let shown : W.physical final loc 4 (T.layout ctx).align ≡ some (W.padded 4 (T.bytes ctx (suc i))) =
+             rw (visible, ok.3) refl in
+        let member : R.member (length c.function.variables) xs =
+             rw (← ok.4) (seen _ _ cancel.0.4) in
+        (published.0, published.1, (published.2.0, published.2.1, λ later fresh restarted unchanged safe.
+          let resumed = published.2.2 later fresh restarted unchanged safe in
+          let continued = W.parked me id region published.0 later final published.1 unchanged safe in
+          let dropped = cancel.2 ctx ctx (W.physical final) base loc expected fresh saved slot restarted
+              shown (rw (ok.4, ok.5) ready) carried (rw (ok.4) available) in
+          let reads = suc (R.reads lang c ctx dt (W.physical final) base expected (F.fields lang c (suc i))) in
+          let cleanup = G.direct lang c i p w b (M.skip +++ C.return_unit) in
+          let ran = Run.loads target me id region reads later final (run_body ctx dt (drop m).body fresh)
+              (run_body ctx dt cleanup dropped.0) continued dropped.1.0 in
+          ((resumed.1, ((resumed.0, (resumed.2.0, resumed.2.2, resumed.2.1)), resumed.2.3,
+                        resumed.2.5 _ member ∙ carried.0, resumed.2.4)),
+           (dropped.0, (ran, dropped.1.1, dropped.1.2)))))
+
+  abbrev pub checked : Option C.StateMachine → Option Q.Park → Type 0
+  checked (some m) (some r) =
+      (cancel : F.cancellation lang c i arg choice b p w (some m) (some r)) ×
+      (ok : checks (some m)) × outcomes m r cancel ok
+  checked _ _ = ⊥
+
+  pub certify : (model : Option C.StateMachine) (selected : Option Q.Park)
+      → F.cancellation lang c i arg choice b p w model selected → checks model → checked model selected
+  certify none selected _ impossible = absurd impossible
+  certify (some m) none impossible _ = absurd impossible
+  certify (some m) (some r) cancel ok = (cancel, ok, cycle m r cancel ok)

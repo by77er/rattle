@@ -12,6 +12,8 @@ use Rattle.Dispatch as D
 use Rattle.Restore as R
 use Rattle.Cancel as A
 use Rattle.Tag as T
+use Rattle.FrameWorld as W
+use Rattle.WorldCycle as WC
 use Rattle.Route as P
 use Rattle.Guard as G
 use Rattle.Save as S
@@ -57,7 +59,7 @@ mod _ (lang : LangItems) (c : Coroutine) where
   abbrev kept : ℕ → List ℕ
   kept state = (chosen state).0
 
-  abbrev fields : ℕ → List ℕ
+  abbrev pub fields : ℕ → List ℕ
   fields state = C.with_flags lang c (kept state)
 
   abbrev loads : ℕ → M.Body
@@ -84,7 +86,7 @@ mod _ (lang : LangItems) (c : Coroutine) where
     selection state arg body =
         (ctx : Context) (mem : R.Snapshot) (base p : Pointer) (expected : ℕ → Value) (env : Locals)
         → T.TagAt lang c ctx base p → env 0 ≡ some (ptr base)
-        → mem p 4 (T.layout ctx).align ≡ some (T.bytes ctx state)
+        → mem p 4 (T.layout ctx).align ≡ some (W.padded 4 (T.bytes ctx state))
         → R.ready lang c ctx types mem base expected (fields state)
         → (next : Locals) ×
           (R.advance mem (suc (R.reads lang c ctx types mem base expected (fields state)))
@@ -99,7 +101,8 @@ mod _ (lang : LangItems) (c : Coroutine) where
         let pair = choice.2.0 in
         let valid = small state ok.1 in
         let fit = accept_tag ctx types tag state ok.2 valid in
-        let read_tag = T.route lang c ctx base p types env state m plan mem slot valid frame fit visible in
+        let read_tag = T.route_as lang c ctx base p types env state m plan (W.padded 4 (T.bytes ctx state))
+              mem slot valid frame fit visible (WC.decode ctx state valid) in
         let changed = update env tag (T.value state) in
         let same = some-injective _ _ (sym ok.4 ∙ pair.1.1) in
         let program = run_body ctx types m.poll.body env in
@@ -120,7 +123,7 @@ mod _ (lang : LangItems) (c : Coroutine) where
       continues next =
           (ctx : Context) (mem : R.Snapshot) (base p : Pointer) (expected : ℕ → Value) (env : Locals)
           → T.TagAt lang c ctx base p → env 0 ≡ some (ptr base)
-          → mem p 4 (T.layout ctx).align ≡ some (T.bytes ctx state)
+          → mem p 4 (T.layout ctx).align ≡ some (W.padded 4 (T.bytes ctx state))
           → R.ready lang c ctx types mem base expected (fields state)
           → expected arg ≡ bool bit
           → (restored : Locals) ×
@@ -299,7 +302,7 @@ mod _ (lang : LangItems) (c : Coroutine) (index arg : ℕ) (choice b : Bool) (p 
           → get_elem? args arg ≡ some (bool choice)
           → get_elem? contents (suc arg) ≡ some (expected arg)
           → T.TagAt lang c ctx base loc → env 0 ≡ some (ptr base)
-          → mem loc 4 (T.layout ctx).align ≡ some (T.bytes ctx 0)
+          → mem loc 4 (T.layout ctx).align ≡ some (W.padded 4 (T.bytes ctx 0))
           → R.ready lang c ctx types mem base expected init
           → ((context : Context) (e : Locals) →
                U.carries lang c index arg choice b p w r context types e
@@ -325,7 +328,7 @@ mod _ (lang : LangItems) (c : Coroutine) (index arg : ℕ) (choice b : Bool) (p 
         let value = some-injective _ _ (sym backed ∙ made.2 ∙ input) in
         (made.0, made.1, route.2 k agrees ctx mem base loc expected env slot frame visible ready value))
 
-  abbrev destructor : C.StateMachine → M.Function
+  abbrev pub destructor : C.StateMachine → M.Function
   destructor m = elim m.drop [ none ↦ m.poll | some d ↦ d ]
 
   abbrev state : ℕ
@@ -351,7 +354,7 @@ mod _ (lang : LangItems) (c : Coroutine) (index arg : ℕ) (choice b : Bool) (p 
       ((ctx poll_ctx : Context) (mem : R.Snapshot) (base loc : Pointer)
        (expected : ℕ → Value) (env e : Locals)
        → T.TagAt lang c ctx base loc → env 0 ≡ some (ptr base)
-       → mem loc 4 (T.layout ctx).align ≡ some (T.bytes ctx state)
+       → mem loc 4 (T.layout ctx).align ≡ some (W.padded 4 (T.bytes ctx state))
        → R.ready lang c ctx types mem base expected xs
        → U.carries lang c index arg choice b p w r poll_ctx (M.local_types m.poll) e
        → ((i : ℕ) → R.member i xs → e (C.local_of lang c i) ≡ some (expected i))
@@ -378,8 +381,8 @@ mod _ (lang : LangItems) (c : Coroutine) (index arg : ℕ) (choice b : Bool) (p 
       let valid = small state ok.3 in
       (ok, success, λ ctx poll_ctx mem base loc expected env e slot frame visible ready carried backed.
         let fit = accept_tag ctx types (C.tag lang c) state ok.2 valid in
-        let drop = A.drop lang c ctx types mem base loc expected m plan state site env
-              ok.0 present slot valid frame fit visible ready in
+        let drop = A.drop_as lang c ctx types mem base loc expected m plan (W.padded 4 (T.bytes ctx state)) state site env
+              ok.0 present slot valid frame fit visible (WC.decode ctx state valid) ready in
         let same = some-injective _ _ (sym ok.1 ∙ drop.2.0) in
         let lower = G.code lang c index p w in
         let compiled : L.lower_body lang c.function (C.convention lang c) site.1 ≡ some lower =

@@ -289,3 +289,28 @@ selected statements reported no axioms. All 32 mutations failed. The
 four new checks reject a non-Boolean capture, a local absent from the
 restore list, a resume tag used for initial entry and a missing program
 after the loads.
+
+## Reading a parked frame in the machine world
+
+`Parked.cycle` checks two possible next operations on the same published
+frame. It starts when the child reports Pending and takes the flag fact
+from `Upstream.carries` at that switch. It executes the emitted stores
+in Rattle's memory model and derives the tag and field reads from them.
+Reading a field pads the bytes outside its extent with uninitialized
+bytes. `Cancel.drop_as` accepts the decoded tag so that the proof never
+requires two byte functions to agree outside the extent of a load.
+
+A fresh poll reaches the same child with the original future and flag.
+Alternatively, the emitted destructor reaches the cleanup specialized to
+that flag. Both preserve ownership of the region through these loads
+and leave the external trace unchanged. These are alternative executions
+from one parked world. Neither executes the remaining child or cleanup calls.
+
+The check requires a live writable region, matching field layouts,
+nonoverlapping valid cells, locals available for saving and a safe
+access history. The frame block must remain unchanged while parked.
+The result applies at the three guarded sites for both input values.
+
+[Both kernels](world-evidence.txt) checked 12,973 items. All 112 selected
+statements reported no axioms. The 34 rejected mutations include forcing
+the restored poll flag to true and skipping all destructor loads.

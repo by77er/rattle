@@ -14,6 +14,7 @@ from RattleDenotation.Context use Context
 from RattleDenotation.Expressions use Locals, update
 from RattleDenotation.Denotation use run_body
 use RattleLanguage.Syntax as M
+from RattleLanguage.Bytes use Bytes
 from RattleLanguage.Value use Pointer, Value, ptr
 from native.Bool use eqb
 from native.List use get_elem?
@@ -65,6 +66,39 @@ mod _ (lang : LangItems) (c : Coroutine) where
   -- body at exactly that suspension. No other cleanup runs first.
   mod _ (ctx : Context) (types : List M.Ty) (mem : R.Snapshot) (base p : Pointer)
       (expected : ℕ → Value) (m : C.StateMachine) (plan : E.layout lang c m) where
+    pub drop_as : (observed : Bytes) (state : ℕ) (pair : List ℕ × Body) (env : Locals)
+        → c.is_linear ≡ false → get_elem? sites state ≡ some pair
+        → T.TagAt lang c ctx base p → T.valid state → env 0 ≡ some (ptr base)
+        → R.fits ctx types (C.tag lang c) (T.value state)
+        → mem p 4 (T.layout ctx).align ≡ some observed
+        → (T.layout ctx).decode observed ≡ some (T.value state)
+        → R.ready lang c ctx types mem base expected (C.with_flags lang c pair.0)
+        → let xs = C.with_flags lang c pair.0 in
+          let n = R.reads lang c ctx types mem base expected xs in
+          (actions : M.Body) × (final : Locals) ×
+            (m.drop ≡ some plan.0 ×
+             lower_body lang c.function (C.convention lang c) pair.1 ≡ some actions ×
+             R.advance mem (suc n) (run_body ctx types plan.0.body env)
+               ≡ some (run_body ctx types ((actions +++ M.skip) +++ C.return_unit) final) ×
+             final 0 ≡ some (ptr base) ×
+             ((y : ℕ) → R.member y xs → R.has lang c ctx types mem base expected final y))
+    drop_as observed state pair env nonlinear found h small frame fit visible decoded ready =
+        let chosen = select m plan state pair found in
+        let step = T.route_as lang c ctx base p types env state m plan observed mem h small frame fit visible decoded in
+        let updated = update env (C.tag lang c) (T.value state) in
+        let arms = D.dispatch lang c m plan ctx types updated in
+        let program = run_body ctx types plan.0.body env in
+        let cleanup = (chosen.1 +++ M.skip) +++ C.return_unit in
+        let code = run_body ctx types (chosen.0 +++ cleanup) updated in
+        let start : R.advance mem 1 program ≡ some code =
+            step.1 ∙ ap some (arms.3 state ∙ ap (λ body. run_body ctx types body updated) chosen.2.2) in
+        let away : eqb 0 (C.tag lang c) ≡ false = grind in
+        let run = R.resume lang c ctx types mem base expected pair.0 chosen.0 cleanup chosen.2.0
+            ready updated (rw (away) frame) in
+        let n = R.reads lang c ctx types mem base expected (C.with_flags lang c pair.0) in
+        (chosen.1, run.0, (plan.2.0 ∙ (rw (nonlinear) refl), chosen.2.1,
+          R.after_read mem program code n start ∙ run.1.0, run.1.1, run.1.2))
+
     pub drop : (state : ℕ) (pair : List ℕ × Body) (env : Locals)
         → c.is_linear ≡ false → get_elem? sites state ≡ some pair
         → T.TagAt lang c ctx base p → T.valid state → env 0 ≡ some (ptr base)
@@ -80,19 +114,6 @@ mod _ (lang : LangItems) (c : Coroutine) where
                ≡ some (run_body ctx types ((actions +++ M.skip) +++ C.return_unit) final) ×
              final 0 ≡ some (ptr base) ×
              ((y : ℕ) → R.member y xs → R.has lang c ctx types mem base expected final y))
-    drop state pair env nonlinear found h small frame fit visible ready =
-        let chosen = select m plan state pair found in
-        let step = T.route lang c ctx base p types env state m plan mem h small frame fit visible in
-        let updated = update env (C.tag lang c) (T.value state) in
-        let arms = D.dispatch lang c m plan ctx types updated in
-        let program = run_body ctx types plan.0.body env in
-        let cleanup = (chosen.1 +++ M.skip) +++ C.return_unit in
-        let code = run_body ctx types (chosen.0 +++ cleanup) updated in
-        let start : R.advance mem 1 program ≡ some code =
-            step.1 ∙ ap some (arms.3 state ∙ ap (λ body. run_body ctx types body updated) chosen.2.2) in
-        let away : eqb 0 (C.tag lang c) ≡ false = grind in
-        let run = R.resume lang c ctx types mem base expected pair.0 chosen.0 cleanup chosen.2.0
-            ready updated (rw (away) frame) in
-        let n = R.reads lang c ctx types mem base expected (C.with_flags lang c pair.0) in
-        (chosen.1, run.0, (plan.2.0 ∙ (rw (nonlinear) refl), chosen.2.1,
-          R.after_read mem program code n start ∙ run.1.0, run.1.1, run.1.2))
+    drop state pair env nonlinear found h small frame fit visible =
+        drop_as (T.bytes ctx state) state pair env nonlinear found h small frame fit visible
+          (T.decode ctx state small)
