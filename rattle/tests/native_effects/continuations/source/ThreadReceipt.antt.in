@@ -90,3 +90,15 @@ parse_TAG slot =
         (D.body d (linked.functions reader) rc (J.read_id edge_TAG) args (B.result B.byte)
           provider_TAG.1 (rw (read_pointer) refl)))
       (callback_TAG slot) (dispatch_TAG slot)
+
+pub bytes_TAG : (slot : N.Capture linked) →
+    let h = valid_TAG slot.base slot.target slot.action_ok slot.arm_ok in
+    h.memory.bytes ≡ Z.bytes slot.target × h.memory.field.offset ≡ 0
+unfolding valid_TAG
+bytes_TAG slot =
+    let d = linked.declarations in
+    let own = N.action edge_TAG in
+    let field = F.capture d own layout_TAG in
+    let s = state_TAG slot.base slot.target in
+    let exposed = I.exposed d own field slot.target s.b slot.base refl refl slot.arm_ok in
+    (exposed.0 ∙ Y.zero_offset (Z.bytes slot.target), exposed.1)

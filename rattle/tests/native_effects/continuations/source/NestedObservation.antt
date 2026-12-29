@@ -1,0 +1,62 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Extract an operation at entry to its resolved adapter and close it
+-- at the matching return. Forwarding and cleanup cannot add requests.
+from Prim.Native.Nat use ℕ, zero
+from Prim.Native.String use String
+from RattleDenotation.Operations use call
+from RattleIntegers.Integer use pos
+from RattleLanguage.Options use bind
+from RattleLanguage.Syntax use u8
+from RattleLanguage.Types use same_type
+from RattleLanguage.Value use Value, Callee, int, aggregate, next_value, no_values, same_callee
+from TreeBudget.Steps use Event, invoke, reply, access
+use TreeBudget.Bindings as B
+use TreeBudget.Callback as C
+use TreeBudget.Continuations as E
+use TreeBudget.Parse as Q
+use TreeBudget.Shadow as N
+use TreeBudget.SourceRun as X
+use TreeBudget.StackSource as S
+from native.List use length
+from std.Bool use cond
+from std.List use List, [], ◌∷◌
+from std.Option use Option, some, none
+from std.Path use ◌≡◌
+
+abbrev find : List N.Edge → Callee → Option ℕ
+find [] _ = none
+find (e ∷ rest) callee =
+    cond (same_callee callee (C.callee e.adapter)) (some e.depth) (find rest callee)
+
+abbrev Log : Type 0
+Log = X.Events × List (ℕ × Value)
+
+abbrev begin : Option ℕ → Log → Log
+begin none log = log
+begin (some _) log = (E.publish X.read ∷ log.0, log.1)
+
+abbrev finish : Option ℕ → Value → Log → Option Log
+finish none _ log = some log
+finish (some depth) (aggregate t zero (next_value (int u8 (pos n)) no_values)) log =
+    cond (same_type t (B.result B.byte))
+         (some (E.reply X.read n ∷ log.0, (depth, Q.byte n) ∷ log.1)) none
+finish (some _) _ _ = none
+
+abbrev pub project : List N.Edge → List (Option ℕ) → List Event → Option Log
+project _ [] [] = some ([], [])
+project _ (_ ∷ _) [] = none
+project es stack (access _ _ ∷ xs) = project es stack xs
+project es stack (invoke (call callee _ _) ∷ xs) =
+    let key = find es callee in
+    bind (project es (key ∷ stack) xs) λ rest. some (begin key rest)
+project _ [] (reply _ ∷ _) = none
+project es (key ∷ stack) (reply v ∷ xs) = bind (project es stack xs) (finish key v)
+
+abbrev pub agrees : {a b x y : String} {p q : S.Unit} →
+    S.Pair a b x y p q → List N.Edge → List Event → Type 0
+agrees pair es events =
+    let source = X.source pair in
+    elim (project es [] events) as (λ _. Type 0) [
+        none ↦ ⊥
+      | some log ↦ log.0 ≡ source.trace × log.1 ≡ N.responses pair × length log.1 ≡ source.quantity
+    ]

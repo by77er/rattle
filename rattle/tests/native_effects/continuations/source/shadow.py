@@ -77,7 +77,7 @@ def callback(shared, clause, answer):
 
 IMPORTS = '''from Prim.Native.String use String
 from TreeBudget.Codes use roundtrip
-from std.Path use subst⁻¹
+from std.Path use subst⁻¹, ◌∙◌
 from TreeBudget.Receivers use paths
 from TreeBudget.StackWitness use checked
 from RattleLanguage.Value use Pointer, ptr
@@ -95,12 +95,20 @@ use TreeBudget.SourceRun as X
 use TreeBudget.Order as A
 use TreeBudget.Return as R
 use TreeBudget.Nesting as Z
+use TreeBudget.NestedWorld as Y
+use TreeBudget.NestedObservation as V
+use TreeBudget.Parse as Q
+from RattleMemory.Memory use Block
+from native.List use length
+use TreeBudget.World as World
+use TreeBudget.Execution as E
+from RattleMachine.Machine use MayEnd, returned
 from RattleDenotation.Operations use call, Invocation
 from RattleDenotation.Program use enter
 from RattleDenotation.Expressions use offset_by
 from RattleLanguage.Layout.Scalars use pointer_layout
 from RattleLanguage.MemoryOp use load
-from TreeBudget.Steps use Runs, Log, access, finish, push, memory
+from TreeBudget.Steps use Event, Runs, Log, access, finish, push, memory
 from TreeBudget.Spans use parser, reader
 use TreeBudget.Requests as J
 use TreeBudget.Trace as T
@@ -123,10 +131,12 @@ def stage(work, stem, groups, original, replies):
                               [stem.with_suffix('.rt'), work / 'app.rt'], libraries, groups).split('pub dispatch :')[0]
     need('pub routes :' in proof, 'missing source proof')
     template = (HERE / 'Receipt.antt.in').read_text()
-    for file in ('Shadow.antt', 'Order.antt', 'Requests.antt', 'Replay.antt', 'Nesting.antt'):
-        (src / file).write_text((HERE / file).read_text())
+    modules = ('Shadow', 'Order', 'Requests', 'Replay', 'Nesting', 'NestedWorld', 'NestedObservation')
     with (src / 'Lib.antt').open('a') as lib:
-        lib.write('pub mod Shadow\npub mod Order\npub mod Requests\npub mod Replay\npub mod Nesting\n')
+        for module in modules:
+            file = module + '.antt'
+            (src / file).write_text((HERE / file).read_text())
+            lib.write('pub mod ' + module + '\n')
         for (name, edge), answer in zip(EDGES.items(), replies, strict=True):
             (src / f'{name}.antt').write_text(callback(*edge[-2:], answer))
             lib.write('pub mod ' + name + '\n')
@@ -174,7 +184,9 @@ def accept(work, stem, src, kernels=False):
     need((work / 'app').read_bytes() == (work / 'checked').read_bytes(), 'proof changed executable')
     if kernels:
         goals = re.findall(r'^ *pub (\w+) :', (src / 'Coverage.antt').read_text(), re.M)
-        need(all('receipt_' + name in goals for name in EDGES), 'missing receipt')
+        need(all('receipt_' + name in goals and 'parse_' + name in goals for name in EDGES)
+             and {'trace', 'nested_thread', 'physical', 'accounting', 'machine', 'correspondence'} <= set(goals),
+             'missing execution claims')
         link.placement.kernels(work, goals=(), coverage_goals=goals, caches=[
             stem.with_suffix('.contracts.cache'), stem.with_suffix('.theorem.cache'), work / 'app.theorem.cache'])
 
@@ -195,18 +207,33 @@ reordered x y z = ((returned_Middle y, (returned_Inner x, (returned_Outer z, tt)
 
 pub two_only : (X.source checked).quantity ≡ 2
 two_only = refl
+
+pub no_cleanup : length (World.accesses observed) ≡ 30
+no_cleanup = refl
+
+pub wrong_parser_answer : Z.checked linked (C.callee edge_Inner.caller)
+    (Z.args 6) I.result (J.answer 7) leaf
+unfolding TreeBudget.base.specs.Item.child_id
+wrong_parser_answer = ((refl, refl, refl), (refl, refl, refl))
+
+pub hidden : V.agrees checked [ edge_Outer, edge_Inner ] observed
+hidden = (refl, refl, refl)
 ''')
     try:
         result = link.placement.verdict(work, src, 'wrong', [stem.with_suffix('.theorem'), work / 'app.theorem'])
         log = result.stdout
-        need(result.returncode and not (work / 'wrong').exists() and log.count('error:') == 4
+        need(result.returncode and not (work / 'wrong').exists() and log.count('error:') == 9
              and all(marker in log for marker in ('A.schedule linked (callbacks x y z) ≡',
                                                  'actual_Middle y ≡ pure', 'actual_Inner x ≡ pure',
-                                                 '(X.source checked).quantity ≡ 2')),
+                                                 '(X.source checked).quantity ≡ 2',
+                                                 'length (World.accesses observed) ≡ 30',
+                                                 'J.answer 7', 'reply X.read 7',
+                                                 '(3, Q.byte 29) ∷ (1, Q.byte 41)', '{A = ℕ} 2 3')),
              'unexpected source diagnostics\n' + log)
     finally:
         proof.write_text(original)
-    print('PASS rejected swapped adapter order, reordered continuations and a count of two')
+    print('PASS rejected reordered adapters and continuations, undercharge, incorrect access count, '
+          'wrong parser result and omitted adapter')
 
 
 def reject(work, stem, src):
@@ -236,7 +263,7 @@ def run(root, stem, kernels):
         build(work, stem)
         src = stage(work, stem, groups, text, replies)
         accept(work, stem, src, kernels)
-        print(f'PASS {name} {replies} native theorem, typing, linked receipts, exit 0', flush=True)
+        print(f'PASS {name} {replies} theorem, typing, linked thread, source trace, memory, MayEnd, exit 0', flush=True)
     binary = (root / 'first/app').read_bytes()
     need(binary == (root / 'swapped/app').read_bytes(), 'different optimized binaries')
     print(f'PASS identical executable {len(binary)} bytes SHA-256 {sha256(binary).hexdigest()}', flush=True)

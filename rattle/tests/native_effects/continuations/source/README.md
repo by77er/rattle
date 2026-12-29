@@ -392,9 +392,7 @@ loads the arm pointer, invokes the arm and maps its `Some` reply to
 
 The negative control retains the swapped source, typed bodies and native
 theorem, then tries the previous reply proofs. The verdict rejects both
-changed MIR constants and the proposed source reply order. These are
-individual callback proofs. The nested case still needs a machine trace
-that connects all three installations, calls, memory accesses and frees.
+changed MIR constants and the proposed source reply order.
 
 Run from `rattle/` with the typed extractor configured as above.
 
@@ -431,3 +429,38 @@ This is a control-flow check. It does not prove that any particular
 branch is feasible in memory. Unresolved calls, unsupported instructions
 such as loops, and calls exceeding the eight-level traversal limit are
 rejected.
+
+### From nested handlers to machine execution
+
+The [combined witness](NestedThread.antt.in) proves a complete successful
+run of each linked client. It starts at the actual `main`, enters the
+three wrapper closures, and calls the parser three times. Each parser
+invocation enters the reader, adapter, shared method and arm. That makes
+19 function executions in all. The parser returns 30, 8 and 42 in the
+original program and 8, 30 and 42 after the swap.
+
+[Replay.antt](Replay.antt) constructs a proof through the denotation of
+each wrapper and the client. It takes proposed allocation addresses,
+bytes read and return values. All inputs must be consumed, and the actual
+operations and result must match. [Nesting.antt](Nesting.antt) then
+requires a thread execution of each requested call with precisely those
+arguments and return value. [Requests.antt](Requests.antt) supplies the
+parser and reader steps at each specialized method dictionary.
+
+Two projections of that same thread log cross-check these answers.
+
+* [NestedObservation.antt](NestedObservation.antt) records a publication
+  when the thread enters an adapter. A call stack pairs each return with
+  the correct invocation. The trace must agree with the source semantics
+  on every publication, reply and handler depth. Three adapter calls
+  account for all three requests.
+* [NestedWorld.antt](NestedWorld.antt) replays all 33 plain memory
+  operations through `perform_plain`. Nine stack blocks start at 4096-byte
+  intervals, beginning at 4096. They include three zero-sized arms.
+  Each capture load reads the stored pointer and its provenance. All
+  nine blocks are dead at the end.
+
+The scheduler uses that log and memory replay to prove `MayEnd` with
+exit status zero and no external events. This is an existence proof for
+one 64-bit placement of each successful program. It leaves other
+placements, refused replies, cancellation and general handler bodies open.

@@ -235,6 +235,13 @@ mod _ (d : Declarations) (ty : Concrete) (slot : Capture d ty) (p : Pointer) whe
       correct = rw (same) (overwrite_inside (field_range field) pointer_bytes padding)
     }
 
+  pub exposed : (ctx : Context) (base : Pointer) (same : ctx.declarations ≡ d)
+      (known : concrete ctx (M.generic 8) ≡ some ty) (valid : Address d.target p) →
+      let m = memory ctx base same known valid in
+      m.bytes ≡ from_offset slot.offset stored × m.field.offset ≡ slot.offset
+  unfolding memory
+  exposed ctx base same known valid = (refl, refl)
+
 abbrev pub types : List M.Ty
 types = [ M.int M.u8, M.generic 1, M.generic 3, M.generic 1, M.non_null, M.non_null,
           M.non_null, M.generic 4, M.non_null, M.generic 6, M.non_null, M.non_null,

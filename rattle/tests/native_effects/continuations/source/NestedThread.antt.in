@@ -51,3 +51,36 @@ nested_thread =
     let c = Z.expand linked (C.callee edge_Outer.caller) (Z.args 0) I.result (J.answer OUTER) first
            outer_path (b, (parse_Outer outer, tt)) in
     Z.close linked client client_path (c, tt)
+
+abbrev observed : List Event
+observed = T.one (T.main linked) R.status (Z.log client) []
+
+pub script : World.accesses observed ≡ Y.script
+script = rw ((bytes_Inner inner).0, (bytes_Inner inner).1,
+             (bytes_Middle middle).0, (bytes_Middle middle).1,
+             (bytes_Outer outer).0, (bytes_Outer outer).1) refl
+
+pub physical : World.replay linked.declarations.target (World.accesses observed) World.initial Y.final
+physical = subst⁻¹ (λ ops. World.replay linked.declarations.target ops World.initial Y.final)
+              script (Y.physical linked.declarations.target refl)
+
+pub machine : MayEnd linked (T.main linked) (returned R.status) []
+machine = E.scheduled linked (T.main linked) R.status observed Y.final refl refl nested_thread physical
+
+abbrev adapters : List N.Edge
+adapters = [ edge_Outer, edge_Middle, edge_Inner ]
+
+pub accounting : V.agrees checked adapters observed
+accounting = (refl, refl, refl)
+
+pub correspondence :
+    Z.thread linked client × V.agrees checked adapters observed ×
+    World.replay linked.declarations.target (World.accesses observed) World.initial Y.final ×
+    J.answer OUTER ≡ Q.answer (B.result B.word) 0 (Q.word (X.source checked).returned) ×
+    R.status ≡ Q.byte (X.source checked).exit ×
+    map (λ (b : Block). b.live) Y.final.memory ≡
+       [ false, false, false, false, false, false, false, false, false ] ×
+    length Y.final.history.accesses ≡ 33 ×
+    MayEnd linked (T.main linked) (returned R.status) []
+correspondence =
+    (nested_thread, accounting, physical, refl, refl, Y.released.0, Y.released.1, machine)

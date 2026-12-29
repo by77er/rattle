@@ -1,0 +1,124 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Concrete legal addresses for the nested fixture. The script is
+-- checked against the memory projection of the open thread trace.
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌
+from RattleLanguage.Bytes use Bytes, from_offset, number_bytes, overwrite, range
+from RattleLanguage.MemoryOp use allocate_stack, free_stack, load, store
+from RattleLanguage.Target use Target, bits64, little_endian
+from RattleLanguage.Value use Pointer
+from RattleMemory.Memory use Block, block_id
+from RattleMemory.Result use done
+from RattleMachine.World use World
+from native.List use length, get_or, set
+from std.Bool use true, false
+from std.List use List, [], ◌∷◌, ◌++◌, map
+from std.Option use none, some
+from std.Path use ◌≡◌, refl, ap, ◌∙◌
+use TreeBudget.Install as I
+use TreeBudget.Nesting as Z
+use TreeBudget.World as W
+
+abbrev install : ℕ → List I.Event
+install i =
+    let a = Z.address i in
+    let b = Z.action i in
+    let w = Z.wrapper i in
+    [ (allocate_stack 0 1, a),
+      (allocate_stack 8 8, b),
+      (store a 0 1 I.padding, tt),
+      (store b 8 8 (Z.bytes a), tt),
+      (allocate_stack 8 8, w),
+      (store w 8 8 (Z.bytes b), tt) ]
+
+abbrev inspect : ℕ → List I.Event
+inspect i =
+    [ (load (Z.wrapper i) 8 8, Z.bytes (Z.action i)),
+      (load (Z.action i) 8 8, Z.bytes (Z.address i)) ]
+
+abbrev release : ℕ → List I.Event
+release i =
+    [ (free_stack (Z.wrapper i) 8, tt),
+      (free_stack (Z.action i) 8, tt),
+      (free_stack (Z.address i) 0, tt) ]
+
+abbrev pub script : List I.Event
+script = install 0 ++ install 3 ++ install 6 ++
+    inspect 6 ++ release 6 ++ inspect 3 ++ release 3 ++ inspect 0 ++ release 0
+
+abbrev id : Pointer → ℕ
+id p = elim (block_id p) [ some n ↦ n | none ↦ 0 ]
+
+-- Candidate intermediate states. Each equality in physical checks the
+-- actual perform_plain transition, including allocation and race checks.
+abbrev update : World → I.Event → World
+update w (allocate_stack n _, p) =
+    W.changed w (w.memory ++ [ W.block p.address n ]) (id p) p.address n true
+update w (store p zero _ _, _) = W.changed w w.memory (id p) p.address 0 true
+update w (store p n _ bytes, _) =
+    let b = get_or w.memory (id p) (W.block 0 0) in
+    let new = record b { contents = overwrite (range p.address n) bytes b.contents } in
+    W.changed w (set w.memory (id p) new) (id p) p.address n true
+update w (load p n _, _) = W.changed w w.memory (id p) p.address n false
+update w (free_stack p n, _) =
+    let b = get_or w.memory (id p) (W.block 0 0) in
+    W.changed w (set w.memory (id p) (W.dead b)) (id p) p.address n true
+update w _ = w
+
+abbrev at : ℕ → World
+at zero = W.initial
+at (suc n) = update (at n) (get_or script n (allocate_stack 0 1, Z.address 0))
+
+abbrev pub final : World
+final = at 33
+
+pub zero_offset : (b : Bytes) → from_offset 0 b ≡ b
+zero_offset b = λ j i. b (add i j)
+  where
+    add : (i : ℕ) → 0 + i ≡ i
+    add i = grind
+
+load_back : (p q : Pointer) →
+    W.padded (from_offset p.address (overwrite (range p.address 8) (Z.bytes q) I.padding)) ≡ Z.bytes q
+load_back p q = W.back p.address (number_bytes little_endian 8 q.address q.provenance) ∙ zero_offset (Z.bytes q)
+
+pub physical : (t : Target) → t.pointer_size ≡ bits64 → W.replay t script W.initial final
+physical t size =
+    (4096, at 1, rw (size) refl,
+    (8192, at 2, rw (size) refl,
+    (tt, at 3, refl,
+    (tt, at 4, refl,
+    (12288, at 5, rw (size) refl,
+    (tt, at 6, refl,
+    (16384, at 7, rw (size) refl,
+    (20480, at 8, rw (size) refl,
+    (tt, at 9, refl,
+    (tt, at 10, refl,
+    (24576, at 11, rw (size) refl,
+    (tt, at 12, refl,
+    (28672, at 13, rw (size) refl,
+    (32768, at 14, rw (size) refl,
+    (tt, at 15, refl,
+    (tt, at 16, refl,
+    (36864, at 17, rw (size) refl,
+    (tt, at 18, refl,
+    (tt, at 19, ap (λ bs. done (bs, at 19)) (load_back (Z.address 8) (Z.address 7)),
+    (tt, at 20, ap (λ bs. done (bs, at 20)) (load_back (Z.address 7) (Z.address 6)),
+    (tt, at 21, refl,
+    (tt, at 22, refl,
+    (tt, at 23, refl,
+    (tt, at 24, ap (λ bs. done (bs, at 24)) (load_back (Z.address 5) (Z.address 4)),
+    (tt, at 25, ap (λ bs. done (bs, at 25)) (load_back (Z.address 4) (Z.address 3)),
+    (tt, at 26, refl,
+    (tt, at 27, refl,
+    (tt, at 28, refl,
+    (tt, at 29, ap (λ bs. done (bs, at 29)) (load_back (Z.address 2) (Z.address 1)),
+    (tt, at 30, ap (λ bs. done (bs, at 30)) (load_back (Z.address 1) (Z.address 0)),
+    (tt, at 31, refl,
+    (tt, at 32, refl,
+    (tt, at 33, refl, refl)))))))))))))))))))))))))))))))))
+
+pub released :
+    map (λ (b : Block). b.live) final.memory ≡
+        [ false, false, false, false, false, false, false, false, false ] ×
+    length final.history.accesses ≡ 33 × final.trace ≡ [] × final.sleepers ≡ []
+released = (refl, refl, refl, refl)
