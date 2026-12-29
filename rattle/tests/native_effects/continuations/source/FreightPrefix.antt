@@ -1,0 +1,99 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- A publication is charged immediately. Until either delivery or
+-- refusal that unit of debt is outstanding, including while parked.
+from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌
+from native.Bool use eqb, eqb-eq-true_iff
+from RattleDenotation.Program use Program
+from RattleLanguage.Value use Value
+from RattleMachine.Machine use State, Steps
+from std.Bool use Bool, true, false, ◌&&◌, and-eq-true_iff
+from std.List use List, [], ◌∷◌, ◌++◌
+from std.Option use none
+from std.Path use ◌≡◌, refl, sym, subst
+use TreeBudget.Cut as Cut
+use TreeBudget.FreightTrace as O
+use TreeBudget.Forced as F
+use TreeBudget.Protocol as P
+use TreeBudget.Steps as T
+
+abbrev bit : Bool → ℕ
+bit true = 1
+bit false = 0
+
+abbrev advance : Bool → O.Mark → Bool
+advance _ (O.issue _) = true
+advance _ (O.reply _ _) = false
+advance _ (O.delivered _) = false
+advance _ O.refused = false
+advance current _ = current
+
+abbrev pub waiting : Bool → List O.Mark → Bool
+waiting current [] = current
+waiting current (m ∷ ms) = waiting (advance current m) ms
+
+abbrev guarded : Bool → O.Mark → Bool
+guarded current O.parked = current
+guarded current (O.arrive _) = current
+guarded current (O.decided _) = current
+guarded current (O.answered _) = current
+guarded _ _ = true
+
+abbrev lawful : Bool → O.Mark → Bool
+lawful current m =
+    eqb (bit current + O.issue_fee m)
+        (bit (advance current m) + O.reply_fee m + O.denial_fee m) && guarded current m
+
+abbrev pub check : Bool → List O.Mark → Bool
+check false [] = true
+check true [] = false
+check current (m ∷ ms) = lawful current m && check (advance current m) ms
+
+pub checked : check false O.expected ≡ true
+checked = refl
+
+-- No hypothesis about closed requests at a cut. The check over the
+-- complete schedule justifies every prefix equation by induction.
+pub balance : (current : Bool) (xs ys : List O.Mark) →
+    check current (xs ++ ys) ≡ true →
+    bit current + O.requests xs ≡ O.replies xs + O.denials xs + bit (waiting current xs)
+balance current [] ys _ = omega
+balance current (m ∷ xs) ys ok =
+    let both = (and-eq-true_iff (lawful current m) (check (advance current m) (xs ++ ys))).0 ok in
+    let step = (and-eq-true_iff (eqb (bit current + O.issue_fee m)
+        (bit (advance current m) + O.reply_fee m + O.denial_fee m)) (guarded current m)).0 both.0 in
+    let fee = (eqb-eq-true_iff (bit current + O.issue_fee m)
+        (bit (advance current m) + O.reply_fee m + O.denial_fee m)).0 step.0 in
+    omega (fee, balance (advance current m) xs ys both.1)
+
+abbrev pub Metered : List O.Mark → Type 0
+Metered past =
+    O.requests past ≡ O.replies past + O.denials past + bit (waiting false past) ×
+    O.requests past ≤ 7 × O.denials past ≤ 1
+
+pub metered : (past rest : List O.Mark) → past ++ rest ≡ O.expected → Metered past
+metered past rest same =
+    let ok = subst (λ ms. check false ms ≡ true) (sym same) checked in
+    (omega (balance false past rest ok),
+     P.within O.Mark O.issue_fee past O.expected (rest, same),
+     P.within O.Mark O.denial_fee past O.expected (rest, same))
+
+abbrev pub AtCut : List T.Event → List T.Event → Type 0
+AtCut xs ys =
+    let past = O.pending xs in
+    (q : O.Cursor) ×
+      past ++ O.read q.0 q.1 ys ≡ O.expected ×
+      ((fee : O.Mark → ℕ) →
+        P.bill O.Mark fee past + P.bill O.Mark fee (O.read q.0 q.1 ys) ≡ P.bill O.Mark fee O.expected) ×
+      Metered past
+
+pub every : (p : Program) (v : Value) {a b : State} (run : Steps p a b) →
+    O.read [] none (F.history p v run []) ≡ O.expected →
+    (k : ℕ) →
+    let cut = Cut.split p v run k in
+    AtCut (F.history p v cut.1 []) (F.history p v cut.2 [])
+every p v run same k =
+    let cut = Cut.split p v run k in
+    let pair = Cut.every p v O.Cursor O.Mark O.transition O.close ([], none) run O.expected same k in
+    (pair.0, pair.1, pair.2,
+     metered (O.pending (F.history p v cut.1 []))
+         (O.read pair.0.0 pair.0.1 (F.history p v cut.2 [])) pair.1)

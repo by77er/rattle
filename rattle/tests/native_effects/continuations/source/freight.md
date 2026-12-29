@@ -30,6 +30,7 @@ request extractor, AnTT and antt-core built, run
 
 ```sh
 work=$(mktemp -d)
+python3 -Bu tests/native_effects/continuations/source/freight_prefix.py
 python3 -Bu tests/native_effects/continuations/source/freight.py \
     --mutations --kernels --native "$work/freight"
 python3 -Bu tests/native_effects/continuations/source/freight_history.py \
@@ -37,13 +38,13 @@ python3 -Bu tests/native_effects/continuations/source/freight_history.py \
 ```
 
 Set `ANTT_CORE` if the checker lives outside `build/cargo/release`.
-For the emission, route and C1 checks alone, run only `freight.py` and
-omit `--native`. The native command keeps the MIR, frame inventories,
-generated companion, audit logs and both executables. The second command
-replays the linked program and checks its machine history. Adding
-`--kernels` there requests a separate, much larger replay of the linked
-proof and its dependencies. The first command's kernel pass covers the
-C1 and grammar modules.
+The standalone prefix check replays both kernels on the observer and
+accounting proofs. For the emission, route and C1 checks alone, run
+`freight.py` without `--native`. The native command keeps the MIR, frame
+inventories, generated companion, audit logs and both executables.
+The history command checks the machine path. Adding `--kernels` to
+that command requests a separate, much larger replay of the linked
+proof and its dependencies.
 
 The [focused results](freight-evidence.txt) include the tool hashes,
 statement hashes and executable digest. The recorded native check reused
@@ -114,3 +115,25 @@ interpretation of Rattle source. The abstract invariant covers all input
 quantities. The [linked replay](freight-history-evidence.txt) establishes
 one execution of the three cases in `main`. Its counts describe that
 execution. They do not enforce a request budget on other callers.
+
+## Stopping between replies
+
+A prefix of the checked execution can end while a quote is still pending.
+[FreightPrefix.antt](FreightPrefix.antt) proves an accounting identity at
+every machine step. The observer retains its open call stack and the
+borrowed bin pointer, so continuing from the cut reconstructs the full
+trace. For any nonnegative fee assigned to each observed event, the fees
+on the two parts add up to the fee on the complete trace.
+
+When each publication costs one, **requests so far equal replies plus
+refusals plus one if a request remains outstanding**. Across this run,
+no prefix exceeds seven requests or one refusal. Two snapshots illustrate
+why counting replies alone misses work.
+
+| Last observation | Requests | Replies | Refusals | Outstanding |
+| --- | ---: | ---: | ---: | ---: |
+| First parcel returns Pending | 2 | 1 | 0 | 1 |
+| Carrier declines the second parcel | 5 | 4 | 1 | 0 |
+
+The first row already includes the unanswered quote. The second retains
+the declined quote's charge before the release request starts.

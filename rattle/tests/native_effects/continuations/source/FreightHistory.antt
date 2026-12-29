@@ -29,6 +29,9 @@ use TreeBudget.Execution as E
 use TreeBudget.Steps as Step
 
 use TreeBudget.FreightTrace as O
+use TreeBudget.FreightPrefix as Meter
+use TreeBudget.Cut as Cut
+from native.List use take
 from RattleDenotation.Program use Program
 from RattleGuarantees.Guarantee use Claim
 from RattleGuarantees.Verified use IsCorrectForAllInputs
@@ -131,3 +134,27 @@ inventory_layout = refl
 pub inventory : O.relays (O.read [] none script) ≡ 4 × O.stores (O.read [] none script) ≡ 10
 inventory = (ap O.relays correspondence ∙ O.inventory.0,
              ap O.stores correspondence ∙ O.inventory.1)
+
+-- This works for every machine step, including cuts before the next
+-- observed mark. No assumption that the observer's call stack is empty.
+pub every_step : (k : ℕ) →
+    let cut = Cut.split linked R.status observed.2 k in
+    Meter.AtCut (F.history linked R.status cut.1 []) (F.history linked R.status cut.2 [])
+every_step = Meter.every linked R.status observed.2 observed.3
+
+-- Two observation cuts illustrate the balance. At the first Pending,
+-- two requests have been paid for, only one of which has a reply.
+-- The second quote's refusal leaves the fifth charge intact.
+pub snapshots :
+    let marks = O.read [] none script in
+    let parked = take 8 marks in
+    let refused = take 29 marks in
+    O.requests parked ≡ 2 × O.replies parked ≡ 1 × O.denials parked ≡ 0 ×
+    O.requests refused ≡ 5 × O.replies refused ≡ 4 × O.denials refused ≡ 1
+snapshots =
+    (ap (λ ms. O.requests (take 8 ms)) correspondence,
+     ap (λ ms. O.replies (take 8 ms)) correspondence,
+     ap (λ ms. O.denials (take 8 ms)) correspondence,
+     ap (λ ms. O.requests (take 29 ms)) correspondence,
+     ap (λ ms. O.replies (take 29 ms)) correspondence,
+     ap (λ ms. O.denials (take 29 ms)) correspondence)

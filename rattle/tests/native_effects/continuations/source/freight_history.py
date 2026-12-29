@@ -23,8 +23,8 @@ def stage(work):
     }
     for folder, modules in [
             (HERE.parent / 'erasure/ownership', 'Reach Turn Search TurnsLinked'),
-            (HERE, 'World Install Callback Return Replay Auto Closure CallTree AutoWorld Parse FreightTrace'),
-            (HERE.parent / 'local', 'Walk Bindings Boundary Publication Reply Trace Steps Execution Forced Recorded')]:
+            (HERE, 'World Install Callback Return Replay Auto Closure CallTree AutoWorld Parse Protocol Monitor Cut FreightTrace FreightPrefix'),
+            (HERE.parent / 'local', 'Walk Bindings Boundary Publication Reply Trace Steps Execution Forced Recorded Meter')]:
         for name in modules.split():
             files[name] = folder / (name + '.antt')
     with (src / 'Lib.antt').open('w') as lib:
@@ -44,12 +44,12 @@ def reject(work, src, theorems):
         result = link.placement.verdict(work, src, 'wrong', theorems)
         (work / 'wrong.log').write_text(result.stdout)
         if (not result.returncode or (work / 'wrong').exists()
-                or result.stdout.count('error:') != 7
+                or result.stdout.count('error:') != 9
                 or 'not in scope' in result.stdout or 'broke off' in result.stdout):
             raise ValueError('unexpected control result\n' + result.stdout[:2400])
     finally:
         path.write_text(original)
-    print('PASS rejected three false order histories and four false counts')
+    print('PASS rejected three false order histories and six false counts')
 
 
 def kernels(work, library, app):
@@ -57,8 +57,11 @@ def kernels(work, library, app):
         library.with_suffix('.contracts.cache'), library.with_suffix('.theorem.cache'),
         app.with_suffix('.theorem.cache')],
         coverage_goals=['start', 'found', 'calls', 'thread', 'memory', 'machine',
-                        'correspondence', 'accounting', 'observed', 'inventory_layout', 'inventory'],
-        extra_goals=['TreeBudget.Recorded.run', 'TreeBudget.TurnsLinked.expand',
+                        'correspondence', 'accounting', 'observed', 'inventory_layout', 'inventory',
+                        'every_step', 'snapshots'],
+        extra_goals=['TreeBudget.Cut.every', 'TreeBudget.FreightPrefix.every',
+                     'TreeBudget.FreightPrefix.balance', 'TreeBudget.FreightPrefix.checked',
+                     'TreeBudget.Recorded.run', 'TreeBudget.TurnsLinked.expand',
                      'TreeBudget.FreightTrace.totals', 'TreeBudget.FreightTrace.address_and_block',
                      'TreeBudget.FreightTrace.wrong_loan', 'TreeBudget.FreightTrace.inventory'])
 

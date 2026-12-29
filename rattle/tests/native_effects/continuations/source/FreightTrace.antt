@@ -20,6 +20,8 @@ from std.Option use Option, none, some
 from std.Path use ◌≡◌, refl, ap
 from native.Bool use eqb, eqb-eq-true_iff, leb
 use TreeBudget.Steps as T
+use TreeBudget.Monitor as Mtr
+use TreeBudget.Protocol as P
 use TreeBudget.Orders as O
 use TreeBudget.Continuations as E
 
@@ -188,18 +190,30 @@ writes p q n bytes =
              some value ↦ [ write (q.address - p.address) n value ]
            | none ↦ [ malformed ] ]) [ malformed ]) []
 
+-- At a cut keep both the open call stack and the borrowed allocation.
+-- Only an observation of a complete trace closes the transducer.
+abbrev pub Cursor : Type 0
+Cursor = List Invocation × Option Pointer
+
+abbrev pub transition : Cursor → T.Event → Cursor × List Mark
+transition (stack, p) (T.invoke (call k args ty)) =
+    ((call k args ty ∷ stack, cond (eqb k.id place) (capture args) p), opening p stack k.id args)
+transition ([], p) (T.reply _) = (([], p), [ malformed ])
+transition (call k args _ ∷ stack, p) (T.reply v) =
+    ((stack, cond (eqb k.id place) none p), closing k.id args v)
+transition (stack, some p) (T.access (store q n _ bytes) _) =
+    ((stack, some p), writes p q n bytes)
+transition state (T.access _ _) = (state, [])
+
+abbrev pub close : Cursor → List Mark
+close ([], none) = []
+close _ = [ malformed ]
+
 abbrev pub read : List Invocation → Option Pointer → List T.Event → List Mark
-read [] none [] = []
-read _ _ [] = [ malformed ]
-read stack p (T.invoke (call k args ty) ∷ rest) =
-    opening p stack k.id args ++
-      read (call k args ty ∷ stack) (cond (eqb k.id place) (capture args) p) rest
-read [] _ (T.reply _ ∷ _) = [ malformed ]
-read (call k args _ ∷ stack) p (T.reply v ∷ rest) =
-    closing k.id args v ++ read stack (cond (eqb k.id place) none p) rest
-read stack (some p) (T.access (store q n _ bytes) _ ∷ rest) =
-    writes p q n bytes ++ read stack (some p) rest
-read stack p (T.access _ _ ∷ rest) = read stack p rest
+read stack p = Mtr.scan Cursor Mark transition close (stack, p)
+
+abbrev pub pending : List T.Event → List Mark
+pending = Mtr.pending Cursor Mark transition ([], none)
 
 -- The comparison uses the offsets and widths computed by the linked
 -- language layout, including any compiler reordering of fields.
@@ -261,16 +275,27 @@ episode n =
 abbrev pub expected : List Mark
 expected = episode 4 ++ episode 5 ++ episode 9
 
+abbrev pub issue_fee : Mark → ℕ
+issue_fee (issue _) = 1
+issue_fee _ = 0
+
+abbrev pub reply_fee : Mark → ℕ
+reply_fee (reply _ _) = 1
+reply_fee (delivered _) = 1
+reply_fee _ = 0
+
+abbrev pub denial_fee : Mark → ℕ
+denial_fee refused = 1
+denial_fee _ = 0
+
 abbrev pub requests : List Mark → ℕ
-requests [] = 0
-requests (issue _ ∷ xs) = suc (requests xs)
-requests (_ ∷ xs) = requests xs
+requests = P.bill Mark issue_fee
 
 abbrev pub replies : List Mark → ℕ
-replies [] = 0
-replies (reply _ _ ∷ xs) = suc (replies xs)
-replies (delivered _ ∷ xs) = suc (replies xs)
-replies (_ ∷ xs) = replies xs
+replies = P.bill Mark reply_fee
+
+abbrev pub denials : List Mark → ℕ
+denials = P.bill Mark denial_fee
 
 pub totals : requests expected ≡ 7 × replies expected ≡ 6
 totals = (refl, refl)

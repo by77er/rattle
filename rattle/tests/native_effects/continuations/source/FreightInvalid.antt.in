@@ -20,3 +20,9 @@ missing_relay = refl
 
 pub missing_write : O.stores (O.read [] none script) ≡ 9
 missing_write = refl
+
+pub uncharged_pending : O.requests (take 8 (O.read [] none script)) ≡ 1
+uncharged_pending = refl
+
+pub refunded_refusal : O.requests (take 29 (O.read [] none script)) ≡ 4
+refunded_refusal = refl

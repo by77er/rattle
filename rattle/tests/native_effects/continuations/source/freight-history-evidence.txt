@@ -1,17 +1,37 @@
-Linked freight history, companion at d4cc53297
+Linked freight history and prefix metering
 freight_history.py <native-bundle> <work> --mutations
-Application verdict and executable. Independent kernel replay pending.
+Application verdict and executable. Full linked kernel replay pending.
 SHA-256
 7dc6c5ac38c66ef2ab1375c87dc6c7b1833734944ae881728f1d9ea022078783  build/effects
-9b02c0aaad788a3e2ef9f56f60e23d08d7eb0b51121a0acdfe2406edde75e381  freight_history.py
-ccdc0b1849a9bfbee59d07fb56cdff7f452f4a4d0dd259ccb6fe37ac65af5d56  FreightHistory.antt
-e910a2f6616803464bcd9faed2bfb92c83b3861e288535be296a6a9631e33e0a  FreightInvalid.antt.in
+1495fd9b9542c12078b7c893336b8c0df7769e1c2c0981fdff834bc92aebd52c  freight_history.py
+2cae7969a5e51b0aea1295661805d7bcf4b8ba673890dafc3d9a763a51791d05  freight_prefix.py
+b4e1e5a1e7cfa7c53c9120740a1f104076687cfc3a90eb3d1ebdc73490fbd97d  FreightHistory.antt
+48e90f9d7a5a19330d9d4a74abd28ac5196081a519a12b82be5101a72bad377e  FreightPrefix.antt
+325f9f01496e573b2259cb850f14e837c8c7367fa93f590156652fe3eebbdeac  FreightInvalid.antt.in
+4ab91de6c13d08f77182cd1d7736ccc41b2d1a07f7ab88425f503c699bbdab20  FreightTrace.antt
 8dbc55e9f4e354a1aa5070d84b1a85cfdd630c573f505c43095b0179066167e4  freight.emitted.rt
-988f8ae3183b804fd78a487cb6fec4c492b302444c3569179d6462fa0a139253  FreightTrace.antt (mounted)FreightTrace.antt
-2002e2a5071e45f7eaf663558bffbf52278dc2b461ea095a55ddae77d681dd43  companion file-hash list
+
+Standalone observer and metering, freight_prefix.py
+kernel: new
+kernel: proved
+checked: 8504 items
+-- content hash of the statement of "Rattle.FreightPrefix.every": 4237719dc7e58e8609902ac882d8b5ce5917646d5b1b313641aa3c7c9542ec0a; 0 level parameters
+-- it rests on 1144 other items; items that took an answer from native code: 545; axioms: none
+-- content hash of the statement of "Rattle.FreightPrefix.balance": 07a6374dc2b3a5002ff104651c7cdccec97e14269723eed12f41a889b32363fe; 0 level parameters
+-- it rests on 190 other items; items that took an answer from native code: 18; axioms: none
+-- content hash of the statement of "Rattle.FreightPrefix.checked": f727b768c20379b489f52e03d6bb0923b19a4b5d8998bac1d938dcb027346c16; 0 level parameters
+-- it rests on 91 other items; items that took an answer from native code: 35; axioms: none
+-- content hash of the statement of "Rattle.FreightPrefix.metered": aadbee61fefcd05bced9e5d1486ce5b01d48543d2d718ff8d6baab77ffcf4af4; 0 level parameters
+-- it rests on 255 other items; items that took an answer from native code: 54; axioms: none
+-- content hash of the statement of "Rattle.Cut.every": b03799d75e48fad70ff05aeccb5fe84e6b73e004bfb0c8781b48f7cc77dbdfa3; 0 level parameters
+-- it rests on 1020 other items; items that took an answer from native code: 470; axioms: none
+passed
+
+Native machine path and cuts
+af746eaed4c619b28bd1e4d7a15ae1e385d8dd69d99940ebeae9ba3942898eff  companion file-hash list
 note: request proof checked without additional axioms
 981e08902764358e675d24efee08dcb25300cfa064a2e573a10317039226fc0d resumable.theorem
 35aaef3f2837f3e8d750e032b3b18271ad625f91d02a6d0d9709daa5c8f34579 app.theorem
 e142a9d077df008bbd1d0c1b030068fb3463d49ef3a001abf38809f4882ec7ab checked
 PASS freight history and identical native executable
-PASS rejected three false order histories and four false counts
+PASS rejected three false order histories and six false counts
