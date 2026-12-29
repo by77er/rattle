@@ -206,3 +206,9 @@ under the original reservation. In the native service verdict,
 `cursor_continuation` shows that the observed method entries plus the
 work left in the source cursor total exactly eight. Machine exhaustion
 can prevent this continuation from actually running.
+
+[Both kernels](cursor-kernels.txt) checked the linked cursor proof at
+`2539bbac1` on 800,377 items. All 35 selected statements reported no
+axiom dependencies. For `cursor_meter`, 14,471 of 29,097 supporting
+items used native answers. This replay covers prefix recovery, metering
+and the normal return, before the later continuation and byte changes.

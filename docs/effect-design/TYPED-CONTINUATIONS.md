@@ -767,6 +767,8 @@ changing a resume target without changing the final output.
   checked 7,209 items and 51 axiom-free statements. All 32 source controls
   and seven linked controls failed. The native proof matches the meter
   to a source cursor on every prefix at one placement.
+  [Both kernels](../../rattle/tests/native_effects/continuations/source/cursor-kernels.txt)
+  passed at `2539bbac1` on 800,377 items with 35 axiom-free statements.
 - [x] `72e0c9971` instantiates the proof for freight stock updates. Both
   kernels checked 6,446 items and 27 axiom-free statements. The model
   retains one outstanding charge after mutation and before reply.
@@ -793,6 +795,10 @@ changing a resume target without changing the final output.
   7,183 items and 42 axiom-free statements. Both executables returned
   41. Three overflowing expressions failed, including one multiplied
   by zero. Method calls in a constant expression remain outside scope.
+- [x] `9958173a1` checks transformed exits on four reader clients. Both
+  kernels passed 6,063 items with 12 axiom-free statements. All 12
+  mutations failed. At `5ba42adbb` the inventory covers 33 families,
+  74 MIR passes and four expected local restrictions.
 - [ ] Discharge the C3 input assumptions for each reachable arm. Relate
   the compiler's move analysis to dynamic initialization, prove untouched
   flags survive intervening instructions, and derive the storage premises

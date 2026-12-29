@@ -573,7 +573,7 @@ a wait. It preserves the reply, state and budgets at dispatch boundaries.
 The [method proof](rattle/tests/native_effects/continuations/source/Service.md#inside-a-direct-method)
 separates publication, mutation and reply. For the eight-read service,
 the native verdict matches a reachable cursor and exact charge at every
-cut. Independent replay of the linked cursor proof is pending.
+cut. [Both kernels](rattle/tests/native_effects/continuations/source/cursor-kernels.txt) passed at `2539bbac1`.
 The continuation from each cut completes the modeled handler under the
 original reservation. The eight-read verdict connects this remaining
 work to the machine entry count.
