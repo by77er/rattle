@@ -1,0 +1,82 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Classify every finite execution of the checked client. A prefix may
+-- end mid-call. An ordinary return must include the entire retirement.
+from Prim.Native.Nat use ℕ, ◌≤◌
+from Prim.Native.String use String
+from RattleDenotation.Program use Program
+from RattleDenotation.Platform use Event
+from RattleMachine.Machine use State, Starts, Steps, returned, halted
+from RattleLanguage.Value use Value
+from TreeBudget.Spans use Units
+from TreeBudget.body.specs.Erasure use LangItems
+from TreeBudget.Slots use Cells
+from std.List use List, []
+from std.Option use some
+from std.Path use ◌≡◌, sym, ap, ◌∙◌, subst⁻¹, subst
+use TreeBudget.StackSource as S
+use TreeBudget.SourceRun as X
+use TreeBudget.NativeRead as N
+use TreeBudget.Preservation as P
+use TreeBudget.ReadFrames as R
+use TreeBudget.ReadPath as Path
+use TreeBudget.Trace as T
+use TreeBudget.Steps as E
+use TreeBudget.Forced as F
+
+mod _ {a b x y : String} {left right : S.Unit} (pair : S.Pair a b x y left right)
+      (p : Program) (ls : List (N.Receipt p)) where
+  abbrev status : Value
+  status = P.status pair
+
+  abbrev legal : Cells → Type 0
+  legal cells = R.legal cells (X.source pair).quantity p.declarations.target
+
+  abbrev replayed : List E.Event → Type 0
+  replayed log = (cells : Cells) × legal cells × R.run pair p ls cells log
+
+  abbrev pub witness : State → F.Tape → Type 0
+  witness start tape = (n : ℕ) × (log : List E.Event) × replayed log × F.full p status n log tape start
+
+  abbrev pub result : State → Type 0
+  result start =
+      P.guarantee pair p (T.main p) (N.select p ls) start ×
+      ((end : State) (run : Steps p start end) →
+          (suffix : List E.Event) × replayed (F.history p status run suffix)) ×
+      ((v : Value) (tr : List Event) (run : Steps p start (halted (returned v) tr)) →
+          replayed (F.history p status run []) ×
+          Path.observe (N.select p ls) (F.history p status run []) ≡ some (Path.source pair))
+
+  pub prove : (start : State) →
+      ((s : State) → Starts p (T.main p) s → start ≡ s) →
+      ((tape : F.Tape) → witness start tape) →
+      ((k : ℕ) × ((end : State) (run : Steps p start end) → F.active p status run ≤ k)) →
+      (s : State) → Starts p (T.main p) s → result s
+  prove start unique choose bound s boot = subst result (unique s boot) (guarantee, prefix, normal)
+    where
+      guarantee : P.guarantee pair p (T.main p) (N.select p ls) start
+      guarantee = P.establish pair p (T.main p) (N.select p ls) start
+        (λ tape. let c = choose tape in (c.0, c.1, c.3, c.2.2.4)) (choose []).2.2.10 bound
+
+      prefix : (end : State) (run : Steps p start end) →
+          (suffix : List E.Event) × replayed (F.history p status run suffix)
+      prefix end run =
+          let c = choose (F.choices p status run) in
+          let fin = F.exact p status c.0 run c.1 c.3 in
+          (fin.2, subst⁻¹ replayed fin.3 c.2)
+
+      normal : (v : Value) (tr : List Event) (run : Steps p start (halted (returned v) tr)) →
+          replayed (F.history p status run []) ×
+          Path.observe (N.select p ls) (F.history p status run []) ≡ some (Path.source pair)
+      normal v tr run =
+          let c = choose (F.choices p status run) in
+          let fin = F.exact p status c.0 run c.1 c.3 in
+          let same = ap (F.history p status run) (sym fin.4.2) ∙ fin.3 in
+          let h = subst⁻¹ replayed same c.2 in
+          (h, h.2.3)
+
+abbrev pub complete : {a b x y : String} {u v : S.Unit} →
+    S.Pair a b x y u v → (p : Program) → Units → Units →
+    List LangItems → List LangItems → List (N.Receipt p) → Type 0
+complete pair p input app libs client ls =
+    R.certified pair p input app libs client ls ×
+    ((s : State) → Starts p (T.main p) s → result pair p ls s)

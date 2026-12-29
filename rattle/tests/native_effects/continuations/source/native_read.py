@@ -4,6 +4,7 @@ from pathlib import Path
 
 from shadow import callback
 import reader_frames
+import read_schedules
 from receiver import render
 
 HERE = Path(__file__).resolve().parent
@@ -63,10 +64,11 @@ def stage(src, units, client, values):
     thread = (HERE / 'ThreadReceipt.antt.in').read_text()
     wrapper_proof = (HERE / 'WrapperCall.antt.in').read_text()
     proof = ''
-    imports = IMPORTS + reader_frames.IMPORTS
+    imports = IMPORTS + reader_frames.IMPORTS + read_schedules.IMPORTS
     layers = []
     with (src / 'Lib.antt').open('a') as lib:
-        for module in ('Shadow', 'Order', 'Requests', 'Protocol', 'ReadProtocol', 'NativeRead', 'Wrapper', *reader_frames.MODULES):
+        for module in ('Shadow', 'Order', 'Requests', 'Protocol', 'ReadProtocol', 'NativeRead', 'Wrapper', *reader_frames.MODULES,
+                       *read_schedules.MODULES):
             file = module + '.antt'
             (src / file).write_text((HERE / file).read_text().replace('Rattle.', 'TreeBudget.'))
             lib.write('pub mod ' + module + '\n')
@@ -142,6 +144,12 @@ complete_read = (({lowering(units)}, {lowering(client)}, native_read), {wrappers
 pub guaranteed_read : Frames.certified checked linked {bodies(units)} {bodies(client)}
     {languages(units)} {languages(client)} receipts
 guaranteed_read = (complete_read, machine)
+'''
+    proof += read_schedules.generate(len(values))
+    proof += f'''
+pub all_read : Closed.complete checked linked {bodies(units)} {bodies(client)}
+    {languages(units)} {languages(client)} receipts
+all_read = (guaranteed_read, preservation)
 '''
     return imports, proof
 

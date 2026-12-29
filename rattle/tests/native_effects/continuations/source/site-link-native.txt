@@ -4,3 +4,6 @@ PASS rejected a missing access, substituted placement and live inner wrapper
 PASS rejected unsupported source item
 PASS rejected stale emitted bytes
 PASS rejected changed hidden arm against original native theorem
+
+With forced scheduling, allocation completion and uniform active-step bound
+PASS 6 scopes, 28 typed items, 147 linked claims, unchanged binary, exit 0

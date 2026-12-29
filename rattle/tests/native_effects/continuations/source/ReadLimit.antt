@@ -1,0 +1,94 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Bound active steps over any finite number of allocator choices.
+-- An impossible address may stand for an unconsumed suffix of the tape.
+from Prim.Native.Nat use ℕ, zero, suc, ◌≤◌
+from RattleDenotation.Program use Program
+from RattleLanguage.Target use address_space, bits64
+from RattleLanguage.Value use Value
+from RattleMachine.Machine use State, Steps
+from native.List use get_or
+from std.List use List, [], ◌∷◌
+from std.Logic use inl
+from std.Path use ◌≡◌, refl
+use TreeBudget.Forced as F
+use TreeBudget.Choices as C
+use TreeBudget.Legal as A
+use TreeBudget.Limit as L
+use TreeBudget.Slots as S
+use TreeBudget.Steps as T
+
+abbrev pub cells : List ℕ → S.Cells
+cells xs i = get_or xs i 0
+
+abbrev Sizes : Type 0
+Sizes = List (ℕ × ℕ)
+
+abbrev pub sizes : ℕ → Sizes
+sizes zero = []
+sizes (suc n) = (0, 1) ∷ (8, 8) ∷ (8, 8) ∷ sizes n
+
+abbrev legal : ℕ → Sizes → List ℕ → Type 0
+legal _ [] [] = Unit
+legal k (_ ∷ ns) (x ∷ xs) = x ≤ k × legal k ns xs
+legal _ _ _ = ⊥
+
+maximum : (k : ℕ) (ns : Sizes) (cost : List ℕ → ℕ) →
+    (limit : ℕ) × ((xs : List ℕ) → legal k ns xs → cost xs ≤ limit)
+maximum k [] cost = (cost [], nil)
+  where
+    nil : (xs : List ℕ) → legal k [] xs → cost xs ≤ cost []
+    nil [] _ = omega
+    nil (_ ∷ _) bad = absurd bad
+maximum k (n ∷ ns) cost =
+    let tail = λ (x : ℕ). maximum k ns (λ xs. cost (x ∷ xs)) in
+    let first = L.bound k (λ x. (tail x).0) in
+    (first.0, cons tail first.0 first.1)
+  where
+    cons : (tail : (x : ℕ) → (m : ℕ) × ((xs : List ℕ) → legal k ns xs → cost (x ∷ xs) ≤ m))
+        (limit : ℕ) → ((x : ℕ) → x ≤ k → (tail x).0 ≤ limit) →
+        (xs : List ℕ) → legal k (n ∷ ns) xs → cost xs ≤ limit
+    cons _ _ _ [] bad = absurd bad
+    cons tail _ step (x ∷ xs) h = omega ((tail x).1 xs h.1, step x h.0)
+
+abbrev pub after : F.Tape → ℕ → F.Tape
+after tape zero = tape
+after tape (suc n) = after (C.later tape) n
+
+abbrev pub raw : F.Tape → S.Cells
+raw tape i = C.first (after tape i)
+
+mod _ (p : Program) (v : Value) where
+  abbrev pub maps : Sizes → F.Tape → S.Cells → Type 0
+  maps [] _ _ = Unit
+  maps ((size, align) ∷ rest) tape xs =
+      L.maps p v size align (C.first tape) (xs 0) × maps rest (C.later tape) (λ i. xs (suc i))
+
+  pub same : (ns : Sizes) (tape : F.Tape) → maps ns tape (raw tape)
+  same [] tape = tt
+  same ((size, align) ∷ rest) tape = (inl refl, same rest (C.later tape))
+
+  normalize : p.declarations.target.pointer_size ≡ bits64 → (ns : Sizes) (tape : F.Tape) →
+      (xs : List ℕ) × legal (address_space p.declarations.target) ns xs × maps ns tape (cells xs)
+  normalize wide [] tape = ([], tt, tt)
+  normalize wide ((size, align) ∷ rest) tape =
+      let x = A.normalize p.declarations.target wide size align (C.first tape) in
+      let xs = normalize wide rest (C.later tape) in
+      (x.0 ∷ xs.0, (x.1, xs.1), (x.2, xs.2))
+
+  mod _ (start : State) (ns : Sizes) where
+    abbrev pub family : S.Cells → Type 0
+    family xs = (n : ℕ) × (log : List T.Event) ×
+        ((tape : F.Tape) → maps ns tape xs → F.valid p v n (F.visible log) tape start)
+
+    pub uniform : p.declarations.target.pointer_size ≡ bits64 →
+        ((xs : S.Cells) → family xs) →
+        (n : ℕ) × ((end : State) (run : Steps p start end) → F.active p v run ≤ n)
+    uniform wide build =
+        let cap = maximum (address_space p.declarations.target) ns (λ xs. (build (cells xs)).0) in
+        (cap.0, λ end run.
+            let tape = F.choices p v run in
+            let xs = normalize wide ns tape in
+            let cert = build (cells xs.0) in
+            let ok = cert.2 tape xs.2 in
+            let done = F.bounded p v cert.0 run (F.visible cert.1) ok in
+            omega (done.1, cap.1 xs.0 xs.1))

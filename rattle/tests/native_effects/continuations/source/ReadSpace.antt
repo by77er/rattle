@@ -1,0 +1,82 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Build an increasing sequence of aligned free slots. Inserting a
+-- single eight-byte block into the exclusion set costs at most two
+-- candidates, even when the block itself was not aligned.
+from Prim.Native.Nat use ℕ, ◌+◌, ◌*◌, ◌≤◌
+from RattleLanguage.Target use Target, bits64, address_space
+from RattleLanguage.Bytes use overlap, range
+from RattleLanguage.Options use all
+from RattleMemory.Memory use Memory, Block, is_clear_of
+from RattleMachine.World use World
+from native.Bool use ltb
+from native.List use length
+from std.Bool use true, false, Bool, cond
+from std.List use [], ◌∷◌
+from std.Path use ◌≡◌, refl
+use TreeBudget.Space as A
+
+record Sequence (xs : Memory) : Type 0 where
+    index : ℕ → ℕ
+    rising : (n : ℕ) → index n + 1 ≤ index (n + 1)
+    bounds : (n : ℕ) → 1 ≤ index n × index n ≤ n + 1 + 2 * length xs
+    clear : (n : ℕ) → all (is_clear_of (range (8 * index n) 8)) xs ≡ true
+
+avoid : (b : Block) (a : ℕ) → overlap b.addresses (range a 8) ≡ false →
+    is_clear_of (range a 8) b ≡ true
+avoid b a h = live b.live refl
+  where
+    live : (v : Bool) → b.live ≡ v → is_clear_of (range a 8) b ≡ true
+    live true e = rw (e, h) refl
+    live false e = rw (e) refl
+
+insert : (b : Block) (xs : Memory) → ltb b.addresses.size 9 ≡ true →
+    Sequence xs → Sequence (b ∷ xs)
+insert b xs short s = record {
+    index = λ n. s.index (next n);
+    rising = λ n. step n (near n) (near (n + 1)) refl refl;
+    bounds = λ n. bound n (near n) refl;
+    clear = λ n. rw (safe n (near n) refl, s.clear (next n)) refl
+  }
+  where
+    near : ℕ → Bool
+    near n = ltb b.addresses.start (8 * s.index n + 8)
+
+    next : ℕ → ℕ
+    next n = cond (near n) (n + 1 + 1) n
+
+    far : (i : ℕ) → s.index i + 1 ≤ s.index (i + 1 + 1 + 1)
+    far i = omega (s.rising i, s.rising (i + 1), s.rising (i + 1 + 1))
+
+    step : (n : ℕ) (a c : Bool) → near n ≡ a → near (n + 1) ≡ c →
+        s.index (next n) + 1 ≤ s.index (next (n + 1))
+    step n true true x y = rw (x, y) (s.rising (n + 1 + 1))
+    step n false false x y = rw (x, y) (s.rising n)
+    step n false true x y = rw (x, y) (far n)
+    step n true false x y = grind_qf only (x, y, s.rising n)
+
+    bound : (n : ℕ) (a : Bool) → near n ≡ a →
+        1 ≤ s.index (next n) × s.index (next n) ≤ n + 1 + 2 * length (b ∷ xs)
+    bound n true x = rw (x) ((s.bounds (n + 1 + 1)).0, omega ((s.bounds (n + 1 + 1)).1))
+    bound n false x = rw (x) ((s.bounds n).0, omega ((s.bounds n).1))
+
+    safe : (n : ℕ) (a : Bool) → near n ≡ a →
+        is_clear_of (range (8 * s.index (next n)) 8) b ≡ true
+    safe n true x = rw (x) (avoid b (8 * s.index (n + 1 + 1))
+      (grind_qf only (short, x, s.rising n, s.rising (n + 1))))
+    safe n false x = rw (x) (avoid b (8 * s.index n) (grind_qf only x))
+
+free : (xs : Memory) → A.small xs → Sequence xs
+free [] h = record {
+    index = λ n. n + 1; rising = λ n. omega; bounds = λ n. (omega, omega); clear = λ n. refl
+  }
+free (b ∷ xs) h = insert b xs h.0 (free xs h.1)
+
+pub pointer : (t : Target) (wide : t.pointer_size ≡ bits64) (w : World) (x : ℕ) →
+    A.small w.memory → ltb (8 * (1 + 2 * length w.memory) + 8) (address_space t) ≡ true →
+    A.result t wide w 8 8 x
+pointer t wide w x small fits =
+    let s = free w.memory small in
+    A.choose t wide w 8 8 x (8 * s.index 0) record {
+        positive = grind_qf only (s.bounds 0).0; aligned = A.aligned (s.index 0);
+        small = grind_qf only (fits, (s.bounds 0).1); free = s.clear 0
+      }

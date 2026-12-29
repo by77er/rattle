@@ -154,7 +154,7 @@ mod _ (p : Slots.Cells) (ok : Frames.legal p {n} linked.declarations.target) whe
   abbrev at : ℕ → State
   at = Frames.at p {n}
 
-  pub replay : World.replay linked.declarations.target (Frames.operations p {n})
+  unfoldable pub replay : World.replay linked.declarations.target (Frames.operations p {n})
       World.initial (Frames.finish p {n})
   replay =
       {physical(n)}

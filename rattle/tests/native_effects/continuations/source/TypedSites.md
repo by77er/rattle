@@ -142,9 +142,33 @@ requires all of the following for the same executable and typed bodies.
 The proposed placements must satisfy the target address, alignment,
 size and non-overlap checks at each allocation. The driver also checks
 a concrete placement, so impossible preconditions cannot establish the
-claim. This proof establishes a successful execution for each legal set
-of addresses. It does not yet classify arbitrary execution prefixes or
-invalid allocator choices for this general grammar.
+claim.
+
+### Interruptions and allocator choices
+
+A successful execution alone would leave open what happens when the
+allocator chooses different addresses or execution stops between a
+request and its reply. The [schedule proof](ReadForced.antt) uses the
+allocation choices of each actual finite execution. For every legal
+start it proves that the entire observed history, including memory
+operations, is a prefix of a complete checked run. At an ordinary return
+there is no omitted suffix. The result, ordered replies, charges and
+retirement checks therefore apply to the actual trace.
+
+This argument allows replacement of an address only when that choice
+has no machine transition. [ReadSpace](ReadSpace.antt) proves that
+adding an occupied block of at most eight bytes excludes at most two
+candidates from an increasing sequence of aligned slots. The checker
+verifies space for the remaining candidates at each allocation. This
+matters when the trace stops before the innermost frame has been built.
+
+[ReadLimit](ReadLimit.antt) gives a uniform finite bound on active steps
+over these choices. The bound need not be tight.
+The executable does not enumerate addresses. The proof permits the
+machine's stack and table overflow outcomes. Even an interrupted computation
+must respect the source prefix and request bound, including any
+outstanding delivery. Retirement of all frames is required on normal
+return.
 
 The generated proof uses the 64-bit little-endian stack representation
 and the uncharged reader grammar above. The checked depth comes from

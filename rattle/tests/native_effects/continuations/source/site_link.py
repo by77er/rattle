@@ -123,6 +123,7 @@ publications = refl
          'missing source or typed history claim')
     if not charged:
         required = {'native_read', 'complete_read', 'regular', 'machine', 'guaranteed_read'}
+        required.update({'schedules', 'limit', 'clean', 'preservation', 'all_read'})
         required.update(f'{step}_Site{i + 1}' for i in range(len(values))
                         for step in ('execution', 'wrapper'))
         need(required <= set(goals), 'missing uncharged reader dispatch proof')
