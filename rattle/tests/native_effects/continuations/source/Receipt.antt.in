@@ -76,3 +76,19 @@ mod _ (base target : Pointer)
         (run_function state_inside_TAG.b (get shared_TAG tt) [ ptr base, C.request B.pair B.operation ])
         (run_function state_inside_TAG.c (get clause_TAG tt) [ ptr target, C.tuple state_inside_TAG.tuple_ty ])
   receipt_TAG = TAG.verified adapter_TAG shared_TAG clause_TAG shape_TAG state_inside_TAG valid_TAG
+
+abbrev actual_TAG : N.Capture linked → Computation
+actual_TAG slot =
+    let s = state_TAG slot.base slot.target in
+    let proof = receipt_TAG slot.base slot.target slot.action_ok slot.arm_ok in
+    N.pipeline (run_function s.c (get clause_TAG tt) [ ptr slot.target, C.tuple s.tuple_ty ])
+        proof.on_arm proof.on_shared
+
+pub returned_TAG : (slot : N.Capture linked) →
+    actual_TAG slot ≡ pure (TAG.ok_byte (B.result B.byte))
+returned_TAG slot =
+    let s = state_TAG slot.base slot.target in
+    let proof = receipt_TAG slot.base slot.target slot.action_ok slot.arm_ok in
+    N.compose (run_function s.c (get clause_TAG tt) [ ptr slot.target, C.tuple s.tuple_ty ])
+        proof.on_arm proof.on_shared (TAG.some_byte s.option_ty) (TAG.ok_byte s.result_ty)
+        proof.arm_result proof.shared_result proof.adapter_result

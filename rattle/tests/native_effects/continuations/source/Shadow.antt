@@ -11,7 +11,15 @@ from RattleLanguage.Syntax use ◌⨾◌
 use RattleLanguage.Syntax as M
 from RattleLanguage.Types use Concrete, witness_of, instance_of, to_args, no_args
 from RattleLanguage.Value use Callee, Value
-from TreeBudget.Parse use byte
+from TreeBudget.Parse use byte, answer
+use TreeBudget.SourceRun as X
+use TreeBudget.Continuations as E
+use TreeBudget.Install as I
+from RattleLanguage.Value use Pointer
+from RattleMachine.Thread use Computation
+from RattleTrees.Tree use pure, ◌>>=◌
+from RattleTrees.Proofs.Tree use pure-bind
+from native.List use length
 from TreeBudget.Receivers use closure_id, dictionary, method
 from TreeBudget.Spans use parser, reader
 use TreeBudget.StackSource as S
@@ -83,3 +91,36 @@ selected p e =
     calls p parser a (record { id = reader; generic_args = a }) ×
     calls p reader a (C.callee e.adapter) ×
     method_of p.declarations (witness_of e.witness no_args) 3468323727838873945 0 [] ≡ some (C.callee e.adapter)
+
+-- The capture supplied to each specialized closure. The three proofs
+-- may use different addresses. These records do not model allocation.
+pub record Capture (p : Program) : Type 0 where
+    pub base : Pointer
+    pub target : Pointer
+    pub action_ok : I.Address p.declarations.target base
+    pub arm_ok : I.Address p.declarations.target target
+
+-- Feed the arm's actual return into the shared method continuation,
+-- then feed that result into the mutable adapter continuation.
+abbrev pub pipeline : Computation → (Value → Computation) → (Value → Computation) → Computation
+pipeline third shared adapter = third >>= λ v. shared v >>= adapter
+
+pub compose : (third : Computation) (shared adapter : Value → Computation) (offered result : Value) →
+    third ≡ pure offered → shared offered ≡ pure result → adapter result ≡ pure result →
+    pipeline third shared adapter ≡ pure result
+compose third shared adapter offered result arm middle last =
+    rw (arm, pure-bind offered (λ v. shared v >>= adapter), middle, pure-bind result adapter) last
+
+-- Every scope in this grammar issues one successful request. Refuse
+-- any event that is not part of an adjacent publication and reply.
+abbrev matches : X.Events → List Computation → Type 0
+matches [] [] = Unit
+matches (E.publish X.read ∷ E.reply X.read v ∷ rest) (c ∷ cs) =
+    c ≡ pure (answer (B.result B.byte) 0 (byte v)) × matches rest cs
+matches _ _ = ⊥
+
+abbrev pub refines : {a b x y : String} {p q : S.Unit} →
+    S.Pair a b x y p q → List Computation → Type 0
+refines pair cs =
+    let source = X.source pair in
+    matches source.trace cs × length cs ≡ source.quantity

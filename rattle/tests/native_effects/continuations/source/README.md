@@ -389,3 +389,12 @@ python3 -B "$dir/source/shadow.py" --provider "$fixtures/input"
 The driver reuses the provider and rebuilds both clients. The recorded
 results are native verdict checks. Add `--kernels` to request separate
 kernel replays of the linked proofs.
+
+The linked proof also runs [the source semantics](../local/SourceRun.antt).
+It feeds each arm's actual return through the two MIR continuations.
+Every resulting computation must equal a successful reply to the
+corresponding publication in the source trace. The count of those
+computations must agree with the source charge, which is three.
+Keeping the program fixed and reversing the first two continuations
+fails both reply checks. Claiming two requests fails the count check.
+This comparison supplies the inner-to-outer order explicitly.

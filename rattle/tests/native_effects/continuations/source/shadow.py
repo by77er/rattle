@@ -82,6 +82,8 @@ from TreeBudget.Receivers use paths
 from TreeBudget.StackWitness use checked
 from RattleLanguage.Value use Pointer, ptr
 from RattleDenotation.Denotation use run_function
+from RattleMachine.Thread use Computation
+from RattleTrees.Tree use pure
 from RattleLanguage.Types use instance_of, to_args, no_args
 from std.Option use get
 use TreeBudget.Bindings as B
@@ -89,6 +91,7 @@ use TreeBudget.Install as I
 use TreeBudget.Frame as F
 use TreeBudget.Callback as C
 use TreeBudget.Shadow as N
+use TreeBudget.SourceRun as X
 use TreeBudget.Boundary as D
 use TreeBudget.Inner as Inner
 use TreeBudget.Middle as Middle
@@ -121,6 +124,13 @@ def stage(work, stem, groups, original, replies):
 pub responses : N.responses checked ≡
     [ (edge_Inner.depth, Inner.value), (edge_Middle.depth, Middle.value), (edge_Outer.depth, Outer.value) ]
 responses = refl
+
+pub trace : (x y z : N.Capture linked) →
+    N.refines checked [ actual_Inner x, actual_Middle y, actual_Outer z ]
+trace x y z = ((returned_Inner x, (returned_Middle y, (returned_Outer z, tt))), refl)
+
+pub quantity : (X.source checked).quantity ≡ 3
+quantity = refl
 '''
     (src / 'Coverage.antt').write_text(proof)
     return src
@@ -138,6 +148,29 @@ def accept(work, stem, src, kernels=False):
         need(all('receipt_' + name in goals for name in EDGES), 'missing receipt')
         link.placement.kernels(work, goals=(), coverage_goals=goals, caches=[
             stem.with_suffix('.contracts.cache'), stem.with_suffix('.theorem.cache'), work / 'app.theorem.cache'])
+
+
+def reject_trace(work, stem, src):
+    proof = src / 'Coverage.antt'
+    original = proof.read_text()
+    proof.write_text(original + '''
+pub reordered : (x y z : N.Capture linked) →
+    N.refines checked [ actual_Middle y, actual_Inner x, actual_Outer z ]
+reordered x y z = ((returned_Middle y, (returned_Inner x, (returned_Outer z, tt))), refl)
+
+pub two_only : (X.source checked).quantity ≡ 2
+two_only = refl
+''')
+    try:
+        result = link.placement.verdict(work, src, 'wrong', [stem.with_suffix('.theorem'), work / 'app.theorem'])
+        log = result.stdout
+        need(result.returncode and not (work / 'wrong').exists() and log.count('error:') == 3
+             and all(marker in log for marker in ('actual_Middle y ≡ pure', 'actual_Inner x ≡ pure',
+                                                 '(X.source checked).quantity ≡ 2')),
+             'unexpected source diagnostics\n' + log)
+    finally:
+        proof.write_text(original)
+    print('PASS rejected reordered continuations and a count of two')
 
 
 def reject(work, stem, src):
@@ -171,6 +204,7 @@ def run(root, stem, kernels):
     binary = (root / 'first/app').read_bytes()
     need(binary == (root / 'swapped/app').read_bytes(), 'different optimized binaries')
     print(f'PASS identical executable {len(binary)} bytes SHA-256 {sha256(binary).hexdigest()}', flush=True)
+    reject_trace(root / 'first', stem, root / 'first/src')
     reject(root / 'swapped', stem, root / 'swapped/src')
 
 
