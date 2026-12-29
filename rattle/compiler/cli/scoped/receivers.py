@@ -73,7 +73,10 @@ def expected(program, routes, bindings):
             return f'{program.prefix}arg{sorted(fn.row).index(key)}'
 
         parameters = [(key, None, f'{program.prefix}arg{i}') for i, key in enumerate(sorted(fn.row))]
-        for site in fn.sites:
+        # A request can contain another request in an argument. Order by
+        # closing parenthesis, independently of the hidden argument position.
+        sites = sorted(fn.sites, key=lambda site: site.args.end)
+        for order, site in enumerate(sites):
             row = program.needs(site)
             keys = row if site.target in program.external else sorted(row)
             position = site.node.start if site.operation or site.callback_end else site.args.end - 1
@@ -90,7 +93,7 @@ def expected(program, routes, bindings):
             for index, key in enumerate(keys):
                 slot = 0 if site.operation else index - len(keys)
                 routes.append((position, dict(crate=program.crate, function=fn.name,
-                                              offset=site.node.start, method=method,
+                                              offset=site.node.start, method=method, call_order=order,
                                               key=key, slot=slot, frames=stack,
                                               target=target_path, callback=site.callback_end is not None,
                                               mixed=program.mixed)))

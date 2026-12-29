@@ -165,6 +165,58 @@ def arguments(folder):
     print('PASS rejected stale and reused operand evidence')
 
 
+def ordering(folder):
+    sys.path.insert(0, str(ROOT / 'compiler/cli/requests'))
+    import calls
+
+    program = Program("""
+effect Echo { fn echo(x: u8) -> u8; }
+instance A: Echo;
+instance B: Echo;
+fn nested() -> u8 { perform A.echo(perform B.echo(0)) }
+fn shared() -> (u8, u8) { (perform A.echo(1), perform B.echo(2)) }
+fn peer() -> u8 { perform A.echo(3) }
+fn sibling() -> (u8, u8) { (peer(), handle { peer() } with { A => forward B }) }
+fn paired() -> ((u8, u8), (u8, u8)) {
+    (shared(), handle { shared() } with { A => forward B, B => forward A })
+}
+fn reordered(t: bool) -> u8 {
+    match t { false => perform A.echo(4), true => perform B.echo(5) }
+}
+""")
+    emitted = program.emit()
+
+    def proof(source):
+        rows = [line.split('\t') for line in project(folder, source)]
+        return calls.checks(rows, program.routes)
+
+    # The inner operation runs first. A Boolean match visits true first
+    # in MIR even though this function lists the false arm first.
+    assert proof(emitted).count('pub linked_receiver_') == 13
+    for label, edits in [
+        ('sibling requests', [('arg0, 1)', 'arg1, 1)'), ('arg1, 2)', 'arg0, 2)')]),
+        ('sibling calls', [('peer(rattle_scope_arg0)', 'peer(rattle_scope_arg1)'),
+                           ('peer(rattle_scope_arg1)', 'peer(rattle_scope_arg0)')]),
+        ('split arguments', [('shared(rattle_scope_arg0, rattle_scope_arg1)',
+                              'shared(rattle_scope_arg0, rattle_scope_arg0)'),
+                             ('shared(rattle_scope_arg1, rattle_scope_arg0)',
+                              'shared(rattle_scope_arg1, rattle_scope_arg1)')]),
+    ]:
+        # Each individual slot still has the same multiset of origins.
+        changed = emitted
+        for start, before, after in sorted(((emitted.index(a), a, b) for a, b in edits), reverse=True):
+            assert emitted.count(before) == 1
+            changed = changed[:start] + after + changed[start + len(before):]
+        try:
+            proof(changed)
+        except ValueError as error:
+            if 'wrong call order' not in str(error):
+                raise
+            print('PASS rejected', label)
+        else:
+            raise AssertionError(f'accepted {label}')
+
+
 def installed(folder):
     sys.path.insert(0, str(ROOT / 'compiler/cli/requests'))
     import calls
@@ -237,5 +289,6 @@ if __name__ == '__main__':
         callbacks(Path(tmp))
         shadowing(Path(tmp))
         arguments(Path(tmp))
+        ordering(Path(tmp))
         installed(Path(tmp))
         loops(Path(tmp))

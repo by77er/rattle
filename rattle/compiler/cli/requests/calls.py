@@ -45,6 +45,7 @@ def checks(rows, routes=()):
         raise ValueError('incomplete function list in call projection')
 
     events = defaultdict(list)
+    plans = defaultdict(list)
     installed = defaultdict(set)
     for row in rows:
         if row[0] == 'local' and routeproof.installation(row[4]):
@@ -55,7 +56,7 @@ def checks(rows, routes=()):
     for key, indices in suspended.stops.items():
         installed[number(key)].update(f'v{i}' for i in indices)
 
-    def walk(table, index):
+    def walk(table, index, plan):
         origins = {}
         if index not in table:
             raise ValueError('missing or reused body in call projection')
@@ -75,6 +76,7 @@ def checks(rows, routes=()):
             if op in ('call', 'request'):
                 dest, name, *args = xs
                 if routes:
+                    plan.append(len(events[str(owner)]))
                     events[str(owner)].append((op, name, [origins.get(a, a) for a in args]))
                 origins.pop(dest, None)
                 result = number(dest.removeprefix('v'))
@@ -89,7 +91,7 @@ def checks(rows, routes=()):
             if op == 'opaque' and xs[:1] == ['loop']:
                 _, body = xs
                 yield 'entering_loop'
-                yield from walk(table, number(body))
+                yield from walk(table, number(body), plan)
                 yield 'leaving'
                 continue
             if op == 'switch':
@@ -103,14 +105,20 @@ def checks(rows, routes=()):
                 # includes label 0 at the start of an unexpanded poll.
                 yield 'local_barrier'
                 continue
+            arms = []
             for inner in children:
                 yield 'entering'
-                yield from walk(table, inner)
+                child = [] if op == 'if' else plan
+                yield from walk(table, inner, child)
+                if op == 'if':
+                    arms.append(tuple(child))
                 yield 'leaving'
+            if arms:
+                plan.append(tuple(arms))
 
     output = [Path(__file__).with_name('Calls.antt.in').read_text()]
     for owner, table in bodies.items():
-        trace = chain(walk(table, 0))
+        trace = chain(walk(table, 0, plans[str(owner)]))
         if table:
             raise ValueError('unvisited body in call projection')
         if owner in polls:
@@ -125,7 +133,7 @@ sites_{owner} = refl
 ''')
     if routes:
         output.append(routeproof.checks(routes))
-        output.append(routeproof.links(routes, rows, events))
+        output.append(routeproof.links(routes, rows, events, plans))
         import captures
         output.append(captures.checks(routes, rows, events))
         output.append(suspended.checks(events))
