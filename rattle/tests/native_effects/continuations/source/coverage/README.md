@@ -1,24 +1,26 @@
 # P1 coverage of scoped source
 
 **The frontend accepts more programs than the checked source grammars
-can express.** The [matrix](MATRIX.md) records 32 syntax families.
-Of 73 tested combinations of clients and lowering modes, 69 reached
+can express.** The [matrix](MATRIX.md) records 33 syntax families.
+Of 78 tested combinations of clients and lowering modes, 74 reached
 MIR and four met a documented local-backend restriction. These are
 coverage witnesses for prioritizing P1, not a percentage of language
 constructs proved sound.
 
-Two small changes expose this distinction. The check first confirms
-that the existing quotation reader accepts the original client.
+Two probes track where the proof readers stop accepting valid programs.
 
 * **literal** changes the unused result of `get_zero` in
-  [nested.rt](../nested.rt) from 0 to 2. **sum** replaces it with
-  `1u8 + 1u8`. Direct MIR accepts both. The [quotation
-  parser](../check.py) accepts the single byte literal and rejects the
-  equivalent expression.
+  [nested.rt](../nested.rt) from 0 to 2. **sum** uses `1u8 + 1u8`.
+  **method** uses `1u8.saturating_add(1)`. Direct MIR accepts all three.
+  The [quotation parser](../check.py) accepts the literal and the sum
+  and rejects the method call.
 * **transformed** adds `return n => n, cancel => 0` to the
   [cross-crate reader](../../../resumable/handled.rt) and tests the
-  transformed value directly. Both backends reach MIR. The [local
-  quotation reader](../stack.py) rejects the exit clauses.
+  transformed value directly. **predicate** compares a parsed 256
+  with 42 and returns a Boolean. **increment** changes the return
+  expression to `n.saturating_add(1)`. Both backends reach MIR on all
+  three. The [local exit reader](../exits.py) accepts the first two
+  and rejects the method call.
 
 ## Reading the matrix
 
@@ -38,6 +40,9 @@ Each row identifies the closest evidence for **that example**.
   [OneShotRead.checked](../OneShotRead.antt) for the specific local
   reader ABI, including nested overrides and a counted variant.
   [Preservation](../Preservation.md) states the extra machine premises.
+* **Exit** checks [both translations and their pure exits](../ExitSource.md)
+  against exact texts and inventories, plus the local one-shot result,
+  trace and charge. Linked execution of those exits remains open.
 * **Cache** checks a particular forwarding grammar and three decisions
   against a [local machine execution](../forward/README.md).
 * **Freight** checks [both source texts](../FreightGrammar.antt),
@@ -52,8 +57,8 @@ Each row identifies the closest evidence for **that example**.
 
 ## What to generalize first
 
-1. **Expressions, typed arguments and exits.** Include the two changes
-   above, ordinary control flow, nested payloads, typed answer changes
+1. **Expressions, typed arguments and exits.** Cover the method calls
+   above, ordinary control flow, nested payloads, general answer changes
    and both exit environments. [quantity.rt](quantity.rt) exposed a
    real evaluation-order problem. The coroutine emitter used to borrow
    the outer port before evaluating a second request on the same port.

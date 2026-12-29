@@ -53,7 +53,9 @@ def cases():
     yield 'quantity', 'AL', [HERE / 'quantity.rt']
     yield 'literal', 'D', [C / 'nested.rt']
     yield 'sum', 'D', [C / 'nested.rt']
-    yield 'transformed', 'AL', [R / 'input.rt', R / 'handled.rt']
+    yield 'method', 'D', [C / 'nested.rt']
+    for name in ('transformed', 'predicate', 'increment'):
+        yield name, 'AL', [R / 'input.rt', R / 'handled.rt']
     yield 'inferred', 'B', [R / 'capture.rt']
 
 
@@ -108,12 +110,16 @@ def driver(work, case, backend, files):
         if case == 'where':
             src = src.replace('offer<T: Drop>', 'offer<T>').replace(
                 'units: u8) -> u8 {\n    if', 'units: u8) -> u8 where T: Drop {\n    if')
-        if case in ('literal', 'sum'):
-            expr = '2' if case == 'literal' else '1u8 + 1u8'
+        if case in ('literal', 'sum', 'method'):
+            expr = {'literal': '2', 'sum': '1u8 + 1u8', 'method': '1u8.saturating_add(1)'}[case]
             src = src.replace('get_zero() -> u8 { 0 }', 'get_zero() -> u8 { ' + expr + ' }')
-        if case == 'transformed' and last:
-            src = src.replace('=> Some(41),', '=> Some(41), return n => n, cancel => 0,')
-            src = src.replace('Some(42)', '42')
+        if case in ('transformed', 'predicate', 'increment') and last:
+            expr, expected = {
+                'transformed': ('Some(41), return n => n, cancel => 0', '42'),
+                'predicate': ('Some(255), return n: u16 -> bool => n == 42, cancel => false', 'true'),
+                'increment': ('Some(41), return n => n.saturating_add(1), cancel => 0', '43')
+            }[case]
+            src = src.replace('=> Some(41),', '=> ' + expr + ',').replace('Some(42)', expected)
         sources.append(src)
         out = folder / (name + '.rt')
         front = {'D': lower.Program, 'I': lower.Program, 'A': combined.Program,
@@ -264,6 +270,7 @@ FAMILIES = {
     'Imported reader and nested override': ('unit input|port dependency|port call|optional', 'read/L override/L', 'Reader'),
     'Counted request and block postconditions': ('counted|contracts', 'counted/L', 'Reader'),
     'Reply right': ('mandatory', 'review/A', 'Contract'),
+    'Pure exits on a cross-crate reader': ('answer change|typed answer', 'transformed/L predicate/L', 'Exit'),
     'Return and cancel outside the delimiter': ('answer change|typed answer|return request|cancel request|unit output',
                                                 's-answers/A', 'Open'),
     'Partial nested scope, instance and multi-arm': ('partial|nested handle|suspended instance|multiple arms',
@@ -286,6 +293,7 @@ FAMILIES = {
 ANCHORS = {
     'Direct': [('Projection.antt', 'data Complete'), ('DirectRun.antt', 'same_trace')],
     'Reader': [('StackSource.antt', 'data Pair'), ('OneShotRead.antt', 'checked')],
+    'Exit': [('ExitSource.antt', 'data Pair'), ('ExitRun.antt', 'checked')],
     'Cache': [('forward/SourceText.antt', 'data Pair'), ('forward/Run.antt.in', 'source_output')],
     'Freight': [('FreightGrammar.antt', 'emitted'), ('mixed/Bridge.antt', 'agreement')],
 }
@@ -315,22 +323,28 @@ def language():
 
 def boundary(case, mode, sources):
     # These are negative probes against existing proof readers, not proofs.
-    if mode == 'D' and case in ('shared', 'literal', 'sum'):
+    if mode == 'D' and case in ('shared', 'literal', 'sum', 'method'):
         reader = runpy.run_path(str(C / 'check.py'))['Parse']
         try:
             reader(sources[0]).program()
         except ValueError as err:
-            need(case == 'sum' and 'expected' in str(err), str(err))
+            need(case == 'method' and 'expected' in str(err), str(err))
         else:
-            need(case != 'sum', 'reassess direct expression coverage')
-    if mode == 'L' and case in ('read', 'transformed'):
-        reader = runpy.run_path(str(C / 'stack.py'))['generate']
+            need(case != 'method', 'reassess direct expression coverage')
+    if mode == 'L' and case == 'read':
+        runpy.run_path(str(C / 'stack.py'))['generate'](*sources)
+    if mode == 'L' and case in ('transformed', 'predicate', 'increment'):
+        sys.path.insert(0, str(C))
         try:
-            reader(*sources)
+            from exits import generate
+        finally:
+            sys.path.remove(str(C))
+        try:
+            generate(*sources)
         except ValueError as err:
-            need(case == 'transformed' and str(err) == 'unsupported handler form', str(err))
+            need(case == 'increment' and str(err) == 'expected a supported exit expression', str(err))
         else:
-            need(case == 'read', 'reassess transformed exit coverage')
+            need(case != 'increment', 'reassess exit expression coverage')
 
 
 def scan(work):

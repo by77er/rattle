@@ -1,20 +1,21 @@
 Scoped syntax inventory and nested payload check
-Frontend revision e5837ade6 plus the u8 direct quotation parser identified below.
-25c45bc19ea8d3a6612ab93d002b92a515fa3f6a67dea8bfdd35caf33dc906da  inventory.py
-f4d100e1d84449d71fb5ae13dd3776246209ce9e7eba628c82160a65e32b8364  snapshot.json
+Frontend e5837ade6. Direct grammar 42fac904f and local exits 9958173a1.
+c4a5f640cb45353bc01343051df11f688d579d564a89a03a08082f264a99046b  inventory.py
+008fd05ff0781a689a42b2311674c33ab732b939a8c76e89ef070c5101d38371  snapshot.json
 19e1b31def61f09c0bd3f5f65324768cd5eeb1a46531aaccc33c586e87fd345d  quantity.py
 45d1ee9cf8d0dfd160b22177fee7ca585670ed592c0e02471ab9407bc1a606b1  quantity.rt
 17d0fc27fcf2937c9e1900ac3b910c9f8ffec374606a6598235a5adf49d5e0a2  offers.rt
 18594c2e063440e27e1c2ba2b6ac4ed51989f160eaef7e6857ab761f56afdd04  opaque.rt
-6f7aec0d272afae24ef2617149343788481e4cc7a67a59a84e21917878d048a1  ../check.py
+acf4c2f6ebe545d0cf6a5020844231eb73926b8261e4f9f7eb893c87ec1ab79f  ../check.py
 0c538731b28e486ce7cc07458121e43185bd3e49c4632211ea73f8b587364698  ../stack.py
+4993c1ee4642b2677e83743adae7f8a82382d6a322895dc77d37fabcf04ccbc0  ../exits.py
 7dc6c5ac38c66ef2ab1375c87dc6c7b1833734944ae881728f1d9ea022078783  build/effects
 95ccd8255bd1dffdae67cf4394020bac97749b745c4538647d8a73b68ec83426  bazel-bin/library/core/core.theorem
 981e08902764358e675d24efee08dcb25300cfa064a2e573a10317039226fc0d  resumable.theorem
 python3 -Bu inventory.py --write
-32 families, 69 MIR passes, 4 expected frontend rejections, 2 grammar boundaries, 2 clause rejections, 6 drift controls
+33 families, 74 MIR passes, 4 expected frontend rejections, 2 grammar boundaries, 2 clause rejections, 6 drift controls
 PYTHONHASHSEED=7 python3 -Bu inventory.py
-32 families, 69 MIR passes, 4 expected frontend rejections, 2 grammar boundaries, 2 clause rejections, 6 drift controls
+33 families, 74 MIR passes, 4 expected frontend rejections, 2 grammar boundaries, 2 clause rejections, 6 drift controls
 python3 -Bu quantity.py <checked>/resumable/resumable
 571870bcac1eae00cedae1d8fa8655da046980afb608f144255198b719791890 coroutine app.rt
 32d9a2dd68bd66baaf223b2a2be7ecb03a8fb0d029b96e6fb9d00c81f19fc75a coroutine app.theorem
