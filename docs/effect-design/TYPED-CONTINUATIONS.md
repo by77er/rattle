@@ -702,6 +702,10 @@ changing a resume target without changing the final output.
   the observation and budget at every cut of this execution. Both
   kernels checked the generic [cut theorem](../../rattle/tests/native_effects/continuations/source/Cut.antt)
   in the focused suite. The elaborator rejected a missing suffix.
+  [Both kernels](../../rattle/tests/native_effects/continuations/source/forward/path-kernels.txt)
+  checked the linked path and every cut at `345843aad` on 803,248 items
+  with 35 axiom-free statements. The later ledger and action results
+  have separate replay requirements.
 - [x] At `21fd223f9` the [mixed freight client](../../rattle/tests/native_effects/continuations/source/freight.md)
   checks seven publications, six replies and one refusal. The pending
   request's destructor returns before release. At `14f92d27d`,

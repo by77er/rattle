@@ -43,7 +43,11 @@ definitions. The executable exited with zero and both builds had SHA-256
 `39953260b406c235f689d0ff2664e006b2cbe568fff92394bf443e766dd6a9eb`.
 The checker rejected a missing case, exchanged cancellations, charging
 both relays twice, a missing parent call and an extra parent call.
-Independent linked replay is pending.
+[Both kernels](path-kernels.txt) checked the recorded path and all its
+cuts at `345843aad` on 803,248 items. All 35 selected statements reported
+no axiom dependencies. For `every_step`, 16,826 of 33,011 supporting
+items used native answers. This replay predates the weighted ledger
+and the action result checks below.
 
 `every_step` splits the recorded execution after any number of machine
 steps. It accounts for the events observed so far and those yet to come
