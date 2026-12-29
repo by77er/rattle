@@ -18,6 +18,37 @@ fn partial() -> Option<(u8, bool, u8)> {
 
 
 class SuspendTests(unittest.TestCase):
+    def test_charged_rows(self):
+        producer = Program("""
+            suspend effect Read { fn ask() -> u8 charges fee; }
+            instance local: Read;
+            pub fn get() -> u8 { perform local.ask() }
+            fn twice() -> u8 { get(); get() }
+        """, "data")
+        code = producer.emit()
+        self.assertIn("request_counted(fee, ()).await", code)
+        self.assertEqual(code.count("get(fee, rattle_scope_arg0).await"), 2)
+        client = Program("fn fetch() -> u8 { data::get() }", deps=[producer.summary()])
+        self.assertIn("fetch(fee: &mut u8, rattle_scope_arg0:", client.emit())
+        self.assertIn("data::get(fee, rattle_scope_arg0).await", client.emit())
+
+    def test_charged_counter_is_exclusive(self):
+        source = "suspend effect E { fn ask() -> u8 charges fee; }"
+        for body in ("*fee = 0; perform E.ask()",
+                     "handle { let fee = &mut x; perform E.ask() } with { E.ask() => None }",
+                     "handle { perform E.ask() } with { forward E.ask() => None }"):
+            with self.subTest(body=body), self.assertRaisesRegex(Diagnostic, "counter|cannot forward"):
+                Program(source + "fn f() {" + body + "}").emit()
+
+    def test_counter_collisions(self):
+        source = "suspend effect E { fn ask() -> u8 charges fee; }"
+        with self.assertRaisesRegex(Diagnostic, "distinct counters"):
+            Program(source + "instance other: E; fn f() { perform other.ask(); perform E.ask(); }")
+        summary = Program(source, "data").summary()
+        del summary["charges"]
+        with self.assertRaisesRegex(Diagnostic, "missing suspended counters"):
+            Program("", deps=[summary])
+
     def test_distinct_instance_and_partial_scope(self):
         summary = Program(SOURCE, "producer").summary()
         self.assertEqual(summary["rows"]["partial"], ["left.peek", "right.read"])

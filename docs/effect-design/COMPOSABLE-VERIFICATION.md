@@ -24,7 +24,12 @@ reads eight captured fields and three suspension points from quoted MIR.
 It checks a typed control tree and applies the abstract prefix theorem.
 The [reservation proof](../../rattle/tests/native_effects/refinement/README.md)
 uses the actual Scope and Drop contracts and relates an observed answer,
-loan and explicit counter to a path in the suspension model. The generic
+loan and publication counter to a path in the suspension model.
+The generated request increments the counter in the poll that publishes
+the payload. A second silent request fails the producer proof. The
+frame audit distinguishes counted and ordinary constructors. The
+source translation is trusted, and the proof does not reconstruct the
+actual history of callback invocations. The generic
 [endpoint rule](../../rattle/tests/native_effects/refinement/proofs/Endpoint.antt)
 recovers evidence from the inner future across request, reply and output
 types. Each producer still has to establish a path through the machine

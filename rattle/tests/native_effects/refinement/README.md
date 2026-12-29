@@ -17,11 +17,41 @@ handle
     ensures { slot.new ≡ result × count.new ≡ 1 }
     canceled { slot.new ≡ 0 × count.new ≤ 1 }
 {
-    reserve(slot, count)
+    reserve(slot)
 } with {
     Reserve.ask(_key) => answer,
 }
 ```
+
+## Counting publications
+
+The operation declaration names an exclusive counter.
+
+```rust
+suspend effect Reserve {
+    fn ask(key: u8) -> u8 charges count;
+}
+```
+
+The enclosing transaction supplies `count: &mut u8`. Inside the handled
+block, every function whose inferred row contains `Reserve.ask` receives
+that borrow as an extra parameter. Its contracts can mention `count.old`
+and `count.new`. The producer body cannot reset or shadow the counter.
+Calls pass the borrow on to the next producer. Each `perform` becomes
+`port.request_counted(count, key).await`. The frame audit checks the
+charged constructor and its poll and finish targets.
+
+The runtime requires room for one more request before constructing
+the future. On the first poll it increments the counter and publishes
+`Asked` before waiting for a response. Subsequent polls only wait.
+Successful completion establishes an increment of one. A future dropped
+before polling can leave the counter unchanged, so the cancellation
+contract gives an upper bound on the increment. A second request, even
+one whose answer is ignored, breaks the producer's one-request proof.
+
+Counters measure publications. They do not count handler invocations
+or scheduler polls. Counted operations cannot use `forward`, and
+simultaneously live operations need distinct counter names.
 
 ## One rule for different futures
 
@@ -72,8 +102,7 @@ application and the checked `resumable` library.
    derive the transaction's return guarantee and the one-request bound.
 
 The model starts with the guard installed. It charges one abstract
-request and zero requests for cleanup. The program increments an
-exclusive byte immediately before the request. Rattle proves that a
+request and zero requests for cleanup. Rattle proves that a
 successful run counted one and a canceled run counted at most one.
 Cancellation must also cover a future dropped before its first poll.
 The executable checks the particular refusal and approval runs, both
@@ -99,6 +128,6 @@ python3 -B tests/native_effects/refinement/check.py --native
 Omit `--native` to skip the Linux verdict and execution. Both modes
 check the application theorem, typing, frame audit and negative cases.
 The mutations disable rollback, claim a wrong cancellation result,
-overcharge a request, substitute the callback's drop evidence for the
+insert a second silent request, substitute the callback's drop evidence for the
 suspended computation's, map success to pending, violate the admission
 bound and increase the model's request price.

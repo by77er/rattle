@@ -13,14 +13,14 @@ def terminal(program, target):
     # and finishes the concrete child, even through a chain of forwarders.
     while target in program.functions and program.functions[target].elided:
         target = program.functions[target].plan.calls[0][2]
-    return 'request' if target in program.effects else qualified(program.crate, target)
+    return program.request_method(target) if target in program.effects else qualified(program.crate, target)
 
 
 def expected_edges(program, plan, *, elided=False):
     for site, _, target in plan.calls:
         if not program.needs(target):
             continue
-        yield 'request' if target in program.effects else qualified(program.crate, target)
+        yield program.request_method(target) if target in program.effects else qualified(program.crate, target)
         if elided:
             continue
         if site.start in program.boxed:
@@ -91,12 +91,12 @@ def future(targets, functions, path, label):
 def runtime(functions):
     targets = {}
     for stem, method in [('Channel','new'),('Channel','split'),('Handler','handle'),
-                         ('Handler','relay'),('Port','request')]:
+                         ('Handler','relay'),('Port','request'),('Port','request_counted')]:
         matches = [name for name in functions if name.startswith('resumable::impl-' + stem + '-')
                    and name.endswith('::' + method)]
         if len(matches) != 1:
             raise ValueError(f'expected one runtime {stem}.{method}')
-        if method == 'request':
+        if stem == 'Port':
             future(targets, functions, matches[0], method)
         else:
             register(targets, functions[matches[0]], method)

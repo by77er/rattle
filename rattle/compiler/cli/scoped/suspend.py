@@ -64,6 +64,7 @@ class Program:
     def __init__(self, source, crate="app", deps=()):
         self.source, self.crate = source, crate
         self.effects = {}
+        self.charges = {}
         self.external = {}
         self.functions = {}
         self.edits = []
@@ -71,7 +72,7 @@ class Program:
         self.boxed = {}
         self.index = 0
         for dep in deps:
-            if not isinstance(dep, dict) or dep.get("format") != "rattle-suspend-1":
+            if not isinstance(dep, dict) or dep.get("format") not in ("rattle-suspend-1", "rattle-suspend-counted-1"):
                 raise Diagnostic("incompatible suspension summary")
             prefix = dep["crate"] + "::"
             if not NAME.fullmatch(dep["crate"]):
@@ -84,6 +85,13 @@ class Program:
                 if prefix + op in self.effects:
                     raise Diagnostic(f"duplicate operation {prefix + op}")
                 self.effects[prefix + op] = tuple(types)
+            if dep["format"] == "rattle-suspend-counted-1":
+                if not isinstance(dep.get("charges"), dict) or not dep["charges"]:
+                    raise Diagnostic("missing suspended counters")
+                for op, counter in dep["charges"].items():
+                    if op not in dep["operations"] or not self.counter_name(counter):
+                        raise Diagnostic("invalid suspended counter")
+                    self.charges[prefix + op] = counter
             for fn, row in dep["rows"].items():
                 if prefix + fn in self.external:
                     raise Diagnostic(f"duplicate function {prefix + fn}")
@@ -103,6 +111,10 @@ class Program:
             if not members:
                 self.fail(node, f"unknown effect {origin} in instance {name}")
             self.effects.update(members)
+            for key in members:
+                original = origin + "." + key.split(".")[1]
+                if original in self.charges:
+                    self.charges[key] = self.charges[original]
         for fn in self.functions.values():
             self.scan(fn.plan, fn.body.kids)
         changed = True
@@ -114,10 +126,36 @@ class Program:
             for op in fn.plan.row:
                 if op not in self.effects:
                     self.fail(fn.keyword, f"missing operation declaration for {op}")
+            self.check_counters(fn.body, fn.plan.row)
         self.storage()
         if "main" in self.functions and self.functions["main"].plan.row:
             self.fail(self.functions["main"].keyword,
                       "unhandled suspension " + ", ".join(sorted(self.functions["main"].plan.row)))
+
+    @staticmethod
+    def counter_name(name):
+        return (isinstance(name, str) and NAME.fullmatch(name) and name != "_"
+                and not name.startswith(("RattleScope", "rattle_scope_")))
+
+    def counters(self, row):
+        return [self.charges[key] for key in row if key in self.charges]
+
+    def check_counters(self, body, row):
+        # The caller supplies these exclusive borrows. Only generated code may
+        # update or rebind them. Contracts outside the body can mention them.
+        counters = self.counters(row)
+        if len(set(counters)) != len(counters):
+            self.fail(body, "use distinct counters for simultaneous operations")
+        if counters:
+            def check(nodes):
+                for node in nodes:
+                    if node.text in counters:
+                        self.fail(node, f"reserved request counter {node.text} in computation")
+                    check(node.kids)
+            check(body.kids)
+
+    def request_method(self, key):
+        return "request_counted" if key in self.charges else "request"
 
     def storage(self):
         """Require finite inline futures. A boxed edge breaks a layout cycle."""
@@ -150,7 +188,7 @@ class Program:
         for name, fn in self.functions.items():
             if fn.plan.row:
                 visit(name)
-                fn.elided = self.forwarder(fn)
+                fn.elided = not self.counters(fn.plan.row) and self.forwarder(fn)
 
     def forwarder(self, fn):
         # Keep public ABI, contracts, generics, nontrivial arguments and
@@ -196,6 +234,12 @@ class Program:
             reply = "()"
             if word(methods, i) == "->":
                 reply = word(methods, i + 1)
+                i += 2
+            if word(methods, i) == "charges":
+                counter = word(methods, i+1)
+                if not self.counter_name(counter):
+                    self.fail(methods[i], "expected a counter name")
+                self.charges[key] = counter
                 i += 2
             if word(methods, i) != ";" or not all(
                 value == "()" or NAME.fullmatch(value) for value in (payload, reply)
@@ -300,6 +344,8 @@ class Program:
             if word(nodes, j) != "." or key not in self.effects:
                 self.fail(nodes[i], f"unknown operation {key}")
             if forwarding:
+                if key in self.charges:
+                    self.fail(nodes[i], "cannot forward a counted operation")
                 forwarded.add(key)
             if key in arms:
                 self.fail(nodes[i], f"duplicate handler for {key}")
@@ -464,12 +510,14 @@ class Program:
             if boxed and not self.needs(target):
                 self.fail(boxed, "boxed requires a suspension")
             if target in self.effects:
-                edits.append((n.start, args.start + 1, bindings[target] + ".request("))
+                counter = self.charges[target] + ", " if target in self.charges else ""
+                call = f"{bindings[target]}.{self.request_method(target)}({counter}"
+                edits.append((n.start, args.start + 1, call))
                 extra = "" if args.kids else "()"
             elif self.needs(target):
                 comma = ", " if args.kids and args.kids[-1].text != "," else ""
                 order = self.external[target] if target in self.external else sorted(self.needs(target))
-                extra = comma + ", ".join(bindings[k] for k in order)
+                extra = comma + ", ".join(self.counters(order) + [bindings[k] for k in order])
             else:
                 continue
             if boxed:
@@ -478,6 +526,7 @@ class Program:
             edits.append((args.end - 1, args.end, extra + suffix + ("" if elided else ".await")))
 
         for scope in plan.scopes:
+            self.check_counters(scope.body, scope.inside.row)
             env = dict(bindings)
             pre, post = [], []
             for key, (name, expr) in scope.arms.items():
@@ -523,6 +572,7 @@ class Program:
                     edits.append((fn.keyword.start, fn.keyword.start, "async "))
                 args = [f"{v}: &mut ::resumable::Port<'_, {self.effects[k][0]}, {self.effects[k][1]}>"
                         for k, v in env.items()]
+                args = [f"{name}: &mut u8" for name in self.counters(env)] + args
                 sep = ", " if fn.parameters.kids and fn.parameters.kids[-1].text != "," else ""
                 end = fn.parameters.end-1
                 edits.append((end, end, sep + ", ".join(args)))
@@ -532,7 +582,10 @@ class Program:
         return self.render(edits, 0, len(self.source))
 
     def summary(self):
-        return {"format": "rattle-suspend-1", "crate": self.crate,
+        charges = {k: v for k, v in self.charges.items() if "::" not in k}
+        metadata = ({"format": "rattle-suspend-counted-1", "charges": charges}
+                    if charges else {"format": "rattle-suspend-1"})
+        return {**metadata, "crate": self.crate,
                 "source_sha256": hashlib.sha256(self.source.encode()).hexdigest(),
                 "operations": {k: v for k, v in self.effects.items() if "::" not in k},
                 "rows": {k: sorted(fn.plan.row) for k, fn in self.functions.items()}}

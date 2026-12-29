@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 suspend effect Reserve {
-    fn ask(key: u8) -> u8;
+    fn ask(key: u8) -> u8 charges count;
 }
 
 struct Guard<'a> {
@@ -18,14 +18,13 @@ impl<level m> Drop<m> for Guard<'_> {
     }
 }
 
-fn reserve(slot: &mut u8, count: &mut u8) -> u8
+fn reserve(slot: &mut u8) -> u8
     requires { slot.old ≡ 0 × count.old ≡ 0 }
     ensures { slot.new ≡ result × count.new ≡ 1 }
     canceled { slot.new ≡ 0 × count.new ≤ 1 }
 {
     *slot = 1;
     let mut guard = Guard { slot, keep: false };
-    *count += 1;
     let reply = perform Reserve.ask(1);
     *guard.slot = reply;
     guard.keep = true;
@@ -41,7 +40,7 @@ fn transaction(slot: &mut u8, count: &mut u8, answer: Option<u8>) -> Option<u8>
         ensures { slot.new ≡ result × count.new ≡ 1 }
         canceled { slot.new ≡ 0 × count.new ≤ 1 }
     {
-        reserve(slot, count)
+        reserve(slot)
     } with {
         Reserve.ask(_key) => answer,
     }

@@ -50,7 +50,7 @@ def clauses():
         raise ValueError("lost a named wrapper clause")
     for before, after, expected in (
         ("requires {", "requires unexpected name {", "expected a braced handler body clause"),
-        ("{\n        reserve(slot, count)\n    }", "", "missing handled block after clauses"),
+        ("{\n        reserve(slot)\n    }", "", "missing handled block after clauses"),
     ):
         try:
             Program(prefix + replace(scope, before, after), "refinement")
@@ -69,8 +69,9 @@ def check(tmp, native):
                     f"refinement={src}", "-o", bundle, *(["--native"] if native else [])], check=True)
     app = bundle / "refinement"
     report = json.loads((app / "frames.json").read_text())
-    sites = sorted((e["caller"], e["sites"]) for e in report["edges"] if e["target"] == "request")
-    if sites != [("refinement::classify", 1), ("refinement::reserve", 1)]:
+    sites = sorted((e["caller"], e["target"], e["sites"]) for e in report["edges"]
+                   if e["target"] in ("request", "request_counted"))
+    if sites != [("refinement::classify", "request", 1), ("refinement::reserve", "request_counted", 1)]:
         raise ValueError(f"unexpected request sites in the MIR audit: {sites}")
     if native:
         subprocess.run([bundle / "checked/app"], check=True, timeout=15)
@@ -112,7 +113,9 @@ def negatives(tmp, bundle):
          "goal await-reply-canceled"),
         ("main.rt", "        canceled { slot.new ≡ 0", "        canceled { slot.new ≡ 1",
          "goal await-reserve-canceled"),
-        ("main.rt", "count += 1", "count += 2", "`reserve` has goals"),
+        ("main.rt", "let reply = perform Reserve.ask(1);",
+         "let _ignored = perform Reserve.ask(1); let reply = perform Reserve.ask(1);",
+         "`reserve` has goals"),
         ("Lib.antt", "dropped.0 in", "dropped.1 in", "hidden.Drop"),
         ("Endpoint.antt", "response (Some x) = Ready x", "response (Some x) = Pending", "Ready x"),
         ("main.rt", "70001 } else { 70000", "70002 } else { 70000", "`classify` has goals"),

@@ -77,6 +77,18 @@ impl<Q: Drop, R: Drop> Port<'_, Q, R> {
         self.channel.stage.set(Phase::Asked(argument));
         Wait { channel: self.channel }.await
     }
+
+    /// Publish a request and charge its exclusive counter in the same poll.
+    /// Dropping the unpolled future leaves the counter unchanged.
+    pub async fn request_counted(&mut self, count: &mut u8, argument: Q) -> R
+        requires { count.old ≤ 254 }
+        ensures { count.new ≡ count.old + 1 }
+        canceled { count.new ≤ count.old + 1 }
+    {
+        *count += 1;
+        self.channel.stage.set(Phase::Asked(argument));
+        Wait { channel: self.channel }.await
+    }
 }
 
 #[must_use]

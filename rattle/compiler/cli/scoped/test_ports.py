@@ -27,6 +27,18 @@ class Ports(unittest.TestCase):
                 with self.assertRaisesRegex(Diagnostic, 'suspension'):
                     ports.validate(program.suspended, program.code.replace(old, new, 1))
 
+    def test_counter_substitution(self):
+        p = Program("""
+            suspend effect E { fn read() -> u8 charges fee; }
+            fn get(x: &mut u8) -> u8 { perform E.read() }
+            fn relay(x: &mut u8) -> u8 { get(x) }
+        """)
+        ports.validate(p.suspended, p.code)
+        for use in ('request_counted(fee,', 'get(x, fee,'):
+            self.assertIn(use, p.code)
+            with self.assertRaisesRegex(Diagnostic, 'suspension counter mismatch'):
+                ports.validate(p.suspended, p.code.replace(use, use.replace('fee', 'x')))
+
     def test_relay_uses_enclosing_port(self):
         p = Program((CASES/'forward.rt').read_text())
         routes = ports.validate(p.suspended, p.code)

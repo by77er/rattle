@@ -423,10 +423,17 @@ destructor releases it. An external payment may need reconciliation.
 
 ### Specify the work being handled
 
-Suppose `reserve` marks a free slot, increments an explicit request
-counter and asks for approval. It keeps the reply on success. A guard
-clears the slot if the handler refuses. A caller that owns the slot
-needs to know which state it will get back.
+Suppose `reserve` marks a free slot and asks for approval. It keeps
+the reply on success. A guard clears the slot if the handler refuses.
+The caller wants to know what happens to its slot and whether the
+request can be made twice.
+
+Declare the operation as `fn ask(key: u8) -> u8 charges count;` inside
+`suspend effect Reserve`. The caller supplies `count: &mut u8`. The
+compiler passes that borrow through the functions that can request
+`Reserve.ask`. Their contracts can mention `count`. Only the generated
+request code can use it in the computation. Each publication charges
+one, so Rattle must prove there is room for the increment.
 
 ```rattle
 handle
@@ -434,7 +441,7 @@ handle
     ensures { slot.new ≡ result × count.new ≡ 1 }
     canceled { slot.new ≡ 0 × count.new ≤ 1 }
 {
-    reserve(slot, count)
+    reserve(slot)
 } with {
     Reserve.ask(_key) => answer,
 }

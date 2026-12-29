@@ -35,7 +35,7 @@ def expected(program, fn, plan, stack, numbers):
 
     for _, item, target in sorted(actions, key=lambda entry: entry[0]):
         if target in program.effects:
-            yield use(target, 'request', 0, item.start, target)
+            yield use(target, program.request_method(target), 0, item.start, target)
         elif target is not None:
             keys = program.external[target] if target in program.external else sorted(program.needs(target))
             for i, key in enumerate(keys):
@@ -79,15 +79,17 @@ def observed(nodes, owner=None, relay=False):
                         '=', channel, '.', 'split', '(', ')', ';',
                         'let', name, '=', '&', 'mut', channel+'_port', ';']:
                     raise Diagnostic('invalid suspension channel split')
-                yield 'install', channel
-            elif word(nodes, i+1) == '.' and word(nodes, i+2) == 'request':
-                yield 'request', 0, name
+                yield ('install', channel), None
+            elif word(nodes, i+1) == '.' and word(nodes, i+2) in ('request', 'request_counted'):
+                if word(nodes, i+3) != '(':
+                    raise Diagnostic('missing suspension request arguments')
+                yield (word(nodes, i+2), 0, name), nodes[i+3].kids
             elif relay and i == 2:
-                yield 'relay', 1, name
+                yield ('relay', 1, name), None
             else:
                 if (i and word(nodes, i-1) != ',') or (i+1 < len(nodes) and word(nodes, i+1) != ','):
                     raise Diagnostic('misplaced suspension port')
-                yield owner, -((len(nodes)-i+1)//2), name
+                yield (owner, -((len(nodes)-i+1)//2), name), nodes
         elif name.endswith('_handler') and CHANNEL.fullmatch(name[:-8]) and word(nodes, i+1) == '.':
             channel = name[:-8]
             if (word(nodes, i-2) != channel+'_future' or word(nodes, i+3) != '('
@@ -98,11 +100,31 @@ def observed(nodes, owner=None, relay=False):
             start = 4 if action == 'relay' else 2
             if word(args, start) != '|' or args[-1].text != '{':
                 raise Diagnostic('invalid suspension clause')
-            yield action, channel, args[0].text, word(args, start+1), tuple(flatten(args[-1].kids))
+            yield (action, channel, args[0].text, word(args, start+1), tuple(flatten(args[-1].kids))), None
         if node.kids:
             method = word(nodes, i-1)
             relay_call = method == 'relay' and word(nodes, i-3).endswith('_handler')
             yield from observed(node.kids, method, relay_call)
+
+
+def check_charge(program, route, args):
+    # A counted publication takes its counter first. Helpers take all
+    # counters in row order immediately before their trailing ports.
+    target = route['target']
+    if target in program.effects:
+        counters = program.counters([target])
+        start = 0
+    else:
+        row = program.external[target] if target in program.external else sorted(program.needs(target))
+        if route['slot'] != -len(row):
+            return
+        counters = program.counters(row)
+        start = len(args) - 2 * (len(row) + len(counters)) + 1
+    if counters:
+        expected = [token for counter in counters for token in (counter, ',')]
+        if (start < 0 or (start and word(args, start-1) != ',')
+                or [n.text for n in args[start:start+len(expected)]] != expected):
+            raise Diagnostic(f"suspension counter mismatch for {target}")
 
 
 def validate(program, code):
@@ -113,10 +135,13 @@ def validate(program, code):
         params = [(key, None, f'rattle_scope_arg{i}') for i, key in enumerate(sorted(function.plan.row))]
         want = expected(program, name, function.plan, [params], numbers)
         got = observed(emitted[name].kids)
-        for pair, actual in zip_longest(want, got):
+        for pair, observed_use in zip_longest(want, got):
+            actual, args = observed_use or (None, None)
             if pair is None or pair[0] != actual:
                 raise Diagnostic(f'{program.crate}::{name}: suspension port mismatch, '
                                  f'expected {pair and pair[0]}, got {actual}')
             if pair[1]:
+                if args is not None and program.charges:
+                    check_charge(program, pair[1], args)
                 result.append(pair[1])
     return result
