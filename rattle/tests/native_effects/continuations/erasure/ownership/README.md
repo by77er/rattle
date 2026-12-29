@@ -566,3 +566,28 @@ independently and checks that AnTT rejects each false equation. These
 checker facts and the physical observations above concern one fixture.
 Connecting the abstract binding representation to arbitrary machine
 states still requires a general simulation proof.
+
+## Numbering the visits
+
+Add `--visits` to the linked check to project actual child constructors,
+poll results and drops onto the one-shot protocol. Every drive gets its
+own ledger. Flattening all eight ledgers must reproduce the projection
+of the complete application. This catches a request outside any drive.
+
+The budgets give four sequences, each executed twice.
+
+| Poll budget | Visits |
+|---|---|
+| 0 | None |
+| 1 | Publish 0, cancel 0 |
+| 2 | Publish 0, consume 0, publish 1, cancel 1 |
+| 3 | Publish 0, consume 0, publish 1, consume 1 |
+
+The numbers are logical. Publishing counts earlier publications.
+Consuming or cancelling counts earlier retirements. The
+[generic proofs](visit-evidence.txt) establish that both counts agree
+before publication, and exactly one issued request is outstanding at
+retirement. They recover each intermediate state from a successful
+whole trace. The driver projection uses these checks for child futures
+which return unit. It does not claim that a machine token survives
+arbitrary copying, or that a user-supplied serial cannot wrap.

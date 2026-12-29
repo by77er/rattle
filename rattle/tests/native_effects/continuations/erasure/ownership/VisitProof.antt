@@ -1,0 +1,65 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Number publication and retirement independently. Derive every
+-- intermediate visit's state from successful completion.
+from Prim.Native.Nat use suc
+from std.Option use Option, none, some, none-ne-some
+from std.List use List, [], ◌∷◌, ◌++◌
+from std.Path use ◌≡◌, refl, ◌∙◌
+use TreeBudget.Visits as V
+from TreeBudget.Permit use mandatory
+
+abbrev pub Event : Type 0
+Event = V.Event Unit Unit
+
+abbrev Slot : Type 0
+Slot = V.Slot Unit Unit
+
+abbrev pub matched : List Event → Type 0
+matched xs =
+    (end : Slot) × V.run mandatory V.idle xs ≡ some end × V.pending end ≡ 0
+
+pub balanced : (xs : List Event) → matched xs → V.count V.fee xs ≡ V.count V.retire xs
+balanced xs h =
+    let ok = V.ledger mandatory V.idle xs h.0 h.1 in
+    let done = h.2 in
+    omega
+
+-- For any split of a successful execution expose the state at the cut.
+-- In particular the state is not an extra premise of the visit proof.
+split : (s t : Slot) (pre post : List Event) →
+    V.run mandatory s (pre ++ post) ≡ some t →
+    (u : Slot) × V.run mandatory s pre ≡ some u × V.run mandatory u post ≡ some t
+split s t [] post ok = (s, refl, ok)
+split s t (e ∷ pre) post ok = follow (λ u. split u t pre post) (V.step mandatory s e) refl ok
+  where
+    follow : ((u : Slot) → V.run mandatory u (pre ++ post) ≡ some t →
+          (v : Slot) × V.run mandatory u pre ≡ some v × V.run mandatory v post ≡ some t)
+        → (o : Option Slot) → V.step mandatory s e ≡ o →
+        (elim o [ none ↦ none | some u ↦ V.run mandatory u (pre ++ post) ]) ≡ some t →
+        (v : Slot) × V.run mandatory s (e ∷ pre) ≡ some v × V.run mandatory v post ≡ some t
+    follow ih none _ h = absurd (none-ne-some _ h)
+    follow ih (some u) eq h =
+        let more = ih u h in
+        (more.0, (rw (eq) more.1), more.2)
+
+single : (s : Slot) (e : Event) → V.step mandatory s e ≡ V.run mandatory s [ e ]
+single s e = same (V.step mandatory s e)
+  where
+    same : (o : Option Slot) → o ≡ (elim o [ none ↦ none | some u ↦ some u ])
+    same none = refl
+    same (some _) = refl
+
+pub fresh : (pre post : List Event) → matched (pre ++ (V.publish tt ∷ post)) →
+    V.count V.fee pre ≡ V.count V.retire pre
+fresh pre post h =
+    let start = split V.idle h.0 pre (V.publish tt ∷ post) h.1 in
+    let end = split start.0 h.0 [ V.publish tt ] post start.2 in
+    V.fresh mandatory pre start.0 tt end.0 start.1 (single start.0 (V.publish tt) ∙ end.1)
+
+pub issued : (pre post : List Event) (e : Event) →
+    matched (pre ++ (e ∷ post)) → V.retire e ≡ 1 →
+    V.count V.fee pre ≡ suc (V.count V.retire pre)
+issued pre post e h done =
+    let start = split V.idle h.0 pre (e ∷ post) h.1 in
+    let end = split start.0 h.0 [ e ] post start.2 in
+    V.issued mandatory pre start.0 e end.0 start.1 (single start.0 e ∙ end.1) done

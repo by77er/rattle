@@ -62,6 +62,19 @@ def driver_modules(src):
     ) for key in keys.split()]
 
 
+def visit_modules(src):
+    include(src, (
+        (HERE.parents[2] / 'semantics/src', 'Permit Visits'),
+        (HERE, 'VisitProof VisitLedger'),
+    ))
+    visits = src / 'Visits.antt'
+    visits.write_text(visits.read_text().replace('effects.Permit', 'TreeBudget.Permit'))
+    return [f'TreeBudget.{module}.{name}' for module, names in (
+        ('VisitProof', 'balanced fresh issued'),
+        ('VisitLedger', 'driver exact checked visits'),
+    ) for name in names.split()]
+
+
 def arm_modules(src):
     include(src, (
         (HERE.parent, 'Order'),
@@ -105,8 +118,8 @@ def theorem_modules(work, derivation):
 
 
 def check(work, stdlib, replay, boot=False, driver=False, agreement=False, arms=False,
-          derivation=False):
-    driver = driver or agreement or arms
+          derivation=False, visits=False):
+    driver = driver or agreement or arms or visits
     reader = build(work, stdlib)
     original = SOURCE.read_bytes()
     ordinary = callers(reader, work)
@@ -128,6 +141,8 @@ def check(work, stdlib, replay, boot=False, driver=False, agreement=False, arms=
         extra.extend(agreement_modules(src, original))
     if arms:
         extra.extend(arm_modules(src))
+    if visits:
+        extra.extend(visit_modules(src))
     logic = (ROOT / 'compiler/cli/requests/tests/logic.args').read_text().splitlines()
     proofs, claims = theorem_modules(work, derivation)
     subprocess.run(['build/effects', 'theorem', *HEADERS, '--untracked', *logic,
@@ -160,6 +175,8 @@ def check(work, stdlib, replay, boot=False, driver=False, agreement=False, arms=
         print('PASS C1 release trace and application correspondence')
     if arms:
         print("PASS parked frame ownership, saved loans and flag histories")
+    if visits:
+        print('PASS logical visits on child requests, completions and cancellations')
     if replay:
         kernels(work, goals=(), coverage_goals=goals, extra_goals=extra + claims)
 
@@ -177,7 +194,9 @@ if __name__ == '__main__':
                         help='check physical cancellation entries and typed move histories')
     parser.add_argument('--derivation', action='store_true',
                         help='instantiate the async checker rules on the actual theorem derivations')
+    parser.add_argument('--visits', action='store_true',
+                        help='number child visits in the linked driver and application')
     options = parser.parse_args()
     with tempfile.TemporaryDirectory() as tmp:
         check(Path(tmp), options.stdlib, options.kernels, options.boot, options.driver, options.agreement,
-              options.arms, options.derivation)
+              options.arms, options.derivation, options.visits)

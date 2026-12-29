@@ -1,0 +1,116 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Project the actual driver calls to a one-shot visit ledger. A child
+-- constructor publishes one visit. Ready answers it and passes the
+-- result back to the parent. Dropping a pending child revokes it.
+use TreeBudget.Visits as V
+from TreeBudget.VisitProof use Event, matched
+use TreeBudget.Cases as K
+use TreeBudget.Auto as A
+from TreeBudget.FrameMethods use method_id
+from TreeBudget.Codes use codes
+from TreeBudget.Published use poll_id
+from RattleDenotation.Operations use call
+from RattleLanguage.Value use Value, aggregate
+from Prim.Native.Nat use ℕ, suc, zero
+from native.Bool use eqb
+from std.Bool use Bool, true, false, cond
+from std.List use List, [], ◌∷◌, ◌++◌, map
+from std.Path use ◌≡◌, refl, ap, sym, subst
+
+abbrev child : ℕ
+child = 9299471302419613807
+
+abbrev drop : ℕ
+drop = method_id child (codes "impl-Drop") (codes "drop")
+
+abbrev reply : Value → List Event
+reply (aggregate _ zero _) = [ V.wait ]
+reply (aggregate _ (suc zero) _) = [ V.answer tt, V.deliver ]
+-- No malformed Poll can finish a mandatory visit.
+reply _ = [ V.refuse ]
+
+abbrev project : A.Plan → List Event
+project A.end = []
+project (A.access _ _ rest) = project rest
+project (A.invoke (call k _ _) result body rest) =
+    let before : List Event = cond (eqb k.id child) [ V.publish tt ]
+        (cond (eqb k.id drop) [ V.revoke ] []) in
+    let after = cond (eqb k.id (poll_id child)) (reply result) [] in
+    before ++ project body ++ after ++ project rest
+
+-- Logical numbers start afresh for each call to drive. Also check the
+-- unsegmented log so that no request can disappear between the calls.
+abbrev episodes : A.Plan → List (List Event)
+episodes A.end = []
+episodes (A.access _ _ rest) = episodes rest
+episodes (A.invoke (call k _ _) _ body rest) =
+    cond (eqb k.id 6996351594143522028) [ project body ] (episodes body) ++ episodes rest
+
+abbrev joined : List (List Event) → List Event
+joined [] = []
+joined (x ∷ xs) = x ++ joined xs
+
+abbrev start : List Event
+start = [ V.publish tt, V.wait ]
+
+abbrev completed : List Event
+completed = start ++ [ V.answer tt, V.deliver ]
+
+abbrev first : List Event
+first = start ++ [ V.revoke ]
+
+abbrev second : List Event
+second = completed ++ first
+
+abbrev both : List Event
+both = completed ++ completed
+
+abbrev isolated : Bool → ℕ → List Event
+isolated bit n = project (K.plan (K.driving bit n) K.state)
+
+abbrev entry : A.Plan
+entry = K.plan K.entry K.image
+
+pub driver : (bit : Bool) →
+    isolated bit 0 ≡ [] × isolated bit 1 ≡ first ×
+    isolated bit 2 ≡ second × isolated bit 3 ≡ both
+unfolding TreeBudget.base.specs.Item.child_id
+driver false = (refl, refl, refl, refl)
+driver true = (refl, refl, refl, refl)
+
+pub exact : episodes entry ≡ [ [], [], first, first, second, second, both, both ] ×
+    project entry ≡ joined (episodes entry)
+unfolding TreeBudget.base.specs.Item.child_id
+exact = (refl, refl)
+
+-- Number the requests independently of retirement, in encounter order.
+-- A retirement uses the number of prior retirements, even for revoke.
+pub data Item : Type 0 where
+  ask consume cancel : ℕ → Item
+
+abbrev number : List Event → List Event → List Item
+number _ [] = []
+number prefix (e ∷ xs) =
+    let rest = number (prefix ++ [ e ]) xs in
+    elim e [
+      V.publish _ ↦ ask (V.count V.fee prefix) ∷ rest
+    | V.deliver ↦ consume (V.count V.retire prefix) ∷ rest
+    | V.revoke ↦ cancel (V.count V.retire prefix) ∷ rest
+    | _ ↦ rest ]
+
+abbrev valid : List (List Event) → Type 0
+valid [] = Unit
+valid (xs ∷ more) = matched xs × valid more
+
+pub checked : valid (episodes entry)
+checked = subst valid (sym exact.0)
+    ((V.idle, refl, refl), ((V.idle, refl, refl),
+    ((V.closed, refl, refl), ((V.closed, refl, refl),
+    ((V.closed, refl, refl), ((V.closed, refl, refl),
+    ((V.idle, refl, refl), ((V.idle, refl, refl), tt))))))))
+
+pub visits : map (number []) (episodes entry) ≡ [
+    [], [], [ ask 0, cancel 0 ], [ ask 0, cancel 0 ],
+    [ ask 0, consume 0, ask 1, cancel 1 ], [ ask 0, consume 0, ask 1, cancel 1 ],
+    [ ask 0, consume 0, ask 1, consume 1 ], [ ask 0, consume 0, ask 1, consume 1 ] ]
+visits = ap (map (number [])) exact.0

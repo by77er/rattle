@@ -1,0 +1,35 @@
+VisitProof.antt, Permit.antt and Visits.antt mounted under TreeBudget
+SHA-256
+d0c5009a2caf3a12c0257a93821281ee17e197efe77560d6b2658cbfbcccb6fe  antt
+eeaae7dcb2a071323c1d20c9e89b950165b7c3408f8baf635ec1a1262f391253  antt-core
+bcfd2d9e4787aeab00ac0c437b243529930acf371895a3a77bb5cb06c1bc3d78  VisitProof.antt
+032686705698cb4c30678508bf2df6ac895529575793a3bda32cf76a6a214115  ../../../semantics/src/Permit.antt
+0e1528b95a61aa5f4595d73524879e3546325a50b57c1c928cf6069be5c1daf4  ../../../semantics/src/Visits.antt
+Visits import rewritten from effects.Permit to TreeBudget.Permit
+
+kernel: new
+"<cache>": 40 modules checked; not checked: 0 files with statements alone, 0 second files with the same items; not read: 1 other file, the folder "<cache>/records"
+kernel: proved
+"<cache>": 40 modules checked; not checked: 0 files with statements alone, 0 second files with the same items; not read: 1 other file, the folder "<cache>/records"
+checked: 3792 items
+-- content hash of the statement of "TreeBudget.VisitProof.balanced": e992b9b3a560544c0dbba82d4dadb5d61a58790df7c3d5441403be65a7743396; 0 level parameters
+-- it rests on 180 other items; items that took an answer from native code: 17; axioms: none
+-- content hash of the statement of "TreeBudget.VisitProof.fresh": 22c3b36c853657f48faad84830608d7624b7310d477f7f9eb27eaebcb84b45f8; 0 level parameters
+-- it rests on 194 other items; items that took an answer from native code: 24; axioms: none
+-- content hash of the statement of "TreeBudget.VisitProof.issued": 26a5e04c8ee739a343e333708753998dc2c13796f3ecfe7f58f0f88be624774c; 0 level parameters
+-- it rests on 205 other items; items that took an answer from native code: 25; axioms: none
+passed
+
+Linked application verdict and executable (without independent kernel replay)
+linked.py --visits --arms --agreement --derivation --stdlib <matching-bootstrap-interfaces>
+PASS checker suspension bindings, saved loans and cancellation rules
+71a1c77ed1408e4169da0eaf9db17c20918f03c8c54cb36377ac62078054ebc3 reader
+67f57be415dc2df5d7a77968a4679334d30241fd8ea053d0760d91159d8d98fb Source.antt
+1880dc665eadba668af090b799b91ac787e9f110fff363777a6399c7872cf1af app.theorem
+e1a48fb962f772d83ebb0b022d0cba048c7ea14630091dcc949670e599e52606 checked
+PASS caller lookup and all eight completion/cancellation traces
+1f557b822ce8f970bc246da8b21a20f0128a56764bdff42ca1c457c165519d58 companion tree
+PASS driver cases and whole main execution
+PASS C1 release trace and application correspondence
+PASS parked frame ownership, saved loans and flag histories
+PASS logical visits on child requests, completions and cancellations
