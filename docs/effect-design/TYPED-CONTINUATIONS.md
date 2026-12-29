@@ -644,7 +644,10 @@ changing a resume target without changing the final output.
   One remaining suffix works for every choice of rates by lexical depth.
   The independent memory checks at `2649407f9` passed 8,363 items and
   nine axiom-free statements. The native verdict checked all four
-  allocation choices and normal returns. Linked kernel replay is pending.
+  allocation choices and normal returns. At `11f6ebd4b`
+  [both kernels](../../rattle/tests/native_effects/continuations/source/charged-protocol-kernels.txt)
+  checked 801,217 items and 38 axiom-free statements for the linked
+  protocol, counter updates, step bound and stack cleanup.
 - [x] The [shared read theorem](../../rattle/tests/native_effects/continuations/source/Preservation.md)
   combines all-prefix trace and budget preservation, allowed outcomes,
   clean stack retirement and exact returns for a supplied family of

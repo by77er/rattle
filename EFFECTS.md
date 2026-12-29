@@ -590,6 +590,9 @@ bound over all legal placements. The [read protocol](rattle/tests/native_effects
 proves that consumed and remaining request costs sum to the source
 cost for any prices by handler depth, given a matching prefix.
 Charging twice or ignoring the depth breaks the proof.
+[Both kernels](rattle/tests/native_effects/continuations/source/charged-protocol-kernels.txt)
+checked the charged client's linked protocol at `11f6ebd4b`. All 38
+selected statements reported no axiom dependencies.
 The [composition theorem](rattle/tests/native_effects/continuations/source/Preservation.md)
 uses a checked path for every allocator choice, a legal returning
 execution and a uniform bound on active steps. The charged client
