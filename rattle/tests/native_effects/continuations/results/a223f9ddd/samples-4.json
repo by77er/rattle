@@ -1,0 +1,195 @@
+{
+  "workload": "settlement-4",
+  "gate": "baseline",
+  "cpu": 0,
+  "cases_per_process": 9437184,
+  "args": [],
+  "warmup_pairs_per_run": 1,
+  "executable_sha256": {
+    "reference": "debdbe52706be186fd637d79aed19ee5c6daa7baa1ff1f94b261ddda682e8be9",
+    "candidate": "88cf8e92a600204d3eaa484cf32f8854c42d875595aad57fb25f6032eb7ed900"
+  },
+  "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "runs": [
+    [
+      {
+        "first": "reference",
+        "reference_ns": 279497155,
+        "candidate_ns": 512441782
+      },
+      {
+        "first": "candidate",
+        "candidate_ns": 473186630,
+        "reference_ns": 308672706
+      },
+      {
+        "first": "reference",
+        "reference_ns": 362068372,
+        "candidate_ns": 452189796
+      },
+      {
+        "first": "candidate",
+        "candidate_ns": 471839667,
+        "reference_ns": 272012771
+      },
+      {
+        "first": "reference",
+        "reference_ns": 277332754,
+        "candidate_ns": 524916888
+      },
+      {
+        "first": "candidate",
+        "candidate_ns": 458139039,
+        "reference_ns": 353566168
+      },
+      {
+        "first": "reference",
+        "reference_ns": 277646611,
+        "candidate_ns": 453449002
+      },
+      {
+        "first": "candidate",
+        "candidate_ns": 529148017,
+        "reference_ns": 291501795
+      },
+      {
+        "first": "reference",
+        "reference_ns": 282088945,
+        "candidate_ns": 473583791
+      },
+      {
+        "first": "candidate",
+        "candidate_ns": 473568131,
+        "reference_ns": 287755753
+      }
+    ],
+    [
+      {
+        "first": "candidate",
+        "candidate_ns": 456241790,
+        "reference_ns": 278852327
+      },
+      {
+        "first": "reference",
+        "reference_ns": 288007178,
+        "candidate_ns": 524791101
+      },
+      {
+        "first": "candidate",
+        "candidate_ns": 464707534,
+        "reference_ns": 280150485
+      },
+      {
+        "first": "reference",
+        "reference_ns": 281709454,
+        "candidate_ns": 536134748
+      },
+      {
+        "first": "candidate",
+        "candidate_ns": 556426016,
+        "reference_ns": 283533891
+      },
+      {
+        "first": "reference",
+        "reference_ns": 285670418,
+        "candidate_ns": 452172234
+      },
+      {
+        "first": "candidate",
+        "candidate_ns": 476415721,
+        "reference_ns": 287187684
+      },
+      {
+        "first": "reference",
+        "reference_ns": 295761536,
+        "candidate_ns": 458407160
+      },
+      {
+        "first": "candidate",
+        "candidate_ns": 450268433,
+        "reference_ns": 297552087
+      },
+      {
+        "first": "reference",
+        "reference_ns": 286244939,
+        "candidate_ns": 458455555
+      }
+    ],
+    [
+      {
+        "first": "reference",
+        "reference_ns": 281089841,
+        "candidate_ns": 474871736
+      },
+      {
+        "first": "candidate",
+        "candidate_ns": 443422742,
+        "reference_ns": 274233569
+      },
+      {
+        "first": "reference",
+        "reference_ns": 277953707,
+        "candidate_ns": 451636043
+      },
+      {
+        "first": "candidate",
+        "candidate_ns": 455417354,
+        "reference_ns": 295319025
+      },
+      {
+        "first": "reference",
+        "reference_ns": 289585528,
+        "candidate_ns": 477015489
+      },
+      {
+        "first": "candidate",
+        "candidate_ns": 496747423,
+        "reference_ns": 393929281
+      },
+      {
+        "first": "reference",
+        "reference_ns": 276091718,
+        "candidate_ns": 470315587
+      },
+      {
+        "first": "candidate",
+        "candidate_ns": 445322763,
+        "reference_ns": 306947449
+      },
+      {
+        "first": "reference",
+        "reference_ns": 281946552,
+        "candidate_ns": 454428079
+      },
+      {
+        "first": "candidate",
+        "candidate_ns": 449818871,
+        "reference_ns": 285978838
+      }
+    ]
+  ],
+  "summary": {
+    "pairs": 30,
+    "median_ratio": 1.6346644157987629,
+    "ci95": [
+      1.582845844402412,
+      1.6788456243827634
+    ],
+    "run_medians": [
+      1.6622875613107504,
+      1.6474597461970797,
+      1.614352692264596
+    ],
+    "median_ns_per_case": {
+      "reference": 30.287067413330078,
+      "candidate": 49.53930754131741
+    },
+    "minimum_ns": 50000000,
+    "short_samples": 0
+  },
+  "roles": {
+    "reference": "future",
+    "candidate": "channel"
+  }
+}

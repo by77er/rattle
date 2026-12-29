@@ -49,7 +49,9 @@ work. The caller must describe both outcomes at the handler boundary. That
 repeats facts about the journal already stated on checkout.
 
 An [ordinary future](async_control/checkout.rt) gives us a closer comparison
-for dropping unfinished work. It awaits `pending` only at the selected attempt. A [matched future](matched/README.md) now exercises a wait on every attempt as a separate control.
+for dropping unfinished work. It awaits `pending` only at the selected attempt. When [both versions waited on every attempt](../continuations/README.md),
+the median paired channel/future time ratio was 1.63 for cancellation and
+1.61 with refunds.
 The [driver](async_control/run.rt) polls once and drops the future. Both
 suspendable versions allow cancellation before the first poll in their
 contracts. The synchronous version can promise more, including the exact

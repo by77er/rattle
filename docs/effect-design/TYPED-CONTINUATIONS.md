@@ -18,7 +18,7 @@ is no general handler-facing continuation primitive there today.
 
 ## Progress
 
-**0 of 9 deliverables accepted.** Implementation and focused checks proceed
+**1 of 9 deliverables accepted.** Implementation and focused checks proceed
 together. Full compiler verification, the clean bootstrap, optimized byte
 comparison and release-wide kernel checks run once the implementation is
 ready at C8. Existing release criteria still apply. The [E24 tracker](../../EFFECTS.md)
@@ -26,8 +26,8 @@ records the separate source preservation obligations.
 
 | Work | Depends on | Status | Evidence required before closing |
 |---|---|---|---|
-| C0 Reference | — | In progress | Pinned inputs, equivalent request traces, ordinary control yielding on each attempt and reproducible timing |
-| C1 Semantics | C0 | Pending | Checked rules and distinguishing traces |
+| C0 Reference | — | [Accepted](../../rattle/tests/native_effects/continuations/README.md) | Pinned inputs, equivalent request traces, ordinary control yielding on each attempt and reproducible timing |
+| C1 Semantics | C0 | In progress | Checked rules and distinguishing traces |
 | C2 Frame plan | C1 | Pending | Complete site inventory and binding relation |
 | C3 Ownership | C2 | Pending | Consumption, loans, pinning, cleanup and negative controls |
 | C4 Async | C3 | Pending | Existing future semantics and library compatibility |
@@ -50,9 +50,12 @@ can proceed independently once C3 passes.
   Fourteen focused tests passed. The timing harness requires at least 30
   pairs over multiple runs and reports samples under 50 ms as inconclusive.
   Recording inputs establishes their identity. It does not certify them.
-- [ ] Verify an ordinary future that suspends at every attempt.
-- [ ] Freeze reference binaries and fixtures, reproduce outputs and request
+- [x] Verify an ordinary future that suspends at every attempt.
+- [x] Freeze reference binaries and fixtures, reproduce outputs and request
   traces, then record the measured control with its exact input manifest.
+  At `a223f9ddd` all eight native verdicts passed. Channel/future median
+  ratios were 1.63 for cancellation and 1.61 with refunds. See the
+  [reproduction commands and raw evidence](../../rattle/tests/native_effects/continuations/README.md).
 
 ## Deliverables in dependency order
 

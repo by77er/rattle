@@ -1,0 +1,182 @@
+{
+  "artifact_sha256": {
+    "bazel-bin/bazel/linux_logic.hashes": "7687711a4d6877d1e9086934145c6e92cda9b10fcd5c7fcdbdb13c5b9ca1f985",
+    "bazel-bin/bazel/logic.hashes": "594b7a278027d0b69d339ed250c1ccbd0c09dc88aaf6ab6019e3d89fc8e5963f",
+    "bazel-bin/library/core/core.contracts": "d8c4a87724acbe5bd5ed6edf4eb1284a253a1bf9996c2141273843797b8e6e32",
+    "bazel-bin/library/core/core.rtc": "1ca2d06d57d1d569db47057a23cd8e98a34f17b075d833e9d25a41bb4b3f6232",
+    "bazel-bin/library/core/core.rti": "4d5ec8b6558493bf9d8dfc5aca7200382455f6765bebee6f6d75b199151b0ff7",
+    "bazel-bin/library/core/core.theorem": "95ccd8255bd1dffdae67cf4394020bac97749b745c4538647d8a73b68ec83426",
+    "compiler/cli/requests/tests/logic.args": "40dd7bdd5ea07b9ffa2940d24ad30ba9a7972d326dd0a480e0a28ccceeefbf8e"
+  },
+  "flags": {
+    "channel": [
+      "--core",
+      "--native",
+      "--suspend"
+    ],
+    "compiler": [
+      "--threads",
+      "1",
+      "--library-crates",
+      "core"
+    ],
+    "logic": [
+      "--logic-hashes",
+      "bazel-bin/bazel/logic.hashes",
+      "--logic",
+      "std=antt/lib/src",
+      "--logic",
+      "native=antt/lib/native/src",
+      "--logic",
+      "collections=antt/port/collections/src",
+      "--logic",
+      "seplogic=antt/port/seplogic/src",
+      "--logic",
+      "RattleIntegers=logic/semantics/integers/src",
+      "--logic",
+      "RattleTrees=logic/semantics/trees/src",
+      "--logic",
+      "RattleIeee=logic/semantics/ieee/src",
+      "--logic",
+      "RattleLanguage=logic/semantics/language/src",
+      "--logic",
+      "RattleTypeCheck=logic/guarantees/typecheck/src",
+      "--logic",
+      "RattleMemory=logic/semantics/memory/src",
+      "--logic",
+      "RattleDenotation=logic/semantics/denotation/src",
+      "--logic",
+      "RattleMachine=logic/semantics/machine/src",
+      "--logic",
+      "RattleGuarantees=logic/guarantees/src",
+      "--logic",
+      "RattleLinuxInputs=logic/linux/inputs/src",
+      "--logic",
+      "RattleAssembly=logic/assembly/src",
+      "--logic",
+      "RattleRoutines=logic/routines/src",
+      "--logic",
+      "RattleCallTable=bazel-rattle/external/+call_table+call_table/src",
+      "--logic",
+      "RattleLinux=logic/linux/calls/src",
+      "--logic",
+      "RattleAssertions=logic/assertions/src",
+      "--logic",
+      "RattleTriples=logic/triples/src",
+      "--logic",
+      "RattleOwnership=logic/ownership/src",
+      "--logic",
+      "RattleSpecs=logic/specs/src",
+      "--logic",
+      "RattleLinuxSignatures=logic/linux/signatures/src",
+      "--logic",
+      "RattleDescriptions=logic/descriptions/src",
+      "--logic",
+      "RattleGenerated=logic/generated/src",
+      "--logic",
+      "RattleSep=logic/sep/src",
+      "--logic",
+      "RattleTypes=logic/types/src",
+      "--logic",
+      "RattleContracts=logic/contracts/src",
+      "--logic",
+      "RattleStatements=logic/statements/src",
+      "--logic",
+      "RattleCoroutines=logic/coroutines/src",
+      "--logic",
+      "RattleTyping=logic/typing/src",
+      "--logic",
+      "RattleFutures=logic/futures/src",
+      "--logic",
+      "RattleGlue=logic/glue/src",
+      "--logic",
+      "reals=antt/lib/reals/src",
+      "--logic",
+      "RattleFloats=logic/floats/src",
+      "--logic",
+      "RattleForeign=logic/foreign/src",
+      "--logic",
+      "RattleSwapping=logic/swapping/src",
+      "--logic",
+      "text=antt/lib/native-text/src",
+      "--logic",
+      "RattleChecker=logic/checker/src",
+      "--logic",
+      "RattleLinuxDescriptors=logic/linux/descriptors/src",
+      "--logic",
+      "RattleReordering=logic/reordering/src",
+      "--checked-logic",
+      "bazel-bin/bazel/checked_logic"
+    ],
+    "ordinary": [
+      "--core",
+      "--native"
+    ],
+    "workload": [
+      "--opaque",
+      "--repeats",
+      "1048576"
+    ]
+  },
+  "format": "rattle-continuations-reference-1",
+  "hardware": {
+    "affinity": [
+      0,
+      1,
+      2,
+      3,
+      4
+    ],
+    "architecture": "x86_64",
+    "cpu": "INTEL(R) XEON(R) PLATINUM 8573C",
+    "kernel": "6.18.64",
+    "limits": {
+      "cpu.max": "400000 100000",
+      "memory.max": "17179869184"
+    },
+    "memory_bytes": 18882637824
+  },
+  "library_revisions": {
+    "rattle-async": "9760a3cc0c571c3e7591f9cf216fabe855634e33",
+    "rattle-service": "789d9fb93e6ef798697026e61920ef11f444fd8e"
+  },
+  "manifest_script_sha256": "3a9236291dfd3c0cdfd965ab5db26436093193cf63b788907f15835026f376d7",
+  "prebuilt_inputs": true,
+  "proof_caches": {
+    "bazel-bin/bazel/checked_linux_logic": {
+      "modules": 1564,
+      "sha256": "1e7ee238c177d04bef9ab3e08618a38d6271aaea71ae971ff41a14b4728e597f"
+    },
+    "bazel-bin/bazel/checked_logic": {
+      "modules": 1554,
+      "sha256": "29b59ad09e0f20039fb49d507a415174f8e8abad088e742174bc739d49bdec3f"
+    },
+    "bazel-bin/library/core/core.contracts.cache": {
+      "modules": 599,
+      "sha256": "ae2b67598fb9e311a9e094ccb8a8e13ae26833ed0a39fe1557d17cbd6ba35436"
+    },
+    "bazel-bin/library/core/core.theorem.cache": {
+      "modules": 1260,
+      "sha256": "005a02b04b4b778c5574f11c6cc1551a6f0e927bbaaaccea8ad89db35607b330"
+    }
+  },
+  "revision": "a223f9dddf4d4aa3d22df2b9cce99b12f083e679",
+  "source_sha256": {
+    "4-channel": "a42a3d1806107370985fb108c8bdd5a53c0317150e94d8ff6138da4deac4e8f1",
+    "4-channel-trace": "066e946499a8179883faeb5db574c9f1a95404394848337aac45ea47aee0e74e",
+    "4-future": "4024eb3938ea42a86fd98e566e4f584f9c603af07c6e123941e1098d4aa2a7f0",
+    "4-future-trace": "7e7503d89a5f00ff421514cf09d14b41f354357abf89cd655269bd110272fcce",
+    "5-channel": "ee36590d2bcdd4a8e3a3a3ed4e16a1e1d51cf873079a2eb6c70fc0c182ed377a",
+    "5-channel-trace": "c6e749165ea713c7df574acec759895a5ac1a493cd3a9067a06e62d992ada748",
+    "5-future": "17408841d103177c3221c1f08481385b4cb539ac3b2b8c1b58b9570fd2a4c25f",
+    "5-future-trace": "47c917b72613cf564cdd9b4461b77dd0c674fae28b5cebc868d7a21da49cb0a3"
+  },
+  "source_tree": "2bfd2aa65e7f0c855b56127c2d461268985e73fe",
+  "tool_sha256": {
+    "antt": "d0c5009a2caf3a12c0257a93821281ee17e197efe77560d6b2658cbfbcccb6fe",
+    "antt-core": "eeaae7dcb2a071323c1d20c9e89b950165b7c3408f8baf635ec1a1262f391253",
+    "effects": "7dc6c5ac38c66ef2ab1375c87dc6c7b1833734944ae881728f1d9ea022078783",
+    "python": "fa67443527ed9647f760d807e2a38f26340757123e643c4639cf273ed15d5ea7",
+    "requests": "0ae92391deefc6d2c1a9ef719a825d0b54dfcbcf16ba4d785839886ffd4ad2ca"
+  }
+}
