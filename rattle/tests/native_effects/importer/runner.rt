@@ -1,0 +1,48 @@
+// SPDX-License-Identifier: Apache-2.0
+// A single seven-byte input packet carries the policy and three code/units pairs.
+// The reply contains a status, a little-endian total and three audit slots.
+fn slot(code: Option<u8>) -> u8 effects {} {
+    match code { Some(n) => n, None => 0 }
+}
+
+#[partial]
+#[unconfined]
+fn read_packet() -> Option<[u8; 7]>
+    effects { call_named "read" }
+{
+    let mut packet = [0u8; 7];
+    if std::os::linux::read(0, &mut packet) == 7 { Some(packet) } else { None }
+}
+
+#[partial]
+#[unconfined]
+fn send(reply: [u8; 8]) -> u8
+    effects { call_on "write" 1 }
+{
+    match std::io::write(1, &reply) {
+        Ok(8) => 0,
+        _ => 3,
+    }
+}
+
+#[partial]
+#[unconfined]
+fn main() -> u8 {
+    let packet = match read_packet() { Some(bytes) => bytes, None => return 2 };
+    let [mode, a, x, b, y, c, z] = packet;
+    let policy = match mode {
+        0 => Policy::Strict,
+        1 => Policy::Preview,
+        _ => return 2,
+    };
+    let (total, report) = run(policy, Row { code: a, units: x },
+        Row { code: b, units: y }, Row { code: c, units: z });
+    let (status, cents) = match total {
+        Some(value) => (1u8, value),
+        None => (0u8, 0u32),
+    };
+    let [lo, mid, high, top] = cents.to_le_bytes();
+    let reply = [status, lo, mid, high, top,
+                 slot(report.first), slot(report.second), slot(report.third)];
+    send(reply)
+}

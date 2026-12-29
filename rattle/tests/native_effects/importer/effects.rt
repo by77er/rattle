@@ -1,0 +1,92 @@
+// SPDX-License-Identifier: Apache-2.0
+#[derive(Clone, Copy)]
+struct Row { code: u8, units: u8 }
+
+#[derive(Clone, Copy)]
+enum Product { Bolt, Nut }
+
+#[derive(Clone, Copy)]
+enum Policy { Preview, Strict }
+
+suspend effect UnknownProduct {
+    fn resolve(code: u8) -> Product;
+}
+
+effect Audit {
+    fn substituted(&mut self, code: u8);
+}
+
+fn normalize(code: u8) -> Product {
+    match code {
+        10 => Product::Bolt,
+        20 => Product::Nut,
+        _ => {
+            let product = perform UnknownProduct.resolve(code);
+            perform Audit.substituted(code);
+            product
+        }
+    }
+}
+
+fn value(row: Row) -> u16 {
+    let cents: u8 = match normalize(row.code) {
+        Product::Bolt => 25,
+        Product::Nut => 10,
+    };
+    row.units as u16 * cents as u16
+}
+
+fn batch(a: Row, b: Row, c: Row) -> u32 {
+    value(a) as u32 + value(b) as u32 + value(c) as u32
+}
+
+fn legacy(code: u8) -> Option<Product> {
+    match code {
+        91 => Some(Product::Bolt),
+        92 => Some(Product::Nut),
+        _ => None,
+    }
+}
+
+fn preview(a: Row, b: Row, c: Row) -> Option<u32> {
+    handle { batch(a, b, c) } with {
+        UnknownProduct.resolve(code) => legacy(code),
+    }
+}
+
+fn strict(a: Row, b: Row, c: Row) -> Option<u32> {
+    handle { batch(a, b, c) } with {
+        UnknownProduct.resolve(_code) => None,
+    }
+}
+
+// Each of the three rows can require at most one substitution.
+#[derive(Drop)]
+struct Report {
+    first: Option<u8>,
+    second: Option<u8>,
+    third: Option<u8>,
+}
+
+handler Audit for Report {
+    fn substituted(&mut self, code: u8) {
+        if let None = self.first {
+            self.first = Some(code);
+        } else if let None = self.second {
+            self.second = Some(code);
+        } else {
+            self.third = Some(code);
+        }
+    }
+}
+
+fn run(policy: Policy, a: Row, b: Row, c: Row) -> (Option<u32>, Report) {
+    let mut report = Report { first: None, second: None, third: None };
+    let total = handle {
+        match policy {
+            Policy::Preview => preview(a, b, c),
+            Policy::Strict => strict(a, b, c),
+        }
+    } with { Audit => &mut report };
+    (total, report)
+}

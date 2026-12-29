@@ -1,0 +1,80 @@
+// SPDX-License-Identifier: Apache-2.0
+#[derive(Clone, Copy)]
+struct Row { code: u8, units: u8 }
+
+#[derive(Clone, Copy)]
+enum Product { Bolt, Nut }
+
+#[derive(Clone, Copy)]
+enum Policy { Preview, Strict }
+
+impl Policy {
+    fn substitute(self, code: u8) -> Option<Product> {
+        match self {
+            Policy::Strict => None,
+            Policy::Preview => match code {
+                91 => Some(Product::Bolt),
+                92 => Some(Product::Nut),
+                _ => None,
+            },
+        }
+    }
+}
+
+#[derive(Drop)]
+struct Report {
+    first: Option<u8>,
+    second: Option<u8>,
+    third: Option<u8>,
+}
+
+impl Report {
+    fn record(&mut self, code: u8) {
+        if let None = self.first {
+            self.first = Some(code);
+        } else if let None = self.second {
+            self.second = Some(code);
+        } else {
+            self.third = Some(code);
+        }
+    }
+}
+
+#[derive(Drop)]
+struct Import {
+    policy: Policy,
+    report: Report,
+}
+
+impl Import {
+    fn normalize(&mut self, code: u8) -> Option<Product> {
+        match code {
+            10 => Some(Product::Bolt),
+            20 => Some(Product::Nut),
+            _ => {
+                let product = self.policy.substitute(code)?;
+                self.report.record(code);
+                Some(product)
+            },
+        }
+    }
+
+    fn value(&mut self, row: Row) -> Option<u16> {
+        let cents: u8 = match self.normalize(row.code)? {
+            Product::Bolt => 25,
+            Product::Nut => 10,
+        };
+        Some(row.units as u16 * cents as u16)
+    }
+
+    fn batch(&mut self, a: Row, b: Row, c: Row) -> Option<u32> {
+        Some(self.value(a)? as u32 + self.value(b)? as u32 + self.value(c)? as u32)
+    }
+}
+
+fn run(policy: Policy, a: Row, b: Row, c: Row) -> (Option<u32>, Report) {
+    let report = Report { first: None, second: None, third: None };
+    let mut import = Import { policy, report };
+    let total = import.batch(a, b, c);
+    (total, import.report)
+}
