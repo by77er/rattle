@@ -24,13 +24,30 @@ change tag field local
 change tag field local (s ⨾ b) = s ⨾ change tag field local b
 change _ _ _ skip = skip
 
+-- Collapse all positive field addresses on both sides of one await.
+-- Each save/restore pair still agrees. The active child and all other
+-- live values now alias. The call projection does not expose those fields.
+abbrev pub merged_fields : Body → Body
+merged_fields skip = skip
+merged_fields (assign a (address_of (field_of frame zero (suc _))) ⨾ rest) =
+    assign a (address_of (field_of frame zero 1)) ⨾ merged_fields rest
+merged_fields (s ⨾ rest) = s ⨾ merged_fields rest
+
+abbrev pub merge_homes : Body → Body
+merge_homes (Statement.cond bit (label n ⨾ restored) skip ⨾ poll_step ⨾ discriminant
+             ⨾ switch test (arm keys pending (otherwise skip)) ⨾ more) =
+    Statement.cond bit (label n ⨾ merged_fields restored) skip ⨾ poll_step ⨾ discriminant
+    ⨾ switch test (arm keys (merged_fields pending) (otherwise skip)) ⨾ more
+merge_homes (s ⨾ rest) = s ⨾ merge_homes rest
+merge_homes skip = skip
+
 abbrev pub recompute : Option Function → (Body → Body) → Type 0
 recompute (some f) edit =
     elim f.body [
       assign d value ⨾ switch v arms ⨾ skip ↦
         let start = initial_body arms in
         let revised = resume_entries (label 0 ⨾ edit start) (arm_count arms) in
-        checked_poll (assign d value ⨾ switch v revised ⨾ skip) (call_sites start)
+        checked_poll (assign d value ⨾ switch v revised ⨾ skip) (call_sites (label 0 ⨾ edit start))
       | _ ↦ ⊥
     ]
 recompute _ _ = ⊥
@@ -55,6 +72,10 @@ def test(bundle, work):
 pub {name} : recompute (executable_program.functions {COMBINE}) (change {edit})
 {name} = {PROOF}
 """
+    proof += f"""
+pub aliasing : recompute (executable_program.functions {COMBINE}) merge_homes
+aliasing = {PROOF}
+"""
     proof += """
 pub duplicate : valid_labels 4 (1 ∷ 1 ∷ 3 ∷ []) ≡ true
 duplicate = refl
@@ -72,13 +93,14 @@ missing = refl
     expected = ['change (λ x. suc x) same_index same_index',
                 'change same_index (λ x. suc x) same_index',
                 'change same_index same_index (λ x. suc x)',
+                'merge_homes',
                 'valid_labels 4 (1 ∷ 1 ∷ 3 ∷ [])',
                 'valid_labels 4 (1 ∷ 2 ∷ [])']
-    if (not result.returncode or output.exists() or 'found 5 errors' not in errors or
-            errors.count('expected type `◌≡◌ {0} {A = Bool} (valid_labels') != 3 or
+    if (not result.returncode or output.exists() or 'found 6 errors' not in errors or
+            errors.count('expected type `◌≡◌ {0} {A = Bool} (valid_labels') != 4 or
             any(fragment not in errors for fragment in expected)):
         raise RuntimeError('expected transition proof failures: ' + errors[:2000])
-    print('PASS linked poll rejected mismatched tag, home, local and duplicate or missing labels')
+    print('PASS linked poll rejected mismatched tag, home, local, aliased fields and duplicate or missing labels')
 
 
 if __name__ == '__main__':

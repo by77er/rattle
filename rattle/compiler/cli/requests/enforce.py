@@ -170,10 +170,9 @@ def enforce(output, policy, source, dependencies, core, emit_mir=False, routes=N
         module = bundle / "Lib.antt"
         if emit_mir:
             from calls import checks
-            proof += "\n" + checks(rows)
-        if routes is not None:
-            import routeproof
-            proof += routeproof.checks(json.loads(routes.read_text()))
+            proof += "\n" + checks(rows, json.loads(routes.read_text()) if routes else ())
+        elif routes:
+            raise ValueError("scope routes require MIR evidence")
         module.write_text(proof + guard)
         binary = bundle / "app"
         result = subprocess.run(["bash", HERE / "verdict.sh", binary, module, "--threads", "2",

@@ -82,10 +82,16 @@ def expected(program, routes):
                 if block.start < site.node.start < block.end:
                     active.setdefault(block.start, []).append((name, alias, variable))
             stack = [active[i] for i in sorted(active, reverse=True)] + [parameters]
-            for key in keys:
+            target_path = site.target
+            if site.operation:
+                target_path = program.instances.get(site.target, site.target)
+            for index, key in enumerate(keys):
+                slot = 0 if site.operation else index - len(keys)
                 routes.append((position, dict(crate=program.crate, function=fn.name,
                                               offset=site.node.start, method=method,
-                                              key=key, frames=stack)))
+                                              key=key, slot=slot, frames=stack,
+                                              target=target_path, callback=site.callback_end is not None,
+                                              mixed=program.mixed)))
                 events.append((position, ('use', resolve(key, site.node.start), method)))
     return [event for _, event in sorted(events, key=lambda pair: pair[0])]
 
@@ -99,7 +105,13 @@ def observed(nodes, variable, owner=None):
                     raise Diagnostic('invalid generated installation')
                 yield 'bind', node.text, list(flatten(nodes[i+2:end]))
             elif word(nodes, i+1) != ':':
-                yield 'use', node.text, owner
+                # User arguments may contain commas. Count the generated
+                # suffix by token distance from the closing parenthesis.
+                last = len(nodes) - int(nodes[-1].text == ',')
+                if ((i and nodes[i-1].text != ',') or
+                        (i + 1 < len(nodes) and nodes[i+1].text != ',')):
+                    raise Diagnostic('receiver mismatch: expected a bare argument')
+                yield 'use', node.text, owner, i, last
         if node.kids and not (node.text == '{' and word(nodes, i-1) == 'effects'):
             yield from observed(node.kids, variable, word(nodes, i-1))
 
@@ -109,10 +121,17 @@ def validate(program, code):
     routes = []
     want = expected(program, routes)
     got = list(observed(lex(code, emitted=True), variable))
+    ordered = [route for _, route in sorted(routes, key=lambda pair: pair[0])]
+    uses = [e for e in got if e[0] == 'use']
+    got = [e[:3] for e in got]
     if want != got:
         index = next(i for i, (a, b) in enumerate(zip(want+[None], got+[None])) if a != b)
         raise Diagnostic(f'{program.crate}: receiver mismatch at occurrence {index+1}: '
                          f'expected {(want+[None])[index]}, got {(got+[None])[index]}')
-    uses = (name for kind, name, _ in got if kind == 'use')
-    ordered = (route for _, route in sorted(routes, key=lambda pair: pair[0]))
-    return [dict(route, receiver=name) for route, name in zip(ordered, uses, strict=True)]
+    for route, (_, name, _, index, end) in zip(ordered, uses, strict=True):
+        slot = route['slot']
+        expected_index = 0 if slot == 0 else end + 2 * slot + 1
+        if index != expected_index:
+            raise Diagnostic(f'{program.crate}: receiver mismatch: {name} expected at argument {slot}')
+        route['receiver'] = name
+    return ordered

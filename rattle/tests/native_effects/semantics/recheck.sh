@@ -88,7 +88,8 @@ PYTHON
     timeout 15 "$c/checked/app"
     sha256sum "$c/checked/app" >>"$out/tools"
     recheck_verdict reservation refinement "$c" \
-        --show Rattle-refinement-crate-proofs.refine \
+        --show Rattle-refinement-crate-proofs.Endpoint.refine \
+        --show Rattle-refinement-crate-proofs.admission-returns \
         --show Rattle-refinement-crate-proofs.transaction-returns
 fi
 if [[ ${2:-} == --checkout || ${2:-} == --all ]]; then

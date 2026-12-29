@@ -6,7 +6,9 @@ pub data CallMark : Type 0 where
   named_call : ℕ → ℕ → List (Option ℕ) → CallMark
   trait_call : ℕ → ℕ → ℕ → List (Option ℕ) → CallMark
   local_flow : ℕ → ℕ → CallMark
-  entering leaving : CallMark
+  local_kill : ℕ → CallMark
+  local_barrier : CallMark
+  entering entering_loop leaving : CallMark
 
 abbrev pub argument_locals : List Operand → List (Option ℕ)
 argument_locals [] = []
@@ -24,10 +26,18 @@ abbrev mutual
       local_flow d i ∷ call_sites rest
   call_sites (assign d (load (deref (copy i) _)) ⨾ rest) =
       local_flow d i ∷ call_sites rest
+  -- Unknown, projected, constant and discriminant assignments all
+  -- overwrite the destination without forwarding a plain local.
+  call_sites (assign d _ ⨾ rest) = local_kill d ∷ call_sites rest
+  call_sites (bulk d _ _ ⨾ rest) = local_kill d ∷ call_sites rest
+  call_sites (vector d _ ⨾ rest) = local_kill d ∷ call_sites rest
+  call_sites (read_constant d _ _ _ ⨾ rest) = local_kill d ∷ call_sites rest
   call_sites (call d (function id _) args ⨾ rest) =
       named_call d id (argument_locals args) ∷ call_sites rest
   call_sites (call d (method _ trait slot _) args ⨾ rest) =
       trait_call d trait slot (argument_locals args) ∷ call_sites rest
+  call_sites (loop inner ⨾ rest) =
+      entering_loop ∷ (call_sites inner ++ (leaving ∷ call_sites rest))
   call_sites (block inner ⨾ rest) =
       entering ∷ (call_sites inner ++ (leaving ∷ call_sites rest))
   call_sites (with_storage _ _ inner ⨾ rest) =
@@ -35,7 +45,9 @@ abbrev mutual
   call_sites (Statement.cond _ taken alternative ⨾ rest) =
       entering ∷ (call_sites taken ++ (leaving ∷ entering ∷ (call_sites alternative ++ (leaving ∷ call_sites rest))))
   call_sites (switch _ arms ⨾ rest) = arm_sites arms ++ call_sites rest
-  call_sites (_ ⨾ rest) = call_sites rest
+  -- entering and leaving already delimit structured bodies. In the
+  -- remaining cases the receiver audit clears all copy information.
+  call_sites (_ ⨾ rest) = local_barrier ∷ call_sites rest
 
   pub arm_sites : Arms → List CallMark
   arm_sites (otherwise body) = entering ∷ (call_sites body ++ (leaving ∷ []))
@@ -58,6 +70,15 @@ initial_body (arm (zero ∷ []) first _) = first
 initial_body (arm _ _ rest) = initial_body rest
 initial_body (otherwise _) = skip
 
+-- A pairwise match of saves and restores alone permits two live locals
+-- to share a field. Check uniqueness over the whole restore list, including
+-- resident addresses. Different awaits can reuse the same storage.
+abbrev pub home_unused : ℕ → Body → Bool
+home_unused _ skip = true
+home_unused f (assign _ (address_of (field_of (deref (copy zero) _) zero (suc g))) ⨾ rest) =
+    cond (eqb f g) false (home_unused f rest)
+home_unused f (_ ⨾ rest) = home_unused f rest
+
 -- frame.rt emits one resume-only branch immediately before each poll.
 -- In restore order each live value either stays in the frame (just
 -- reborrow its address) or moves back to the same local that was saved
@@ -68,10 +89,11 @@ transfers_match n
      ⨾ assign x (load (deref (copy b) _)) ⨾ more)
     (assign p (address_of (field_of (deref (copy zero) _) zero (suc g)))
      ⨾ store (deref (copy q) _) (copy y) ⨾ rest) =
-    eqb a b && eqb p q && eqb x y && eqb f g && transfers_match n more rest
+    eqb a b && eqb p q && eqb x y && eqb f g
+      && home_unused f more && transfers_match n more rest
 transfers_match n
-    (assign _ (address_of (field_of (deref (copy zero) _) zero (suc _))) ⨾ more) saved =
-    transfers_match n more saved
+    (assign _ (address_of (field_of (deref (copy zero) _) zero (suc f))) ⨾ more) saved =
+    home_unused f more && transfers_match n more saved
 transfers_match n skip
     (store (field_of (deref (copy zero) _) zero zero) (constant (int_ty u32) tag)
      ⨾ assign d (construct _ zero []) ⨾ return (copy r) ⨾ skip) =
@@ -135,7 +157,7 @@ checked_poll (assign d (load (field_of (deref (copy zero) _) zero zero))
     let start = initial_body arms in
     (d ≡ v) × ((arms ≡ resume_entries (label 0 ⨾ start) count)
                 × ((valid_labels count (transitions count start) ≡ true)
-                   × (call_sites start ≡ trace)))
+                   × (call_sites (label 0 ⨾ start) ≡ trace)))
 checked_poll _ _ = ⊥
 
 abbrev pub linked_poll : Option Function → List CallMark → Type 0

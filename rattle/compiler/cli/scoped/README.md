@@ -28,7 +28,19 @@ Each binding gives the key, optional forwarding target and optional local.
 A forwarding target starts its search one frame out, so two keys can swap
 handlers. The `--native` and `--policy` paths check each lookup by reduction
 in `checked/Lib.antt` as `lexical_receiver_N`, using the zero-based entry
-index. This checks the projected scope stack before coroutine conversion.
+index. Operations take their receiver first. Ordinary calls take hidden
+arguments at the end, so a negative slot counts from the right.
+
+For a direct call that takes a handler parameter, `linked_receiver_N`
+compares the same lookup with the origin of the corresponding operand
+in the linked function. The checker numbers calls in structured traversal
+order. It follows plain local edges, forgets overwritten locals and resets
+at control boundaries. It also visits loop bodies. Each iteration can
+make a request, so a static site count gives no dynamic bound.
+
+A locally installed receiver, a closure field or a parameter moved by
+coroutine conversion can lose its source name. Those cases get the
+lexical check before coroutine conversion and a separate linked trace.
 The frontend still identifies sites, spells their keys and collects frames.
 
 ## What is inferred

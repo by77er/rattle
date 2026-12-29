@@ -11,17 +11,24 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
 sys.path.insert(0, str(ROOT.parent / "docs/effect-design/evidence/composable"))
 sys.path.insert(0, str(ROOT / "compiler/cli/scoped"))
+sys.path.insert(0, str(ROOT / "compiler/cli/requests"))
+from calls import standalone
+from routeproof import checks
+from tap import AUDIT
+from resolution import extract
 import measure as m
 from lower import Program
 
 
-def lower(source):
+def lower(source, routes=None):
     program = Program(source, "workload")
     generated = program.emit()
     shared = {"Identity": False, "Clock": False, "Dispatch": False}
     rows = {"execute": {}, "expiry": {"Clock": False}, "send": shared, "retry": shared, "serve": {}, "main": {}}
     if program.summary()["rows"] != rows:
         raise ValueError(f"unexpected scoped dependencies {program.summary()['rows']}")
+    if routes is not None:
+        routes.extend(program.routes)
     return generated
 
 
@@ -67,7 +74,8 @@ def negatives(root, deps):
 def verify_client(root, native):
     deps = m.STD + [root / name for name in m.CRATES.values()]
     source = root / "workload.rt"
-    source.write_text(lower((HERE / "main.rt").read_text()))
+    routes = []
+    source.write_text(lower((HERE / "main.rt").read_text(), routes))
     theorem = root / "workload.theorem"
     m.invoke("theorem", "workload", theorem, *theorem_args(deps), source)
     m.invoke("typing", "workload", root / "workload.typing", *m.LOGIC, *m.contracts(deps), theorem)
@@ -77,9 +85,16 @@ def verify_client(root, native):
                  "--checked-logic", "bazel-bin/bazel/checked_linux_logic"]
         logic[1] = "bazel-bin/bazel/linux_logic.hashes"
         output = root / "client"
-        subprocess.run([m.COMPILER, "verdict", "--threads", "1", "--crate-name", "workload",
-                        "--output", output, *logic, *(base.with_suffix(".theorem") for base in deps),
-                        theorem], check=True, cwd=ROOT)
+        projection = root / "workload.ir"
+        extract(ROOT, [*m.FLAGS, "--crate-name", "workload", *m.interfaces(deps)], source, projection)
+        module = root / "Lib.antt"
+        module.write_text(standalone([projection]) + checks(routes))
+        result = subprocess.run([m.COMPILER, "verdict", "--threads", "1", "--crate-name", "workload",
+                        "--output", output, "--antt", f"Lib.antt={module}", *logic, *(base.with_suffix(".theorem") for base in deps),
+                        theorem], cwd=ROOT, text=True, stderr=subprocess.PIPE)
+        if result.returncode or AUDIT not in result.stderr.splitlines():
+            raise RuntimeError(result.stderr)
+        print(f"PASS checked {len(routes)} handler arguments against lexical scopes", flush=True)
         if output.with_suffix(".axioms").exists():
             raise RuntimeError("unexpected extra axioms for workload")
         subprocess.run([output], check=True, timeout=30)

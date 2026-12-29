@@ -132,8 +132,79 @@ fn call() -> u8 {
         reject_capture(folder, program, original, original.replace(before, after), label)
 
 
+def arguments(folder):
+    sys.path.insert(0, str(ROOT / 'compiler/cli/requests'))
+    import calls
+    program = Program(SOURCE)
+    rows = [line.split('\t') for line in project(folder, program.emit())]
+    proof = calls.checks(rows, program.routes)
+    assert proof.count('pub linked_receiver_') == 4
+    for change in ['set v3 ?', 'set v3 v1.field', 'set v3 tag v1', 'kill v3',
+                   'store v1 v3', 'forget', 'opaque']:
+        # The target and arguments stay identical. Forgetting an overwrite
+        # would incorrectly attribute the receiver to the incoming parameter.
+        trace = [['fn', '2', 'app::relay'], ['fn', '3', 'app::both'],
+                 ['arg', '2', '0', 'rattle_scope_arg0'], ['flow', '3', '0', 'body']]
+        trace += [['flow', '2', '0', op] for op in
+                  ['body', 'set v3 v0', change, 'call v4 3 v3 v1']]
+        route = next(r for r in program.routes if r['function'] == 'relay' and r['slot'] == -2)
+        try:
+            calls.checks(trace, [route])
+        except ValueError as error:
+            if 'missing linked handler argument' not in str(error):
+                raise
+        else:
+            raise AssertionError(f'followed stale receiver across {change}')
+    try:
+        calls.checks(rows, program.routes + program.routes[:1])
+    except ValueError as error:
+        if 'missing linked handler argument' not in str(error):
+            raise
+    else:
+        raise AssertionError('reused the same operand for two source sites')
+    print('PASS rejected stale and reused operand evidence')
+
+
+def loops(folder):
+    sys.path.insert(0, str(ROOT / 'compiler/cli/requests'))
+    import calls
+    import certify
+    import policy
+
+    program = Program(Path(__file__).with_name('loop.rt').read_text())
+    lines = project(folder, program.emit())
+    result = validate(program, lines, {}, {})
+    assert [s['operation'] for s in result['sites']] == ['app::Clock::now']
+    rows = [line.split('\t') for line in lines]
+    proof = calls.checks(rows)
+    assert 'entering_loop ∷' in proof
+    reject(program, [line for line in lines if '\trequest ' not in line],
+           'missing loop request', 'requests disagree')
+    # The linked call proof sees one static site. Neither the default
+    # estimator nor path diagnostics can price it as one dynamic request.
+    root, = [int(row[1]) for row in rows if row[0] == 'fn' and row[2] == 'app::tick']
+    op = 'app::Clock::now'
+    try:
+        certify.discover(rows, op, [root])
+    except ValueError as error:
+        if 'unsupported control flow' not in str(error):
+            raise
+    else:
+        raise AssertionError('estimated loop as one request')
+    try:
+        policy.Program(folder/'projection').check('app::tick', op)
+    except policy.Incomplete as error:
+        if 'loop' not in str(error):
+            raise
+    else:
+        raise AssertionError('priced opaque loop')
+    print('PASS audited loop sites without inferring a bound')
+
+
 if __name__ == '__main__':
     with tempfile.TemporaryDirectory() as tmp:
         run(Path(tmp))
         callbacks(Path(tmp))
         shadowing(Path(tmp))
+        arguments(Path(tmp))
+        loops(Path(tmp))

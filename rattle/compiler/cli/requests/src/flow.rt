@@ -74,6 +74,9 @@ pub(super) fn emit(items: &Items, f: Function<'_>, owner: u64, out: &mut String)
                 | Statement::ReadConstant(dest, _, _, _) => format!("kill v{dest}"),
                 Statement::WithStorage(dest, _, inner) =>
                     format!("storage v{dest} {}", add(&mut work, &mut next, inner)),
+                // Keep loop iteration opaque to automatic budget estimation.
+                // Static call auditing still needs the body and its boundary.
+                Statement::Loop(inner) => format!("opaque loop {}", add(&mut work, &mut next, inner)),
                 Statement::Block(inner) => format!("block {}", add(&mut work, &mut next, inner)),
                 Statement::Cond(test, yes, no) => {
                     let a = add(&mut work, &mut next, yes);

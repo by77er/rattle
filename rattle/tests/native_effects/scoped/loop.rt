@@ -1,0 +1,23 @@
+// SPDX-License-Identifier: Apache-2.0
+effect Clock {
+    fn now() -> u8;
+}
+
+#[derive(Clone, Copy)]
+struct Fixed;
+
+handler Clock for Fixed {
+    fn now() -> u8 { 42 }
+}
+
+fn tick(mut remaining: u8) -> bool {
+    while remaining != 0 {
+        if perform Clock.now() != 42 { return false; }
+        remaining -= 1;
+    }
+    true
+}
+
+fn main() -> u8 {
+    handle { if tick(3) { 0 } else { 1 } } with { Clock => Fixed }
+}

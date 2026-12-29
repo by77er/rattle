@@ -18,7 +18,6 @@ import frames
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT/'compiler/cli/requests'))
 from calls import standalone
-import routeproof
 from tap import AUDIT
 
 DEFAULT_PROOF = ROOT / 'tests/native_effects/frames/proofs/Lib.antt'
@@ -129,7 +128,7 @@ def verdict(stage, sources, libs, projections=None):
     if projections is not None:
         module = folder/'Lib.antt'
         routes = json.loads((stage/'routes.json').read_text())
-        module.write_text(standalone(projections) + routeproof.checks(routes))
+        module.write_text(standalone(projections, routes))
         companion = ['--antt', f'Lib.antt={module}']
     elif all(src is not None for _, src in sources):
         raise ValueError('missing scoped call projections')

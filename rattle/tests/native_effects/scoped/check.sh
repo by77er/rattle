@@ -77,6 +77,7 @@ if [[ ${1:-} == --native ]]; then native=(--native); fi
 sed 's/Left => forward Right, Right => forward Left/Left => forward Right, Right => forward Right/' \
     "$dir/forward.rt" >"$out/same.rt"
 reject same 'mutably borrowed while it is already borrowed' app="$out/same.rt"
+example loop "${native[@]}" app="$dir/loop.rt"
 example modules "${native[@]}" provider="$dir/modules.rt" app="$dir/modules_client.rt"
 python3 -B - "$out/modules" <<'PYMOD'
 import json

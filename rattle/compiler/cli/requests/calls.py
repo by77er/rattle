@@ -14,7 +14,7 @@ def chain(values):
     return '(' + ' ∷ '.join([*values, '[]']) + ')'
 
 
-def checks(rows):
+def checks(rows, routes=()):
     functions = set()
     polls = set()
     slots = {}
@@ -43,15 +43,27 @@ def checks(rows):
     if not functions or functions != set(bodies):
         raise ValueError('incomplete function list in call projection')
 
+    events = defaultdict(list)
+
     def walk(table, index):
+        origins = {}
         if index not in table:
             raise ValueError('missing or reused body in call projection')
         for op, *xs in table.pop(index):
-            if op == 'set' and len(xs) == 2 and xs[1].startswith('v') and xs[1][1:].isdigit():
-                yield f'local_flow {number(xs[0][1:])} {number(xs[1][1:])}'
+            if op in ('set', 'kill'):
+                dest = number(xs[0].removeprefix('v'))
+                if op == 'set' and len(xs) == 2 and xs[1].startswith('v') and xs[1][1:].isdigit():
+                    origins[xs[0]] = origins.get(xs[1], xs[1])
+                    yield f'local_flow {dest} {number(xs[1][1:])}'
+                else:
+                    origins.pop(xs[0], None)
+                    yield f'local_kill {dest}'
                 continue
             if op in ('call', 'request'):
                 dest, name, *args = xs
+                if routes:
+                    events[str(owner)].append((op, name, [origins.get(a, a) for a in args]))
+                origins.pop(dest, None)
                 result = number(dest.removeprefix('v'))
                 locals_ = chain(f'some {number(v[1:])}' if v.startswith('v') else 'none' for v in args)
                 if op == 'call':
@@ -60,6 +72,13 @@ def checks(rows):
                     trait, slot = slots[name]
                     yield f'trait_call {result} {trait} {slot} {locals_}'
                 continue
+            origins.clear()
+            if op == 'opaque' and xs[:1] == ['loop']:
+                _, body = xs
+                yield 'entering_loop'
+                yield from walk(table, number(body))
+                yield 'leaving'
+                continue
             if op == 'switch':
                 children = dict.fromkeys(number(key.split(':')[1]) for key in xs[1:])
             elif op == 'if':
@@ -67,6 +86,9 @@ def checks(rows):
             elif op in ('block', 'storage'):
                 children = [number(xs[-1])]
             else:
+                # store, forget, exit, return, stop and opaque. The latter
+                # includes label 0 at the start of an unexpanded poll.
+                yield 'local_barrier'
                 continue
             for inner in children:
                 yield 'entering'
@@ -88,11 +110,15 @@ sites_{owner} = (refl, (refl, (refl, refl)))
     linked_calls (executable_program.functions {owner}) ≡ some {trace}
 sites_{owner} = refl
 ''')
+    if routes:
+        import routeproof
+        output.append(routeproof.checks(routes))
+        output.append(routeproof.links(routes, rows, events))
     return '\n'.join(output)
 
 
-def standalone(projections):
+def standalone(projections, routes=()):
     from certify import join_crates
     rows = join_crates([[line.split('\t') for line in path.read_text().splitlines()]
                         for path in projections])
-    return Path(__file__).with_name('Linked.antt.in').read_text() + checks(rows)
+    return Path(__file__).with_name('Linked.antt.in').read_text() + checks(rows, routes)

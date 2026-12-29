@@ -92,12 +92,14 @@ At each await the poll result must supply the discriminant and the ready
 payload, and finish must consume the polled child. On pending, each spilled
 local must move to the field from which resumption restores it. Values
 already resident in the frame need only their addresses restored. The
-pending tag must select that await's label.
+pending tag must select that await's label. All spill and resident fields
+at one await must be distinct. The same field can be reused at other awaits.
 
 [The negative test](transitions.py) edits a linked poll inside AnTT and
 rebuilds the entire switch from the altered initial arm. That preserves
 call sites and keeps the suffixes consistent. The transition proof must
-still reject a changed label, source field or local. Two more controls
+still reject a changed label, source field or local. It also collapses all live addresses onto one field
+for both save and restore, so pairwise matches still hold. Two more controls
 check duplicate and absent labels. These checks depend on the emitter's
 await shape. They do not infer which locals should be live, or check that
 a resident address identifies the intended source variable.

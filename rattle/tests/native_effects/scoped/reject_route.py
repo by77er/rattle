@@ -23,6 +23,15 @@ def reject(bundle, work):
     expect_failure(bundle, work, proof.replace(original, checks(routes)), 'Path (Option ℕ) (some 1) (some 0)')
     print('PASS rejected sibling receiver in the forwarding certificate')
 
+    # Leave both projections intact and point the linking equation at
+    # the other operand of the same call.
+    line = next(line for line in proof.splitlines() if line.startswith('pub linked_receiver_2 :'))
+    altered = line.replace(') 0 0 ≡ receiver_lookup', ') 0 1 ≡ receiver_lookup')
+    if line == altered:
+        raise ValueError('missing first argument link')
+    expect_failure(bundle, work, proof.replace(line, altered), 'Path (Option ℕ) (some 0) (some 1)')
+    print('PASS rejected wrong call operand in the lexical-to-MIR equation')
+
     # The call itself still passes the same two locals. Only their incoming
     # assignments differ. Erasing assignment edges would miss this change.
     pair = 'local_flow 5 0 ∷ local_flow 4 1 ∷ named_call'

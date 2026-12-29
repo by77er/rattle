@@ -13,6 +13,22 @@ READ = 'fn read() -> u8 { perform Clock.now() }'
 
 
 class ScopeTests(unittest.TestCase):
+    def test_receiver_position(self):
+        import receivers
+        p = Program(CLOCK + """
+            struct Fixed { value: u8 }
+            handler Clock for Fixed { fn now(&self) -> u8 { self.value } }
+            fn probe(decoy: &Fixed) -> u8 { perform Clock.now() }
+            fn run(a: &Fixed, b: &Fixed) -> u8 {
+                handle { probe(a) } with { Clock => b }
+            }
+        """)
+        code = p.emit()
+        bad = code.replace('probe(a, rattle_scope_1)', 'probe(rattle_scope_1, a)')
+        self.assertNotEqual(code, bad)
+        with self.assertRaisesRegex(Diagnostic, 'receiver mismatch'):
+            receivers.validate(p, bad)
+
     def test_ordinary_sibling_import(self):
         source = "use crate::shares::{self, Share}; fn get() { shares::get(); }"
         self.assertEqual(Program(source).emit(), source)
