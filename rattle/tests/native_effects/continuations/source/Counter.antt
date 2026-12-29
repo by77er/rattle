@@ -1,0 +1,26 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Project *all* byte-wide operations of this client and its dispatch.
+-- A second byte-wide object or silent write changes the observation.
+from Prim.Native.Nat use ℕ, zero, suc
+from RattleLanguage.Value use Pointer, Byte
+from RattleLanguage.MemoryOp use store, load, allocate_stack, free_stack
+from RattleDenotation.Operations use call
+from std.List use List, [], ◌∷◌
+from std.Bool use cond
+from native.Bool use eqb
+use Rattle.Steps as T
+
+pub data Action : Type 0 where
+  begin release : Pointer → Action
+  write read : Pointer → Byte → Action
+  publish : Action
+
+abbrev pub timeline : ℕ → List T.Event → List Action
+timeline _ [] = []
+timeline id (T.access (allocate_stack (suc zero) _) p ∷ rest) = begin p ∷ timeline id rest
+timeline id (T.access (free_stack p (suc zero)) _ ∷ rest) = release p ∷ timeline id rest
+timeline id (T.access (store p (suc zero) _ bytes) _ ∷ rest) = write p (bytes 0) ∷ timeline id rest
+timeline id (T.access (load p (suc zero) _) bytes ∷ rest) = read p (bytes 0) ∷ timeline id rest
+timeline id (T.invoke (call k _ _) ∷ rest) =
+    let tail = timeline id rest in cond (eqb k.id id) (publish ∷ tail) tail
+timeline id (_ ∷ rest) = timeline id rest

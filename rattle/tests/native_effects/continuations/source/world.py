@@ -23,9 +23,10 @@ def prepare(root):
     modules = [HERE.parent / 'erasure/poll/Call.antt', HERE.parent / 'local/Steps.antt',
                HERE / 'Callback.antt', HERE / 'Install.antt', HERE / 'World.antt',
                HERE.parent / 'local/Execution.antt', HERE.parent / 'local/Forced.antt', HERE / 'Legal.antt', HERE / 'Choices.antt',
-               HERE / 'Limit.antt', HERE.parent / 'local/Meter.antt']
+               HERE / 'Limit.antt', HERE.parent / 'local/Meter.antt', HERE / 'AutoWorld.antt',
+               HERE / 'Counter.antt']
     for path in modules:
-        (src / path.name).write_bytes(path.read_bytes())
+        (src / path.name).write_text(path.read_text().replace('TreeBudget.', 'Rattle.'))
     (src / 'Lib.antt').write_text(''.join(f'pub mod {p.stem}\n' for p in modules))
 
 
@@ -72,6 +73,8 @@ def mutations(root):
             ('Legal', 'colliding fallback', 'range 24 8', 'range 8 8', 'spare'),
             ('Legal', 'reject before stores', 'bad (W.d', 'bad (W.a', 'third'),
             ('Choices', 'reuse consumed address', 'let two = later one', 'let two = one', 'replay'),
+            ('Steps', 'unconstrained internal choice', 'fixed (chooses _ _ _ _) = ⊥',
+             'fixed (chooses _ _ _ _) = Unit', 'earlier'),
             ('Meter', 'forget subsequent requests', 'price c + charge xs', 'price c', 'thread'),
             ('Limit', 'drop upper endpoint', 'f 0 + prev.0, step', 'prev.0, step', 'bound'),
             ('Forced', 'allow live stack on exit', 'clean w × pending', 'idle w × pending', 'released'),
@@ -105,6 +108,7 @@ if __name__ == '__main__':
                            'Rattle.Forced.all_paths', 'Rattle.Forced.projection',
                            'Rattle.Legal.choose', 'Rattle.Choices.replay', 'Rattle.Choices.clean',
                            'Rattle.Legal.normalize', 'Rattle.Limit.adapt', 'Rattle.Limit.uniform',
-                           'Rattle.Meter.split', 'Rattle.Meter.prefix'])
+                           'Rattle.Meter.split', 'Rattle.Meter.prefix',
+                           'Rattle.AutoWorld.verified'])
         if args.mutations:
             mutations(root)

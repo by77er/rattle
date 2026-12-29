@@ -20,7 +20,9 @@ from RattleMachine.Thread use Thread, ThreadStep, at_node, calls, returns, reser
 from RattleMachine.World use World, RequestChoice, perform
 from RattleMemory.Result use Result, done, undefined, impossible
 from RattleMemory.ThreadLocals use cleanup
-from RattleTrees.Node use fault, op, ret
+from RattleTrees.Node use fault, op, ret, choose, fin, Choice
+from native.Bridge use le_prop
+from std.HLevel use Σ_prop_path
 from RattleTrees.Tree use root
 from native.List use get_elem?
 from std.Bool use true, false, false≢true, not, ◌&&◌
@@ -99,6 +101,8 @@ mod _ (p : Program) (v : Value) where
       valid tape (running [ at_node (root (k tt)) stack ] w)
   head pending tape valid w (at_node (op (inl (on_world r)) k) stack) =
       (choice : RequestChoice r) (tail : Tape) → feed r choice tail ≡ tape → reply (valid tail) r k stack (perform p.declarations.target 0 r choice w)
+  head pending tape valid w (at_node (choose (fin zero) k) stack) =
+      (a : Choice (fin zero)) → valid tape (running [ at_node (root (k a)) stack ] w)
   head _ _ _ _ _ = ⊥
 
   abbrev pub valid : ℕ → List T.Event → Tape → State → Type 0
@@ -113,6 +117,7 @@ mod _ (p : Program) (v : Value) where
   internal tape pending n w (calls _ _ _) h = h
   internal tape pending n w (returns _ _ _) h = h
   internal tape pending n w (reserves _ _ _) h = h
+  internal tape pending n w (chooses (fin zero) _ _ a) h = h a
   internal tape pending n w (chooses _ _ _ _) h = absurd h
 
   finish : (tape : Tape) (pending : List T.Event) (a : Thread) (n : ℕ) (w : World) (out : Outcome) →
@@ -231,6 +236,9 @@ mod _ (p : Program) (v : Value) where
   earlier tape pending n w (calls _ _ _) _ ok = ok
   earlier tape pending n w (returns _ _ _) _ ok = ok
   earlier tape pending n w (reserves _ _ _) _ ok = ok
+  earlier tape pending n w (chooses (fin zero) k stack a) _ ok = λ b.
+      subst (λ c. valid n pending tape (running [ at_node (root (k c)) stack ] w))
+          (Σ_prop_path (λ (k : ℕ). le_prop {n = suc k} {m = 1}) {u = a} {v = b} (omega (a.1, b.1))) ok
   earlier tape pending n w (chooses _ _ _ _) bad _ = absurd bad
 
   abbrev pub span : {a b : Thread} {xs : List T.Event} → T.Trace p a b xs → ℕ

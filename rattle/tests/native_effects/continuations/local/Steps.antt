@@ -8,6 +8,8 @@ from RattleLanguage.MemoryOp use MemoryOp, MemoryAnswer
 from RattleLanguage.Syntax use Function
 from RattleLanguage.Value use Value
 from RattleMachine.Thread use Thread, ThreadStep, Caller, Computation, at_node, calls, returns, reserves, chooses
+from RattleTrees.Node use fin
+from Prim.Native.Nat use zero
 from RattleTrees.Proofs.Tree use root-node
 from RattleTrees.Tree use root, ret, pure, op
 from std.Option use Option, some, none
@@ -43,9 +45,10 @@ mod _ (p : Program) where
   observe (reserves _ _ _) rest = rest
   observe (chooses _ _ _ _) rest = rest
 
-  -- This replay fragment covers calls, returns and reservations. An
+  -- Calls, returns, reservations and singleton choices are fixed. An
   -- arbitrary choice would require a proof for every alternative.
   abbrev pub fixed : {a b : Thread} → ThreadStep p a b → Type 0
+  fixed (chooses (fin zero) _ _ _) = Unit
   fixed (chooses _ _ _ _) = ⊥
   fixed _ = Unit
 
