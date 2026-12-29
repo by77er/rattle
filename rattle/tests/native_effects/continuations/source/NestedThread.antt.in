@@ -164,21 +164,64 @@ price (call k _ _) =
 
 -- Complete only impossible or unavailable choices, to supply a
 -- reference thread for each finite prefix of an actual execution.
+pub detailed : (raw : Slots.Cells) →
+    (n : ℕ) × (p : Slots.Cells) × (ok : Y.Legal p linked.declarations.target) ×
+    ((tape : Paths.Tape) → Tape.maps linked R.status tape raw →
+       Paths.full linked R.status n (observed p ok) tape start)
+detailed raw =
+    let picks = Pick.choose linked.declarations.target refl raw in
+    let p = picks.0 in
+    let ok = picks.1 in
+    let thread = nested_thread p ok in
+    (Paths.span linked R.status thread, p, ok, λ tape h.
+       let ran = Tape.replay linked R.status refl raw p ok picks.2 tape h in
+       Paths.certify linked R.status thread World.initial (Y.finish p) refl refl tape
+        (subst⁻¹ (λ ops. Paths.script linked R.status ops World.initial (Y.finish p) tape)
+          (script p ok) ran) (Tape.clean p))
+
 pub build_schedule : (raw : Slots.Cells) →
     (n : ℕ) × (xs : List Event) × V.agrees checked adapters (Paths.visible xs) ×
     Meter.charge price (Paths.visible xs) ≡ (X.source checked).quantity ×
     ((tape : Paths.Tape) → Tape.maps linked R.status tape raw →
        Paths.valid linked R.status n (Paths.visible xs) tape start)
 build_schedule raw =
-    let picks = Pick.choose linked.declarations.target refl raw in
-    let p = picks.0 in
-    let ok = picks.1 in
-    let thread = nested_thread p ok in
-    (Paths.span linked R.status thread, observed p ok, visible p ok, refl, λ tape h.
-       let ran = Tape.replay linked R.status refl raw p ok picks.2 tape h in
-       Paths.prepend linked R.status thread World.initial (Y.finish p) refl refl tape
-        (subst⁻¹ (λ ops. Paths.script linked R.status ops World.initial (Y.finish p) tape)
-          (script p ok) ran) (Tape.clean p))
+    let c = detailed raw in
+    let log = observed c.1 c.2 in
+    (c.0, log, visible c.1 c.2, refl, λ tape h. (log, refl, c.3 tape h))
+
+-- Any finite prefix, including an interrupted call, agrees up to
+-- some unexecuted suffix. The suffix is empty on a normal return.
+pub prefix_history : (end : State) (run : Run linked start end) →
+    (p : Slots.Cells) × (ok : Y.Legal p linked.declarations.target) ×
+    (rest : List Event) × Paths.history linked R.status run rest ≡ observed p ok
+prefix_history end run =
+    let tape = Paths.choices linked R.status run in
+    let c = detailed (Tape.raw tape) in
+    let fin = Paths.exact linked R.status c.0 run (observed c.1 c.2)
+                 (c.3 tape (Tape.same linked R.status tape)) in
+    (c.1, c.2, fin.2, fin.3)
+
+abbrev receipt : List Event → Type 0
+receipt log =
+    (p : Slots.Cells) × (ok : Y.Legal p linked.declarations.target) ×
+    log ≡ observed p ok × World.accesses log ≡ Y.operations p ×
+    length (World.accesses log) ≡ 33 ×
+    World.replay linked.declarations.target (World.accesses log) World.initial (Y.finish p) ×
+    V.agrees checked adapters log × Meter.charge price log ≡ (X.source checked).quantity ×
+    Paths.clean (Y.finish p)
+
+pub every_history : (u : Value) (tr : List Platform) (run : Run linked start (halted (returned u) tr)) →
+    receipt (Paths.history linked R.status run [])
+every_history u tr run =
+    let tape = Paths.choices linked R.status run in
+    let c = detailed (Tape.raw tape) in
+    let p = c.1 in
+    let ok = c.2 in
+    let fin = Paths.exact linked R.status c.0 run (observed p ok)
+                 (c.3 tape (Tape.same linked R.status tape)) in
+    let same = ap (Paths.history linked R.status run) (sym fin.4.2) ∙ fin.3 in
+    subst⁻¹ receipt same
+      (p, ok, refl, script p ok, refl, physical p ok, accounting p ok, refl, Tape.clean p)
 
 pub certified : (tape : Paths.Tape) →
     (n : ℕ) × (xs : List Event) × V.agrees checked adapters (Paths.visible xs) ×

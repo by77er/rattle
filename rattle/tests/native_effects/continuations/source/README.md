@@ -477,6 +477,12 @@ every machine path starting at Rattle `main`.
 * `every_return` requires precisely the source publications, handler
   depths and replies in order. `released` checks the actual world before
   a normal halt for live stack blocks and pending thread-local cleanup.
+* `prefix_history` includes memory accesses as well as calls and replies.
+  Every prefix agrees with an execution up to an unexecuted suffix.
+  At a normal return that suffix is empty. `every_history` checks the
+  actual history against the same nine addresses, 33 memory operations,
+  handler replies and source charge. Substituting a single address
+  for all nine blocks fails even with the original operation count.
 * `safety` allows only exit status zero, stack overflow or table overflow.
   No permitted halt produces an external event. `uniform` proves a finite
   bound on active machine steps across placements. It excludes scheduler

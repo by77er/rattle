@@ -209,7 +209,7 @@ def accept(work, stem, src, kernels=False):
         goals = re.findall(r'^ *pub (\w+) :', (src / 'Coverage.antt').read_text(), re.M)
         need(all('receipt_' + name in goals and 'parse_' + name in goals for name in EDGES)
              and {'trace', 'nested_thread', 'physical', 'accounting', 'machine', 'correspondence',
-                  'uniform', 'safety', 'every_return', 'unique_start', 'released', 'budget'} <= set(goals),
+                  'detailed', 'prefix_history', 'every_history', 'uniform', 'safety', 'every_return', 'unique_start', 'released', 'budget'} <= set(goals),
              'missing execution claims')
         link.placement.kernels(work, goals=(), coverage_goals=goals, caches=[
             stem.with_suffix('.contracts.cache'), stem.with_suffix('.theorem.cache'), work / 'app.theorem.cache'])
@@ -238,6 +238,10 @@ concrete = observed Slots.regular (Y.standard linked.declarations.target refl)
 pub no_cleanup : length (World.accesses concrete) ≡ 30
 no_cleanup = refl
 
+-- Same calls, replies and 33 accesses. The physical addresses differ.
+pub wrong_address : World.accesses concrete ≡ Y.operations (λ _. 4096)
+wrong_address = refl
+
 pub wrong_parser_answer : Z.checked linked (C.callee edge_Inner.caller)
     (Z.args Slots.regular 6) I.result (J.answer 7)
     (leaf Slots.regular (Y.standard linked.declarations.target refl))
@@ -250,17 +254,18 @@ hidden = (refl, refl, refl)
     try:
         result = link.placement.verdict(work, src, 'wrong', [stem.with_suffix('.theorem'), work / 'app.theorem'])
         log = result.stdout
-        need(result.returncode and not (work / 'wrong').exists() and log.count('error:') == 9
+        need(result.returncode and not (work / 'wrong').exists() and log.count('error:') == 10
              and all(marker in log for marker in ('A.schedule linked (callbacks x y z) ≡',
                                                  'actual_Middle y ≡ pure', 'actual_Inner x ≡ pure',
                                                  '(X.source checked).quantity ≡ 2',
                                                  'length (World.accesses concrete) ≡ 30',
+                                                 '8192', '4096',
                                                  'J.answer 7', 'reply X.read 7',
                                                  '(3, Q.byte 29) ∷ (1, Q.byte 41)', '{A = ℕ} 2 3')),
              'unexpected source diagnostics\n' + log)
     finally:
         proof.write_text(original)
-    print('PASS rejected reordered adapters and continuations, undercharge, incorrect access count, '
+    print('PASS rejected reordered adapters and continuations, undercharge, incorrect access count and addresses, '
           'wrong parser result and omitted adapter')
 
 
@@ -292,7 +297,7 @@ def run(root, stem, kernels, original_kernels=False):
         src = stage(work, stem, groups, text, replies)
         accept(work, stem, src, kernels or (original_kernels and name == 'first'))
         print(f'PASS {name} {replies} theorem, typing, linked thread, source trace, memory, MayEnd, '
-              'all paths, budget, release, exit 0', flush=True)
+              'all paths, full history, budget, release, exit 0', flush=True)
     binary = (root / 'first/app').read_bytes()
     need(binary == (root / 'swapped/app').read_bytes(), 'different optimized binaries')
     print(f'PASS identical executable {len(binary)} bytes SHA-256 {sha256(binary).hexdigest()}', flush=True)
