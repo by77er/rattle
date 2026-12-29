@@ -66,7 +66,7 @@ def claims(src, modules, provider, app):
     # The very same units appear in spans and the receiver evidence.
     for k, v in modules.items():
         if k != 'StackWitness':
-            (src / (k + '.antt')).write_text(v.replace('from direct.', 'from TreeBudget.'))
+            (src / (k + '.antt')).write_text(v.replace('direct.', 'TreeBudget.'))
     text = modules['StackWitness'].replace('from direct.', 'from TreeBudget.')
     imports, proof = text.split('pub checked :')
     imports = re.sub(r'from std.Bool use (?:true|false)\n', 'from std.Bool use true, false\n', imports)

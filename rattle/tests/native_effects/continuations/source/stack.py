@@ -84,7 +84,7 @@ def generate(provider_text, app_text, namespace="direct", *, transparent=False):
     for v in values[1:]:
         tree = f'(around {v} {tree})'
     charged = 'true' if 'charges calls' in provider_text else 'false'
-    modules = {name: (HERE / f'{name}.antt').read_text().replace('from direct.', f'from {namespace}.')
+    modules = {name: (HERE / f'{name}.antt').read_text().replace('direct.', f'{namespace}.')
                for name in ('Grammar', 'Projection', 'StackSource')}
     modules['StackWitness'] = f'''from std.Bool use {charged}
 from std.List use [], ◌∷◌
