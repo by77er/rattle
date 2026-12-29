@@ -171,6 +171,17 @@ certification. These are the source and binding obligations of P1 and P2.
   within the same function. Constructor ancestry matched 80 sites in 16
   fixtures. This check alone cannot distinguish siblings at equal depth
   or identify the caller of an ordinary closure.
+- [x] `9921a2116` adds the exact typed creation span to the ancestry
+  check. Swapping two otherwise identical siblings now fails. The
+  compiler still supplies the span and the macro expansion trace.
+- [x] `b44c7aa88` checks the entire [constructor and finish method](../../rattle/compiler/cli/requests/Binding.antt.in)
+  against the poll and typed parameter count. Five nested and seven
+  reservation polls passed. Both executables matched their predecessors.
+  Substituting a different argument count failed at the linked entry.
+- [x] `3591199db` matches the generated [parse provider](../../rattle/tests/native_effects/continuations/erasure/Parse.antt)
+  to the linked frame, constructor, poll, finish and drop methods.
+  The cross-crate client returned the same result with byte-identical
+  code. Substituting the child method witness failed the proof.
 - [ ] Derive the type and provenance tables used by the certificate and
   check coverage across crates. Establish the link to the source program
   or diagnose unsupported forms before certification.
