@@ -3,15 +3,7 @@
 from collections import defaultdict
 from pathlib import Path
 
-
-def check(condition, message):
-    if not condition:
-        raise ValueError('coroutine inventory: ' + message)
-
-
-def nat(word):
-    check(word.isascii() and word.isdecimal() and str(int(word)) == word, 'invalid index')
-    return int(word)
+from frame_plan import check, layout, nat, reconstruct
 
 
 def frames(text):
@@ -29,67 +21,12 @@ def frames(text):
     return entries
 
 
-def indexed(rows):
-    result = []
-    for key, *values in rows:
-        check(nat(key) == len(result), 'missing or duplicate index')
-        result.append(values)
-    return result
-
-
-def layout(rows):
-    [header] = rows['frame']
-    root, poll, finish, drop, origin, frame_ty, poll_ty, params, start, end, drop_id = header
-    check(origin in ('source', 'expansion'), 'invalid origin')
-    count = nat(params)
-    variables = indexed(rows['var'])
-    places = indexed(rows['place'])
-    fields = [[nat(v)] for v, in indexed(rows['field'])]
-    shared = [[nat(v) for v in members] for _, *members in indexed(rows['shared'])]
-    members = {v for group in fields + shared for v in group}
-    check(all(v < len(variables) for v in members), 'unknown frame variable')
-    flags = {}
-    for i, (place,) in enumerate(indexed(rows['flag'])):
-        check(nat(place) < len(places), 'unknown flag place')
-        variable = nat(places[nat(place)][0])
-        if variable in members:
-            flags[len(variables) + i] = variable
-    # lower/src/emitter/frame.rt numbers fields from one. Parameter
-    # storage keeps constructor order, even when slots are shared.
-    slots = {}
-    for i, group in enumerate(fields + [[v] for v in flags] + shared):
-        physical = 1 + (group[0] if group and group[0] < count else i)
-        for v in group:
-            # body::Slots keeps the first occurrence, including a parameter
-            # whose field is later reused by a shared slot.
-            slots.setdefault(v, physical)
-    result = {}
-    for row in rows['await']:
-        state, point, lo, hi, dest, child, polled, witness, a, b, *kept = map(nat, row)
-        check(state not in result and state > 0, 'duplicate or reserved label')
-        check(lo <= hi and a <= b <= nat(end), 'invalid source or cleanup range')
-        check(max(dest, child, polled) < len(variables), 'unknown await local')
-        check(len(set(kept)) == len(kept) and set(kept) <= members, 'invalid kept variables')
-        live = set(kept)
-        kept.extend(flag for flag, v in flags.items() if v in live)
-        check(len({slots[v] for v in kept}) == len(kept), 'aliased live fields')
-        homes = []
-        for v in kept:
-            home = 'InLocal' if v in flags else variables[v][1]
-            check(home in ('InFrame', 'InLocal', 'OnStack'), 'unsupported storage')
-            # Locals 0 and 1 hold the frame and the context.
-            homes.append(('resident' if home == 'InFrame' else 'spill', v+2, slots[v]))
-        result[state] = (child+2, polled+2, dest+2, homes)
-    check(set(result) == set(range(1,len(result)+1)), 'missing label')
-    return result
-
-
 def chain(items):
     return '(' + ' ∷ '.join([*items, '[]']) + ')'
 
 
-def certificate(poll, rows):
-    sites = layout(rows)
+def certificate(poll, frame):
+    sites = frame.transfers
     witnesses = []
     for state in sorted(sites, reverse=True):
         child, polled, dest, homes = sites[state]
@@ -117,7 +54,7 @@ def checked_frames(records, names):
         else:
             check(path+'impl-Drop::drop' not in names.values(), 'unexpected linear cleanup')
         check(nat(poll) not in result, 'duplicate poll')
-        result[nat(poll)] = rows
+        result[nat(poll)] = reconstruct(rows)
     expected = {key for key, path in names.items() if path.endswith('::future::impl-Future::poll')}
     check(expected == set(result), 'typed and emitted poll sets differ')
     return result
@@ -144,11 +81,10 @@ def route_owners(typed, routes, names):
     if typed is None:
         return owners
     sites = {}
-    for poll, records in typed.items():
-        header, = records['frame']
-        root = names[nat(header[0])]
-        for label, point, lo, hi, *_ in records['await']:
-            key = root, nat(lo), nat(hi)
+    for poll, frame in typed.items():
+        root = names[frame.root]
+        for site in frame.sites:
+            key = root, *site.span
             check(key not in sites, 'ambiguous await inside function')
             sites[key] = str(poll)
     for index, route in enumerate(routes):

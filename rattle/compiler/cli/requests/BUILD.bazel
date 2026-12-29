@@ -8,10 +8,12 @@ rattle_binary(
     deps = [
         "//compiler/base",
         "//compiler/body",
+        "//compiler/borrowck",
         "//compiler/cli",
         "//compiler/driver",
         "//compiler/mir",
         "//compiler/pool",
+        "//compiler/proving/derivation",
         "//compiler/syntax",
         "//compiler/types",
         "//library/std",

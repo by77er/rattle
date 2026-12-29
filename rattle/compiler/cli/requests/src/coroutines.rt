@@ -5,21 +5,65 @@
 
 use base::ItemId;
 use body::{Note, Place, Point, Ranged, RangedCoroutine, Rvalue, Statement, Variable};
-use types::Ty;
+use borrowck::{Solution, Solved};
+use derivation::{Rule, Source};
+use types::{Rewritten, Tested, Ty};
 
-pub fn emit(session: &driver::Session, root: ItemId, out: &mut String) -> Result<(), String> {
-    let Some((typed, expansion)) = session.try_typed_bodies(root)
-        .map_err(|e| cli::render::errors(session, &e))?
-    else { return Ok(()) };
-    let origin = if expansion.is_some() { "expansion" } else { "source" };
-    for (creator, body) in typed.bodies() {
-        let Some(coroutine) = body.coroutine() else { continue };
-        let Some(frame) = RangedCoroutine::over(body.ranged(), coroutine) else {
-            return Err(format!("invalid coroutine frame for {}", creator.to_bits()));
-        };
-        describe(root, *creator, origin, frame, out);
+pub fn inventory(session: &mut driver::Session, roots: &[ItemId]) -> Result<String, String> {
+    let mut pending = Vec::new();
+    for &root in roots {
+        let Some((mut typed, expansion)) = session.try_typed_bodies(root)
+            .map_err(|e| cli::render::errors(session, &e))?
+        else { continue };
+        if !typed.bodies().iter().any(|(_, b)| b.coroutine().is_some()) { continue; }
+        let origin = if expansion.is_some() { "expansion" } else { "source" };
+        typed.list_exported();
+        pending.push((root, origin, typed));
     }
-    Ok(())
+    let mut out = String::from("coroutines\t1\n");
+    if pending.is_empty() { return Ok(out); }
+
+    // try_typed_bodies has already revealed opaque results in the bodies.
+    // Match them in the local function headers too, as in the prover's
+    // closures/returned.rt. Otherwise a repeated borrow through an opaque
+    // future can appear to outlive the first call.
+    let mut definitions = session.take_definitions();
+    let items = definitions.items_mut();
+    for &root in roots {
+        let Some(header) = items.find(root) else { continue };
+        if !items.hides_in(header.table()) { continue; }
+        let Ok(table) = Rewritten::revealing(items, header.table(), header.blank_lifetime()) else {
+            return Err(format!("cannot reveal coroutine dependency {}", root.to_bits()));
+        };
+        let Some(revealed) = header.rewritten(&table) else {
+            return Err(format!("cannot rewrite coroutine dependency {}", root.to_bits()));
+        };
+        items.insert(revealed);
+    }
+    let mut tested = Tested::new(items);
+    for (root, origin, typed) in pending {
+        // Reuse the prover's solver on the entire item: closures pass bounds to
+        // their makers, and the solutions are returned in dependency order.
+        let mut functions = Vec::new();
+        for (id, body) in typed.bodies() {
+            functions.push((*id, body.function()));
+        }
+        let solutions = borrowck::solve_item(&mut tested, typed.items(), &functions)
+            .map_err(|e| format!("no lifetime solution for item {}: {:?}", root.to_bits(), e.as_slice()))?;
+        for (position, (creator, body)) in typed.bodies().iter().enumerate() {
+            let Some(coroutine) = body.coroutine() else { continue };
+            let Some(frame) = RangedCoroutine::over(body.ranged(), coroutine) else {
+                return Err(format!("invalid coroutine frame for {}", creator.to_bits()));
+            };
+            let Some((_, solution)) = solutions.iter().find(|(i, _)| *i == position) else {
+                return Err(format!("missing lifetime solution for {}", creator.to_bits()));
+            };
+            describe(root, *creator, origin, frame, &mut out);
+            let source = Source::new(items, typed.items(), body.function());
+            loans(creator.to_bits(), frame, source, solution, &mut out)?;
+        }
+    }
+    Ok(out)
 }
 
 fn describe(root: ItemId, creator: ItemId, origin: &str, frame: RangedCoroutine<'_>, out: &mut String) {
@@ -133,4 +177,54 @@ fn declarations(owner: u64, f: Ranged<'_>, out: &mut String) {
         }
         out.push_str("\n");
     }
+}
+
+// The proof generator records the lifetimes that have begun and not ended
+// at the pending join. This is its chosen static context, not a dynamic
+// trace or a checked proof of loan safety. Do not infer it from kept locals.
+fn loans(
+    owner: u64,
+    frame: RangedCoroutine<'_>,
+    source: Source<'_>,
+    solution: &Solution,
+    out: &mut String,
+) -> Result<(), String> {
+    let f = frame.function();
+    let Some(solved) = Solved::new(f, solution) else {
+        return Err(format!("mismatched lifetime solution for {owner}"));
+    };
+    if let Some(point) = solution.varies_in_code() {
+        return Err(format!("unsupported lifetime variation in {owner} at {}", point.index()));
+    }
+    let steps = derivation::derive_coroutine(source, frame.coroutine().is_linear(), solution, &[])
+        .map_err(|cause| format!("no coroutine derivation for {owner}: {:?}", cause))?;
+    out.push_str(&format!(
+        "solution\t{owner}\t{}\t{}\n",
+        solution.depends_on_path(), solution.local_lifetime_count(),
+    ));
+    // A loan which escapes to a caller need not have a local lifetime.
+    // Loan indices are in the solver's namespace and can have gaps.
+    for n in 0..f.on_cancel().end().index() {
+        if let Some(local) = solved.loan_at(Point::from_index(n)) {
+            out.push_str(&format!("loan\t{owner}\t{n}\t{}\n", local.index()));
+        }
+    }
+    let mut count = 0;
+    for step in steps.steps() {
+        let Rule::Await(waiting, _) = step.rule() else { continue };
+        let point = step.point();
+        let Statement::Await(site, _) = f.statement(point) else {
+            return Err(format!("unexpected await rule in {owner}"));
+        };
+        out.push_str(&format!("alive\t{owner}\t{}\t{}", point.index(), site.state));
+        for local in waiting.alive() {
+            out.push_str(&format!("\t{}", local.index()));
+        }
+        out.push_str("\n");
+        count += 1;
+    }
+    if count != frame.awaits().len() {
+        return Err(format!("incomplete suspension derivation for {owner}"));
+    }
+    Ok(())
 }

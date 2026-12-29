@@ -146,8 +146,8 @@ resumes_{owner} = (refl, refl)
             drop = polls[owner] + '::impl-Drop::drop'
             if typed is not None:
                 output.append(frame_binding.certificate(owner, typed[owner]))
-            if typed is not None and typed[owner]['frame'][0][3] == '-':
-                absent = number(typed[owner]['frame'][0][-1])
+            if typed is not None and typed[owner].destructor is None:
+                absent = typed[owner].drop_id
                 output.append(f'''pub linear_{owner} : executable_program.functions {absent} ≡ none
 linear_{owner} = refl
 ''')

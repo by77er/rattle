@@ -10,6 +10,17 @@ from frame_binding import certificate, checked_frames, frames, layout
 # a flag after the fixed fields and before the shared slots.
 SAMPLE = """coroutines 1
 frame 10 10 20 30 40 source 0 1 1 20 20 40
+solution 10 true 1
+loan 10 2 0
+alive 10 12 1 0
+ty 10 0 Bool []
+ty 10 1 Bool []
+ty 10 2 Bool []
+ty 10 3 Bool []
+ty 10 4 Bool []
+ty 10 5 Bool []
+ty 10 6 Bool []
+ty 10 7 Bool []
 field 10 0 0
 field 10 1 2
 shared 10 0 3 0 1
@@ -29,7 +40,10 @@ NAMES = {10:'app::run', 20:'app::run::future::impl-Future::poll',
 class Binding(unittest.TestCase):
     def test_flag_and_storage_reuse(self):
         rows = checked_frames(frames(SAMPLE), NAMES)[20]
-        self.assertEqual(layout(rows), {1:(4,5,6,[('resident',3,1),('spill',4,2),('spill',7,3)])})
+        self.assertEqual(rows.transfers, {1:(4,5,6,(('resident',3,1),('spill',4,2),('spill',7,3)))})
+        self.assertEqual(rows.sites[0].lifetimes, (0,))
+        self.assertEqual(rows.sites[0].reply_type, 6)
+        self.assertEqual(rows.completed, 2)
         self.assertIn('recovery_at 1 4 5 6', certificate(20,rows))
 
     def test_conflicting_live_storage(self):
@@ -62,3 +76,9 @@ class Binding(unittest.TestCase):
         for change in [dict(function='other'), dict(await_bytes=[42, 53])]:
             with self.assertRaisesRegex(ValueError, 'no typed await'):
                 route_owners(typed, [dict(route, **change)], NAMES)
+
+    def test_corrupted_join(self):
+        for replacement in ['', 'alive 10 12 1 1', 'alive 10 13 1 0', 'alive 10 12 1 0 0']:
+            bad = SAMPLE.replace('alive 10 12 1 0'.replace(' ', '\t'), replacement.replace(' ', '\t'))
+            with self.assertRaisesRegex(ValueError, 'lifetime'):
+                checked_frames(frames(bad.replace('\n\n','\n')), NAMES)

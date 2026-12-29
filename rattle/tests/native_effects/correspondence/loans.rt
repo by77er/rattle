@@ -1,0 +1,14 @@
+// SPDX-License-Identifier: Apache-2.0
+
+async fn tick() {}
+
+// Returning the reborrow on one path must not prevent writing through
+// the original reference on the other path.
+async fn choose(p: &mut u8, early: bool) -> &mut u8 {
+    let loan = &mut *p;
+    tick().await;
+    if early { return loan; }
+    *p = 9;
+    tick().await;
+    p
+}

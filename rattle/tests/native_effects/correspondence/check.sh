@@ -17,6 +17,7 @@ python3 -B compiler/cli/scoped/check.py --core --suspend --native -o "$temp/app"
 timeout 15 "$temp/app/checked/app"
 python3 -B "$here/transitions.py" "$temp/app"
 python3 -B "$here/layout.py"
+python3 -B "$here/loans.py"
 python3 -B "$here/cross_crate.py"
 python3 -B "$here/compare.py" "$tool" "$temp/app"
 

@@ -293,6 +293,15 @@ parameter storage and drop flag order. Each live variable needs a distinct
 field at that suspension. A later suspension can reuse it. AnTT compares
 the entire list of recovery records to the [linked body](Binding.antt.in).
 The extractor and the generation of proof inputs remain trusted for
-completeness. The inventory includes explicit loan origins. It doesn't
-establish which loans are live on a particular path, prove a destructor's
-behavior or reconstruct erased source types.
+completeness. The inventory includes explicit loan origins. For each await, the
+extractor runs the borrow solver and records the local lifetimes in the
+proof generator’s pending context. For example, in [choose](../../../tests/native_effects/correspondence/loans.rt)
+the reborrow survives the first await. Returning it exits the function.
+Only the other branch reaches the second await, by which time the
+reborrow has ended. Moving the write before the branch is rejected.
+
+These lifetimes describe the automatic derivation. The extractor supplies
+no handwritten proof choices, macro hints or dependency contracts. Its
+local lifetime list does not account for every external borrow. The normal
+typing and proof checks still have to pass. Runtime destruction order and
+the relation between erased and source types need separate proofs.

@@ -2,6 +2,7 @@
 """Compare structural suspension obligations to native call targets, including poll bodies."""
 
 from collections import Counter, defaultdict
+from dataclasses import asdict
 import json
 from pathlib import Path
 
@@ -196,8 +197,10 @@ def audit(stage, programs, projections, policy=None):
         report = check_frames(program, file, targets, known)
         records = frame_binding.frames(file.with_suffix('.frames').read_text())
         names = {int(key): name for name, key in read_mir(file)[0].items()}
-        frame_binding.checked_frames(records, names)
+        plans = frame_binding.checked_frames(records, names)
         report['awaits'] = await_spans.bind(program, records, names)
+        report['plans'] = {str(poll): dict(asdict(frame), completed=frame.completed)
+                           for poll, frame in plans.items()}
         path = stage/program.direct.crate/'frames.json'
         path.write_text(json.dumps(report, indent=2, sort_keys=True)+'\n')
     check_policy(policy, known)

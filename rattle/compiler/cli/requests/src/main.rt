@@ -71,8 +71,7 @@ fn run(words: &[String]) -> Result<(), String> {
             }
         }
     }
-    let mut inventory = String::new();
-    if frames.is_some() { inventory.push_str("coroutines\t1\n"); }
+    let mut roots = Vec::new();
     for batch in &batches {
         for decl in batch.declarations() {
             if let Declaration::Type(_) = decl.item().get() {
@@ -88,7 +87,7 @@ fn run(words: &[String]) -> Result<(), String> {
             }
         }
         for f in batch.functions() {
-            if frames.is_some() { coroutines::emit(&session, f.id(), &mut inventory)?; }
+            if frames.is_some() { roots.push(f.id()); }
             let caller = f.id().to_bits();
             out.push_str(&format!("fn\t{caller}\t{}\n", f.name().as_str()));
             let arity = f.item().get().parameters.len();
@@ -106,7 +105,10 @@ fn run(words: &[String]) -> Result<(), String> {
             flow::emit(items, f.item().get(), caller, &mut out);
         }
     }
-    if let Some(path) = frames { cli::disk::write(path, inventory.as_bytes())?; }
+    if let Some(path) = frames {
+        let inventory = coroutines::inventory(&mut session, &roots)?;
+        cli::disk::write(path, inventory.as_bytes())?;
+    }
     cli::disk::write(args.output, out.as_bytes())
 }
 
