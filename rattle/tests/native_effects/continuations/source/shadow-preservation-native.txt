@@ -1,0 +1,5 @@
+PASS first (29, 7, 41) theorem, typing, linked thread, source trace, memory, MayEnd, all paths, full history, ordered prefixes and replies, per-handler budgets, preservation, release, exit 0
+PASS swapped (7, 29, 41) theorem, typing, linked thread, source trace, memory, MayEnd, all paths, full history, ordered prefixes and replies, per-handler budgets, preservation, release, exit 0
+PASS identical executable 78968 bytes SHA-256 20ba8795c34efd5afd2869ec0444ebb774f739c5dd3649e9a94c1fbb221c0464
+PASS rejected reordered adapters and continuations, undercharge, incorrect access count and addresses, wrong parser result, omitted adapter, wrong pending depth, early reply, changed payload, late charge, charge to parent and duplicate at equal total
+PASS rejected both stale linked arm shapes and source replies

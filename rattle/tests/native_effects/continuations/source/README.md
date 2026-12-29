@@ -552,7 +552,7 @@ requests. The claim that it received just one fails.
 The cases cover synchronous handlers that answer successfully. They
 leave refused replies, cancellation and general handler bodies open.
 
-### Independent replay of the original nested client
+### Independent replay of both nested clients
 
 The [kernel transcript](shadow-kernels.txt) covers the earlier
 fixed-placement proof of the original client with replies 29, 7 and 41.
@@ -578,18 +578,24 @@ and zero axiom dependencies. The replay includes `trace_prefix`,
 Of the 29,178 items supporting `trace_prefix`, 14,714 used native
 answers, with the same three extensions enabled.
 
-The [preservation replay](shadow-preservation-kernels.txt) checks the
-original client at `9093a54fe`, including `layers`, `each`, `family` and
-`preservation`. Both kernels checked 802,134 items and zero files as
-statements alone. The program theorem and 94 public coverage statements
-reported zero axiom dependencies. Of the 29,387 items supporting
-`preservation`, 14,856 used native answers.
+At `9093a54fe` the [original](shadow-preservation-kernels.txt) and
+[swapped](shadow-swapped-kernels.txt) proofs include `layers`, `each`,
+`family` and `preservation`. Both kernels checked 802,134 items for
+each client. They checked zero files as statements alone. For each
+client, the program theorem and 94 public coverage statements reported
+zero axiom dependencies. Of the 29,387 items supporting `preservation`,
+14,856 used native answers.
 
-Reproduce this proof at that revision with `--original-kernels`.
-The run used the archived frontend, sources and proof modules with an
-existing typed extractor, compiler, core and checked logic caches. This
-is a focused replay. Later linked claims about the typed projection
-and `action_returns` are outside this replay.
+The [executables were identical](shadow-preservation-native.txt), yet
+19 of the 95 statement hashes differed. Those included both inner
+parser claims, `responses` and `preservation`. Reusing the original
+reply proofs on the swapped client failed.
+
+Reproduce both proofs at that revision with `--kernels`. The run used
+the archived frontend, sources and proof modules with an existing typed
+extractor, compiler, core and checked logic caches. This is a focused
+replay. Later linked claims about the typed projection and
+`action_returns` are outside this replay.
 
 ### Replaying arbitrary nested allocations
 
