@@ -18,18 +18,16 @@ def check_restore(work, kernels):
     mounts['mounts']['RattleTrees'] = str(ROOT/'logic/semantics/trees')
     config.write_text(json.dumps(mounts))
     with (src/'Lib.antt').open('a') as lib:
-        lib.write('pub mod Restore\npub mod Pin\npub mod Save\npub mod Tag\npub mod Cancel\n')
+        for module in ('Restore', 'Pin', 'Save', 'Tag', 'Cancel', 'Order', 'Guard'):
+            lib.write(f'pub mod {module}\n')
+            file = f'{module}.antt'
+            (src/file).write_text((HERE/file).read_text())
     pin = src/'Pin.antt'
-    pin.write_text((HERE/'Pin.antt').read_text())
     save = src/'Save.antt'
-    save.write_text((HERE/'Save.antt').read_text())
     tag = src/'Tag.antt'
-    tag.write_text((HERE/'Tag.antt').read_text())
     cancel = src/'Cancel.antt'
-    cancel.write_text((HERE/'Cancel.antt').read_text())
+    guard = src/'Guard.antt'
     proof = src/'Restore.antt'
-    text = (HERE/'Restore.antt').read_text()
-    proof.write_text(text)
     cache = work/'cache'
     env = dict(os.environ, ANTT_CACHE_DIR=str(cache))
     cmd = [os.environ.get('ANTT', ROOT/'build/antt'), 'check', '-j', '1', src]
@@ -42,7 +40,8 @@ def check_restore(work, kernels):
                  'Rattle.Save.send', 'Rattle.Save.readable', 'Rattle.Save.save', 'Rattle.Save.roundtrip',
                  'Rattle.Tag.encode', 'Rattle.Tag.decode', 'Rattle.Tag.publish', 'Rattle.Tag.inspect',
                  'Rattle.Tag.route', 'Rattle.Tag.complete', 'Rattle.Tag.consumed', 'Rattle.Tag.pending',
-                 'Rattle.Cancel.select', 'Rattle.Cancel.drop']
+                 'Rattle.Cancel.select', 'Rattle.Cancel.drop', 'Rattle.Guard.retained',
+                 'Rattle.Guard.agrees', 'Rattle.Guard.split', 'Rattle.Guard.execute']
         output = subprocess.check_output(
             [checker, '--kernel', 'both', '--hashes', '--allow-native-ext', 'nat,char,string',
              *(arg for goal in goals for arg in ('--show', goal)), cache], text=True)
@@ -56,6 +55,9 @@ def check_restore(work, kernels):
                                 '-- it rests on ', 'passed')):
                 print(line)
     mutations = [
+        (guard, '→ R.member x (C.with_flags lang c kept)\n  retained', '→ R.member x kept\n  retained', 'retained'),
+        (guard, 'L.set_flags lang c.function k 0', 'L.set_flags lang c.function k 1', 'split'),
+        (guard, 'cond (O.decision lang c bits place)', 'cond true', 'execute'),
         (cancel, 'get_elem? sites state ≡ some pair\n        → T.TagAt',
          'get_elem? sites 0 ≡ some pair\n        → T.TagAt', 'drop'),
         (cancel, 'R.advance mem (suc n) (run_body', 'R.advance mem n (run_body', 'drop'),

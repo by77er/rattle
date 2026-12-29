@@ -1,0 +1,164 @@
+-- SPDX-License-Identifier: Apache-2.0
+from Prim.Native.Nat use ℕ, ◌+◌, suc
+from Rattle.body.specs.Erasure use LangItems
+from Rattle.body.specs.Moves use same_place, fills
+from Rattle.body.specs.Syntax use
+    Place, variable, deref, field, payload, root_of, Site, Body, seq, drop, Coroutine
+from Rattle.body.specs.Types use Witness
+use Rattle.body.specs.Coroutines as C
+use Rattle.body.specs.Lowering as L
+from Rattle.body.specs.Lowering use ◌+++◌
+use Rattle.Entry as E
+use Rattle.Order as O
+use Rattle.Restore as R
+use Rattle.Tag as T
+use Rattle.Cancel as K
+from Rattle.Cleanup use invert
+from Rattle.Save use append
+from RattleDenotation.Context use Context
+from RattleDenotation.Denotation use run_body, and_then
+from RattleDenotation.Expressions use Locals
+from RattleLanguage.Value use bool, Value, ptr, Pointer
+from RattleLanguage.Options use bind, any
+use RattleLanguage.Syntax as M
+from RattleTrees.Tree use ◌>>=◌
+from native.Bool use eqb, eqb-eq-true_iff
+from native.List use length, get_elem?
+from std.List use List, [], ◌∷◌, ◌++◌
+from std.Logic use inl, inr
+from std.Option use Option, some, some-injective
+from std.Bool use Bool, true, false, cond, ◌&&◌, false≢true
+from std.Path use refl, ◌≡◌, ap, sym, ◌∙◌
+
+right : (a b : Bool) → a && b ≡ true → b ≡ true
+right true b h = h
+right false b h = absurd (false≢true h)
+
+same_root : (a b : Place) → same_place a b ≡ true → root_of a ≡ root_of b
+same_root (variable x) (variable y) h = (eqb-eq-true_iff x y).0 h
+same_root (deref a _) (deref b _) h = same_root a b h
+same_root (field a _ _) (field b _ _) h = same_root a b (right _ _ h)
+same_root (payload a v i _) (payload b w j _) h =
+    same_root a b (right (eqb v w && eqb i j) (same_place a b) h)
+same_root _ _ h = absurd (false≢true h)
+
+suffix : (x : ℕ) (xs ys : List ℕ) → R.member x ys → R.member x (xs ++ ys)
+suffix x [] ys h = h
+suffix x (_ ∷ xs) ys h = inr (suffix x xs ys h)
+
+mod _ (lang : LangItems) (c : Coroutine) where
+  -- A flag selected by the drop test is retained whenever the root
+  -- local is kept, even when the projections differ in type annotations.
+  pub retained : (place : Place) (kept : List ℕ)
+      → any (eqb (root_of place)) kept ≡ true
+      → (x : ℕ) (more : List ℕ)
+      → L.flags lang c.function (C.convention lang c) (same_place place) ≡ x ∷ more
+      → R.member x (C.with_flags lang c kept)
+  retained place kept live x more chosen =
+      suffix x kept (L.flags_of lang c.function (C.convention lang c) kept)
+         (search (length c.function.variables) c.function.flagged chosen)
+    where
+      flags : ℕ → List Place → (Place → Bool) → List ℕ
+      flags = L.flags_from lang c.function (C.convention lang c)
+      keep : Place → Bool
+      keep p = any (eqb (root_of p)) kept
+      search : (n : ℕ) (ps : List Place)
+          → flags n ps (same_place place) ≡ x ∷ more → R.member x (flags n ps keep)
+      search n [] h = absurd (empty h)
+        where
+          empty : [] ≡ x ∷ more → ⊥
+          empty eq = false≢true (ap (λ ys. elim ys [ [] ↦ false | _ ∷ _ ↦ true ]) eq)
+      search n (p ∷ ps) h = inspect (search (n + 1) ps) (same_place place p) refl h
+        where
+          inspect : (flags (n + 1) ps (same_place place) ≡ x ∷ more → R.member x (flags (n + 1) ps keep))
+              → (b : Bool) → same_place place p ≡ b
+              → cond b [ n ] [] ++ flags (n + 1) ps (same_place place) ≡ x ∷ more
+              → R.member x (flags n (p ∷ ps) keep)
+          inspect ih true is_match first =
+              let eq : x ≡ n = sym (ap (λ ys. elim ys [ [] ↦ 0 | y ∷ _ ↦ y ]) first) in
+              let kept_here : keep p ≡ true = rw (← same_root place p is_match) live in
+              rw (kept_here) (inl eq)
+          inspect ih false absent later =
+              suffix x (cond (keep p) [ n ] []) (flags (n + 1) ps keep) (ih later)
+
+  abbrev flags : Place → List ℕ
+  flags place = L.flags lang c.function (C.convention lang c) (same_place place)
+
+  -- The only bit assumption relates the saved value to the caller's
+  -- initialization history. The MIR test and its local come from lowering.
+  pub agrees : (place : Place) (kept : List ℕ) (env : Locals)
+      (expected : ℕ → Value) (bits : ℕ → Bool)
+      → any (eqb (root_of place)) kept ≡ true
+      → ((x : ℕ) (xs : List ℕ) → flags place ≡ x ∷ xs → expected x ≡ bool (bits x))
+      → ((x : ℕ) → R.member x (C.with_flags lang c kept)
+          → env (C.local_of lang c x) ≡ some (expected x))
+      → O.agrees lang c env bits place
+  agrees place kept env expected bits live bit values = inspect (flags place) refl
+    where
+      inspect : (fs : List ℕ) → flags place ≡ fs
+          → elim fs [ [] ↦ Unit | x ∷ _ ↦ env (C.local_of lang c x) ≡ some (bool (bits x)) ]
+      inspect [] h = tt
+      inspect (x ∷ xs) h = values x (retained place kept live x xs h) ∙ ap some (bit x xs h)
+
+  abbrev pub after : Place → Witness → Body → Option M.Body
+  after place w rest =
+      let k = C.convention lang c in
+      L.in_order [ L.set_flags lang c.function k 0 (flags place),
+                   L.set_flags lang c.function k 1 (L.flags lang c.function k (fills (drop place w))),
+                   L.lower_body lang c.function k rest ]
+
+  pub split : (site : Site) (place : Place) (w : Witness) (rest : Body) (actions : M.Body)
+      → let k = C.convention lang c in
+        L.lower_body lang c.function k (seq site (drop place w) rest) ≡ some actions
+        → (call : M.Body) × (code : M.Body) × (tail : M.Body) ×
+          (L.call_drop lang c.function k place w ≡ some call ×
+           L.lower_statement lang c.function k (drop place w) ≡ some code ×
+           after place w rest ≡ some tail × actions ≡ code +++ tail)
+  split site place w rest actions lowered =
+      let k = C.convention lang c in
+      let first = invert (L.lower_statement lang c.function k (drop place w))
+          (λ code. bind (after place w rest) λ tail. some (code +++ tail))
+          actions lowered in
+      let next = invert (after place w rest) _ actions first.1.1 in
+      let call = invert (L.call_drop lang c.function k place w)
+          (L.if_full lang c.function k place) first.0 first.1.0 in
+      (call.0, first.0, next.0,
+        (call.1.0, first.1.0, next.1.0, sym (some-injective _ _ next.1.1)))
+
+  mod _ (ctx : Context) (types : List M.Ty) (mem : R.Snapshot) (base p : Pointer)
+      (expected : ℕ → Value) (m : C.StateMachine) (plan : E.layout lang c m) where
+    pub execute : (state : ℕ) (kept : List ℕ) (site : Site) (place : Place) (w : Witness)
+        (rest : Body) (env : Locals) (bits : ℕ → Bool)
+        → c.is_linear ≡ false
+        → get_elem? (K.sites lang c) state ≡ some (kept, seq site (drop place w) rest)
+        → T.TagAt lang c ctx base p → T.valid state → env 0 ≡ some (ptr base)
+        → R.fits ctx types (C.tag lang c) (T.value state)
+        → mem p 4 (T.layout ctx).align ≡ some (T.bytes ctx state)
+        → R.ready lang c ctx types mem base expected (C.with_flags lang c kept)
+        → any (eqb (root_of place)) kept ≡ true
+        → ((x : ℕ) (xs : List ℕ) → flags place ≡ x ∷ xs → expected x ≡ bool (bits x))
+        → let n = R.reads lang c ctx types mem base expected (C.with_flags lang c kept) in
+          (call : M.Body) × (tail : M.Body) × (final : Locals) ×
+            (m.drop ≡ some plan.0 ×
+             L.call_drop lang c.function (C.convention lang c) place w ≡ some call ×
+             after place w rest ≡ some tail ×
+             O.agrees lang c final bits place ×
+             let suffix = (tail +++ M.skip) +++ C.return_unit in
+             R.advance mem (suc n) (run_body ctx types plan.0.body env)
+               ≡ some (cond (O.decision lang c bits place)
+                    (run_body ctx types call final >>= and_then (run_body ctx types suffix))
+                    (run_body ctx types suffix final)))
+    execute state kept site place w rest env bits nonlinear found h small frame fit visible ready live bit =
+        let pair : List ℕ × Body = (kept, seq site (drop place w) rest) in
+        let arm = K.drop lang c ctx types mem base p expected m plan state pair env
+            nonlinear found h small frame fit visible ready in
+        let front = split site place w rest arm.0 arm.2.1 in
+        let guard = agrees place kept arm.1 expected bits live bit (λ x seen. (arm.2.4 x seen).1) in
+        let suffix = (front.2 +++ M.skip) +++ C.return_unit in
+        let shape : (arm.0 +++ M.skip) +++ C.return_unit ≡ front.1 +++ suffix =
+            rw (front.3.3, append front.1 front.2 M.skip)
+              (append front.1 (front.2 +++ M.skip) C.return_unit) in
+        let step = O.executes lang c place w bits ctx types arm.1 front.0 front.1 suffix
+            front.3.0 front.3.1 guard in
+        (front.0, front.2, arm.1, (arm.2.0, front.3.0, front.3.2, guard,
+            arm.2.2 ∙ ap some (ap (λ body. run_body ctx types body arm.1) shape ∙ step)))

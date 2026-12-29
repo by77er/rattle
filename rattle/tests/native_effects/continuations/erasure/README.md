@@ -117,11 +117,30 @@ before first poll and every listed suspension's cleanup in the corresponding
 restored environment. These results concern the input to each arm. The arm
 must still prove that it discharges its obligations before it returns.
 
-`restore.py --kernels` checks the MIR instructions separately. The pinning
-theorem derives equal local addresses across two restores of the same
-allocation. It allows the code, local tables and memory contents to change.
-The save theorem needs valid writes and preserved bytes for each spilled
-value. Frame-resident values stay in place.
+## What actually reaches memory?
+
+`restore.py --kernels` checks the generated MIR against a memory interface.
+For example, when a poll returns Pending, the frame must already contain
+the kept locals and their drop flags. [Save](Save.antt) follows each store
+at its field offset, size and alignment. [Tag](Tag.antt) proves the next
+store publishes the suspension number as a four-byte integer. A source
+return instead writes the terminal number before constructing Ready.
+Reading that number makes another poll abort. For a non-linear coroutine
+it makes Drop return unit without entering a cleanup arm.
+
+[Restore](Restore.antt) follows the corresponding loads into fresh locals.
+The remaining execution tree starts at the body after those loads. Every
+restored local, including each flag, has its pre-save value. A pinned
+local keeps its address instead of copying the object. [Pin](Pin.antt)
+proves address stability across two restores of the same allocation even
+when the local tables and memory contents differ.
+
+These results require a valid frame layout, a tag that fits in `u32`
+and local types that accept the values. The memory interface must accept
+the writes and return the saved bytes at the relevant fields. Other bytes
+can change. Each spilled value must round-trip through its layout without
+a nondeterministic NaN choice. The proof does not construct the allocation
+or derive these memory conditions from the borrow checker.
 
 ## Cancellation order
 
@@ -139,6 +158,16 @@ flag value. The inventory check accepts notes and drops in parked arms.
 It rejects unsupported statements and missing or surplus flag snapshots.
 It assumes each invoked destructor fulfills its contract. The order check
 does not infer the set of owned places or prove that a destructor returns.
+
+[Cancel](Cancel.antt) starts at the generated Drop method. It reads
+the physical tag and restores the locals for the selected cleanup.
+Tag zero selects the unpolled arm. Each later live tag selects its own
+suspension. If the first typed statement drops a place whose root was
+kept, [Guard](Guard.antt) shows that the guard reads the corresponding
+restored flag, if any. Under the given initialization bit, the remaining
+tree either runs the destructor or skips to the same flag updates and
+remaining statements. This link covers the first drop. Later decisions
+in the inventory check still need a flag snapshot at each statement.
 
 The checker also uses the same consuming transition for finishing a pinned
 value and dropping it. `Loans.consumed` recovers the newly stored binding
