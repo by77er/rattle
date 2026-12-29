@@ -87,6 +87,9 @@ Each of the two branch ranges uses the original compiler point indices.
 
 Six clients cover 17 typed sites, including four forwarding calls. The
 test mutates receiver access, tuple construction, decision operand, refusal
-range and source span. It checks the direct receiver local for ordinary
-functions. A closure's field provenance and the dynamic effect of every
-cleanup statement remain proof obligations.
+range and source span. For calls through a closure, the checker follows the nominal
+constructor, field index and borrowed argument back to the installed
+action or helper parameter. Swapping two same-signature helper operands
+in the quoted body fails this check. The checker compares static
+inventories per function. It does not prove their order or the runtime
+behavior of the linked implementation.

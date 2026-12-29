@@ -403,6 +403,10 @@ the compiler changes before enabling this path by default.
   Across 31 runs per workload the two diagnostics kept the same trace,
   four allocations during polling and two wake callbacks each.
 
+- [x] `b206d8f48` uses a borrowed frame site for resume, suspend and
+  cancellation. The focused emitter trial passed with callees using the
+  original contracts. The trial alone does not produce a compiler theorem.
+
 ### C5. Implement native one-shot effect dispatch
 
 Depends on C3. Can proceed alongside C4. First preserve the existing handler
@@ -448,8 +452,15 @@ request count.
   compiler quotations. Five mutations to the typed actions failed.
   The inventory checks static sites. C6 must relate closure environments
   and the dynamic behavior of the linked program to the source.
-- [ ] Complete the protocol counters and depth sweep and check actual
-  charge arithmetic against the finite dispatch model.
+- [x] `204f81361` links [the counted review helper](../../rattle/tests/native_effects/continuations/local/review/README.md)
+  to the finite model for each matching decision. Both kernels checked
+  272,643 items and six selected axiom-free statements. The executable
+  reached 255 charges. Four mutations failed. The proof leaves the
+  general dispatch simulation open.
+- [x] Follow typed closure field projections and helper operands to the
+  original receiver. Swapping two equal-signature arguments in the
+  quotation fails the inventory check.
+- [ ] Complete the protocol counters and depth sweep.
 
 ### C6. Prove composition and the linked implementation
 
