@@ -1,0 +1,109 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Complete any prefix of legal allocations. A replacement is permitted
+-- only if the raw allocator choice has no machine transition.
+from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌
+from RattleLanguage.Bytes use Bytes, overlap, range
+from RattleLanguage.MemoryOp use allocate_stack
+from RattleLanguage.Target use Target, address_space, bits64
+from RattleMachine.World use World, perform_plain
+from RattleMemory.Memory use is_clear_of
+from RattleMemory.Result use impossible
+from native.Bool use eqb, ltb
+from std.Bool use Bool, true, false
+from std.Logic use ◌⊎◌, inl, inr
+from std.Path use refl, ◌≡◌
+use Rattle.World as W
+
+abbrev free : ℕ → ℕ → Bool
+free b c = is_clear_of (range c 8) (W.block b 8)
+
+clear : (a b : ℕ) → is_clear_of (range b 8) (W.block a 0) ≡ true
+clear a b =
+    let disjoint : overlap (range a 0) (range b 8) ≡ false = grind in
+    rw (disjoint) refl
+
+mod _ (t : Target) (wide : t.pointer_size ≡ bits64) where
+  abbrev fits : ℕ → ℕ → ℕ → Type 0
+  fits n k a = (ltb 0 a ≡ true) × (eqb (a % k) 0 ≡ true) × (ltb (a + n) (address_space t) ≡ true)
+
+  abbrev fails : ℕ → ℕ → ℕ → World → Type 0
+  fails n k x w = perform_plain t 0 (allocate_stack n k) x w ≡ impossible
+
+  decide : (n k x : ℕ) → fits n k x ⊎ ((w : World) → fails n k x w)
+  decide n k x = split (ltb 0 x) (eqb (x % k) 0) (ltb (x + n) (address_space t)) refl refl refl
+    where
+      split : (p q r : Bool) → ltb 0 x ≡ p → eqb (x % k) 0 ≡ q → ltb (x + n) (address_space t) ≡ r →
+          fits n k x ⊎ ((w : World) → fails n k x w)
+      split false q r hp hq hr = inr (λ w. rw (hp) refl)
+      split true false r hp hq hr = inr (λ w. rw (hp, hq) refl)
+      split true true false hp hq hr = inr (λ w. rw (hp, hq, hr) refl)
+      split true true true hp hq hr = inl (hp, hq, hr)
+
+  -- The arm has no bytes. Only the existing eight-byte action can
+  -- overlap the wrapper. At least one of [8,16) and [24,32) is free.
+  spare : (b : ℕ) → (c : ℕ) × fits 8 8 c × (free b c ≡ true)
+  spare b = by_size (ltb b 16) refl
+    where
+      by_size : (low : Bool) → ltb b 16 ≡ low → (c : ℕ) × fits 8 8 c × (free b c ≡ true)
+      by_size true h =
+          let disjoint : overlap (range b 8) (range 24 8) ≡ false = grind in
+          (24, (refl, refl, rw (wide) refl), rw (disjoint) refl)
+      by_size false h =
+          let disjoint : overlap (range b 8) (range 8 8) ≡ false = grind in
+          (8, (refl, refl, rw (wide) refl), rw (disjoint) refl)
+
+  first : (x : ℕ) → (a : ℕ) × fits 0 1 a × ((x ≡ a) ⊎ fails 0 1 x W.initial)
+  first x = elim (decide 0 1 x) [
+      inl ok ↦ (x, ok, inl refl)
+    | inr bad ↦ (1, (refl, refl, rw (wide) refl), inr (bad W.initial))
+  ]
+
+  second : (y : ℕ) → (b : ℕ) × fits 8 8 b × ((y ≡ b) ⊎ ((w : World) → fails 8 8 y w))
+  second y = elim (decide 8 8 y) [
+      inl ok ↦ (y, ok, inl refl)
+    | inr bad ↦ (8, (refl, refl, rw (wide) refl), inr bad)
+  ]
+
+  mod _ (a b z : ℕ) where
+    abbrev denied : Type 0
+    denied = (c : ℕ) (inner outer : Bytes) → fails 8 8 z (W.d a b c inner outer)
+
+    abbrev choice : Type 0
+    choice = (c : ℕ) × fits 8 8 c × (free b c ≡ true) × ((z ≡ c) ⊎ denied)
+
+    fallback : denied → choice
+    fallback bad =
+        let other = spare b in
+        (other.0, other.1, other.2, inr bad)
+
+    available : fits 8 8 z → (fresh : Bool) → free b z ≡ fresh → choice
+    available ok true h = (z, ok, h, inl refl)
+    available ok false h =
+        fallback (λ c inner outer. rw (ok.0, ok.1, ok.2, clear a z, h) refl)
+
+    third : choice
+    third = elim (decide 8 8 z) [
+        inl ok ↦ available ok (free b z) refl
+      | inr bad ↦ fallback (λ c inner outer. bad (W.d a b c inner outer))
+    ]
+
+  -- Later allocator choices are tested in the worlds obtained after
+  -- installing the earlier blocks, for any payload stored there.
+  pub choose : (x y z : ℕ) → (a b c : ℕ) × W.Legal t a b c ×
+      ((x ≡ a) ⊎ (perform_plain t 0 (allocate_stack 0 1) x W.initial ≡ impossible)) ×
+      ((y ≡ b) ⊎ ((inner outer : Bytes) →
+          perform_plain t 0 (allocate_stack 8 8) y (W.a a b c inner outer) ≡ impossible)) ×
+      ((z ≡ c) ⊎ ((inner outer : Bytes) →
+          perform_plain t 0 (allocate_stack 8 8) z (W.d a b c inner outer) ≡ impossible))
+  choose x y z =
+      let i = first x in
+      let j = second y in
+      let k = third i.0 j.0 z in
+      (i.0, j.0, k.0, record {
+         ax = i.1.0; mx = i.1.1; bx = i.1.2;
+         ay = j.1.0; my = j.1.1; by = j.1.2;
+         az = k.1.0; mz = k.1.1; bz = k.1.2;
+         yx = clear i.0 j.0; zx = clear i.0 k.0; zy = k.2
+       }, i.2,
+       elim j.2 [ inl e ↦ inl e | inr bad ↦ inr (λ p q. bad (W.a i.0 j.0 k.0 p q)) ],
+       elim k.3 [ inl e ↦ inl e | inr bad ↦ inr (bad k.0) ])

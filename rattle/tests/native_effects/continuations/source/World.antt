@@ -141,13 +141,13 @@ mod _ (x y z : ℕ) where
     abbrev wrapper : Block
     wrapper = filled z outer
 
-    abbrev a : World
+    abbrev pub a : World
     a = changed initial [ arm ] 0 x 0 true
     abbrev b : World
     b = changed a [ arm, block y 8 ] 1 y 8 true
     abbrev c : World
     c = changed b b.memory 0 x 0 true
-    abbrev d : World
+    abbrev pub d : World
     d = changed c [ arm, action ] 1 y 8 true
     abbrev e : World
     e = changed d [ arm, action, block z 8 ] 2 z 8 true
@@ -164,7 +164,8 @@ mod _ (x y z : ℕ) where
     abbrev pub finished : World
     finished = changed j [ dead arm, dead action, dead wrapper ] 0 x 0 true
 
-    pub run : (t : Target) → Legal t x y z → replay t (operations inner outer) initial finished
+    unfoldable pub run : (t : Target) → Legal t x y z → replay t (operations inner outer) initial finished
+    unfolding inside full back empty
     run t site =
         (x, a, rw (site.ax, site.mx, site.bx) refl,
          (y, b, rw (site.ay, site.my, site.by, site.yx) refl,
