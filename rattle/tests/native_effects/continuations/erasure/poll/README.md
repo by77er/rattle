@@ -162,6 +162,28 @@ source type. `PollTypes.tagged` uses the exact scratch index and the
 state's 32-bit bound to prove that both tag writes fit. The parent
 result lookup follows from `PollTypes.result`.
 
+## Cancelling instead of polling
+
+`Allocated.cycle` returns two possible continuations from the same
+published world. The first polls the child again. For a frame that
+permits cancellation, the second enters the destructor. These are
+alternative uses of one saved frame. This proof grants no permission
+to execute both.
+
+`Cancellation.row` uses checked source numbering to locate the
+matching kept variables and cleanup in the destructor table. State
+zero belongs to a frame that has never been polled. A suspension at
+index `i` selects state `i + 1`. `PollTypes.cancellation` proves that
+the destructor has the same local types as the poll. Its extra
+non-null local takes the place of the context argument.
+
+`Cancellation.replay` starts at the actual destructor body. It reads
+the tag and all spilled fields from the same parked block as a fresh
+poll would. It reaches the lowered cleanup for this particular await
+with the saved locals and flags restored, preserving the world's
+event trace through those loads. `Cancellation.linear` proves that
+lowering omits the destructor for a linear frame.
+
 ## Proof boundary
 
 The structural proof starts at a well-formed typed coroutine and
@@ -188,8 +210,12 @@ again have seen all earlier conflicting accesses to this frame region.
 This permits unrelated activity but excludes unsynchronized handoff,
 reuse of the allocation and unrelated writes within the same block.
 
-The theorem stops at the next child call. Method lookup, depth and
-the child's response are supplied at call boundaries. Ready requires
+The poll proof stops at the next child call. The cancellation proof
+stops at entry to the selected cleanup. Executing arbitrary cleanup,
+proving exclusive consumption of the frame, and showing exactly-once
+destruction across all callers remain separate obligations. Method
+lookup, depth and the child's response are supplied at call boundaries.
+Ready requires
 distinct locals where an overwrite would destroy a needed value.
 A proof that all reachable states satisfy these hypotheses remains open.
 
@@ -201,7 +227,7 @@ The fixture uses the typed body quotation tool and the core interfaces.
 Omit `--fixture` to check just the general proofs and MIR controls.
 
 The script uses the parent erasure project's compiler specification
-slice, an empty temporary cache and both independent kernels. Thirty-nine
+slice, an empty temporary cache and both independent kernels. Forty-four
 negative controls include dropping reloads, passing the frame as
 context, losing an enclosing continuation, omitting loop reinstatement,
 forgetting the initial label, hiding a stack local, accepting a duplicate
@@ -212,4 +238,7 @@ The allocation controls select the destination instead of the retained
 child, shrink the frame region, move the base or weaken slot alignment.
 Other controls forget scope locals, the loop's new target or a pointer
 parameter, shift scratch or result indices, or swap the child reply
-with the destination. Each must fail in the named theorem.
+with the destination. Cancellation controls reverse the linear
+condition, select state zero, substitute the initial cleanup, skip physical
+loads or reuse the pre-publication world. Each must fail in the named
+theorem.

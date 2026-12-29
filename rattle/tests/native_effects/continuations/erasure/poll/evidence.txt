@@ -1,6 +1,6 @@
 kernel: new
 kernel: proved
-checked: 12367 items
+checked: 12413 items
 -- content hash of the statement of "Rattle.Call.accept": 1806118b3289b60ae88aa62332f1d3bdb5e202e3c479877e1a4d2c7936050f42; 0 level parameters
 -- it rests on 973 other items; items that took an answer from native code: 405; axioms: none
 -- content hash of the statement of "Rattle.Call.invoke": 8ee3671186466328bba4d071944dab858f3a1c8ae9b512b00db7d6a73d2b3db8; 0 level parameters
@@ -187,12 +187,22 @@ checked: 12367 items
 -- it rests on 1612 other items; items that took an answer from native code: 245; axioms: none
 -- content hash of the statement of "Rattle.PollTypes.tagged": 228ce8bba34c3631fd9b651cd5afd0ac81c8e677a0b8f043a611cf13c43588cd; 0 level parameters
 -- it rests on 1858 other items; items that took an answer from native code: 429; axioms: none
+-- content hash of the statement of "Rattle.PollTypes.cancellation": 1b7224760e9ebbccde57d2ecc60ea0562529bb610a22a91835bc27e9eae06d9d; 0 level parameters
+-- it rests on 505 other items; items that took an answer from native code: 167; axioms: none
+-- content hash of the statement of "Rattle.Cancellation.entries": f5f29b9388696296c187eb1ce6da114aac8f30e6649d48e7c8ceb2a769eba8d8; 0 level parameters
+-- it rests on 69 other items; items that took an answer from native code: 24; axioms: none
+-- content hash of the statement of "Rattle.Cancellation.linear": e60f6e37d894d16430f7d94ab2b6d372e1ba70c2099665ba4784f66317fcef88; 0 level parameters
+-- it rests on 548 other items; items that took an answer from native code: 202; axioms: none
+-- content hash of the statement of "Rattle.Cancellation.row": 3da2dd1be160c7688030802f7d61404b971b6f341838d72bd311cb30357a77fc; 0 level parameters
+-- it rests on 580 other items; items that took an answer from native code: 205; axioms: none
+-- content hash of the statement of "Rattle.Cancellation.replay": 220f76048a807ac9244fcb0a40899579e23df5ee3b73c0392f8460ac1b325f5f; 0 level parameters
+-- it rests on 4052 other items; items that took an answer from native code: 1704; axioms: none
 -- content hash of the statement of "Rattle.Allocated.select": efa945614e79bf1ac9aba9aaee54068ccb8cc491d3e0fde4a7334e24498fe8d2; 0 level parameters
 -- it rests on 540 other items; items that took an answer from native code: 253; axioms: none
 -- content hash of the statement of "Rattle.Allocated.layout": a5abeb071a3fb2f0fd898ba7cd0635bb6b0313ea3c24a727e8d3d8c3bf1c42d6; 0 level parameters
 -- it rests on 561 other items; items that took an answer from native code: 255; axioms: none
--- content hash of the statement of "Rattle.Allocated.cycle": 6b7b1d06b52fed5bd569ae25089fbe60e6b425d0c5f1dd543c723e02af407148; 0 level parameters
--- it rests on 4724 other items; items that took an answer from native code: 2092; axioms: none
+-- content hash of the statement of "Rattle.Allocated.cycle": f75268ec70d4e62e05d787275f931495843f6f47b00666f66dd220206798ed99; 0 level parameters
+-- it rests on 4763 other items; items that took an answer from native code: 2118; axioms: none
 -- content hash of the statement of "Rattle.Sites.checked": 4b439351971b2126cd06d7509ed79e46af786cab1f7e63a6b821c87451e504f8; 0 level parameters
 -- it rests on 146 other items; items that took an answer from native code: 57; axioms: none
 -- content hash of the statement of "Rattle.Sites.matched": 27a0f61236f9b42942c7a672a2af3e562bfc4ae5681e11d0911e043192ee1846; 0 level parameters
@@ -231,6 +241,11 @@ PASS rejected mutation in CheckedSites.step
 PASS rejected mutation in PollTypes.tag
 PASS rejected mutation in PollTypes.types
 PASS rejected mutation in PollTypes.result
+PASS rejected mutation in Allocated.cycle
+PASS rejected mutation in Cancellation.linear
+PASS rejected mutation in Cancellation.row
+PASS rejected mutation in Cancellation.replay
+PASS rejected mutation in Cancellation.replay
 PASS rejected mutation in Allocated.cycle
 PASS rejected mutation in Coverage.poll
 PASS rejected mutation in Coverage.checked

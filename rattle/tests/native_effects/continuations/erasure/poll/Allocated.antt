@@ -8,6 +8,7 @@ from Rattle.body.specs.Syntax use Coroutine, Declaration
 use Rattle.body.specs.Coroutines as C
 use Rattle.Coverage as V
 use Rattle.CheckedSites as Q
+use Rattle.Cancellation as K
 use Rattle.PollTypes as H
 use Rattle.Poll as P
 use Rattle.Restore as R
@@ -84,8 +85,10 @@ mod _ (lang : LangItems) (c : Coroutine) (ctx : Context) (base : Pointer) (expec
             → concrete ctx (C.mir_ty lang c c.poll) ≡ some own
             → has_type ctx (aggregate own 0 (to_values [])) (C.mir_ty lang c c.poll) ≡ true
             → ((y : ℕ) → R.member y xs → saved env child_type (C.local_of lang c y) ≡ some (expected y))
-            → (p : Pointer) × (T.TagAt lang c ctx base p × D.outcome lang c m lowered checked ctx
-                  types i x at base p expected me block region cells env child_type own before)))
+            → (p : Pointer) × (T.TagAt lang c ctx base p ×
+                ((poll : D.outcome lang c m lowered checked ctx types i x at
+                    base p expected me block region cells env child_type own before) ×
+                 K.outcome lang c m lowered checked i x at ctx base p expected me block region cells poll.0))))
     cycle id args definition known cert compatible =
         let source = Q.eligible lang c checked i x at in
         let scope = source.0 in
@@ -104,9 +107,11 @@ mod _ (lang : LangItems) (c : Coroutine) (ctx : Context) (base : Pointer) (expec
           let state_fit = H.tagged lang c m lowered ctx x.state small in
           let placed = S.physical lang c ctx base types expected m lowered id args definition known
               found.0 found.1 block provenance aligned xs cells cert compatible x.state in
-          (placed.0, (placed.1.0,
-            D.cycle lang c m lowered checked ctx types i x at base placed.0 expected me block region
+          let poll = D.cycle lang c m lowered checked ctx types i x at base placed.0 expected me block region
               cells env child_type own scope depth before owner eligible placed.1.0 small frame
               (C.mir_ty lang c child.0.ty, (child.1.2, child_fit child.0 child.1.0))
               zero_fit state_fit result
-              (C.mir_ty lang c c.poll, (H.result lang c m lowered, encodable)) cert placed.1.1 available))))
+              (C.mir_ty lang c c.poll, (H.result lang c m lowered, encodable)) cert placed.1.1 available in
+          let drop = K.replay lang c m lowered checked i x at ctx base placed.0 expected me block region
+              cells poll.0 poll.1 placed.1.0 small cert placed.1.1 in
+          (placed.0, (placed.1.0, (poll, drop)))))

@@ -1,7 +1,7 @@
 -- SPDX-License-Identifier: Apache-2.0
 from Prim.Native.Nat use ℕ, ◌+◌, zero, suc
 from Rattle.body.specs.Erasure use LangItems
-from Rattle.body.specs.Syntax use Coroutine, Declaration, in_local, Place, Home, home_of
+from Rattle.body.specs.Syntax use Coroutine, Declaration, in_local, Place, Home, home_of, statements
 from Rattle.body.specs.Checking use is_local
 from Rattle.Eligible use both
 use Rattle.body.specs.Coroutines as C
@@ -14,9 +14,9 @@ from RattleLanguage.Options use traverse
 use RattleLanguage.Syntax as M
 from native.List use length, length-map, get_elem?
 from native.Nat use suc-add, zero-add, add-zero
-from std.Bool use true, false, not, false≢true
+from std.Bool use true, false, cond, not, false≢true
 from std.List use List, ◌∷◌, [], ◌++◌, append_assoc, map
-from std.Option use some, some-injective, none-ne-some, Option
+from std.Option use some, some-injective, none-ne-some, Option, none
 from std.Path use refl, ◌≡◌, ap, sym, ◌∙◌
 
 skip : (xs ys : List M.Ty) (i : ℕ) → get_elem? (xs ++ ys) (length xs + i) ≡ get_elem? ys i
@@ -111,3 +111,21 @@ mod _ (lang : LangItems) (c : Coroutine) (m : C.StateMachine)
   pub tagged : (ctx : Context) (state : ℕ) → T.valid state
       → R.fits ctx (M.local_types m.poll) (C.tag lang c) (T.value state)
   tagged ctx state h = (C.u32, (tag, rw (T.encode ctx state h) refl))
+
+  -- Cancellation has only one argument. The extra non-null local in
+  -- its body keeps every restored variable at its normal poll index.
+  pub cancellation : (d : M.Function) → m.drop ≡ some d → M.local_types d ≡ M.local_types m.poll
+  cancellation d has =
+      let fields = invert (traverse (C.field_type lang c) (C.unshared lang c)) _ m lowered in
+      let poll = invert (C.poll lang c) _ m fields.1.1 in
+      let drop = invert (C.drop lang c) _ m poll.1.1 in
+      let cases = (C.parameters lang c, c.on_cancel) ∷ C.awaits (statements c.function.body) in
+      let arms = invert (C.cancel_from lang c 0 cases) _ drop.0 drop.1.0 in
+      let selected = ap C.StateMachine.drop (some-injective _ _ drop.1.1) ∙ has in
+      let eq = active c.is_linear drop.0 selected in
+      sym (ap M.local_types eq) ∙ sym (ap M.local_types (some-injective _ _ arms.1.1)) ∙ sym types
+    where
+      active : (linear : std.Bool.Bool) (body : M.Function) → cond linear none (some body) ≡ some d
+          → body ≡ d
+      active true _ bad = absurd (none-ne-some _ bad)
+      active false _ ok = some-injective _ _ ok

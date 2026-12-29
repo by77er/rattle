@@ -21,13 +21,13 @@ def check_poll(work, kernels, fixture):
         mounts['mounts']['Rattle' + name] = str(ROOT/'logic/semantics'/name.lower())
     config.write_text(json.dumps(mounts))
     with (src/'Lib.antt').open('a') as lib:
-        for module in ('Restore', 'Save', 'Tag'):
+        for module in ('Restore', 'Save', 'Tag', 'Cancel'):
             lib.write(f'pub mod {module}\n')
             file = f'{module}.antt'
             (src/file).write_text((HERE/file).read_text())
         for module in ('Call', 'Poll', 'Eligible', 'Nested', 'Clear', 'Scope', 'Align', 'Coverage',
                        'FrameWorld', 'Cells', 'Replay', 'Physical', 'WorldTest',
-                       'Placement', 'Geometry', 'Slots', 'CheckedSites', 'PollTypes', 'Allocated'):
+                       'Placement', 'Geometry', 'Slots', 'CheckedSites', 'PollTypes', 'Cancellation', 'Allocated'):
             lib.write(f'pub mod {module}\n')
             file = f'{module}.antt'
             (src/file).write_text((HERE/'poll'/file).read_text())
@@ -69,7 +69,8 @@ def check_poll(work, kernels, fixture):
                   ('owned', 'preserved', 'overlap', 'wrong_block', 'misaligned', 'past_end', 'narrow')]
         goals += ['Rattle.CheckedSites.body', 'Rattle.CheckedSites.eligible']
         goals += ['Rattle.PollTypes.' + name for name in
-                  ('types', 'lookup', 'result', 'variable', 'temporary', 'tag', 'cursor', 'tagged')]
+                  ('types', 'lookup', 'result', 'variable', 'temporary', 'tag', 'cursor', 'tagged', 'cancellation')]
+        goals += ['Rattle.Cancellation.' + name for name in ('entries', 'linear', 'row', 'replay')]
         goals += ['Rattle.Allocated.' + name for name in ('select', 'layout', 'cycle')]
         if fixture:
             goals += ['Rattle.Sites.' + name for name in
@@ -119,6 +120,13 @@ def check_poll(work, kernels, fixture):
         (src/'PollTypes.antt', 'C.local_of lang c (length (C.locals lang c))',
          'C.local_of lang c (length (C.locals lang c) + 1)', 'result'),
         (src/'Allocated.antt', 'lowered scope x.polled local', 'lowered scope x.dest local', 'cycle'),
+        (src/'Cancellation.antt', '→ c.is_linear ≡ true', '→ c.is_linear ≡ false', 'linear'),
+        (src/'Cancellation.antt', 'get_elem? (K.sites lang c) x.state',
+         'get_elem? (K.sites lang c) 0', 'row'),
+        (src/'Cancellation.antt', '(C.convention lang c) x.cleanup',
+         '(C.convention lang c) c.on_cancel', 'replay'),
+        (src/'Cancellation.antt', 'me count later (run_body', 'me 0 later (run_body', 'replay'),
+        (src/'Allocated.antt', 'region cells poll.0', 'region cells before', 'cycle'),
         (src/'Coverage.antt', 'x.state ≡ suc i', 'x.state ≡ i', 'poll'),
         (src/'Coverage.antt', 'N.row lang c (suc i)', 'N.row lang c i', 'checked'),
         (src/'Align.antt', 'some (M.loop b ⨾ M.skip)', 'some (M.block b ⨾ M.skip)', 'loop'),

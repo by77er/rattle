@@ -1,0 +1,128 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Physical cancellation, from a parked frame to the exact source
+-- cleanup at the suspension that published the frame.
+from Prim.Native.Nat use ℕ, zero, suc
+from Rattle.body.specs.Erasure use LangItems
+from Rattle.body.specs.Checking use is_well_formed_coroutine
+from Rattle.body.specs.Syntax use Coroutine, Statement, statements, await
+use Rattle.body.specs.Coroutines as C
+from Rattle.body.specs.Lowering use ◌+++◌, lower_body
+use Rattle.Coverage as V
+use Rattle.Restore as R
+use Rattle.Tag as T
+use Rattle.FrameWorld as W
+use Rattle.Cells as F
+use Rattle.Replay as Run
+use Rattle.Physical as D
+use Rattle.PollTypes as H
+use Rattle.Cancel as K
+from Rattle.Entry use storage
+from Rattle.Labels use position, states
+from Rattle.Numbering use ordered
+from Rattle.FrameTypes use read
+from Rattle.Scope use Site, collect
+from RattleDenotation.Context use Context
+from RattleDenotation.Denotation use run_body
+from RattleDenotation.Expressions use Locals
+from RattleLanguage.Bytes use Range
+use RattleLanguage.Syntax as M
+from RattleLanguage.Value use Value, Pointer, ptr
+from RattleMachine.World use World
+from native.List use get_elem?
+from std.Bool use true, false
+from std.List use List, [], ◌∷◌
+from std.Option use some, none, some-injective, none-ne-some
+from std.Path use refl, ◌≡◌, ap, sym, ◌∙◌
+
+pub entries : (ss : List Statement) (i : ℕ) (x : Site)
+    → read (collect ss) i ≡ some x
+    → read (states ss) i ≡ some x.state × get_elem? (C.awaits ss) i ≡ some (x.kept, x.cleanup)
+entries [] i x h = absurd (none-ne-some _ h)
+entries (await _ _ _ _ _ _ _ ∷ _) zero x h =
+    let eq = some-injective _ _ h in
+    (ap (λ s. some s.state) eq, ap (λ s. some (s.kept, s.cleanup)) eq)
+entries (await _ _ _ _ _ _ _ ∷ ss) (suc i) x h = entries ss i x h
+entries (_ ∷ ss) i x h = entries ss i x h
+
+pub linear : (lang : LangItems) (c : Coroutine) (m : C.StateMachine)
+    → C.lower_coroutine lang c ≡ some m → c.is_linear ≡ true → m.drop ≡ none
+linear lang c m lowered required =
+    (storage lang c m lowered).2.0 ∙ rw (required) refl
+
+mod _ (lang : LangItems) (c : Coroutine) (m : C.StateMachine)
+    (lowered : C.lower_coroutine lang c ≡ some m)
+    (checked : is_well_formed_coroutine lang c ≡ true)
+    (i : ℕ) (x : Site) (at : read (V.sites lang c) i ≡ some x) where
+  pub row : get_elem? (K.sites lang c) x.state ≡ some (x.kept, x.cleanup)
+  row =
+      let match = entries (statements c.function.body) i x at in
+      let exact = (position lang c (ordered lang c checked) (suc i) x.state match.0).0 in
+      ap (get_elem? (K.sites lang c)) exact ∙ match.1
+
+  abbrev types : List M.Ty
+  types = M.local_types m.poll
+
+  abbrev xs : List ℕ
+  xs = C.with_flags lang c x.kept
+
+  mod _ (ctx : Context) (base p : Pointer) (expected : ℕ → Value)
+      (me block : ℕ) (region : Range) (cells : List F.Cell) where
+    abbrev mid : R.Snapshot
+    mid = F.fold block region cells W.empty
+
+    abbrev final : R.Snapshot
+    final = F.write block region (F.tag ctx p x.state) mid
+
+    abbrev count : ℕ
+    count = suc (R.reads lang c ctx types final base expected xs)
+
+    abbrev pub outcome : World → Type 0
+    outcome published =
+        c.is_linear ≡ false →
+        (d : M.Function) × (actions : M.Body) ×
+          (m.drop ≡ some d × M.local_types d ≡ types ×
+           lower_body lang c.function (C.convention lang c) x.cleanup ≡ some actions ×
+           ((later : World) (fresh : Locals) → fresh 0 ≡ some (ptr base)
+              → get_elem? later.memory block ≡ get_elem? published.memory block
+              → W.safe me block region later.history
+              → (next : Locals) ×
+                (Run.sim ctx.declarations.target me block region later final
+                    (run_body ctx types ((actions +++ M.skip) +++ C.return_unit) next)
+                    (Run.run ctx.declarations.target me count later (run_body ctx (M.local_types d) d.body fresh))
+                  × next 0 ≡ some (ptr base) ×
+                    ((y : ℕ) → R.member y xs → next (C.local_of lang c y) ≡ some (expected y)))))
+
+    pub replay : (published : World) → W.Owns me block region published final
+        → T.TagAt lang c ctx base p → T.valid x.state
+        → F.fields lang c ctx types base expected xs cells
+        → F.legal block region cells (F.tag ctx p x.state)
+        → outcome published
+    replay published owner slot small fields legal nonlinear =
+        let plan = storage lang c m lowered in
+        let d = plan.0 in
+        let selected = K.select lang c m plan x.state (x.kept, x.cleanup) row in
+        let emitted : m.drop ≡ some d = plan.2.0 ∙ rw (nonlinear) refl in
+        let same = H.cancellation lang c m lowered d emitted in
+        let tag = F.tag ctx p x.state in
+        let saved = F.plan lang c ctx types base expected block region xs cells tag W.empty fields legal in
+        let ready = F.ready lang c ctx types base expected block region xs W.empty mid final saved in
+        let bytes = T.bytes ctx x.state in
+        let allowed = F.last_valid block region cells tag legal in
+        let visible = W.visible block region mid p 4 (T.layout ctx).align bytes allowed in
+        let shown : W.physical final p 4 (T.layout ctx).align ≡ some (W.padded 4 bytes) =
+              rw (visible) refl in
+        (d, selected.1, (emitted, same, selected.2.1, λ later fresh restarted unchanged safe.
+          let continued = W.parked me block region published later final owner (unchanged ∙ owner.found) safe in
+          let got = K.drop_as lang c ctx types (W.physical final) base p expected m plan
+              (W.padded 4 bytes) x.state (x.kept, x.cleanup) fresh nonlinear row slot small restarted
+              (H.tagged lang c m lowered ctx x.state small) shown (D.decode ctx x.state small) ready in
+          let next = got.1 in
+          let correct = some-injective _ _ (sym got.2.1 ∙ selected.2.1) in
+          let start = run_body ctx (M.local_types d) d.body fresh in
+          let stop = run_body ctx types ((selected.1 +++ M.skip) +++ C.return_unit) next in
+          let reads = F.count lang c ctx types base expected xs final (W.physical final) in
+          let observed : R.advance (W.physical final) count start ≡ some stop =
+              rw (same, reads, ← correct) got.2.2 in
+          (next, (Run.loads ctx.declarations.target me block region count later final start stop
+                          continued observed,
+                  got.2.3, λ y member. (got.2.4 y member).1))))
