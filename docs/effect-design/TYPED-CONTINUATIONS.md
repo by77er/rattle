@@ -803,6 +803,10 @@ changing a resume target without changing the final output.
   passed the linked native verdict and rejected eight corruptions.
   It proves existence and bounded resumption for schedules agreeing on
   allocations so far. Arbitrary address choices remain open here.
+- [x] [Named store](../../rattle/tests/native_effects/continuations/source/named-kernels.txt)
+  covers parallel installation and separate shared and exclusive receivers
+  for the copy grammar. Both kernels passed 7,249 items and six claims.
+  All seven altered projections failed. The native test returned zero.
 - [x] `9958173a1` checks transformed exits on four reader clients. Both
   kernels passed 6,063 items with 12 axiom-free statements. All 12
   mutations failed. At `5ba42adbb` the inventory covers 33 families,

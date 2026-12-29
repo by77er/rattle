@@ -256,7 +256,7 @@ FAMILIES = {
     'Loop around a direct request': ('loop', 'loop/D', 'Open'),
     'Shared request, helper and installation': ('direct request|direct call|shared temporary', 'shared/D', 'Direct'),
     'Contract and permission inference': ('explicit contract|permission inference', 'annotations/D allowances/I', 'Open'),
-    'Named direct instances and parallel binds': ('instance|peer installs|shared borrow|mutable borrow', 'instances/D', 'Open'),
+    'Named direct instances and parallel binds': ('instance|peer installs|shared borrow|mutable borrow', 'instances/D', 'Named'),
     'Mutable handler initializer': ('mutable temporary', 'install/D', 'Open'),
     'Specialized generic and borrowed result': ('specialization', 'generic/D', 'Open'),
     'Qualified import and module': ('module|import|direct dependency', 'modules_client/D', 'Open'),
@@ -293,6 +293,7 @@ FAMILIES = {
 # Public theorem dependencies, checked for presence only. Kernel evidence is separate.
 ANCHORS = {
     'Direct': [('Projection.antt', 'data Complete'), ('DirectRun.antt', 'same_trace')],
+    'Named': [('Named.antt', 'data Checked'), ('Named.antt', 'copied_byte')],
     'Reader': [('StackSource.antt', 'data Pair'), ('OneShotRead.antt', 'checked')],
     'Exit': [('ExitSource.antt', 'data Pair'), ('ExitRun.antt', 'checked')],
     'Cache': [('forward/SourceText.antt', 'data Pair'), ('forward/Run.antt.in', 'source_output')],
@@ -323,6 +324,13 @@ def language():
 
 
 def boundary(case, mode, sources):
+    if mode == 'D' and case == 'instances':
+        sys.path.insert(0, str(C))
+        try:
+            from named import propose
+            propose(*sources)
+        finally:
+            sys.path.remove(str(C))
     # These are negative probes against existing proof readers, not proofs.
     if mode == 'D' and case in ('shared', 'literal', 'sum', 'method'):
         reader = runpy.run_path(str(C / 'check.py'))['Parse']

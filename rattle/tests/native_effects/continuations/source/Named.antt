@@ -1,0 +1,175 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- A shared source and a distinct exclusive destination. The hidden
+-- parameter order is the reverse of the order of installation.
+from direct.Grammar use Octet, octet, digits, display
+from Prim.Native.String use String, len, ◌++◌
+from Prim.Native.Nat use ◌+◌
+from std.List use List, [], ◌∷◌, ◌++◌ as append
+from std.Bool use Bool, true, false
+from std.Path use ◌≡◌, refl, sym
+from direct.Projection use Stack, bind, Site, site, Route, route, selected, Nearest, nearest
+use direct.DirectSteps as DS
+use effects.Lower as L
+use effects.Observations as Obs
+use effects.Continuations as E
+from std.Logic use inl
+from std.Option use Option, some, none
+from effects.Trees use stateful
+
+abbrev show : Octet → String
+show (octet n _) = display (digits n)
+
+abbrev pre : String
+pre = "// SPDX-License-Identifier: Apache-2.0\neffect Store {\n    fn read(&self) -> u8;\n    fn put(&mut self, byte: u8);\n}\n"
+
+abbrev impl : String
+impl = "\n#[derive(Drop)]\nstruct Slot { byte: u8 }\nhandler Store for Slot {\n    fn read(&self) -> u8 { self.byte }\n    fn put(&mut self, byte: u8) { self.byte = byte; }\n}\n\nfn copy"
+
+abbrev a : String
+a = pre ++ "instance Source: Store;\ninstance Destination: Store;\n" ++ impl ++ "() {\n    let byte = "
+
+abbrev b : String
+b = a ++ "perform Source.read();\n    "
+
+abbrev init : Octet → Octet → String
+init x y = "\n}\n\nfn main() -> u8 {\n    let source = Slot { byte: " ++ show x ++
+    " };\n    let mut destination = Slot { byte: " ++ show y ++ " };\n    "
+
+abbrev c : Octet → Octet → String
+c x y = b ++ "perform Destination.put(byte);" ++ init x y ++ "handle { "
+
+abbrev test : Octet → String
+test x = ";\n    if destination.byte == " ++ show x ++ " { 0 } else { 1 }\n}\n"
+
+abbrev source : Octet → Octet → String
+source x y = c x y ++ "copy() } with { Source => &source, Destination => &mut destination }" ++ test x
+
+abbrev first : Octet → Octet → String
+first x y = pre ++ "\n\n" ++ impl ++
+    "<RattleScope0: Store, RattleScope1: Store>(rattle_scope_arg0: &mut RattleScope0, rattle_scope_arg1: &RattleScope1) {\n    let byte = Store::read(rattle_scope_arg1);\n    Store::put(rattle_scope_arg0, byte);" ++ init x y ++ "{ let "
+
+abbrev second : Octet → Octet → String
+second x y = first x y ++ "rattle_scope_1 = &source; let "
+
+abbrev emitted : Octet → Octet → String
+emitted x y = second x y ++ "rattle_scope_2 = &mut destination; { copy(rattle_scope_2, rattle_scope_1) } }" ++ test x
+
+abbrev params : Stack
+params = [ bind "Destination" "rattle_scope_arg0" 0, bind "Source" "rattle_scope_arg1" 0 ]
+
+abbrev installed : Octet → Octet → Stack
+installed x y = [ bind "Source" "rattle_scope_1" (len (first x y)), bind "Destination" "rattle_scope_2" (len (second x y)) ]
+
+abbrev routes : Octet → Octet → List Route
+routes x y =
+    let env = installed x y in
+    [ route "copy" "Store" "read" (len a) 0 0 params (selected "Source" params),
+      route "copy" "Store" "put" (len b) 1 0 params (selected "Destination" params),
+      route "main" "copy" "copy" (len (c x y)) 0 2 env (selected "Destination" env),
+      route "main" "copy" "copy" (len (c x y)) 0 1 env (selected "Source" env) ]
+
+abbrev sites : Octet → Octet → List Site
+sites x y =
+    [ site "copy" "Source" "read" (len a) (len a + len "perform Source.read()"),
+      site "copy" "Destination" "put" (len b) (len b + len "perform Destination.put(byte)"),
+      site "main" "copy" "" (len (c x y)) (len (c x y) + len "copy()") ]
+
+abbrev pub Rows : Type 0
+Rows = List (String × List (String × Bool))
+
+pub data Checked : String → String → Rows → List Site → List Route → Type 0 where
+  copied : (x y : Octet) → Checked (source x y) (emitted x y)
+      [ ("copy", [ ("Destination", true), ("Source", false) ]), ("main", []) ] (sites x y) (routes x y)
+
+pub data Request : Type 0 where
+  read : Request
+  put : Octet → Request
+
+abbrev R : Request → Type 0
+R read = Octet
+R (put _) = Unit
+
+-- Distinct capabilities. Reading through the writer or writing through
+-- the reader cannot be expressed as an operation of this dictionary.
+pub data Receiver : Request → Type 0 where
+  shared : Receiver read
+  exclusive : (v : Octet) → Receiver (put v)
+
+abbrev env : L.Env R Receiver
+env read = shared
+env (put v) = exclusive v
+
+abbrev State : Type 0
+State = Octet × Octet
+
+abbrev step : (op : L.Op R Receiver) → State → L.Answer R Receiver op × State
+step (read, _) s = (s.0, s)
+step (put v, _) s = (tt, (s.0, v))
+
+abbrev copy : L.Expr R Receiver Unit
+copy = L.call (L.perform read) (λ v. L.perform (put v))
+
+abbrev start : State → DS.Cursor {G = Unit} {A = Unit} R Receiver R Receiver step
+start s = DS.ready (L.lower R Receiver copy env) s
+
+pub result : (x y : Octet) → L.run R Receiver step copy env (x, y) ≡ (tt, (x, x)) ×
+    stateful step (L.lower R Receiver copy env) (x, y) ≡ (tt, (x, x))
+result x y = (refl, refl)
+
+pub paused : (s : State) {es : Obs.Events {G = Unit} {S = State} R Receiver R Receiver}
+    {q : DS.Cursor {G = Unit} {A = Unit} R Receiver R Receiver step} →
+    DS.Path R Receiver R Receiver step (start s) es q →
+    DS.outcome R Receiver R Receiver step q ≡ (tt, (s.0, s.0))
+paused s path = sym (DS.split R Receiver R Receiver step path).0
+
+pub bindings : (x y : Octet) →
+    Nearest "Source" params (bind "Source" "rattle_scope_arg1" 0) ×
+    Nearest "Destination" params (bind "Destination" "rattle_scope_arg0" 0) ×
+    Nearest "Source" (installed x y) (bind "Source" "rattle_scope_1" (len (first x y))) ×
+    Nearest "Destination" (installed x y) (bind "Destination" "rattle_scope_2" (len (second x y)))
+bindings x y = (nearest "Source" params refl, nearest "Destination" params refl,
+                nearest "Source" (installed x y) refl, nearest "Destination" (installed x y) refl)
+
+abbrev pub initial : {src dst : String} {rows : Rows} {ss : List Site} {rs : List Route} → Checked src dst rows ss rs → State
+initial (copied x y) = (x, y)
+
+pub copied_byte : {src dst : String} {rows : Rows} {ss : List Site} {rs : List Route} → (p : Checked src dst rows ss rs) →
+    let s = initial p in
+    DS.outcome R Receiver R Receiver step (start s) ≡ (tt, (s.0, s.0)) ×
+    DS.length {G = Unit} {A = Unit} R Receiver R Receiver step
+        (DS.remaining R Receiver R Receiver step (start s)) ≡ 6
+copied_byte (copied x y) = (refl, refl)
+
+-- Expose method entry and return. The slot update is internal.
+pub data Signal : Type 0 where
+  reading : Signal
+  received : Option Octet → Signal
+  writing : Option Octet → Signal
+  written : Signal
+  unexpected : Signal
+
+abbrev signal : E.Event (Obs.response {G = Unit} {S = State} R Receiver R Receiver) Unit State → Option Signal
+signal (E.publish (inl (read, _))) = some reading
+signal (E.publish (inl (put v, _))) = some (writing (some v))
+signal (E.reply (inl (read, _)) v) = some (received (some v))
+signal (E.reply (inl (put _, _)) _) = some written
+signal (E.mutation _ _) = none
+signal _ = some unexpected
+
+abbrev pub trace : State → List Signal
+trace s = DS.observe {A = Unit} R Receiver R Receiver step Signal signal
+    (DS.remaining R Receiver R Receiver step (start s))
+
+abbrev pub Resumable : State → List Signal → Type 0
+Resumable s xs =
+    (q : DS.Cursor {G = Unit} {A = Unit} R Receiver R Receiver step) ×
+    (es : Obs.Events {G = Unit} {S = State} R Receiver R Receiver) ×
+    DS.Path R Receiver R Receiver step (start s) es q ×
+    DS.observe {A = Unit} R Receiver R Receiver step Signal signal es ≡ xs ×
+    DS.outcome R Receiver R Receiver step q ≡ (tt, (s.0, s.0))
+
+pub recover : (s : State) (xs ys : List Signal) → append xs ys ≡ trace s → Resumable s xs
+recover s xs ys eq =
+    let proof = DS.finish {G = Unit} R Receiver R Receiver step (L.lower R Receiver copy env) s in
+    let h = DS.recover R Receiver R Receiver step Signal signal proof xs ys eq in
+    (h.0, h.1, h.2, h.3, paused s h.2)

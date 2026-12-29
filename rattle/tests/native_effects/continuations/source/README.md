@@ -78,6 +78,37 @@ witness for `nested.rt` and recovers the calls automatically for
 `values.rt` and `extended.rt`. The arithmetic client also needs a
 [record of stack allocations](Service.md#stack-allocations).
 
+## Copying between named instances
+
+[instances.rt](../../scoped/instances.rt) copies one byte from a shared
+source to a mutable destination. Both implement the same effect. The
+handler installs the source first, but the compiled helper takes the
+destination first. Reversing the operands or losing the exclusive borrow
+would change what this program means.
+
+[Named](Named.antt) checks the original and emitted text, the inferred
+permissions, three call sites and four receiver operands. The grammar
+fixes the slot names and copy body but accepts any two initial bytes.
+The read leaves both slots unchanged and the write stores that reply.
+After any prefix of the six dispatch steps the model still finishes
+with both slots holding the initial source byte. This argument relies
+on the two distinct bindings checked in the text. It does not infer
+non-aliasing for arbitrary Rust-like references.
+
+Run from `rattle/` using the tool setup below.
+
+```sh
+dir=tests/native_effects/continuations/source
+out=$(mktemp -d)
+python3 -B compiler/cli/scoped/check.py --core --native -o "$out/store" "app=tests/native_effects/scoped/instances.rt" &&
+python3 -B "$dir/named.py" --bundle "$out/store" --kernels --mutations &&
+"$out/store/checked/app"
+```
+
+[Both kernels](named-kernels.txt) checked 7,249 items with six
+axiom-free claims. Seven altered witnesses failed. The original native
+verdict passed and the executable returned zero.
+
 ## Reproduction
 
 With the experimental compiler, extractor, core and AnTT tools built,

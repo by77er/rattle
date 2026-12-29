@@ -131,6 +131,9 @@ client adds an installation and two quotes without changing the result.
 constructs a linked execution for the arithmetic client and checks
 paused callers for schedules matching its allocation prefix. The native
 verdict passed and eight mutations failed.
+[Named instances](rattle/tests/native_effects/continuations/source/README.md#copying-between-named-instances)
+check the reversed helper arguments and preserve the copied byte across
+pauses in the dispatch model. Both kernels passed and seven mutations failed.
 
 ## Next acceptance work
 

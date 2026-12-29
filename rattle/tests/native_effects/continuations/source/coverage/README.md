@@ -37,6 +37,9 @@ Each row identifies the closest evidence for **that example**.
 * **Direct** uses [Projection.Complete](../Projection.antt) and
   [DirectRun.same_trace](../DirectRun.antt) for ordered, shared byte
   readers, earlier helpers and nested single installations.
+* **Named** checks [the two named slots](../Named.antt), including
+  parameter permissions, receiver order and the read followed by a write.
+  See [the copy example](../README.md#copying-between-named-instances).
 * **Reader** uses [StackSource.Pair](../StackSource.antt) and
   [OneShotRead.checked](../OneShotRead.antt) for the specific local
   reader ABI, including nested overrides and a counted variant.

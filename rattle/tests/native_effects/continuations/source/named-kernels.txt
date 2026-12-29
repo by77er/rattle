@@ -1,0 +1,23 @@
+kernel: new
+kernel: proved
+checked: 7249 items
+-- content hash of the statement of "direct.Named.bindings": c7ca5902aa1bf2c0d188052e8facd8635b61f7e73cc8e90699dad1ede6bab506; 0 level parameters
+-- it rests on 74 other items; items that took an answer from native code: 36; axioms: none
+-- content hash of the statement of "direct.Named.result": a137d57fd0ffb6527b7b488a5d684a146de82270309a968a705c0436678a9b8d; 0 level parameters
+-- it rests on 34 other items; items that took an answer from native code: 8; axioms: none
+-- content hash of the statement of "direct.Named.paused": 21b5244d609c06e9f4ec17b31136edb4f55c21346b8607c9d01aaa8ff0bb1579; 0 level parameters
+-- it rests on 61 other items; items that took an answer from native code: 7; axioms: none
+-- content hash of the statement of "direct.Named.copied_byte": 23d89b7658746396cdd76bbd26a94684e32264bffa54f85a94e1b338d3058e3e; 0 level parameters
+-- it rests on 108 other items; items that took an answer from native code: 50; axioms: none
+-- content hash of the statement of "direct.Named.recover": 35c9f0aec2e07bfcc71220b53931d6441db83e9067bddf19f56d62cccf50a6cc; 0 level parameters
+-- it rests on 92 other items; items that took an answer from native code: 8; axioms: none
+-- content hash of the statement of "direct.Witness.client": 6b527ae582c0cdcdaa2fa87aec0c20523664e02d331391b11b1eacecdec07786; 0 level parameters
+-- it rests on 70 other items; items that took an answer from native code: 42; axioms: none
+passed
+rejected Destination.read()
+rejected copy(rattle_scope_1, rattle_scope_2)
+rejected rattle_scope_2 = &destination
+rejected ("Destination", false)
+rejected "Destination" "read"
+rejected "copy" "read"
+rejected Store::put(rattle_scope_arg1

@@ -125,12 +125,12 @@ def inventory(program):
     return dict(text=program.source, code=code, rows=rows, sites=sites, routes=program.routes)
 
 
-def render_route(route, code):
+def render_route(route, code, *, parallel=False):
     bindings = []
     need(route['crate'] == 'app' and not route['callback'] and not route['mixed'], 'wrong site kind')
     for index, frame in enumerate(route['frames']):
         parameter = index == len(route['frames']) - 1
-        need(parameter or len(frame) == 1, 'only single installations are supported')
+        need(parameter or parallel or len(frame) == 1, 'only single installations are supported')
         for key, alias, name in frame:
             need(alias is None, 'forwarding is outside this grammar')
             pos = 0 if parameter else code.index(f'let {name} = ') + len('let ')
