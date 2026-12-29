@@ -29,7 +29,7 @@ def run(folder, storage):
         source.write_text(text)
         extract(ROOT, args, source, output)
 
-    for name in 'answers capture cleanup forward generator instances nested search transfer mixed'.split():
+    for name in 'answers capture cleanup forward generator hygiene instances nested search transfer mixed'.split():
         path = HERE if name == 'mixed' else HERE.parent/'resumable'
         program = Program((path/f'{name}.rt').read_text())
         original = program.emit()
@@ -63,7 +63,7 @@ def run(folder, storage):
     assert set(report['frames']) == {'app::parse'}
     assert report['elided']['app::read']['child'] == 'request'
     reject(original.replace('fn read(', 'async fn read(')
-           .replace('impl core::future::Future<Output = u8> + Drop', 'u8')
+           .replace('impl ::core::future::Future<Output = u8> + ::core::ops::Drop', 'u8')
            .replace('.request(())', '.request(()).await'), 'without a coroutine frame')
     reject(original.replace('read(rattle_scope_arg0).await', 'rattle_scope_arg0.request(()).await'),
            'routes disagree', 'app::read')
@@ -86,7 +86,7 @@ def run(folder, storage):
     assert set(report['frames']) == {'app::descend', 'app::indirect'}
     assert set(report['elided']) == {'app::visit', 'app::lookup'}
     call = 'lookup(x, rattle_scope_arg0)'
-    reject(original.replace(f'alloc::boxed::Box::pin({call})', call), 'routes disagree',
+    reject(original.replace(f'::alloc::boxed::Box::pin({call})', call), 'routes disagree',
            'Box::pin', 'poll PinBox', 'finish PinBox')
 
 

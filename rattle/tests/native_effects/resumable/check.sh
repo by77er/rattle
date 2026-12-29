@@ -149,7 +149,7 @@ library input "$out/input.rt" "${base_proof[@]}"
 deps "$out/resumable" "$out/input"
 app handled "$out/handled.rt"
 deps "$out/resumable"
-for name in nested generator instances forward search; do
+for name in nested generator instances forward search hygiene; do
     lower "$name"
     app "$name" "$out/$name.rt"
 done

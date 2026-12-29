@@ -181,6 +181,12 @@ handle { replace(slot, value) } with {
 
 Here `k` authorizes one reply. It has neither Copy nor Drop. Its `resume` method consumes it and returns a private, linear receipt. The driver extracts that reply, polls the suspended computation again and eventually supplies the computation's result to the `return` clause. The method itself does not synchronously call the suffix. The one-reply obligation applies on normal return from the operation clause. It makes no promise that the driver runs forever or that an enclosing task cannot be cancelled.
 
+The compiler wraps a mandatory reply in `::core::option::Option::Some`.
+The [name-shadowing test](hygiene.rt) declares a function named `Some`
+that always returns `None`. Calling it during lowering would turn a reply
+into cancellation. Generated names refer directly to the dependencies.
+Expressions you write inside a clause keep their usual name resolution.
+
 | Lexical case | Suspended case |
 |---|---|
 | `run` | A borrowed slot crosses an ordinary call. The return clause negates its previous value. |

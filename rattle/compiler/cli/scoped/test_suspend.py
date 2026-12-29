@@ -43,6 +43,25 @@ class SuspendTests(unittest.TestCase):
         self.assertIn("Err(rattle_scope_arg1.request(()).await)", generated)
         self.assertEqual(generated, program.emit())
 
+    def test_generated_replies_bypass_local_names(self):
+        program = Program(SOURCE + """
+            fn Some(_x: u8) -> Option<u8> { None }
+            fn example() {
+                handle { pair() } with {
+                    left.read() once k => k.resume(42),
+                    left.peek() => ::core::option::Option::Some(false),
+                    right.read() => Some(1),
+                }
+            }
+        """)
+        generated = program.emit()
+        self.assertIn("::core::option::Option::Some(::resumable::once::answer(", generated)
+        self.assertIn("::core::option::Option::Some(" * 3 + "rattle_scope_value", generated)
+        self.assertIn("::core::option::Option::Some(rattle_scope_value)", generated)
+        self.assertIn("_ => { ::core::option::Option::None }", generated)
+        # Authored expressions keep their own names and meaning.
+        self.assertIn("-> ::core::option::Option<u8> { Some(1) }", generated)
+
     def test_recursive_storage(self):
         cycle = """
             fn start() -> u8 { end() }
@@ -52,7 +71,7 @@ class SuspendTests(unittest.TestCase):
             with self.assertRaisesRegex(Diagnostic, "needs indirection"):
                 Program(SOURCE + source)
         generated = Program(SOURCE + cycle.replace("get(); start()", "get(); boxed start()")).emit()
-        self.assertIn("alloc::boxed::Box::pin(start(rattle_scope_arg0)).await", generated)
+        self.assertIn("::alloc::boxed::Box::pin(start(rattle_scope_arg0)).await", generated)
         with self.assertRaisesRegex(Diagnostic, "boxed requires a suspension"):
             Program(SOURCE + "fn plain() {} fn test() { boxed plain() }").emit()
 

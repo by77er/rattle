@@ -1,0 +1,22 @@
+// SPDX-License-Identifier: Apache-2.0
+// Generated replies and runtime calls must bypass source-level names.
+mod core {}
+mod resumable {}
+struct Option;
+fn Some(_ignored: u8) -> ::core::option::Option<u8> { ::core::option::Option::None }
+
+suspend effect Ask {
+    fn ask(value: u8) -> u8;
+}
+
+fn read() -> u8 { perform Ask.ask(42) }
+
+fn main() -> u8 {
+    let result = handle { read() } with {
+        Ask.ask(x) once k => k.resume(x),
+    };
+    match result {
+        ::core::option::Option::Some(42) => 0,
+        _ => 1,
+    }
+}

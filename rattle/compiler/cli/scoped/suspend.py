@@ -326,10 +326,12 @@ class Program:
                 if args and continuation == args[0].text:
                     self.fail(nodes[i], "continuation shadows its payload")
                 reply = self.effects[key][1]
+                # Generated paths must start at a dependency. In particular
+                # a source function named Some could turn a reply into None.
                 # The private receipt ensures the callback consumes its one
                 # reply right. Execution resumes on the driver's next poll.
-                expr = (f"Some(resumable::once::answer(|{continuation}: "
-                        f"resumable::once::Continuation<{reply}>| -> resumable::once::Answer<{reply}> "
+                expr = (f"::core::option::Option::Some(::resumable::once::answer(|{continuation}: "
+                        f"::resumable::once::Continuation<{reply}>| -> ::resumable::once::Answer<{reply}> "
                         f"{{ {expr} }}))")
             arms[key] = (args[0].text if args else "_", expr)
             i = end + 1
@@ -437,7 +439,9 @@ class Program:
         # explicit clauses, flatten their nested Options at this boundary.
         if not scope.exits and len(scope.arms) == 1:
             return result
-        value, returned, canceled = "rattle_scope_value", "Some(rattle_scope_value)", "None"
+        value = "rattle_scope_value"
+        returned = "::core::option::Option::Some(rattle_scope_value)"
+        canceled = "::core::option::Option::None"
         answer_type = ""
         if scope.exits:
             success = scope.exits["return"]
@@ -448,7 +452,7 @@ class Program:
                 returned = f"let {success.name}: {success.result_type} = {value}; {returned}"
             else:
                 value = success.name
-        some = "Some(" * len(scope.arms) + value + ")" * len(scope.arms)
+        some = "::core::option::Option::Some(" * len(scope.arms) + value + ")" * len(scope.arms)
         match = f"match {result} {{ {some} => {{ {returned} }}, _ => {{ {canceled} }} }}"
         if answer_type:
             return f"let rattle_scope_answer: {answer_type} = {match}; rattle_scope_answer"
@@ -469,7 +473,7 @@ class Program:
             else:
                 continue
             if boxed:
-                edits.append((boxed.start, n.start, "alloc::boxed::Box::pin("))
+                edits.append((boxed.start, n.start, "::alloc::boxed::Box::pin("))
             suffix = "))" if boxed else ")"
             edits.append((args.end - 1, args.end, extra + suffix + ("" if elided else ".await")))
 
@@ -482,22 +486,22 @@ class Program:
                 self.index += 1
                 var = f"rattle_scope_{self.index}"
                 q, r = self.effects[key]
-                pre.extend([f"let mut {var} = resumable::Channel::<{q}, {r}>::new(); ",
+                pre.extend([f"let mut {var} = ::resumable::Channel::<{q}, {r}>::new(); ",
                             f"let (mut {var}_port, {var}_handler) = {var}.split(); ",
                             f"let {var}_borrow = &mut {var}_port; "])
                 env[key] = var + "_borrow"
                 if key in scope.forwarded:
-                    action = f"|{name}: {q}| -> resumable::Route<{q}, {r}> {{ {expr} }}"
+                    action = f"|{name}: {q}| -> ::resumable::Route<{q}, {r}> {{ {expr} }}"
                     post.append((var, "relay", f"{bindings[key]}, {action}"))
                 else:
-                    post.append((var, "handle", f"|{name}: {q}| -> Option<{r}> {{ {expr} }}"))
+                    post.append((var, "handle", f"|{name}: {q}| -> ::core::option::Option<{r}> {{ {expr} }}"))
             self.elaborate(scope.inside, env, edits)
             child = "rattle_scope_body"
             end = ["}; "]
             for var, method, action in post:
                 end.append(f"let {var}_future = {var}_handler.{method}({child}, {action}); ")
                 child = var + "_future"
-            result = f"{child}.await" if scope.residual() else f"resumable::run({child})"
+            result = f"{child}.await" if scope.residual() else f"::resumable::run({child})"
             end.append(self.answer(scope, bindings, result) + " }")
             edits.extend([
                 (scope.start.start, scope.body.start + 1,
@@ -514,10 +518,10 @@ class Program:
                 if fn.elided:
                     typ = fn.scalar_return
                     edits.append((typ.start, typ.end,
-                                  f"impl core::future::Future<Output = {typ.text}> + Drop"))
+                                  f"impl ::core::future::Future<Output = {typ.text}> + ::core::ops::Drop"))
                 else:
                     edits.append((fn.keyword.start, fn.keyword.start, "async "))
-                args = [f"{v}: &mut resumable::Port<'_, {self.effects[k][0]}, {self.effects[k][1]}>"
+                args = [f"{v}: &mut ::resumable::Port<'_, {self.effects[k][0]}, {self.effects[k][1]}>"
                         for k, v in env.items()]
                 sep = ", " if fn.parameters.kids and fn.parameters.kids[-1].text != "," else ""
                 end = fn.parameters.end-1
