@@ -1,0 +1,193 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- A scheduler may stop between method entry, mutation and reply. Store
+-- the actual reply across that last gap, even for a stateful receiver.
+from std.Option use Option, some, none
+from Prim.Native.Nat use ℕ, suc, ◌+◌, ◌≤◌
+from std.List use List, [], ◌∷◌, ◌++◌
+from std.Path use ◌≡◌, refl, ap, ◌∙◌, sym, subst
+from std.Logic use inl
+from effects.Lower use Op, Answer, Expr, Env, lower
+from effects.Trees use Tree, done, ask, stateful
+from effects.Observations use response, direct as events
+from effects.Source use Code, lower as plan
+from effects.Budget use summary
+from effects.Suspension use Op as Request
+use effects.Direct as C
+use effects.Continuations as E
+use direct.DirectAction as DA
+use direct.Ledger as L
+
+mod _ {I J G S A : Type 0} (R D : I → Type 0) (U V : J → Type 0)
+    (step : (i : Op R D) → S → Answer R D i × S) where
+  abbrev Body : Type 0
+  Body = Tree (Op R D) (Answer R D) A
+  abbrev Event : Type 0
+  Event = E.Event (response {G = G} {S = S} R D U V) G S
+
+  pub data Cursor : Type 0 where
+    ready : Body → S → Cursor
+    entered : (i : Op R D) → (Answer R D i → Body) → S → Cursor
+    changed : (i : Op R D) → (Answer R D i → Body) → Answer R D i → S → Cursor
+
+  pub data Step : Cursor → Event → Cursor → Type 0 where
+    enter : (i : Op R D) (k : Answer R D i → Body) (s : S) →
+        Step (ready (ask i k) s) (E.publish (inl i)) (entered i k s)
+    change : (i : Op R D) (k : Answer R D i → Body) (s : S) →
+        Step (entered i k s) (E.mutation s (step i s).1) (changed i k (step i s).0 (step i s).1)
+    send : (i : Op R D) (k : Answer R D i → Body) (r : Answer R D i) (s : S) →
+        Step (changed i k r s) (E.reply (inl i) r) (ready (k r) s)
+
+  pub data Path : Cursor → List Event → Cursor → Type 0 where
+    stop : (p : Cursor) → Path p [] p
+    more : {p : Cursor} {e : Event} {q : Cursor} {xs : List Event} {u : Cursor} →
+        Step p e q → Path q xs u → Path p (e ∷ xs) u
+
+  abbrev pub outcome : Cursor → A × S
+  outcome (ready b s) = stateful step b s
+  outcome (entered i k s) = stateful step (ask i k) s
+  outcome (changed i k r s) = stateful step (k r) s
+
+  abbrev pub remaining : Cursor → List Event
+  remaining (ready b s) = events R D U V step b s []
+  remaining (entered i k s) =
+      let r = step i s in
+      E.mutation s r.1 ∷ E.reply (inl i) r.0 ∷ events R D U V step (k r.0) r.1 []
+  remaining (changed i k r s) = E.reply (inl i) r ∷ events R D U V step (k r) s []
+
+  pub advance : {p : Cursor} {e : Event} {q : Cursor} → Step p e q →
+      outcome p ≡ outcome q × remaining p ≡ e ∷ remaining q
+  advance (enter _ _ _) = (refl, refl)
+  advance (change _ _ _) = (refl, refl)
+  advance (send _ _ _ _) = (refl, refl)
+
+  pub split : {p : Cursor} {xs : List Event} {q : Cursor} → Path p xs q →
+      outcome p ≡ outcome q × remaining p ≡ xs ++ remaining q
+  split (stop _) = (refl, refl)
+  split (more {e = e} h tail) =
+      let a = advance h in
+      let b = split tail in
+      (a.0 ∙ b.0, a.1 ∙ ap (λ ys. e ∷ ys) b.1)
+
+  pub finish : (b : Body) (s : S) →
+      Path (ready b s) (remaining (ready b s)) (ready (done (stateful step b s).0) (stateful step b s).1)
+  finish (done _) _ = stop _
+  finish (ask i k) s =
+      more (enter i k s) (more (change i k s) (more (send i k _ _) (finish (k (step i s).0) (step i s).1)))
+
+  pub complete : (p : Cursor) →
+      Path p (remaining p) (ready (done (outcome p).0) (outcome p).1)
+  complete (ready b s) = finish b s
+  complete (entered i k s) =
+      more (change i k s) (more (send i k _ _) (finish (k (step i s).0) (step i s).1))
+  complete (changed i k r s) = more (send i k r s) (finish (k r) s)
+
+  -- Regardless of the price of a call, every transition removes one
+  -- event from a finite suffix. Scheduler pauses are outside Step.
+  abbrev pub length : List Event → ℕ
+  length [] = 0
+  length (_ ∷ xs) = suc (length xs)
+
+  pub progress : {p : Cursor} {e : Event} {q : Cursor} → Step p e q →
+      length (remaining p) ≡ suc (length (remaining q))
+  progress h = ap length (advance h).1
+
+  mod _ (fee : I → ℕ) (reserve : Request U V G → ℕ) (drop : G → S → S) where
+    abbrev issued : List Event → ℕ
+    issued = L.issued (response {G = G} {S = S} R D U V) G S
+        (DA.price {B = G} R D U V step drop fee reserve)
+
+    abbrev resolved : List Event → ℕ
+    resolved = L.resolved (response {G = G} {S = S} R D U V) G S
+        (DA.price {B = G} R D U V step drop fee reserve)
+
+    abbrev pub outstanding : Cursor → ℕ
+    outstanding (ready _ _) = 0
+    outstanding (entered i _ _) = fee i.0
+    outstanding (changed i _ _ _) = fee i.0
+
+    abbrev total : Body → S → ℕ
+    total = C.charge (C.label R D) fee step (λ _ _. 0)
+
+    abbrev pub future : Cursor → ℕ
+    future (ready b s) = total b s
+    future (entered i k s) = total (k (step i s).0) (step i s).1
+    future (changed i k r s) = total (k r) s
+
+    pub balance : {p : Cursor} {xs : List Event} {q : Cursor} → Path p xs q →
+        issued xs + future q ≡ future p ×
+        resolved xs + outstanding q ≡ issued xs + outstanding p
+    balance (stop _) = (omega, omega)
+    balance (more (enter _ _ _) tail) = (omega ((balance tail).0), omega ((balance tail).1))
+    balance (more (change _ _ _) tail) = (omega ((balance tail).0), omega ((balance tail).1))
+    balance (more (send _ _ _ _) tail) = (omega ((balance tail).0), omega ((balance tail).1))
+
+    pub checked : (pre : Op R D → S → Type 0) (post : (i : Op R D) → S → Answer R D i → S → Type 0)
+        (body : Expr R D A) (env : Env R D) (s : S) (result : A → S → Type 0) (x : Code I) (cap : ℕ) →
+        C.Outline R D body x → (summary (plan fee (λ _. 1) x)).0 ≤ cap →
+        ((i : Op R D) (t : S) → pre i t → post i t (step i t).0 (step i t).1) →
+        C.requires R D pre post body env result s →
+        {xs : List Event} {q : Cursor} → Path (ready (lower R D body env) s) xs q →
+        result (outcome q).0 (outcome q).1 ×
+        issued xs + future q ≤ cap × resolved xs + outstanding q ≡ issued xs
+    checked pre post body env s result x cap shape fits law safe path =
+        let a = C.checked R D step fee pre post body env s result x cap shape fits law safe in
+        let b = balance path in
+        (subst (λ out. result out.0 out.1) (sym a.0 ∙ (split path).0) a.1.0,
+          omega (b.0, a.1.1), omega (b.1))
+
+  right : (xs : List Event) → xs ++ [] ≡ xs
+  right [] = refl
+  right (e ∷ xs) = ap (λ ys. e ∷ ys) (right xs)
+
+  pub finished : (b : Body) (s : S) (xs : List Event) (a : A) (t : S) →
+      Path (ready b s) xs (ready (done a) t) →
+      ◌≡◌ {A = (A × S) × List Event} (stateful step b s, events {G = G} R D U V step b s []) ((a, t), xs)
+  finished b s xs a t path =
+      let h = split path in
+      ap (λ out. (out, events {G = G} R D U V step b s [])) h.0 ∙
+        ap (λ log. ((a, t), log)) (h.1 ∙ right xs)
+
+  -- Project a prefix back to a reachable cursor even when the machine
+  -- observer hides some events (for example a ghost state increment).
+  mod _ (X : Type 0) (view : Event → Option X) where
+    abbrev add : Option X → List X → List X
+    add none xs = xs
+    add (some x) xs = x ∷ xs
+
+    abbrev pub observe : List Event → List X
+    observe [] = []
+    observe (e ∷ es) = add (view e) (observe es)
+
+    abbrev pub Cut : Cursor → List X → Type 0
+    Cut p xs = (q : Cursor) × (es : List Event) × Path p es q × observe es ≡ xs
+
+    abbrev first : X → List X → X
+    first x [] = x
+    first _ (x ∷ _) = x
+
+    abbrev rest : List X → List X
+    rest [] = []
+    rest (_ ∷ xs) = xs
+
+    abbrev nil : List X → Type 0
+    nil [] = Unit
+    nil (_ ∷ _) = ⊥
+
+    lift : {p : Cursor} {e : Event} {q : Cursor} (h : Step p e q)
+        (x : X) (xs ys zs : List X) (v : Option X) → view e ≡ v →
+        (x ∷ xs) ++ ys ≡ add v zs →
+        ((ws : List X) → ws ++ ys ≡ zs → Cut q ws) → Cut p (x ∷ xs)
+    lift h x xs ys _ none eq same ih =
+        let t = ih (x ∷ xs) same in
+        (t.0, _, more h t.2, ap (λ v. add v (observe t.1)) eq ∙ t.3)
+    lift h x xs ys _ (some a) eq same ih =
+        let t = ih xs (ap rest same) in
+        (t.0, _, more h t.2, ap (λ v. add v (observe t.1)) eq ∙
+          ap (λ zs. a ∷ zs) t.3 ∙ ap (λ y. y ∷ xs) (sym (ap (first x) same)))
+
+    pub recover : {p : Cursor} {es : List Event} {q : Cursor} → Path p es q →
+        (xs ys : List X) → xs ++ ys ≡ observe es → Cut p xs
+    recover {p = p} _ [] _ _ = (p, [], stop p, refl)
+    recover (stop _) (x ∷ xs) ys eq = absurd (subst nil (sym eq) tt)
+    recover (more {e = e} h tail) (x ∷ xs) ys eq =
+        lift h x xs ys _ (view e) refl eq (λ zs. recover tail zs ys)
