@@ -1,0 +1,59 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Observe every Mark::drop entry and every store overlapping the live
+-- caller cell. Keep the whole write so a partial store cannot count as
+-- a full digit. Use the same plan as the checked memory replay.
+from TreeBudget.Coverage use log
+use TreeBudget.Cases as K
+use TreeBudget.CallTree as C
+use TreeBudget.Auto as A
+from TreeBudget.Steps use Event, invoke, access
+from RattleDenotation.Operations use call
+from RattleLanguage.MemoryOp use store
+from RattleLanguage.Bytes use overlap, range, read_number
+from RattleLanguage.Target use little_endian
+from RattleLanguage.Value use Pointer
+from Prim.Native.Nat use ℕ
+from native.Bool use eqb
+from std.Bool use Bool, true, false, cond
+from std.Option use Option, some
+from std.List use List, [], ◌∷◌
+from std.Path use ◌≡◌, refl
+
+pub data Seen : Type 0 where
+  mark : Seen
+  write : Pointer → ℕ → Option ℕ → Seen
+
+abbrev pub observe : List Event → List Seen
+observe [] = []
+observe (invoke (call k _ _) ∷ xs) =
+    let rest = observe xs in
+    cond (eqb k.id 521110214662392824) (mark ∷ rest) rest
+observe (access (store p n _ bytes) _ ∷ xs) =
+    let rest = observe xs in
+    cond (overlap (range p.address n) (range log.address 4))
+      (write p n (read_number little_endian n bytes) ∷ rest) rest
+observe (_ ∷ xs) = observe xs
+
+abbrev pub history : Bool → ℕ → List Seen
+history bit n = observe (C.log (A.cues (K.plan (K.driving bit n) K.state)) [])
+
+abbrev cell : ℕ → Seen
+cell n = write log 4 (some n)
+
+abbrev pair : List Seen
+pair = [ mark, cell 1, mark, cell 12 ]
+
+abbrev three : List Seen
+three = [ mark, cell 1, mark, cell 14, mark, cell 142 ]
+
+abbrev four : List Seen
+four = [ mark, cell 1, mark, cell 14, mark, cell 143, mark, cell 1432 ]
+
+pub ordinary : history false 0 ≡ pair × history false 1 ≡ pair
+    × history false 2 ≡ three × history false 3 ≡ three
+ordinary = (refl, refl, refl, refl)
+
+pub installed : history true 0 ≡ pair
+    × history true 1 ≡ [ mark, cell 1, mark, cell 13, mark, cell 132 ]
+    × history true 2 ≡ four × history true 3 ≡ four
+installed = (refl, refl, refl, refl)
