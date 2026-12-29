@@ -30,7 +30,7 @@ generated future or an arbitrary external scheduler.
 
 ## Changes to trusted components
 
-The audit through `b066b9da2` compares against `49d9e3b59`. The kernels,
+The audit through `f730c3ca8` compares against `49d9e3b59`. The kernels,
 program logic, standard library and core compiler sources are unchanged.
 The native request tooling has the following changes.
 
@@ -67,9 +67,9 @@ soundness. Review new dependencies and generated obligations too.
 
 ## Recheck the model and three applications
 
-The [kernel summaries](evidence/composable/kernels-21ff97050.txt) record
+The [kernel summaries](evidence/composable/kernels-f730c3ca8.txt) record
 the checked revision, input tool and executable hashes, and the statement
-hashes reported by `antt-core`. The standalone model and two application
+hashes reported by `antt-core`. The standalone model and three application
 checks overlap in their dependencies. Their item counts should not be added.
 
 From `rattle/`, start with the same checked inputs as the project suite,

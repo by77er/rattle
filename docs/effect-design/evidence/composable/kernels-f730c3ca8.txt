@@ -1,0 +1,65 @@
+f730c3ca8aa32bfddad084c9ae4c636c6fb50276
+d0c5009a2caf3a12c0257a93821281ee17e197efe77560d6b2658cbfbcccb6fe  build/antt
+eeaae7dcb2a071323c1d20c9e89b950165b7c3408f8baf635ec1a1262f391253  antt-core
+7dc6c5ac38c66ef2ab1375c87dc6c7b1833734944ae881728f1d9ea022078783  build/effects
+250aac010aa63c48eb4d0d14d6ef10bb78e72dc47a71bb4f90c9f95e32651fdf  bazel-bin/compiler/cli/requests/requests
+206cc521960beb4cbea42129c954521191ebb9194e308bebb56b28b31feb8bf0  bundle/checked/app
+63d63c72c771972f6759df7de7aa50c50ab76a20c1bbad0efd71c48c1f8b74bc  transaction/checked/app
+d9a0cde08ce97f3e01727d26ed90d8f59079257a84f2804378342d79740c4a54  checkout
+eb8f3fedf073bfb5ec05cb20ef4994ff1e1960ff49ff4f2990d5756c3499266c  policy/checked/Lib.antt
+
+abstract
+kernel: new
+kernel: proved
+checked: 5472 items
+-- content hash of the statement of "effects.Lower.correct": 908b3196c0a3914cc6600019e4d9bc96777f6e5ffecc3db01c1f2341ebdd7c0c; 0 level parameters
+-- it rests on 18 other items; items that took an answer from native code: 0; axioms: none
+-- content hash of the statement of "effects.Suspension.exact": 7c9467575b574106e04f0f8cab13a7ae50449951a823f3c933657b56de5ddb62; 0 level parameters
+-- it rests on 23 other items; items that took an answer from native code: 5; axioms: none
+-- content hash of the statement of "effects.Suspension.verified": 33d93424ccc6504d81dfadb2123e75aab9d12d9e47af19fe2c6b5c0bdd877fbb; 0 level parameters
+-- it rests on 163 other items; items that took an answer from native code: 19; axioms: none
+-- content hash of the statement of "effects.Suspension.cancel_all": c25013221202305793787fc53c113faad7e686f1902743273bda615428de35d6; 0 level parameters
+-- it rests on 29 other items; items that took an answer from native code: 15; axioms: none
+passed
+
+application
+kernel: new
+kernel: proved
+checked: 800892 items
+-- content hash of the statement of "Program.theorem": f86afa57d41f02900d07f44e256881fa66eb61221b0d08f91a9a92805df8e54f; 1 level parameter
+-- it rests on 32693 other items; items that took an answer from native code: 16692; axioms: none
+-- content hash of the statement of "Rattle-app-crate-proofs.Bridge.match_tree": 5f515909ea82032d0f3ff75796b148627487ff6fbfc7e8bccb5b8d702065825d; 0 level parameters
+-- it rests on 149 other items; items that took an answer from native code: 68; axioms: none
+-- content hash of the statement of "Rattle-app-crate-proofs.Bridge.bounded": ac6ee78a5fcd041a21278303fd4b30d77dd84aac88dd85318673f1aab4553843; 0 level parameters
+-- it rests on 314 other items; items that took an answer from native code: 99; axioms: none
+-- content hash of the statement of "TreeBudget.sites_8531378633731166868": 7ca3ddfdfca871d113db2128f78008fc68121e8934d8d61ed931eb5419ed5bc7; 0 level parameters
+-- it rests on 32710 other items; items that took an answer from native code: 16702; axioms: none
+passed
+
+reservation
+kernel: new
+kernel: proved
+checked: 800508 items
+-- content hash of the statement of "Program.theorem": 4a0c3dd8fa96cc4c35fd3bc92cb22e3ef21c7a9a64b881c97abfce4df5e7d67b; 1 level parameter
+-- it rests on 32512 other items; items that took an answer from native code: 16567; axioms: none
+-- content hash of the statement of "Rattle-refinement-crate-proofs.refine": 326eaf33a4e1bfb0c51eff8c87f6246653e1cc77cdece1e56dfe70b64c9d5704; 1 level parameter
+-- it rests on 290 other items; items that took an answer from native code: 109; axioms: none
+-- content hash of the statement of "Rattle-refinement-crate-proofs.transaction-returns": 7e500313f491703883643b7c7fc8757de5d54b5b61b85d5643b2ea1dafa71b64; 1 level parameter
+-- it rests on 536 other items; items that took an answer from native code: 147; axioms: none
+passed
+
+checkout
+kernel: new
+kernel: proved
+checked: 799995 items
+-- content hash of the statement of "Program.theorem": 659aa5fd059ce11362077142d5eac44f98537b3e27fc9b2d59f43f108c053400; 1 level parameter
+-- it rests on 29437 other items; items that took an answer from native code: 14717; axioms: none
+-- content hash of the statement of "TreeBudget.linux0": ca6257496c196770fedabf8b9bbff9d40204fd06c27cea33d3394d9fc1a2d170; 0 level parameters
+-- it rests on 29921 other items; items that took an answer from native code: 15060; axioms: none
+-- content hash of the statement of "TreeBudget.linux1": cf209dfc79fceee612b45549da7a8589b3354d7f824eaa3d06046e96f32c711a; 0 level parameters
+-- it rests on 29921 other items; items that took an answer from native code: 15060; axioms: none
+-- content hash of the statement of "TreeBudget.linux2": e791e64ab574bceb5f0b026e73a1b9d58c925bd78140b929627fd33d4844b05f; 0 level parameters
+-- it rests on 29921 other items; items that took an answer from native code: 15060; axioms: none
+-- content hash of the statement of "TreeBudget.linux3": f144cbc693a463e278ae5e6c993cef65753c35326b35a5b5fa64bdfbf776e475; 0 level parameters
+-- it rests on 29921 other items; items that took an answer from native code: 15060; axioms: none
+passed
