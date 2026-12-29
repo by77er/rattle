@@ -8,7 +8,7 @@ use base::ItemId;
 use body::{Note, Place, Point, Ranged, RangedCoroutine, Rvalue, Statement, Variable};
 use borrowck::{Solution, Solved};
 use derivation::{Rule, Source};
-use types::{Rewritten, Tested, Ty};
+use types::{Head, Rewritten, Tested, Ty};
 
 pub fn inventory(session: &mut driver::Session, roots: &[ItemId]) -> Result<String, String> {
     let mut pending = Vec::new();
@@ -25,14 +25,22 @@ pub fn inventory(session: &mut driver::Session, roots: &[ItemId]) -> Result<Stri
     if pending.is_empty() { return Ok(out); }
 
     // try_typed_bodies has already revealed opaque results in the bodies.
-    // Match them in the local function headers too, as in the prover's
-    // closures/returned.rt. Otherwise a repeated borrow through an opaque
-    // future can appear to outlive the first call.
+    // Match the prover's header selection in closures/returned.rt. A
+    // service's associated future may be named only in a dependent header,
+    // even when no function in this crate lowers to that header's MIR.
     let mut definitions = session.take_definitions();
     let items = definitions.items_mut();
-    for &root in roots {
-        let Some(header) = items.find(root) else { continue };
-        if !items.hides_in(header.table()) { continue; }
+    let mut reveal = Vec::new();
+    for item in items.all() {
+        if item.is_hidden() || matches!(item.self_head(), Some(Head::Named(ty)) if items.is_returned(ty)) {
+            continue;
+        }
+        if items.hides_in(item.table()) {
+            reveal.push(item.clone());
+        }
+    }
+    for header in reveal {
+        let root = header.id();
         let Ok(table) = Rewritten::revealing(items, header.table(), header.blank_lifetime()) else {
             return Err(format!("cannot reveal coroutine dependency {}", root.to_bits()));
         };
