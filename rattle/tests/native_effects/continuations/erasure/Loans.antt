@@ -1,0 +1,110 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- The checker forgets unkept bindings. For those the frame retains,
+-- show that the entire binding survives, including per-case loans.
+mod Loans {𝓁} where
+from Prim.Native.Nat use ℕ
+from RattleChecker.Async.Rules {𝓁} use saved_state, resumed_state, saved_locals, with_argument, with_whole, may_set_aside, await_rule
+from RattleChecker.Tests use Passes, refusal
+from RattleChecker.Proofs.Tests {𝓁} use Listed, not_refused, for_listed
+from RattleChecker.Async.Function {𝓁} use check_cancel, check_drop, drop_tables, check_start, check_task
+from RattleChecker.Async.States {𝓁} use suspensions, Suspension
+from RattleChecker.Async.Hidden {𝓁} use AsyncDerivation, poll_outcome
+from std.List use List, [], ◌∷◌
+from RattleChecker.Places {𝓁} use no_binding, is_alive
+from RattleChecker.Proofs.Keyed {𝓁} use changed_list, picking, told_apart, found, found_in, found_with, found_after, found_elsewhere
+from RattleChecker.Rules.Keyed use Keyed, list_for, those_with, with_entry, without
+from RattleChecker.Steps {𝓁} use Await, Binding, State, Label, Variable, binding, a_case
+from RattleChecker.Tables {𝓁} use Tables, Region, Starring, if_debts, kind
+from RattleTyping.Loans {𝓁} use has_key, moved_out
+from native.Bool use eqb
+from std.Bool use true, false
+from std.Option use Option, some, none
+from std.Path use refl, ◌≡◌, ap, ◌∙◌, sym
+
+abbrev separate : Option Starring → ℕ → Type 0
+separate none x = Unit
+separate (some g) x = eqb x g.variable ≡ false
+
+other : (vars : Keyed Binding) (x y : ℕ) (v : Binding)
+    → eqb x y ≡ false
+    → found no_binding vars x ≡ found no_binding (with_entry (y, v) vars) x
+other vars x y v away =
+    found_elsewhere no_binding y x vars away
+      ∙ ap (λ q. picking no_binding q v (found no_binding (without y vars) x)) (sym away)
+      ∙ found_after no_binding 1 (y, v) vars x
+
+ghost : (vars : Keyed Binding) (g : Option Starring) (x : ℕ)
+    → separate g x → found no_binding vars x ≡ found no_binding (with_whole g vars) x
+ghost vars none x h = refl
+ghost vars (some g) x h = other vars x g.variable _ h
+
+mod _ (P : Tables) (a : Await) (s : State) where
+  abbrev saved : State
+  saved = saved_state P a s
+  abbrev canceled : State
+  canceled = with_argument P 0 saved
+  abbrev resumed : State
+  resumed = resumed_state P a s
+
+  pub alive : (region : Region) →
+      is_alive P s region ≡ is_alive P saved region ×
+      is_alive P s region ≡ is_alive P resumed region ×
+      is_alive P s region ≡ is_alive P canceled region
+  alive region = (refl, refl, refl)
+
+  pub retain : (x : ℕ) → has_key (saved_locals a) x ≡ true
+      → found no_binding s.variables x ≡ found no_binding saved.variables x
+  retain x h =
+      let keep = has_key (saved_locals a) in
+      found_with no_binding keep (list_for s.variables x) x h
+        ∙ ap (λ xs. found_in no_binding xs x) (changed_list (those_with keep) s.variables x)
+
+  pub cancel : (x : ℕ) → has_key (saved_locals a) x ≡ true → eqb x 0 ≡ false
+      → found no_binding s.variables x ≡ found no_binding canceled.variables x
+  cancel x h away = retain x h ∙ other saved.variables x 0 _ away
+
+  pub resume : (x : ℕ) → has_key (saved_locals a) x ≡ true
+      → eqb x 0 ≡ false → eqb x 1 ≡ false → separate (if_debts P.starring) x
+      → found no_binding s.variables x ≡ found no_binding resumed.variables x
+  resume x h frame context fresh =
+      let g = if_debts P.starring in
+      let arg = binding (kind P.frame.argument_type []) true (a_case [] moved_out ∷ []) in
+      retain x h ∙ ghost saved.variables g x fresh
+        ∙ other (with_whole g saved.variables) x 1 arg context
+        ∙ other (with_entry (1, arg) (with_whole g saved.variables)) x 0 arg frame
+
+  apart : (g : Option Starring) (x : ℕ) → has_key (saved_locals a) x ≡ true
+      → Passes (may_set_aside P a s g) → separate g x
+  apart none x h test = tt
+  apart (some g) x h test = told_apart (has_key (saved_locals a)) g.variable x test.1 h
+
+  -- The await rule itself discharges all three non-aliasing premises.
+  pub checked : Passes (await_rule P a s).test → (x : ℕ)
+      → has_key (saved_locals a) x ≡ true
+      → found no_binding s.variables x ≡ found no_binding saved.variables x ×
+        found no_binding s.variables x ≡ found no_binding resumed.variables x ×
+        found no_binding s.variables x ≡ found no_binding canceled.variables x
+  checked test x kept =
+      let ((restores, (suspends, _)), _) = test in
+      let (_, (_, (frame, context))) = restores in
+      let (_, ((_, aside), _)) = suspends in
+      let away = told_apart (has_key (saved_locals a)) 0 x frame.0 kept in
+      let other_arg = told_apart (has_key (saved_locals a)) 1 x context.0 kept in
+      (retain x kept, resume x kept away other_arg (apart (if_debts P.starring) x kept aside),
+       cancel x kept away)
+
+-- A passing drop certificate includes both unpolled and parked states.
+-- It starts each parked arm from the very bindings selected for poll.
+mod _ (d : AsyncDerivation) (measured : Label → List Variable) where
+  pub unpolled : refusal 0 (check_drop d measured) ≡ none
+      → Passes (check_start (drop_tables d) measured false d.parameters d.on_cancel)
+  unpolled h = (not_refused 0 (check_drop d measured) h).0
+
+  pub parked : refusal 0 (check_drop d measured) ≡ none
+      → (it : Suspension) → Listed it (suspensions (poll_outcome d measured).exits)
+      → Passes (check_task (drop_tables d) measured false it.on_cancel
+          (with_argument d.tables 0 (saved_state d.tables it.at it.before)))
+  parked h it list =
+      let all = (not_refused 0 (check_drop d measured) h).1 in
+      (for_listed (check_cancel (drop_tables d) measured)
+        (suspensions (poll_outcome d measured).exits) it all list).1

@@ -100,3 +100,25 @@ those conditions for a particular run or recover a trace from an executable.
 This leaves the source question separate. The driver proof starts with
 elaborated bodies. It cannot establish which scoped source produced them
 or certify the extraction of a stored body used in a bundle check.
+
+## Which loans survive a suspension?
+
+Run `python3 -B tests/native_effects/continuations/erasure/loans.py --kernels`
+from `rattle/`. This checks the async checker's own `await_rule`, including
+the table updates performed before checking the cancellation arm.
+
+[Loans](Loans.antt) proves that region liveness is unchanged and every kept
+local retains its entire binding. A binding includes the initialization flags,
+ties and loans for each case. The await test rules out three ways to overwrite
+that binding when restoring a frame. The saved local cannot be the frame
+argument, the context argument or the temporary ghost account for the poll.
+When a drop certificate passes, the checker has checked both cancellation
+before first poll and every listed suspension's cleanup in the corresponding
+restored environment. These results concern the input to each arm. The arm
+must still prove that it discharges its obligations before it returns.
+
+`restore.py --kernels` checks the MIR instructions separately. The pinning
+theorem derives equal local addresses across two restores of the same
+allocation. It allows the code, local tables and memory contents to change.
+The save theorem needs valid writes and preserved bytes for each spilled
+value. Frame-resident values stay in place.
