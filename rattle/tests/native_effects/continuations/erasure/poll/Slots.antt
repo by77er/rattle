@@ -1,0 +1,156 @@
+-- SPDX-License-Identifier: Apache-2.0
+from Prim.Native.Nat use ℕ, ◌+◌, ◌%◌, ◌<◌
+from Rattle.body.specs.Erasure use LangItems
+from Rattle.body.specs.Syntax use Coroutine
+use Rattle.body.specs.Coroutines as C
+use Rattle.Restore as R
+use Rattle.Tag as T
+use Rattle.Cells as F
+use Rattle.Geometry as G
+use Rattle.Placement as P
+from Rattle.Cleanup use invert
+from RattleDenotation.Context use Context, concrete
+from RattleLanguage.Bytes use range
+from RattleLanguage.Layout use Layout, layout_within, layout_of, shape_of
+from RattleLanguage.Layout.Shapes use Field, Shape
+from RattleLanguage.Proofs.Layout use usable_is_good, Apart
+from RattleLanguage.Proofs.Usable.Layouts use instance_is_usable, is_proper_within
+from RattleLanguage.Proofs.Usable.Checks use is_usable
+from RattleLanguage.Types use Concrete, GenericArgs, instance_of
+from RattleLanguage.Value use Pointer, Value
+from RattleLanguage.Options use bind
+from RattleMemory.Memory use block_id
+use RattleLanguage.Syntax as M
+from native.Bool use eqb
+from native.List use get_elem?
+from std.List use List, [], ◌∷◌
+from std.Bool use true, false
+from std.Option use some, some-injective
+from std.Path use refl, ◌≡◌, ap, sym, ◌∙◌
+
+abbrev number : M.Place → ℕ
+number (M.field_of _ _ i) = i
+number _ = 0
+
+mod _ (lang : LangItems) (c : Coroutine) (ctx : Context) (base : Pointer) where
+  pub nonzero : (x i : ℕ) → C.field_for lang c x ≡ some (C.frame_field lang c i)
+      → eqb i 0 ≡ false
+  nonzero x i h =
+      let result = invert (C.position x (C.slots lang c)) _ (C.frame_field lang c i) h in
+      let exact = ap number (some-injective _ _ result.1.1) in
+      let pos : C.field_of c.function.parameter_count (C.slots lang c) result.0 + 1 ≡ i = exact in
+      grind_qf only pos
+
+  mod _ (own : Concrete) (known : concrete ctx (C.mir_ty lang c c.frame) ≡ some own)
+      (shape : Shape) (shaped : shape_of ctx.declarations own ≡ some shape)
+      (fs : List Field) (found : get_elem? shape.variants 0 ≡ some fs) where
+    pub locate : (index : ℕ) (a : F.Cell)
+        (h : R.FieldAt ctx base (C.mir_ty lang c c.frame) index a.p)
+        → a.size ≡ h.field.layout.size → a.align ≡ h.field.layout.align → 0 < a.size
+        → G.At base fs index a
+    locate index a h size align nonempty =
+        let ty = some-injective _ _ (sym h.concrete_frame ∙ known) in
+        let eq = some-injective _ _
+            (sym h.shaped ∙ ap (shape_of ctx.declarations) ty ∙ shaped) in
+        let same = ap (λ s. get_elem? s.variants 0) eq ∙ found in
+        let actual = ap (λ row. bind row (λ slots. get_elem? slots index)) (sym same) ∙ h.found in
+        record { field = h.field; found = actual; located = h.at; sized = size;
+                 aligned = align; nonempty = nonempty }
+
+  mod _ (types : List M.Ty) (expected : ℕ → Value) where
+    abbrev fields : List ℕ → List F.Cell → Type 0
+    fields = F.fields lang c ctx types base expected
+
+    -- Compare indices, never concrete pointer/byte ranges.
+    abbrev pub unused : ℕ → (xs : List ℕ) (cells : List F.Cell) → fields xs cells → Type 0
+    unused i [] [] _ = Unit
+    unused i (_ ∷ xs) (_ ∷ cells) cert =
+        eqb i cert.0.index ≡ false × unused i xs cells cert.1
+    unused _ _ _ _ = ⊥
+
+    abbrev pub compatible : (xs : List ℕ) (cells : List F.Cell) → fields xs cells → Type 0
+    compatible [] [] _ = Unit
+    compatible (_ ∷ xs) (a ∷ cells) cert =
+        a.size ≡ cert.0.location.field.layout.size × a.align ≡ cert.0.location.field.layout.align
+        × 0 < a.size × unused cert.0.index xs cells cert.1 × compatible xs cells cert.1
+    compatible _ _ _ = ⊥
+
+    mod _ (own : Concrete) (known : concrete ctx (C.mir_ty lang c c.frame) ≡ some own)
+        (shape : Shape) (shaped : shape_of ctx.declarations own ≡ some shape)
+        (fs : List Field) (found : get_elem? shape.variants 0 ≡ some fs)
+        (usable : is_usable shape ≡ true) (last : F.Cell) (at_tag : G.At base fs 0 last) where
+      split : Apart ctx.declarations.target fs
+      split = ((usable_is_good ctx.declarations.target shape usable).variant 0 fs found).apart
+
+      pub disjoint : (i : ℕ) (a : F.Cell) → G.At base fs i a → eqb i 0 ≡ false
+          → (xs : List ℕ) (cells : List F.Cell) (cert : fields xs cells)
+          → unused i xs cells cert → compatible xs cells cert → F.disjoint a cells last
+      disjoint i a loc ne [] [] _ _ _ = G.apart ctx.declarations.target fs base i 0 a last split loc at_tag ne
+      disjoint i a loc ne [] (_ ∷ _) cert _ _ = absurd cert
+      disjoint i a loc ne (_ ∷ _) [] cert _ _ = absurd cert
+      disjoint i a loc ne (_ ∷ xs) (b ∷ cells) cert fresh ok =
+          let there = locate own known shape shaped fs found cert.0.index b cert.0.location ok.0 ok.1 ok.2 in
+          (G.apart ctx.declarations.target fs base i cert.0.index a b split loc there fresh.0,
+           disjoint i a loc ne xs cells cert.1 fresh.1 ok.4)
+
+      mod _ (block : ℕ) (owns : block_id base ≡ some block) (align : base.address % shape.align ≡ 0) where
+        check : (i : ℕ) (a : F.Cell) → G.At base fs i a → F.valid block (range base.address shape.size) a
+        check = G.valid block shape fs base owns align (G.fitting shape fs usable found)
+
+        pub legal : (xs : List ℕ) (cells : List F.Cell) (cert : fields xs cells)
+            → compatible xs cells cert → F.legal block (range base.address shape.size) cells last
+        legal [] [] _ _ = check 0 last at_tag
+        legal [] (_ ∷ _) cert _ = absurd cert
+        legal (_ ∷ _) [] cert _ = absurd cert
+        legal (x ∷ xs) (a ∷ cells) cert ok =
+            let loc = locate own known shape shaped fs found cert.0.index a cert.0.location ok.0 ok.1 ok.2 in
+            let positive = nonzero x cert.0.index cert.0.field in
+            (check cert.0.index a loc,
+             disjoint cert.0.index a loc positive xs cells cert.1 ok.3 ok.4,
+             legal xs cells cert.1 ok.4)
+
+    pub shaped_slots : (m : C.StateMachine) → C.lower_coroutine lang c ≡ some m
+        → (id : ℕ) (args : GenericArgs) → ctx.declarations.types id ≡ some m.frame
+        → concrete ctx (C.mir_ty lang c c.frame) ≡ some (instance_of id args)
+        → (layout : Layout) → layout_of ctx.declarations (instance_of id args) ≡ some layout
+        → (shape : Shape) → shape_of ctx.declarations (instance_of id args) ≡ some shape
+        → (block : ℕ) → block_id base ≡ some block → base.address % shape.align ≡ 0
+        → (xs : List ℕ) (cells : List F.Cell) (cert : fields xs cells) → compatible xs cells cert
+        → (state : ℕ) → (p : Pointer) × (T.TagAt lang c ctx base p
+            × F.legal block (range base.address shape.size) cells (F.tag ctx p state))
+    shaped_slots m lowered id args definition known layout sized shape shaped block owns align xs cells
+        cert ok state =
+        let dec = ctx.declarations in
+        let depth = dec.limits.max_type_depth in
+        let usable = instance_is_usable dec (layout_within dec depth) (is_proper_within dec depth)
+                       id args shape shaped in
+        let dispatch = P.address lang c m lowered ctx id args definition base known layout sized shape shaped in
+        let start = P.placed lang c m lowered ctx id args definition shape shaped in
+        let fs : List Field = record {offset = start.0; layout = T.layout ctx} ∷ start.1 in
+        let row : get_elem? shape.variants 0 ≡ some fs = rw (start.3.0) refl in
+        let slot = dispatch.1.slot in
+        let tag = F.tag ctx dispatch.0 state in
+        let at_tag = locate (instance_of id args) known shape shaped fs row 0 tag slot
+            (ap (λ l. l.size) (sym dispatch.2)) (ap (λ l. l.align) (sym dispatch.2)) (grind_qf) in
+        (dispatch.0, (dispatch.1,
+            legal (instance_of id args) known shape shaped fs row usable tag at_tag block owns align
+                      xs cells cert ok))
+
+    -- Supply both physical premises of Physical.cycle for the frame's
+    -- actual allocation range. No field addresses or shape are assumed.
+    pub physical : (m : C.StateMachine) → C.lower_coroutine lang c ≡ some m
+        → (id : ℕ) (args : GenericArgs) → ctx.declarations.types id ≡ some m.frame
+        → concrete ctx (C.mir_ty lang c c.frame) ≡ some (instance_of id args)
+        → (layout : Layout) → layout_of ctx.declarations (instance_of id args) ≡ some layout
+        → (block : ℕ) → block_id base ≡ some block → base.address % layout.align ≡ 0
+        → (xs : List ℕ) (cells : List F.Cell) (cert : fields xs cells) → compatible xs cells cert
+        → (state : ℕ) → (p : Pointer) × (T.TagAt lang c ctx base p
+            × F.legal block (range base.address layout.size) cells (F.tag ctx p state))
+    physical m lowered id args definition known layout sized block owns align xs cells cert ok state =
+        let resolved = P.resolved lang c m lowered ctx id args definition layout sized in
+        let shape = resolved.0 in
+        let aligned : layout.align ≡ shape.align = ap (λ l. l.align) resolved.1.1 in
+        let size : layout.size ≡ shape.size = ap (λ l. l.size) resolved.1.1 in
+        let result = shaped_slots m lowered id args definition known layout sized shape resolved.1.0
+              block owns (rw (← aligned) align) xs cells cert ok state in
+        (result.0, (result.1.0, rw (size) result.1.1))

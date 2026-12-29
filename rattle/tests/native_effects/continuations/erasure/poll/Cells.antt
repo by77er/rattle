@@ -37,7 +37,7 @@ abbrev pub apart : Cell → Cell → Type 0
 apart a b =
     W.separated b.p b.size a.p a.size ≡ true × W.equal b.p b.size b.align a.p a.size a.align ≡ false
 
-abbrev disjoint : Cell → List Cell → Cell → Type 0
+abbrev pub disjoint : Cell → List Cell → Cell → Type 0
 disjoint a [] last = apart a last
 disjoint a (b ∷ rest) last = apart a b × disjoint a rest last
 

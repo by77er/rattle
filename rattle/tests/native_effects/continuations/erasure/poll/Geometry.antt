@@ -1,0 +1,107 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Lift the language layout's per-byte separation to physical access keys.
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌%◌, ◌<◌
+use Rattle.FrameWorld as W
+use Rattle.Cells as F
+from Rattle.Eligible use both
+from RattleDenotation.Expressions use offset_by
+from RattleLanguage.Bytes use range, in_range
+from RattleLanguage.Layout.Shapes use Field, Shape, field_range
+from RattleLanguage.Options use all
+from RattleLanguage.Proofs.Layout use Apart, Covered
+from RattleLanguage.Proofs.Options use index_in_bounds
+from RattleLanguage.Proofs.Usable.Checks use is_usable, variant_fits, field_fits
+from RattleLanguage.Value use Pointer
+from RattleLanguage.Target use Target
+from RattleMemory.Memory use block_id
+from native.Bool use eqb, ltb, of_all_below
+from native.List use get_elem?, length
+from native.Nat use dvd-add, dvd_trans, mod-eq-zero_of_dvd, dvd_of_mod-eq-zero
+from std.Bool use Bool, true, false, false≢true
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr
+from std.Option use some, none-ne-some, some-injective
+from std.Path use refl, ◌≡◌, sym, ◌∙◌
+
+mod _ (target : Target) where
+  covered : (fs : List Field) (i : ℕ) (f : Field) (n : ℕ)
+      → get_elem? fs i ≡ some f → in_range (field_range f) n ≡ true → Covered target fs n
+  covered [] _ _ _ h _ = absurd (none-ne-some _ h)
+  covered (x ∷ _) zero f n h at = inl (rw (some-injective _ _ h) at)
+  covered (_ ∷ fs) (suc i) f n h at = inr (covered fs i f n h at)
+
+  pub exclusive : (fs : List Field) (i j : ℕ) (f g : Field) (n : ℕ)
+      → Apart target fs → get_elem? fs i ≡ some f → get_elem? fs j ≡ some g
+      → eqb i j ≡ false → in_range (field_range f) n ≡ true
+      → in_range (field_range g) n ≡ true → ⊥
+  exclusive [] _ _ _ _ _ _ h _ _ _ _ = absurd (none-ne-some _ h)
+  exclusive (_ ∷ _) zero zero _ _ _ _ _ _ ne _ _ = false≢true (sym ne)
+  exclusive (x ∷ fs) zero (suc j) f g n sep h k ne a b =
+      false≢true (sym (sep.0 n (covered fs j g n k b)) ∙ rw (some-injective _ _ h) a)
+  exclusive (x ∷ fs) (suc i) zero f g n sep h k ne a b =
+      false≢true (sym (sep.0 n (covered fs i f n h a)) ∙ rw (some-injective _ _ k) b)
+  exclusive (_ ∷ fs) (suc i) (suc j) f g n sep h k ne a b =
+      exclusive fs i j f g n sep.1 h k (grind_qf only ne) a b
+
+pub fitting : (shape : Shape) (fs : List Field) → is_usable shape ≡ true
+    → get_elem? shape.variants 0 ≡ some fs → all (field_fits shape) fs ≡ true
+fitting shape fs usable found =
+    let each = of_all_below (length shape.variants) (variant_fits shape)
+           (grind_qf only usable) 0 (index_in_bounds shape.variants 0 fs found) in
+    let exact = rw found at each in
+    grind_qf only exact
+
+fits : (shape : Shape) (fs : List Field) (i : ℕ) (f : Field)
+    → all (field_fits shape) fs ≡ true → get_elem? fs i ≡ some f → field_fits shape f ≡ true
+fits shape [] _ _ _ h = absurd (none-ne-some _ h)
+fits shape (x ∷ _) zero f ok h = rw (← some-injective _ _ h) (both _ _ ok).0
+fits shape (_ ∷ fs) (suc i) f ok h = fits shape fs i f (both _ _ ok).1 h
+
+pub record At (base : Pointer) (fs : List Field) (index : ℕ) (a : F.Cell) : Type 0 where
+  pub field : Field
+  pub found : get_elem? fs index ≡ some field
+  pub located : offset_by base field.offset ≡ a.p
+  pub sized : a.size ≡ field.layout.size
+  pub aligned : a.align ≡ field.layout.align
+  pub nonempty : 0 < a.size
+
+pub valid : (block : ℕ) (shape : Shape) (fs : List Field) (base : Pointer)
+    → block_id base ≡ some block → base.address % shape.align ≡ 0
+    → all (field_fits shape) fs ≡ true
+    → (index : ℕ) (a : F.Cell) → At base fs index a
+    → F.valid block (range base.address shape.size) a
+valid block shape fs base own align ok index a h =
+    let f = h.field in
+    let fit = fits shape fs index f ok h.found in
+    let step = f.layout.align in
+    let gap : f.offset % step ≡ 0 = grind_qf only fit in
+    let subdivides : shape.align % step ≡ 0 = grind_qf only fit in
+    let start = dvd_trans step (dvd_of_mod-eq-zero step subdivides)
+        (dvd_of_mod-eq-zero shape.align align) in
+    let aligned = mod-eq-zero_of_dvd step (dvd-add step start (dvd_of_mod-eq-zero step gap)) in
+    let here : block_id a.p ≡ some block = rw (← h.located) own in
+    let address : a.p.address ≡ base.address + f.offset = rw (← h.located) refl in
+    rw (here, address, h.sized, h.aligned)
+        (grind_qf only (fit, aligned))
+
+pub apart : (target : Target) (fs : List Field) (base : Pointer) (i j : ℕ) (a b : F.Cell)
+    → Apart target fs → At base fs i a → At base fs j b → eqb i j ≡ false → F.apart a b
+apart target fs base i j a b disjoint x y ne =
+    let left : a.p.address ≡ base.address + x.field.offset = rw (← x.located) refl in
+    let right : b.p.address ≡ base.address + y.field.offset = rw (← y.located) refl in
+    let separated = split (W.separated b.p b.size a.p a.size)
+         (ltb x.field.offset y.field.offset) refl refl left right in
+    (separated, grind_qf only (separated, x.nonempty, y.nonempty))
+  where
+    split : (sep order : Bool) → W.separated b.p b.size a.p a.size ≡ sep
+        → ltb x.field.offset y.field.offset ≡ order
+        → a.p.address ≡ base.address + x.field.offset
+        → b.p.address ≡ base.address + y.field.offset
+        → W.separated b.p b.size a.p a.size ≡ true
+    split true _ h _ _ _ = h
+    split false true h le l r = absurd
+        (exclusive target fs i j x.field y.field y.field.offset disjoint x.found y.found ne
+          (grind_qf only (h, le, l, r, x.sized)) (grind_qf only (y.sized, y.nonempty)))
+    split false false h le l r = absurd
+        (exclusive target fs i j x.field y.field x.field.offset disjoint x.found y.found ne
+          (grind_qf only (x.sized, x.nonempty)) (grind_qf only (h, le, l, r, y.sized)))

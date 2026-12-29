@@ -118,15 +118,37 @@ A physical four-byte load returns `uninit` at those indices.
 state. The physical theorem never assumes equality outside the
 requested byte range.
 
+## Where the poll stores its state
+
+`Slots.physical` supplies two inputs of `Physical.cycle`. It constructs
+the tag address and proves every scheduled access is valid and separate
+from all later accesses, including the final store to that tag.
+
+* `Placement.placed` identifies field zero as the compiler's `u32` state
+  in the single frame variant. It uses the offset that the target layout
+  actually chose. Field zero need not start at byte zero.
+* `Placement.resolved` recovers the shape from the concrete frame layout.
+  The frame hides its niche and retains the aggregate's size and alignment.
+* `Geometry.valid` derives alignment and bounds from the usable shape and
+  an aligned base in the given block. `Geometry.apart` proves two distinct
+  positive-sized fields share no byte and have distinct snapshot keys.
+* `Slots.nonzero` shows that `field_for` reserves index zero for the tag.
+  `Slots.locate` ties the locations supplied by `Cells.fields` to the same
+  shape. `Slots.legal` applies the geometry proof to the whole schedule.
+
 ## Proof boundary
 
 The structural proof starts at a well-formed typed coroutine and
 successful lowering. The physical proof still needs an allocated frame,
-the compiler's field locations and types, a tag representable in 32
+the concrete frame definition and layout, a tag representable in 32
 bits, an eligible await, and available well-typed locals. Spill values
-must encode successfully without a NaN choice. The schedule requires
-pairwise disjoint cells with distinct keys, including the tag. Resident
-slots retain addresses. The theorem does not inspect their payloads.
+must encode successfully without a NaN choice. `Cells.fields` supplies
+each retained local's typed location. `Slots.compatible` requires each
+active cell to match its field's size and alignment, have positive size
+and use a distinct field index. Shared slots can appear in different
+suspensions. Two simultaneous occupants are excluded. The geometry
+argument does not cover zero-sized fields, which can share an address.
+Resident slots retain addresses without inspecting their payloads.
 
 While parked, the **entire containing allocation** must remain identical.
 Other blocks and event history may change. The polling thread must
@@ -147,9 +169,11 @@ The fixture uses the typed body quotation tool and the core interfaces.
 Omit `--fixture` to check just the general proofs and MIR controls.
 
 The script uses the parent erasure project's compiler specification
-slice, an empty temporary cache and both independent kernels. Twenty-four
+slice, an empty temporary cache and both independent kernels. Twenty-nine
 negative controls include dropping reloads, passing the frame as
 context, losing an enclosing continuation, omitting loop reinstatement,
 forgetting the initial label, hiding a stack local, accepting a duplicate
-label, substituting a different child, dropping a physical reload and
-returning unpadded bytes. Each must fail in the named theorem.
+label, substituting a different child and dropping a physical reload.
+The layout controls change the tag type, expose the niche, reuse a
+field index, remove the reserved slot or substitute alignment for size.
+Each must fail in the named theorem.

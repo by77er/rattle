@@ -26,7 +26,8 @@ def check_poll(work, kernels, fixture):
             file = f'{module}.antt'
             (src/file).write_text((HERE/file).read_text())
         for module in ('Call', 'Poll', 'Eligible', 'Nested', 'Clear', 'Scope', 'Align', 'Coverage',
-                       'FrameWorld', 'Cells', 'Replay', 'Physical', 'WorldTest'):
+                       'FrameWorld', 'Cells', 'Replay', 'Physical', 'WorldTest',
+                       'Placement', 'Geometry', 'Slots'):
             lib.write(f'pub mod {module}\n')
             file = f'{module}.antt'
             (src/file).write_text((HERE/'poll'/file).read_text())
@@ -59,6 +60,11 @@ def check_poll(work, kernels, fixture):
         goals += ['Rattle.Tag.route_as', 'Rattle.Nested.poll_as', 'Rattle.Cells.intact',
                   'Rattle.Cells.plan', 'Rattle.Cells.ready', 'Rattle.Replay.stores', 'Rattle.Replay.loads',
                   'Rattle.Physical.decode', 'Rattle.Physical.cycle']
+        goals += ['Rattle.Placement.' + name for name in
+                  ('representation', 'hidden', 'first', 'placed', 'address', 'resolved')]
+        goals += ['Rattle.Geometry.' + name for name in ('exclusive', 'fitting', 'valid', 'apart')]
+        goals += ['Rattle.Slots.' + name for name in
+                  ('nonzero', 'locate', 'disjoint', 'legal', 'shaped_slots', 'physical')]
         goals += ['Rattle.WorldTest.' + name for name in
                   ('owned', 'preserved', 'overlap', 'wrong_block', 'misaligned', 'past_end')]
         if fixture:
@@ -92,6 +98,11 @@ def check_poll(work, kernels, fixture):
     mutations = [(proof, *change) for change in mutations]
     nested = src/'Nested.antt'
     mutations.extend([
+        (src/'Placement.antt', 'types ≡ [ scalar C.u32', 'types ≡ [ scalar M.bool', 'first'),
+        (src/'Placement.antt', 'm.frame.hides_niche ≡ true', 'm.frame.hides_niche ≡ std.Bool.false', 'hidden'),
+        (src/'Geometry.antt', '→ eqb i j ≡ false → F.apart', '→ eqb i j ≡ true → F.apart', 'apart'),
+        (src/'Slots.antt', 'result.0 + 1 ≡ i', 'result.0 + 0 ≡ i', 'nonzero'),
+        (src/'Slots.antt', 'layout.size ≡ shape.size', 'layout.size ≡ shape.align', 'physical'),
         (src/'Coverage.antt', 'x.state ≡ suc i', 'x.state ≡ i', 'poll'),
         (src/'Coverage.antt', 'N.row lang c (suc i)', 'N.row lang c i', 'checked'),
         (src/'Align.antt', 'some (M.loop b ⨾ M.skip)', 'some (M.block b ⨾ M.skip)', 'loop'),

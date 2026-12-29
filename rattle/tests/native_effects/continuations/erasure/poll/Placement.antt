@@ -1,0 +1,140 @@
+-- SPDX-License-Identifier: Apache-2.0
+from Prim.Native.Nat use ℕ, suc, zero
+from Rattle.body.specs.Erasure use LangItems
+from Rattle.body.specs.Syntax use Coroutine
+use Rattle.body.specs.Coroutines as C
+use Rattle.Entry as E
+use Rattle.Restore as R
+use Rattle.Tag as T
+from Rattle.Cleanup use invert
+from RattleDenotation.Context use Context, concrete
+from RattleDenotation.Expressions use offset_by
+from RattleLanguage.Layout use Layout, layout_within, layout_of, shape_of, shape_from, extent_of, arrange, composite_layout, if_small
+from RattleLanguage.Layout.Shapes use Field, Shape, aggregate_layout
+from RattleLanguage.Layout.Rules use arrangement_of
+from RattleLanguage.Layout.Scalars use no_niche
+from RattleLanguage.Proofs.Options use only_if_found
+from RattleLanguage.Types use Concrete, Declarations, GenericArgs, instance_of, variants_of,
+    instantiate, from_args, concrete_type, scalar
+from RattleLanguage.Value use Pointer
+from RattleLanguage.Options use bind, traverse
+use RattleLanguage.Syntax as M
+from std.List use List, [], ◌∷◌, map
+from std.Bool use true
+from std.Option use some, none-ne-some, some-injective
+from std.Path use refl, ◌≡◌, ap, sym, ◌∙◌
+
+-- The state tag is the first u32 field of the compiler-emitted single
+-- variant. Derive its concrete field type before inspecting the layout.
+mod _ (lang : LangItems) (c : Coroutine) (m : C.StateMachine)
+    (lowered : C.lower_coroutine lang c ≡ some m) where
+  pub representation : m.frame.repr ≡ M.default_repr
+  representation =
+      let fields = invert (traverse (C.field_type lang c) (C.unshared lang c)) _ m lowered in
+      let poll = invert (C.poll lang c) _ m fields.1.1 in
+      let drop = invert (C.drop lang c) _ m poll.1.1 in
+      sym (ap (λ r. r.frame.repr) (some-injective _ _ drop.1.1))
+
+  pub hidden : m.frame.hides_niche ≡ true
+  hidden =
+      let fields = invert (traverse (C.field_type lang c) (C.unshared lang c)) _ m lowered in
+      let poll = invert (C.poll lang c) _ m fields.1.1 in
+      let drop = invert (C.drop lang c) _ m poll.1.1 in
+      sym (ap (λ r. r.frame.hides_niche) (some-injective _ _ drop.1.1))
+
+  mod _ (ctx : Context) (id : ℕ) (args : GenericArgs)
+      (definition : ctx.declarations.types id ≡ some m.frame) where
+    abbrev dec : Declarations
+    dec = ctx.declarations
+
+    abbrev own : Concrete
+    own = instance_of id args
+
+    pub first : (types : List (List Concrete)) → variants_of dec own ≡ some types
+        → (rest : List Concrete) × types ≡ [ scalar C.u32 ∷ rest ]
+    first types known =
+        let source = (E.storage lang c m lowered).2.1 in
+        let env = instantiate dec m.frame.generics (from_args args) in
+        let ok : bind env (λ e. traverse (traverse (concrete_type dec.target e))
+                                  [ C.u32 ∷ source.0 ]) ≡ some types =
+            rw (definition, source.1.0) at known in
+        let got = invert env _ types ok in
+        let head = invert (traverse (concrete_type dec.target got.0) (C.u32 ∷ source.0)) _ types got.1.1 in
+        let more = invert (traverse (concrete_type dec.target got.0) source.0) _ head.0 head.1.0 in
+        (more.0, sym (some-injective _ _ head.1.1)
+            ∙ ap (λ ys. [ ys ]) (sym (some-injective _ _ more.1.1)))
+
+    tag_layout : (d : ℕ) (layout : Layout) → layout_within dec d (scalar C.u32) ≡ some layout
+        → layout ≡ T.layout ctx
+    tag_layout zero layout h = absurd (none-ne-some _ h)
+    tag_layout (suc d) layout h = sym (some-injective _ _ h)
+
+    pub placed : (shape : Shape) → shape_of dec own ≡ some shape
+        → (off : ℕ) × (rest : List Field) × (others : List Concrete) ×
+          (shape.variants ≡ [ record { offset = off; layout = T.layout ctx } ∷ rest ]
+           × variants_of dec own ≡ some [ scalar C.u32 ∷ others ])
+    placed shape shaped =
+        let depth = dec.limits.max_type_depth in
+        let field = layout_within dec depth in
+        let variants = variants_of dec own in
+        let defined = invert (dec.types id) _ shape shaped in
+        let repr = ap M.TypeDefinition.repr (some-injective _ _ (sym defined.1.0 ∙ definition)) ∙ representation in
+        let ok : bind variants (λ types.
+              bind (traverse (traverse field) types) (arrange dec M.default_repr types))
+               ≡ some shape = ap (λ r. bind variants (λ types. bind (traverse (traverse field) types) (arrange dec r types))) (sym repr) ∙ defined.1.1 in
+        let selected = invert variants _ shape ok in
+        let types = selected.0 in
+        let fields = first types selected.1.0 in
+        let layouts = invert (traverse (traverse field) types) _ shape selected.1.1 in
+        let has : traverse (traverse field) [ scalar C.u32 ∷ fields.0 ] ≡ some layouts.0 =
+            ap (traverse (traverse field)) (sym fields.1) ∙ layouts.1.0 in
+        let row = invert (traverse field (scalar C.u32 ∷ fields.0)) _ layouts.0 has in
+        let value = invert (field (scalar C.u32)) _ row.0 row.1.0 in
+        let other = invert (traverse field fields.0) _ row.0 value.1.1 in
+        let same : layouts.0 ≡ [ T.layout ctx ∷ other.0 ] =
+            sym (some-injective _ _ row.1.1) ∙
+            ap (λ xs. [ xs ]) (sym (some-injective _ _ other.1.1)
+                ∙ ap (λ t. t ∷ other.0) (tag_layout depth value.0 value.1.0)) in
+        let own_shape = λ (ls : List (List Layout)).
+            shape_from (arrangement_of dec.target M.default_repr (map (map extent_of) ls)) ls in
+        let computed = (only_if_found _ (own_shape layouts.0) layouts.1.1).1 in
+        let exact = ap Shape.variants (sym computed ∙ ap own_shape same) in
+        (_, _, fields.0, (exact, selected.1.0 ∙ ap some fields.1))
+
+    pub address : (base : Pointer)
+        → concrete ctx (C.mir_ty lang c c.frame) ≡ some own
+        → (layout : Layout) → layout_of dec own ≡ some layout
+        → (shape : Shape) → shape_of dec own ≡ some shape
+        → (p : Pointer) × (tag : T.TagAt lang c ctx base p) × tag.slot.field.layout ≡ T.layout ctx
+    address base known layout sized shape shaped =
+        let loc = placed shape shaped in
+        let slot : R.FieldAt ctx base (C.mir_ty lang c c.frame) 0 (offset_by base loc.0) = record {
+          own = own; concrete_frame = known; frame_layout = layout; sized = sized;
+          shape = shape; shaped = shaped;
+          field = record { offset = loc.0; layout = T.layout ctx };
+          found = rw (loc.3.0) refl; variants = [ scalar C.u32 ∷ loc.2 ]; defined = loc.3.1;
+          field_type = scalar C.u32; typed = refl; at = refl
+        } in
+        (offset_by base loc.0, record { slot = slot; typed = refl }, refl)
+
+    -- Lowering hides the niche of a frame. Its bytes and alignment are
+    -- otherwise exactly the ordinary aggregate layout.
+    pub resolved : (layout : Layout) → layout_of dec own ≡ some layout
+        → (s : Shape) × (shape_of dec own ≡ some s ×
+            layout ≡ record (aggregate_layout dec.target own s) { niche = no_niche })
+    resolved layout sized =
+        let defined = invert (dec.types id) _ layout sized in
+        let frame = some-injective _ _ (sym defined.1.0 ∙ definition) in
+        let field = layout_within dec dec.limits.max_type_depth in
+        let plan = composite_layout dec field own in
+        let laid = invert _ _ layout defined.1.1 in
+        let plain = invert plan _ laid.0 laid.1.0 in
+        let small = invert (bind (shape_of dec own) (if_small dec)) _ plain.0 plain.1.0 in
+        let result = invert (shape_of dec own) _ small.0 small.1.0 in
+        let exact = (only_if_found _ result.0 result.1.1).1 in
+        let repr = ap M.TypeDefinition.repr frame ∙ representation in
+        let niche = ap M.TypeDefinition.hides_niche frame ∙ hidden in
+        let same = sym (some-injective _ _ laid.1.1) in
+        let basic = sym (some-injective _ _ plain.1.1) in
+        let computed = sym (some-injective _ _ small.1.1) in
+        (small.0, (result.1.0 ∙ ap some exact, rw (same, niche, basic, repr, computed) refl))
