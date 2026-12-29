@@ -141,7 +141,12 @@ def inventory(programs):
             key = route['function'], route['offset'], route['target']
             if key not in spans or spans[key]['end'] != route['call_end']:
                 raise Diagnostic(f'{crate}: no generated await for suspension operand')
-            route['await_bytes'] = [spans[key]['emitted_start'], spans[key]['emitted_end']]
+            site = spans[key]
+            stack = [[op['key'] for op in h['operations']] for h in site['handlers']]
+            actual = [[k for k, _, _ in entries] for entries in route['frames']]
+            if actual != [*stack, site['parameters']]:
+                raise Diagnostic(f'{crate}: await and port handler stacks disagree')
+            route['await_bytes'] = [site['emitted_start'], site['emitted_end']]
             used.add(key)
         if any(s['kind'] != 'scope' and key not in used for key,s in spans.items()):
             raise Diagnostic(f'{crate}: await without a suspension operand')

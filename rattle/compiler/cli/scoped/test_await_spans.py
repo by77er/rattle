@@ -44,6 +44,24 @@ class AwaitSpans(unittest.TestCase):
         self.assertEqual(sites[0]['byte_start'], 340)
         self.assertEqual(sites[0]['offset'], 336)
 
+    def test_active_handlers_and_exits(self):
+        program = Program((CASES/'answers.rt').read_text())
+        sites = list(await_spans.generated(program))
+        def keys(site):
+            return [op['key'] for h in site['handlers'] for op in h['operations']]
+        work, = [s for s in sites if s['target'] == 'work']
+        self.assertEqual(keys(work), ['Gate.check','Writer.append','State.add'])
+        exits = [s for s in sites if s['function'] == 'evaluate' and s['target'] == 'Writer.append']
+        self.assertEqual(len(exits), 2)
+        for exit_site in exits:
+            self.assertEqual(keys(exit_site), ['Writer.append','State.add'])
+
+    def test_forwarding_and_incoming_ports(self):
+        program = Program((CASES/'forward.rt').read_text())
+        call, = [s for s in await_spans.generated(program) if s['target'] == 'add']
+        self.assertEqual(call['parameters'], ['Lookup.get'])
+        self.assertTrue(call['handlers'][0]['operations'][0]['forward'])
+
     def test_wrong_owner(self):
         with self.assertRaisesRegex(Diagnostic, 'wrong typed await owner'):
             await_spans.bind(self.p, self.rows, {COMBINE: 'app::test'})

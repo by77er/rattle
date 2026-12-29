@@ -21,10 +21,38 @@ def offsets(text):
     return byte
 
 
+def contexts(program):
+    """Active delimiters at each await, innermost first.
+
+    Awaiting a partially handled scope drives its installed handlers.
+    A request in its return or cancel arm has already left that scope.
+    Parameters denote abstract ports supplied by the caller.
+    """
+    result = {}
+
+    def visit(name, plan, stack):
+        for site, _, target in plan.calls:
+            if program.needs(target):
+                result[site.start] = name, stack
+        for scope in plan.scopes:
+            operations = [dict(key=key, forward=key in scope.forwarded,
+                               mandatory=key in scope.mandatory) for key in scope.arms]
+            inner = [dict(offset=scope.start.start, operations=operations), *stack]
+            result[scope.start.start] = name, inner
+            visit(name, scope.inside, inner)
+            for arm in scope.exits.values():
+                visit(name, arm.plan, stack)
+
+    for name, fn in program.functions.items():
+        visit(name, fn.plan, [])
+    return result
+
+
 def generated(program):
     """Consume the complete emitted token stream. Never zip two site lists."""
     stage = program.suspended
     suspendcheck.validate_plan(stage)
+    active = contexts(stage)
     actual = iter(positions(lex(program.code, emitted=True)))
     current = next(actual, None)
     source = offsets(stage.source)
@@ -37,9 +65,11 @@ def generated(program):
             if not stack or previous != 'await':
                 raise Diagnostic('unmatched generated await end')
             (kind, start, stop, target), lo = stack.pop()
-            owner, = [name for name, fn in stage.functions.items()
-                      if fn.body.start < start and stop < fn.body.end]
+            if start not in active:
+                raise Diagnostic('await outside a resolved function')
+            owner, handlers = active[start]
             yield dict(crate=stage.crate, function=owner, kind=kind, target=target,
+                       handlers=handlers, parameters=sorted(stage.functions[owner].plan.row),
                        offset=start, end=stop, byte_start=source[start], byte_end=source[stop],
                        emitted_start=emitted[lo], emitted_end=emitted[end])
         elif isinstance(event, tuple):
