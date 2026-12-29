@@ -63,7 +63,15 @@ The rule takes the future's reachability and destructor predicates,
 evidence that the handler installed this future, and the final evidence
 returned by `run`. The callback may change state while the future runs.
 
-`endpoint` recovers the inner future's final evidence from those premises.
+For a scope driven by `run`, the final `reaches` proof has two parts.
+The first projects the inner future's progress. The second records the
+handler's calls. Each accepted call stores the previous callback state,
+argument and reply in a list, newest first. A proof of `FnMut.post`
+connects each entry to the next callback state. A refusal adds a final
+call whose reply is `None`. A pending poll without a call preserves
+the evidence. The list exists only in the proof.
+
+`endpoint` uses the first part to recover the inner future's final evidence.
 `refine` proves any predicate on the outer answer given two cases.
 For `Some x`, prove the predicate using inner readiness at `x`. For
 `None`, use the inner pending state and destructor guarantee together.
@@ -114,8 +122,11 @@ reservation supplies the separate producer-specific path construction.
 It does not prove
 lockstep correspondence with every scheduler poll, derive the counter
 automatically from arbitrary source, or establish termination. The
-proof allows any response byte. The runtime tests separately check the
-two supplied handler decisions.
+proof allows any response byte. A callback with a trivial postcondition
+gives no further constraint on the reply. Connecting this history to
+the publication counter requires a separate channel invariant. Forwarding
+through `Relay` has only the inner progress guarantee. The runtime tests
+separately check the two supplied handler decisions.
 
 ## Run
 
@@ -128,7 +139,10 @@ python3 -B tests/native_effects/refinement/check.py --native
 
 Omit `--native` to skip the Linux verdict and execution. Both modes
 check the application theorem, typing, frame audit and negative cases.
-The mutations disable rollback, claim a wrong cancellation result,
-insert a second silent request, substitute the callback's drop evidence for the
-suspended computation's, map success to pending, violate the admission
-bound and increase the model's request price.
+One mutation removes a successful callback from the proof. This leaves
+the history at the old callback state and fails the check against the
+updated state. The other mutations disable rollback, claim a wrong
+cancellation result, insert a second silent request, substitute the
+callback's drop evidence for the suspended computation's, map success
+to pending, violate the admission bound and increase the model's
+request price.

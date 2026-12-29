@@ -27,9 +27,12 @@ uses the actual Scope and Drop contracts and relates an observed answer,
 loan and publication counter to a path in the suspension model.
 The generated request increments the counter in the poll that publishes
 the payload. A second silent request fails the producer proof. The
-frame audit distinguishes counted and ordinary constructors. The
-source translation is trusted, and the proof does not reconstruct the
-actual history of callback invocations. The generic
+frame audit distinguishes counted and ordinary constructors.
+`Scope.reaches` also supplies a sequence of successful `FnMut.post`
+transitions and, on refusal, one terminal `None` transition. This
+witness need not be unique. Relating its length to the publication
+counter still requires a channel invariant. The source translation
+remains trusted. The generic
 [endpoint rule](../../rattle/tests/native_effects/refinement/proofs/Endpoint.antt)
 recovers evidence from the inner future across request, reply and output
 types. Each producer still has to establish a path through the machine

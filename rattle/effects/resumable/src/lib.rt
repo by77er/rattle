@@ -4,6 +4,8 @@
 //! Single-shot requests over pinned Rattle futures. A channel denotes one
 //! operation instance. Its exclusive split gives the computation the right
 //! to request and gives the enclosing handler the right to reply.
+ghost { from std.List use foldr };
+
 pub mod choice;
 pub mod once;
 
@@ -111,20 +113,36 @@ impl<'a, Q: Drop, R: Drop> Handler<'a, Q, R> {
     }
 }
 
-impl<Q: Drop, R: Drop, F: Future + Drop, H: FnMut(Q) -> Option<R> + Unconditional + Drop>
-    Future for Scope<'_, Q, R, F, H> {
+impl<level m, Q: Drop, R: Drop, F: Future<m> + Drop, H: FnMut<m, (Q,), Output = Option<R>> + Unconditional + Drop>
+    Future<m> for Scope<'_, Q, R, F, H> {
     type Output = Option<F::Output>;
 
+    // Pending transports an arbitrary valid history so an unpolled scope
+    // needs only the identity proof. On return we seed it with the empty
+    // history. Accepted calls are newest first, with a final refusal separate.
     ghost reaches = {
         λ start now result.
-            (seed : _) → F-Future.reaches seed start.inner Poll.Pending → F-Future.reaches seed now.inner
+            let history = λ (first last : H).
+                (events : List (H × Q × R)) ×
+                foldr {B = H → Type m} (λ (event : H × Q × R) earlier after.
+                          H-FnMut.post event.0 event.1 (Some event.2) after × earlier event.0)
+                      (λ state. Lift {0, m} (first ≡ state)) events last in
+            ((seed : _) → F-Future.reaches seed start.inner Poll.Pending → F-Future.reaches seed now.inner
                 (elim result [
                     Poll.Pending ↦ Poll.Pending
                     | Poll.Ready answer ↦ elim answer [
                         None ↦ Poll.Pending
                         | Some value ↦ Poll.Ready value
                     ]
-                ])
+                ])) ×
+            elim result [
+                Poll.Pending ↦ (origin : H) → history origin start.action → history origin now.action
+                | Poll.Ready answer ↦ elim answer [
+                    None ↦ (before : H) × (arg : Q) × history start.action before
+                             × H-FnMut.post before arg None now.action
+                    | Some _ ↦ history start.action now.action
+                ]
+            ]
     };
 
     fn poll(&pin mut self, context: &mut Context<'_>) -> Poll<Self::Output> {

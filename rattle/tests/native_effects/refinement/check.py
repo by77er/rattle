@@ -91,23 +91,40 @@ def reject(tmp, bundle, file, before, after, diagnostic):
         path.write_text(replace(path.read_text(), before, after))
     src = bad / "main.rt"
     src.write_text(Program(source, "refinement").emit())
+    reject_proof(bad, "refinement", src, after, (diagnostic,), [bundle / "resumable/resumable"])
+
+
+def reject_missing_callback(tmp):
+    runtime = ROOT / "effects/resumable"
+    bad = tmp / "mutant"
+    shutil.copytree(runtime / "proofs", bad / "proofs")
+    path = bad / "proofs/Lib.antt"
+    before = """((known.args.self.old.action, known.in-Asked.field-0, known.in-Some.field-0) ∷ events,
+              (accepted, steps))"""
+    path.write_text(replace(path.read_text(), before, "(events, steps)"))
+    reject_proof(bad, "resumable", runtime / "src/lib.rt", "omitted accepted callback",
+                 ("known.borrow-action.new", "known.args.self.old.action"), [])
+
+
+def reject_proof(bad, crate, src, after, diagnostics, dependencies):
     logic = (ROOT / "compiler/cli/requests/tests/logic.args").read_text().splitlines()
     out = bad / "app.theorem"
     args = [os.environ.get("RATTLE", "build/effects"), "theorem", "--threads", "1", "--library-crates",
-            "core", "--crate-name", "refinement", *logic, "--untracked", "--output", out]
-    for base in (ROOT / "bazel-bin/library/core/core", bundle / "resumable/resumable"):
+            "core", "--crate-name", crate, *logic, "--untracked", "--output", out]
+    for base in (ROOT / "bazel-bin/library/core/core", *dependencies):
         args += ["--interface", base.with_suffix(".rti"), "--codegen-interface", base.with_suffix(".rtc"),
                  "--contracts", base.with_suffix(".contracts")]
     for proof in sorted((bad / "proofs").glob("*.antt")):
         args += ["--antt", f"{proof.name}={proof}"]
     run = subprocess.run([*args, src], cwd=ROOT, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-    if run.returncode != 1 or out.exists() or diagnostic not in run.stdout:
+    if run.returncode != 1 or out.exists() or any(d not in run.stdout for d in diagnostics):
         raise ValueError(f"unexpected verdict for {after}: {run.stdout}")
     print(f"PASS rejected {after.strip()}", flush=True)
     shutil.rmtree(bad)
 
 
 def negatives(tmp, bundle):
+    reject_missing_callback(tmp)
     for file, before, after, diagnostic in (
         ("main.rt", "guard = Guard { slot, keep: false }", "guard = Guard { slot, keep: true }",
          "goal await-reply-canceled"),

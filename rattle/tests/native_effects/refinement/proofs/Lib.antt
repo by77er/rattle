@@ -32,7 +32,7 @@ transaction-returns ⦃hidden⦄ known =
              let h = (contract.cancels.canceled last.inner waiting cleanup).lower in
              subst (λ s. Matches None s count) (sym h.0) (refusal count h.1))
           known.run.result known.handle-rattle_scope_1_future.ensures.value.0
-          contract.promises.can_poll reached dropped.0 in
+          contract.promises.can_poll reached.0 dropped.0 in
     project known.run.result new count path
 
 abbrev limited : Option ℕ → Type 0
@@ -48,4 +48,4 @@ admission-returns ⦃hidden⦄ known =
       limited (λ x ready. (contract.promises.ensures last.inner x ready).lower)
       (λ _ _. record {})
       known.run.result known.handle-rattle_scope_2_future.ensures.value.0
-      contract.promises.can_poll reached dropped.0
+      contract.promises.can_poll reached.0 dropped.0
