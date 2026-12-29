@@ -176,6 +176,13 @@ definition’s native byte range and method identities. Rebuild the extractor
 to supply this row too. The chain stops at `closure_boundary` because a
 closure can escape, run repeatedly or be called under a different handler.
 
+The native verdict checks an independent handler inside a closure from
+the closure method that splits the channel. For example, two closures
+can install different answers to the same operation. Calling them in
+reverse order or calling one twice leaves both channel proofs unchanged.
+The checker rejects a channel chain that crosses an ordinary closure
+boundary. It would need a proof of how that closure captures the port.
+
 In `routes.json`, `suspension: true` marks a port use. Its source offset
 refers to the input of the suspension pass. Before checking routes, the
 driver reads the suspended declarations again, including the payload,

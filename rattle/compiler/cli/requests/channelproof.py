@@ -2,6 +2,7 @@
 """Check split, capture and handler operands on the linked coroutine bodies."""
 from collections import defaultdict
 from pathlib import Path
+import re
 
 from routeproof import lookup, qualified
 
@@ -9,26 +10,65 @@ from routeproof import lookup, qualified
 POLL = '::future::impl-Future::poll'
 
 
+def closure_roots(routes, functions, names, events, typed_owners):
+    """Locate independent, closed channel trees built in ordinary closures.
+
+    Walk constructor edges from each typed poll up to its outermost split.
+    Never follow calls to an ordinary closure or infer its invocation order.
+    """
+    parents = defaultdict(list)
+    for caller, body in events.items():
+        for kind, key, _ in body:
+            if kind == 'call' and names.get(key, '').endswith('::async-block'):
+                parents[functions[names[key] + POLL]].append(caller)
+
+    roots = {}
+    for index, owner in typed_owners.items():
+        route = routes[index]
+        stack = route['frames'][:-1]
+        if not stack:
+            continue
+        root = qualified(route['crate'], route['function'])
+        method = re.escape(root) + r'::closure-\d+::(Fn::call|FnMut::call_mut|FnOnce::call_once)'
+        for _ in stack:
+            if re.fullmatch(method, names[owner]):
+                raise ValueError(f'cannot certify channels across an ordinary closure in {root}')
+            if len(parents[owner]) != 1:
+                raise ValueError(f'no unique channel constructor in {root} for {route["key"]}')
+            owner, = parents[owner]
+        if owner != functions.get(root + POLL, functions[root]) and not re.fullmatch(method, names[owner]):
+            raise ValueError(f'unexpected channel constructor owner in {root}')
+        key = root, tuple(local for _, _, local in stack[-1])
+        if roots.setdefault(key, owner) != owner:
+            raise ValueError(f'inconsistent channel tree in {root}')
+    return roots
+
+
 def checks(rows, routes, events, typed_owners=None):
     # Each generated async block corresponds to one nonempty handler
     # frame. A use nested inside it also supplies all its ancestors.
+    functions = {row[2]: row[1] for row in rows if row[0] == 'fn'}
+    names = {key: name for name, key in functions.items()}
+    roots = closure_roots(routes, functions, names, events, typed_owners) if typed_owners else {}
     scopes = defaultdict(dict)
     uses = defaultdict(list)
     for index, route in enumerate(routes):
         if not route.get('suspension'):
             continue
         root = qualified(route['crate'], route['function'])
+        first = functions.get(root + POLL, functions[root])
+        if len(route['frames']) > 1:
+            outer = tuple(local for _, _, local in route['frames'][-2])
+            first = roots.get((root, outer), first)
         parent = None
         for frame in reversed(route['frames'][:-1]):
             ports = tuple(local for _, _, local in frame)
-            if scopes[root].setdefault(ports, parent) != parent:
+            if scopes[root, first].setdefault(ports, parent) != parent:
                 raise ValueError('inconsistent enclosing handler')
             parent = ports
-        uses[root, parent].append((index, route))
+        uses[first, parent].append((index, route))
     if not scopes:
         return ''
-    functions = {row[2]: row[1] for row in rows if row[0] == 'fn'}
-    names = {key: name for name, key in functions.items()}
     parameters = defaultdict(dict)
     for row in rows:
         if row[0] == 'arg':
@@ -50,11 +90,10 @@ def checks(rows, routes, events, typed_owners=None):
     def call(owner, site, slot):
         return f'(channel_call wiring_{owner} {site} {slot})'
 
-    for root, parents in scopes.items():
-        path = root + POLL if root + POLL in functions else root
-        first = functions[path]
-        mode = 'channel_root' if path == root else 'channel_poll_root'
-        ctor_arg = '' if path == root else f'(executable_program.functions {functions[root]}) '
+    for (root, first), parents in scopes.items():
+        poll = names[first] == root + POLL
+        mode = 'channel_poll_root' if poll else 'channel_root'
+        ctor_arg = f'(executable_program.functions {functions[root]}) ' if poll else ''
         trace(first, f'{mode} {first} {split} {ctor_arg}(executable_program.functions {first})')
         owners = {None: first}
         bindings = {}
@@ -80,7 +119,7 @@ def checks(rows, routes, events, typed_owners=None):
 
             sites = {}
             cursor = 0
-            for index, route in sorted(uses[root, parent], key=lambda p: p[1]['call_end'] or p[1]['offset']):
+            for index, route in sorted(uses[first, parent], key=lambda p: p[1]['call_end'] or p[1]['offset']):
                 if typed_owners and index in typed_owners and typed_owners[index] != owner:
                     raise ValueError('handler operand is used outside its typed poll')
                 slot = route['slot']
