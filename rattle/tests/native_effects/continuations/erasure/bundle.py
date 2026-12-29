@@ -8,11 +8,12 @@ from pathlib import Path
 import re
 import tempfile
 
-from correspondence import census_ids, check_facts, collect
+from correspondence import bodies, census_ids, check_facts, collect
 from placement import ROOT
 import frame_binding
 import frame_methods
 import routeproof
+import typed_sites
 
 
 def sources(bundle):
@@ -44,9 +45,16 @@ def inventory(bundle):
     creators = []
     facts = []
     link = []
+    inputs = json.loads((bundle/'suspensions.json').read_text())['crates']
     for crate, source in list(sources(bundle)):
         raw = collect(source, crate=crate, dependencies=link)
         ids = census_ids(raw, bundle/f'{crate}.frames')
+        groups = bodies(raw) if raw else []
+        if crate == 'resumable':
+            methods = typed_sites.runtime(groups)
+        else:
+            records = frame_binding.frames((bundle/f'{crate}.frames').read_text())
+            typed_sites.check(groups, records, inputs[crate], methods)
         if set(creators).intersection(ids):
             raise ValueError(f'{crate}: duplicate creator across crates')
         creators.extend(ids)
