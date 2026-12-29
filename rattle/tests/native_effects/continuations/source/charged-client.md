@@ -144,3 +144,20 @@ the remaining trace equals the source count. Immediately after entry
 the suffix still contains the reply, which costs zero. On normal return
 `spent` checks the exact count. Both checks use the same adapter
 selection as the ordered trace.
+
+## Recovering the result from calls
+
+[ReadPath](ReadPath.antt) follows actual parser and adapter invocations
+and their matching returns. It checks the byte reply and the incremented
+word, including results later discarded. The decoder takes no predicted
+answer as input. `all_actions` checks the recovered result, counter
+timeline and total charge on the same normally returning path for every
+legal start. It uses the [one-shot theorem](OneShot.md) to recover the
+source answer and ordered events.
+
+The new native checks passed for replies 41 and 255, with unchanged
+executables. For 255 the checker rejected the stale reply-0 client
+despite identical executable bytes. On the 41 client it rejected the
+previous twelve mutations and three additional ones that dropped the
+adapter, changed the parsed word or changed the reply byte. The earlier
+kernel transcripts do not cover these new linked claims.

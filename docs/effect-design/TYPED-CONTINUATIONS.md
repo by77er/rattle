@@ -729,6 +729,17 @@ changing a resume target without changing the final output.
   At `1561d924b`, both kernels checked the typed reader prediction
   against one-shot dispatch on five clients, 7,274 items and 20 selected
   statements. The six-scope linked check has 67 claims.
+- [x] The [charged decoder](../../rattle/tests/native_effects/continuations/source/charged-client.md#recovering-the-result-from-calls)
+  recovers the read reply and parser result for the same path as the
+  physical counter. Native verdicts passed on 41 and 255. All 15
+  negative controls and the stale reply-0 substitution failed.
+- [x] [Mixed freight](../../rattle/tests/native_effects/continuations/source/mixed/README.md)
+  at `f12aa5713` preserves direct state across an arbitrary finite
+  carrier delay in the model. Both kernels passed 6,175 items with
+  12 axiom-free claims. The generated machine proof remains separate.
+- [x] `4544b3e53` checks [physical frame cuts](../../rattle/tests/native_effects/continuations/erasure/ownership/watch-evidence.txt)
+  and distinguishes two logical visits using the same child slot in
+  the driver. Four incorrect local histories failed.
 - [ ] Discharge the C3 input assumptions for each reachable arm. Relate
   the compiler's move analysis to dynamic initialization, prove untouched
   flags survive intervening instructions, and derive the storage premises

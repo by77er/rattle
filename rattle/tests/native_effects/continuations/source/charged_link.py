@@ -41,6 +41,7 @@ from TreeBudget.Codes use roundtrip
 from TreeBudget.Receivers use paths
 use TreeBudget.TypedSites as Sites
 use TreeBudget.TypedHistory as Prediction
+use TreeBudget.ReadPath as ReadPath
 from TreeBudget.StackWitness use checked
 from RattleLanguage.Value use Value
 use TreeBudget.Auto as A
@@ -152,14 +153,24 @@ wrong_exit = refl
 unfolding TreeBudget.base.specs.Item.child_id
 {name} = refl
 ''')
+    # The counter and exit code alone cannot distinguish these claims.
+    for name, select, answer, byte in [
+            ('missing_adapter', '(λ _. none)', value + 1, value),
+            ('wrong_parser', 'select', value, value),
+            ('wrong_byte', 'select', value + 1, (value + 1) % 256)]:
+        controls.append(f'''pub {name} : ReadPath.observe {select} script ≡
+    some ({answer}, (tt, [ L.publish X.read, L.reply X.read {byte} ]))
+unfolding TreeBudget.base.specs.Item.child_id
+{name} = refl
+''')
     try:
         proof.write_text(original + '\n' + '\n'.join(controls))
         result = link.placement.verdict(work, src, 'wrong', [folder / 'input.theorem', folder / 'handled.theorem'])
-        need(result.returncode and not (work / 'wrong').exists() and result.stdout.count('error:') == 12,
-             'expected twelve counter, branch and protocol failures\n' + result.stdout)
+        need(result.returncode and not (work / 'wrong').exists() and result.stdout.count('error:') == 15,
+             'expected fifteen counter, branch, protocol and action failures\n' + result.stdout)
     finally:
         proof.write_text(original)
-    print('PASS rejected five counter, two branch and five request/reply mutations')
+    print('PASS rejected five counter, two branch, five request/reply and three action mutations')
 
 
 def stale(work, folder, other):
@@ -180,7 +191,7 @@ def kernels(work, folder):
     goals = re.findall(r'^ *pub (\w+) :', proof, re.M)
     need({'routes', 'typed_sites', 'typed_tree', 'typed_history', 'typed_action', 'found', 'calls', 'thread', 'memory', 'machine', 'accounting', 'responses',
           'physical', 'replay', 'scheduled', 'detailed', 'every_update', 'updates_prefix', 'trace_prefix', 'trace_complete', 'outstanding', 'spent', 'matched', 'certify', 'limit', 'budget', 'safety',
-          'every_return', 'released', 'unique_start', 'family', 'preservation'} <= set(goals),
+          'every_return', 'released', 'unique_start', 'family', 'preservation', 'action_path', 'all_actions'} <= set(goals),
          'missing charged proof goals')
     caches = [folder / name for name in ('input.contracts.cache', 'input.theorem.cache', 'handled.theorem.cache')]
     link.placement.kernels(work, goals=(), caches=caches, coverage_goals=goals)

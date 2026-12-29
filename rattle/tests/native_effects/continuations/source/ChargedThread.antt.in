@@ -197,7 +197,8 @@ pub detailed : (xs : Slots.Cells) →
     Meter.charge fee (F.visible log) ≡ (X.source checked).quantity ×
     ((q : Pointer) × Counter.timeline adapter log ≡ expected_at q (X.source checked).quantity) ×
     ((tape : F.Tape) → Tape.maps linked status tape xs →
-       F.full linked status n log tape start) × observe log ≡ contract
+       F.full linked status n log tape start) × observe log ≡ contract ×
+    ReadPath.observe select log ≡ some (ReadPath.run checked)
 unfolding TreeBudget.base.specs.Item.child_id
 detailed xs =
     let h = Tape.choose linked.declarations.target refl xs in
@@ -207,7 +208,7 @@ detailed xs =
         F.certify linked status proof W.initial (Physical.finish_for h.0 readback) refl refl tape
           (subst⁻¹ (λ ops. F.script linked status ops W.initial (Physical.finish_for h.0 readback) tape)
               (physical h.0 h.1) (Tape.replay_for linked status readback refl xs h.0 h.1 h.2 tape maps))
-          (Tape.clean_for h.0 readback)), refl)
+          (Tape.clean_for h.0 readback)), refl, refl)
 
 pub certify : (xs : Slots.Cells) →
     (n : ℕ) × (log : List Step.Event) × agrees (Step.completed [] log) ×
@@ -324,3 +325,24 @@ pub preservation : (s : State) → Starts linked (T.main linked) s →
 preservation =
     let h = Preserve.establish checked linked (T.main linked) select start family machine limit in
     Preserve.all_starts checked linked (T.main linked) select start unique_start h
+
+-- Reconstruct the parser result and every read from the history of the
+-- run that also carries the counter. The allocator chooses its addresses.
+abbrev output : State → Type 0
+output s = (v : Value) (tr : List Platform) (run : Steps linked s (halted (returned v) tr)) →
+    v ≡ status × tr ≡ [] ×
+    ReadPath.observe select (F.history linked status run []) ≡ some (ReadPath.source checked) ×
+    ((q : Pointer) × Counter.timeline adapter (F.history linked status run []) ≡
+        expected_at q (X.source checked).quantity) ×
+    Meter.charge fee (F.events linked status run []) ≡ (X.source checked).quantity
+
+pub action_path : output start
+action_path v tr run =
+    let tape = F.choices linked status run in
+    let c = detailed (Tape.raw tape) in
+    let h = ReadPath.returns checked select linked status v tr run c.1 c.0
+        (c.5 tape (Tape.same linked status tape)) c.7 in
+    (h.0, h.1, h.2, every_update v tr run, spent v tr run)
+
+pub all_actions : (s : State) → Starts linked (T.main linked) s → output s
+all_actions s starts = subst output (unique_start s starts) action_path
