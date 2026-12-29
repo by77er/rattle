@@ -1,0 +1,77 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Read addresses from a concrete execution. Missing entries have no
+-- effect on the observed prefix because there is no corresponding step.
+use Rattle.World as W
+use Rattle.Forced as F
+from RattleLanguage.Bytes use Bytes
+from RattleLanguage.MemoryOp use allocate_stack
+from RattleDenotation.Program use Program
+from RattleLanguage.Value use Value
+from RattleMachine.World use World, perform_plain
+from RattleMemory.Result use impossible
+from Prim.Native.Nat use ℕ, zero, suc
+from std.Logic use ◌⊎◌, inl, inr
+from std.List use [], ◌∷◌
+from std.Path use ◌≡◌, refl, ap, ◌∙◌
+
+abbrev pub first : F.Tape → ℕ
+first [] = 0
+first (x ∷ _) = x
+
+abbrev pub later : F.Tape → F.Tape
+later [] = []
+later (_ ∷ xs) = xs
+
+mod _ (p : Program) (v : Value) where
+  abbrev pub pick : World → ℕ → ℕ → ℕ → ℕ → Type 0
+  pick w size align raw a = (raw ≡ a) ⊎
+      (perform_plain p.declarations.target 0 (allocate_stack size align) raw w ≡ impossible)
+
+  select : (w : World) (size align : ℕ) (tape : F.Tape) (a : ℕ) →
+      pick w size align (first tape) a → (d : ℕ) (ts : F.Tape) → d ∷ ts ≡ tape →
+      (perform_plain p.declarations.target 0 (allocate_stack size align) d w ≡ impossible) ⊎
+      (d ≡ a × ts ≡ later tape)
+  select w size align tape a (inl eq) d ts h = inr (ap first h ∙ eq, ap later h)
+  select w size align tape a (inr bad) d ts h = inl
+      (ap (λ c. perform_plain p.declarations.target 0 (allocate_stack size align) c w) (ap first h) ∙ bad)
+
+  pub replay : (tape : F.Tape) (x y z : ℕ) (u v' : Bytes) →
+      W.Legal p.declarations.target x y z →
+      pick W.initial 0 1 (first tape) x →
+      pick (W.a x y z u v') 8 8 (first (later tape)) y →
+      pick (W.d x y z u v') 8 8 (first (later (later tape))) z →
+      F.script p v (W.operations x y z u v') W.initial (W.finished x y z u v') tape
+  unfolding W.run
+  replay tape x y z u v' site px py pz =
+      let one = later tape in
+      let two = later one in
+      let three = later two in
+      let a = W.run x y z u v' p.declarations.target site in
+      let b = a.3 in
+      let c = b.3 in
+      let d = c.3 in
+      let e = d.3 in
+      let f = e.3 in
+      let g = f.3 in
+      let h = g.3 in
+      let i = h.3 in
+      let j = i.3 in
+      let k = j.3 in
+      (x, a.1, one, a.2, refl, select W.initial 0 1 tape x px,
+       (y, b.1, two, b.2, refl, select a.1 8 8 one y py,
+       (tt, c.1, two, c.2, refl, (λ _ _ eq. inr (refl, eq)),
+       (tt, d.1, two, d.2, refl, (λ _ _ eq. inr (refl, eq)),
+       (z, e.1, three, e.2, refl, select d.1 8 8 two z pz,
+       (tt, f.1, three, f.2, refl, (λ _ _ eq. inr (refl, eq)),
+       (tt, g.1, three, g.2, refl, (λ _ _ eq. inr (refl, eq)),
+       (tt, h.1, three, h.2, refl, (λ _ _ eq. inr (refl, eq)),
+       (tt, i.1, three, i.2, refl, (λ _ _ eq. inr (refl, eq)),
+       (tt, j.1, three, j.2, refl, (λ _ _ eq. inr (refl, eq)),
+       (tt, k.1, three, k.2, refl, (λ _ _ eq. inr (refl, eq)),
+       k.3)))))))))))
+
+pub clean : (x y z : ℕ) (u v : Bytes) → F.clean (W.finished x y z u v)
+clean _ _ _ _ _ zero = refl
+clean _ _ _ _ _ (suc zero) = refl
+clean _ _ _ _ _ (suc (suc zero)) = refl
+clean _ _ _ _ _ (suc (suc (suc _))) = refl

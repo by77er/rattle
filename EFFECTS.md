@@ -529,8 +529,10 @@ Five false claims fail verification. The source replies and request count
 agree for arbitrary frame addresses within the pointer bounds. The proof
 constructs a terminating run for each successful replay of that script.
 It discharges the replay premise for every legal placement of the three
-stack objects. This covers one client path. General preservation and
-the final release are open.
+stack objects. The [cross-crate path proof](rattle/tests/native_effects/continuations/local/README.md#every-returning-schedule-of-the-cross-crate-read)
+now uses the addresses chosen by each run. The compiler checked all
+normal returns against the source reply and charge for this client.
+Independent replay of this stronger linked proof is pending.
 
 The [direct service proof](rattle/tests/native_effects/continuations/source/Service.md)
 connects inferred helper arguments to a parked caller in the C1 semantics.

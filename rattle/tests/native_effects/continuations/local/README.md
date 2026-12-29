@@ -273,3 +273,24 @@ finite thread proof using plain memory operations. A refused page
 mapping is visible. Allocating, reading, writing and freeing a stack
 object are silent. The [focused check](../source/world-evidence.txt)
 covers the scheduler and memory replay independently of the client.
+
+### Every returning schedule of the cross-crate read
+
+The machine chooses an address when it allocates a stack block. A
+successful run at a convenient address cannot exclude a fault elsewhere.
+[Forced](Forced.antt) reads the allocation choices from an arbitrary
+finite sequence of machine steps. This includes an attempted allocation
+that faults. [Legal](../source/Legal.antt) proves that each of the three
+addresses either passes the allocator checks or produces `impossible`,
+which cannot be a machine transition. A finite prefix may end before
+an allocation. In that case we can fill in the missing address to build
+a reference execution without changing the observed prefix.
+
+[Choices](../source/Choices.antt) checks that the memory replay consumes
+these choices in order. The linked `safety` theorem allows a normal exit,
+stack exhaustion or table exhaustion, with no platform events.
+`every_return` collects calls and replies from the scheduled thread
+and checks their projection against the source response and charge.
+The native verdict covers one uncharged read. A paused scheduler need
+never finish, and this argument alone gives no uniform step bound
+independent of the chosen addresses.

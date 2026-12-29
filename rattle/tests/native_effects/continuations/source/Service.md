@@ -92,8 +92,8 @@ The proof follows calls, returns, reservations, static lookups and loads.
 The replay supplies a successful response for each memory operation.
 The checker also proves these operations have just one machine choice.
 It excludes arbitrary internal choices and proves no thread-local cleanup
-is available on return. Stack allocation has many possible addresses,
-so this argument does not yet apply to the allocating clients.
+is available on return. The [cross-crate read](../local/README.md#every-returning-schedule-of-the-cross-crate-read)
+also records the allocator's address choices.
 
 The observation comes from the scheduled thread at each machine step.
 Every finite path records a prefix of the expected calls and replies.

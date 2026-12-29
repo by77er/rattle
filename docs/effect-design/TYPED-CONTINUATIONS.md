@@ -597,7 +597,8 @@ changing a resume target without changing the final output.
 - [x] `dea5c4291` extends the nested client through all 19 calls and
   33 memory operations, with all nine stack blocks dead on exit.
   The compiler accepted the machine proof for both reply orders.
-  Independent kernel replay is in progress.
+  At `817b5b1ab` both kernels checked the original order on 801,499
+  items and 72 axiom-free statements before shared call extraction.
 - [x] [Direct machine execution](../../rattle/tests/native_effects/continuations/source/Service.md#following-the-reads-into-the-machine)
   matches the eight direct replies in the source trace to the linked
   client. It checks four static lookups and eight loads against machine
@@ -609,8 +610,14 @@ changing a resume target without changing the final output.
   on every finite prefix to the script. Both kernels passed 8,058 items
   with 11 axiom-free statements and 11 rejected controls. The native
   verdict checks every normal return of the direct example for one
-  static placement. Linked kernel replay is pending. Allocating clients
-  still require a proof covering the allocator's choices.
+  static placement. Linked kernel replay is pending.
+- [x] The cross-crate read now follows the actual allocation choices
+  on every machine path. [Both kernels](../../rattle/tests/native_effects/continuations/source/world-evidence.txt)
+  checked the allocation and path arguments on 8,129 items with 14
+  axiom-free statements. All 16 controls failed as expected. The
+  compiler accepted `safety` and `every_return` on eight linked bodies
+  with an unchanged executable. Independent linked replay is pending.
+  This covers a specific client with three stack objects.
 - [x] `b5da1602e` covers flag clears, unit replies and at-most-once
   use of each flag on the two guarded drop paths. Both kernels passed
   12,751 items with 136 axiom-free statements and 54 mutations rejected.

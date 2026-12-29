@@ -76,9 +76,9 @@ def with_source(src, originals, emitted, libraries, groups):
     modules['Continuations'] = (HERE.parents[1]/'semantics/src/Continuations.antt').read_text()
     modules['Receivers'] = (HERE.parent/'source/Receivers.antt').read_text()
     modules['Call'] = (HERE.parent/'erasure/poll/Call.antt').read_text()
-    for module in ('Parse', 'Callback', 'Install', 'Frame', 'Return', 'World'):
+    for module in ('Parse', 'Callback', 'Install', 'Frame', 'Return', 'World', 'Choices', 'Legal'):
         modules[module] = (HERE.parent/'source'/(module+'.antt')).read_text().replace('Rattle.', 'TreeBudget.')
-    for module in ('Reply', 'Publication', 'Boundary', 'Bindings', 'Walk', 'Witness', 'Steps', 'Trace', 'Execution', 'SourceRun', 'Observation'):
+    for module in ('Reply', 'Publication', 'Boundary', 'Bindings', 'Walk', 'Witness', 'Steps', 'Trace', 'Execution', 'Forced', 'SourceRun', 'Observation'):
         modules[module] = (HERE/(module+'.antt')).read_text().replace('Rattle.', 'TreeBudget.')
     with (src/'Lib.antt').open('a') as lib:
         for name, body in modules.items():
@@ -190,14 +190,23 @@ def linked(work, source, theorem, binary, deps=(), *, kernels=False, providers=(
                  'use TreeBudget.Steps as Steps\n'
                  'use TreeBudget.World as World\n'
                  'use TreeBudget.Execution as E\n'
-                 'from RattleMachine.Machine use MayEnd, returned\n'
+                 'use TreeBudget.Forced as Paths\n'
+                 'use TreeBudget.Legal as Legal\n'
+                 'from RattleMachine.Statics use initial_memory\n'
+                 'use TreeBudget.Choices as Choices\n'
+                 'from RattleMachine.Thread use new_thread\n'
+                 'from RattleDenotation.Platform use Event as Platform\n'
+                 'from RattleLanguage.Value use Value\n'
+                 'from std.Logic use inl, inr\n'
+                 'from std.Path use ap, sym, ◌∙◌\n'
+                 'from RattleMachine.Machine use MayEnd, returned, running, halted, Outcome, State, Starts, start as boot, Steps as Run\n'
                  'from RattleMachine.World use World as FinalState\n'
                  'from RattleMemory.Memory use pointer_into, Block\n'
                  'from native.List use length\n'
                  'from RattleLanguage.Bytes use Bytes, from_offset\n'
                  'use TreeBudget.Observation as O\n'
                  'from RattleDenotation.Denotation use run_function\n'
-                 'from std.Option use get\n'
+                 'from std.Option use get, some-injective\n'
                  'use TreeBudget.Boundary as D\n'
                  'from RattleLanguage.Value use ptr\n'
                  'from RattleLanguage.Types use instance_of, to_args\n'

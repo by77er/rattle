@@ -21,7 +21,7 @@ from native.Bool use eqb
 from std.Bool use false, true, cond
 from std.List use List, [], ◌∷◌
 from std.Option use Option, some, none
-from std.Path use ◌≡◌
+from std.Path use ◌≡◌, subst⁻¹
 
 abbrev expected : {d : Declarations} → I.Frame d → ℕ → Calls
 expected s v =
@@ -76,3 +76,8 @@ correspondence (S.derived false (S.one v) valid) s events matched =
     rw (matched) (refl, refl)
 correspondence (S.derived false (S.around _ _) _) _ _ bad = absurd bad
 correspondence (S.derived true _ _) _ _ bad = absurd bad
+
+pub transfer : {a b x y : String} {p q : S.Unit} (pair : S.Pair a b x y p q)
+    (xs ys : List Event) → completed [] xs ≡ completed [] ys →
+    refines pair ys → refines pair xs
+transfer pair xs ys eq ok = subst⁻¹ (agrees (X.source pair)) eq ok

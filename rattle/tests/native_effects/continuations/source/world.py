@@ -22,7 +22,7 @@ def prepare(root):
     }))
     modules = [HERE.parent / 'erasure/poll/Call.antt', HERE.parent / 'local/Steps.antt',
                HERE / 'Callback.antt', HERE / 'Install.antt', HERE / 'World.antt',
-               HERE.parent / 'local/Execution.antt', HERE.parent / 'local/Forced.antt']
+               HERE.parent / 'local/Execution.antt', HERE.parent / 'local/Forced.antt', HERE / 'Legal.antt', HERE / 'Choices.antt']
     for path in modules:
         (src / path.name).write_bytes(path.read_bytes())
     (src / 'Lib.antt').write_text(''.join(f'pub mod {p.stem}\n' for p in modules))
@@ -59,24 +59,29 @@ def mutations(root):
         log = result.stdout + result.stderr
         claim = 'example' if label in invalid else 'run'
         need(result.returncode and f'TypeMismatch: in `{claim}`' in log,
-             f'expected a replay failure for {label}\n{log[-1200:]}')
+             f'expected a replay failure for {label}\n{log[:1200]}')
         print('rejected', label)
     source.write_text(original)
 
-    source = root / 'src/Forced.antt'
-    original = source.read_text()
-    for label, before, after, claim in [
-            ('missing invocation', '= T.invoke c ∷ xs', '= xs', 'recorded'),
-            ('missing reply', '= T.reply u ∷ xs', '= xs', 'recorded'),
-            ('charge scheduler pause', 'cost (pauses _) = 0', 'cost (pauses _) = 1', 'advance')]:
+    for module, label, before, after, claim in [
+            ('Forced', 'missing invocation', '= T.invoke c ∷ xs', '= xs', 'recorded'),
+            ('Forced', 'missing reply', '= T.reply u ∷ xs', '= xs', 'recorded'),
+            ('Forced', 'charge scheduler pause', 'cost (pauses _) = 0', 'cost (pauses _) = 1', 'advance'),
+            ('Legal', 'unaligned fallback', 'inr bad ↦ (8,', 'inr bad ↦ (9,', 'second'),
+            ('Legal', 'colliding fallback', 'range 24 8', 'range 8 8', 'spare'),
+            ('Legal', 'reject before stores', 'bad (W.d', 'bad (W.a', 'third'),
+            ('Choices', 'reuse consumed address', 'let two = later one', 'let two = one', 'replay'),
+            ('Choices', 'ignore first address', 'first (x ∷ _) = x', 'first (x ∷ _) = 0', 'select')]:
+        source = root / f'src/{module}.antt'
+        original = source.read_text()
         need(original.count(before) == 1, 'stale mutation ' + label)
         source.write_text(original.replace(before, after))
         result = elaborate(root, capture_output=True, text=True)
         log = result.stdout + result.stderr
         need(result.returncode and f'in `{claim}`' in log,
-             f'expected a path failure for {label}\n{log[-1200:]}')
+             f'expected a path failure for {label}\n{log[:1200]}')
         print('rejected', label)
-    source.write_text(original)
+        source.write_text(original)
 
 
 if __name__ == '__main__':
@@ -93,6 +98,7 @@ if __name__ == '__main__':
                            'Rattle.World.verified', 'Rattle.World.released',
                            'Rattle.Execution.visible', 'Rattle.Execution.execution',
                            'Rattle.Forced.advance', 'Rattle.Forced.bounded',
-                           'Rattle.Forced.all_paths', 'Rattle.Forced.projection'])
+                           'Rattle.Forced.all_paths', 'Rattle.Forced.projection',
+                           'Rattle.Legal.choose', 'Rattle.Choices.replay', 'Rattle.Choices.clean'])
         if args.mutations:
             mutations(root)
