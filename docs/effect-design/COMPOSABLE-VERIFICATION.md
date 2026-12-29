@@ -87,9 +87,12 @@ It also reconstructs the free functions, request and call targets, handler
 boundaries and exit clauses from source. A reverse traversal propagates
 operations to callers, stopping at handlers that consume them. This checks
 the least set of requirements even for recursive cycles. Exit clauses run
-outside their own handler. The traversal starts after direct elaboration
-and trusts the lexer, signature parser, declaration types, imports and
-frame decisions. These Python checks do not prove the resolver correct.
+outside their own handler. The validator reconstructs operation signatures
+and charges from declarations, including charges inherited by instances.
+It checks the slot order against a snapshot of the supplied dependency
+summaries. This catches a missing charge even when the emitter and its
+lowering plan agree. The traversal starts after direct elaboration and
+trusts the lexer, signature parser, dependency summaries and frame decisions. These Python checks do not prove the resolver correct.
 
 The [port audit](../../rattle/compiler/cli/scoped/ports.py) reconstructs
 each request, forwarding port and handler connection before coroutine
