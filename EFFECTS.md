@@ -89,7 +89,7 @@ clean bootstrap and compiler-wide kernel checks in E24 outstanding. See the
 The [dependency-ordered implementation plan](docs/effect-design/TYPED-CONTINUATIONS.md)
 defines C0–C8, including separate async and effect adapters, proof obligations
 and rollout measurements. [Progress](docs/effect-design/TYPED-CONTINUATIONS.md#progress)
-is tracked separately from E24. C0 and C1 passed. C2 is active. Run focused checks during
+is tracked separately from E24. C0 through C2 passed. C3 is active. Run focused checks during
 implementation and defer the full release verification to C8.
 
 ## Next acceptance work
@@ -194,6 +194,10 @@ E22 distinguishes model results from executable policies. Input-dependent repeti
 | `cd07261f6` | [Hosted run](https://github.com/by77er/rattle/actions/runs/52493518124), [receipt](docs/effect-design/evidence/composable/ci-cd07261f6.json) and [kernel summaries](docs/effect-design/evidence/composable/ci-kernels-cd07261f6.txt) | Validated artifact `18136944422` against SHA-256 `85237366af5db32dae86e17e4a8ed67dbb5915acabbadd7577ad636ad6411678`. The revision's checker matched 27 commands, the library pins and five reports. All four kernel summaries matched the local recheck. The tool binaries differ between hosts. |
 | `cd07261f6` | [Local recheck](rattle/tests/native_effects/semantics/recheck.sh) | Both kernels passed on the pinned disposal fix. Seven model, six application, eight reservation and five checkout statements reported no axioms. These runs use prebuilt inputs. |
 | `c7bc68de4` | [Warehouse importer](rattle/tests/native_effects/importer/check.sh) | Rebuilding from a clean worktree with matching compiler inputs reproduced both executable hashes and all 500 cases per implementation. |
+| `3bd432162` | [One-shot permits](docs/effect-design/evidence/composable/model-3bd432162.txt) | Both kernels checked 6,160 items. A mandatory exit returns a reply. Concrete runtime freshness remains open. |
+| `ec018fbe6` | [MIR restoration](docs/effect-design/evidence/composable/restore-ec018fbe6.txt) | Both kernels checked 9,343 items. The proof assumes valid addresses and decoded memory. |
+| `e04cefbe9` | [Direct typed requests](rattle/tests/native_effects/continuations/erasure/typed_sites.py) | Matched 51 sites in 21 fixtures, rejecting six mutations including a swap of same-signature instances. |
+| `ae2724ecd` | [Argument capture](docs/effect-design/evidence/composable/link-ae2724ecd.txt) | Both kernels checked 544,195 items including 14 argument and packing checks each. `3a2b4c481` requires both in the linked theorem. |
 | `cb1eaee52` | [Live slots](rattle/tests/native_effects/continuations/erasure/Packing.antt) | Derives field separation and value lookup at entry and each suspension using the compiler’s slot assignment. |
 | `7e34abcdb` | [Driver](docs/effect-design/evidence/composable/link-13e48bf97.txt) and [batches](docs/effect-design/evidence/composable/link-7e34abcdb.txt) | Both kernels checked 544,115 items for concatenated lowering batches. Placement still requires a verified program and a matching lowering plan. |
 | `1801d8e76` | [Reader inventory](rattle/tests/native_effects/continuations/erasure/quote/) | 115 bodies rendered across 37 fixtures. The separate source replay in `e60892003` passed on four creators in three crates. |

@@ -18,7 +18,7 @@ is no general handler-facing continuation primitive there today.
 
 ## Progress
 
-**1 of 9 deliverables accepted.** Implementation and focused checks proceed
+**3 of 9 deliverables accepted.** Implementation and focused checks proceed
 together. Full compiler verification, the clean bootstrap, optimized byte
 comparison and release-wide kernel checks run once the implementation is
 ready at C8. Existing release criteria still apply. The [E24 tracker](../../EFFECTS.md)
@@ -28,8 +28,8 @@ records the separate source preservation obligations.
 |---|---|---|---|
 | C0 Reference | — | [Accepted](../../rattle/tests/native_effects/continuations/README.md) | Pinned inputs, equivalent request traces, ordinary control yielding on each attempt and reproducible timing |
 | C1 Semantics | C0 | [Accepted](evidence/composable/model-d025c77fe.txt) | Checked rules and distinguishing traces |
-| C2 Frame plan | C1 | In progress | Complete site inventory and binding relation |
-| C3 Ownership | C2 | Pending | Consumption, loans, pinning, cleanup and negative controls |
+| C2 Frame plan | C1 | [Accepted](#c2-extract-the-shared-frame-representation) | Complete site inventory and binding relation |
+| C3 Ownership | C2 | In progress | Consumption, loans, pinning, cleanup and negative controls |
 | C4 Async | C3 | Pending | Existing future semantics and library compatibility |
 | C5 Effects | C3 | Pending | Local one-shot transfer and protocol cost checks |
 | C6 Preservation | C4, C5 | Pending | Composed proof over linked code and P1–P6 evidence |
@@ -250,9 +250,24 @@ certification. These are the source and binding obligations of P1 and P2.
 - [x] `cb1eaee52` checks distinct compiler field positions for all
   simultaneous captures, saved locals and flags. [Packing](../../rattle/tests/native_effects/continuations/erasure/Packing.antt)
   proves that each retained value can be read from its assigned slot.
-- [ ] Derive the type and provenance tables used by the certificate and
-  check coverage across crates. Establish the link to the source program
-  or diagnose unsupported forms before certification.
+- [x] [Constructor evaluation](evidence/composable/link-ae2724ecd.txt)
+  relates arguments read by the MIR constructor to their restoration
+  fields, given successful type resolution and operand reads. Both kernels
+  checked 544,195 items. All 181 selected statements reported no axioms,
+  including argument and packing checks for 14 creators. The subsequent
+  `3a2b4c481` combines both results in the binding theorem. Its focused
+  compiler check passed and substituting finish for poll failed.
+- [x] `e04cefbe9` matches [direct requests](../../rattle/tests/native_effects/continuations/erasure/typed_sites.py)
+  to their receiver borrow, typed arguments, future and await destination.
+  51 sites in 21 fixtures passed. Six mutations failed, including swapping
+  two formal parameters with identical types. All five erasure tests
+  passed with the real cross-crate bundle and request extractor.
+
+C2 accepts the frame representation at the explicit certification boundary.
+The compiler supplies nominal type resolution. Elided calls and helper
+routes rely on the linked receiver and method proofs. The reader rejects
+unsupported forms before publication. This leaves the general front-end
+transformation and the behavior of the selected code to E24-P and C6.
 
 ### C3. Verify one-shot ownership and disposal
 
@@ -269,6 +284,19 @@ specified order. Prove the mandatory case separately. Mutate the frame to
 duplicate a reply, release a loan early, skip a destructor and drop a moved
 field. Require rejection in every case. The model's cleanup trace alone
 cannot establish that the concrete saved stack is right.
+
+- [x] [Permit](../../rattle/tests/native_effects/semantics/src/Permit.antt)
+  characterizes all finite traces accepted for one dynamic suspension.
+  A mandatory exit has exactly one reply. No operation can follow disposal
+  or handoff. [Both kernels](evidence/composable/model-3bd432162.txt)
+  checked 6,160 items. All 54 selected statements reported no axioms.
+- [x] [Restore](evidence/composable/restore-ec018fbe6.txt) checks the
+  generated MIR loads and resident field addresses under a valid layout,
+  frame pointer and memory snapshot. Both kernels passed 9,343 items.
+  Changing a load, unit result or restoration failed.
+- [ ] Connect these checks to fresh issuance on repeated suspension,
+  live loans, frame address stability and the concrete cleanup code.
+  A completed trace alone cannot establish the premises on memory.
 
 ### C4. Route existing async through the shared representation
 

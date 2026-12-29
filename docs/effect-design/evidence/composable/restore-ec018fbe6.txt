@@ -1,0 +1,17 @@
+ec018fbe67f6cc188ecd48607fceb0570371607c
+d0c5009a2caf3a12c0257a93821281ee17e197efe77560d6b2658cbfbcccb6fe  antt
+eeaae7dcb2a071323c1d20c9e89b950165b7c3408f8baf635ec1a1262f391253  antt-core
+kernel: new
+kernel: proved
+checked: 9343 items
+-- content hash of the statement of "Rattle.Restore.locate": 6f4612083db7514702dcb1c57443f555ddfdeba11d6716b4e90ca611bf689bdb; 0 level parameters
+-- it rests on 653 other items; items that took an answer from native code: 318; axioms: none
+-- content hash of the statement of "Rattle.Restore.load_from": 5b6eef0df6f3b047a5ae77ec57a0c54d6d033a0824002538cbc11e4b2277e572; 0 level parameters
+-- it rests on 987 other items; items that took an answer from native code: 410; axioms: none
+-- content hash of the statement of "Rattle.Restore.restore": ec411bdbcf1a598f3a3998e92cddb95b071bd19e1bc22c564a6ed2af3ff30bf4; 0 level parameters
+-- it rests on 1148 other items; items that took an answer from native code: 506; axioms: none
+passed
+PASS rejected mutation in locate
+PASS rejected mutation in load_from
+PASS rejected mutation in unit
+PASS rejected mutation in restore
