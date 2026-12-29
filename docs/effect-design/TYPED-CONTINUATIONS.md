@@ -572,7 +572,8 @@ changing a resume target without changing the final output.
   memory replay for every legal placement of this client's stack blocks.
   It proves source accounting, cleanup and termination along that path.
   The compiler accepted all eight bodies with the same executable.
-  The expanded independent kernel replay is in progress.
+  [Both kernels](../../rattle/tests/native_effects/continuations/local/allocated-kernels.txt)
+  passed 800,313 items at `bd1d8a2cd` with 51 axiom-free statements.
 - [x] `2bfc6bab7` and `41b27bd7b` derive the three nested responses
   in linked call order and compare them with the C1 trace and charge.
   Seven negative checks failed. Physical nested execution remains open.

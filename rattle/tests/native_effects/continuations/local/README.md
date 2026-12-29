@@ -264,7 +264,9 @@ address must be positive and aligned, each end must lie below the address
 space limit and each new block must be clear of earlier live blocks.
 The zero-sized arm still has its own provenance and cleanup. For each
 such placement the theorem constructs a successful execution. Other
-execution paths remain outside this theorem.
+execution paths remain outside this theorem. [Both kernels](allocated-kernels.txt)
+checked 800,313 items at `bd1d8a2cd`. All 51 selected statements,
+including `allocated`, reported no axioms.
 
 The [scheduler](Execution.antt) computes the external trace for any
 finite thread proof using plain memory operations. A refused page
