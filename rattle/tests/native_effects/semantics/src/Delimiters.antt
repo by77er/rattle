@@ -1,0 +1,117 @@
+-- SPDX-License-Identifier: Apache-2.0
+from Prim.Native.Nat use ℕ, ◌+◌
+from std.List use List, [], ◌∷◌
+from std.Path use ◌≡◌, refl, ap
+from effects.Continuations use Program, perform, run, prepend, publish, reply, charge
+
+-- I includes the instance, operation and payload. H i describes a handler
+-- entry for that request. A relay must transport the entry along a type
+-- equality. It cannot supply a new answer or execute a second publication.
+mod _ {I : Type 0} (H : I → Type 0) where
+  pub data Clause (i : I) : Type 1 where
+    serve : H i → Clause i
+    skip : Clause i
+    relay : (j : I) → H j ≡ H i → Clause i
+
+  abbrev pub Frame : Type 1
+  Frame = (i : I) → Clause i
+
+  abbrev pub Stack : Type 1
+  Stack = List Frame
+
+  abbrev pub Result : I → Type 1
+  Result i = H i × (Stack × ℕ)
+
+  -- The recursive lookup passed to a clause can only see the outer
+  -- stack. Restore each crossed delimiter on the way back to the caller.
+  abbrev choose : Frame → Stack → ((i : I) → Result i) → (i : I) → Clause i → Result i
+  choose f fs outer i (serve h) = (h, (f ∷ fs, 1))
+  choose f fs outer i skip = ((outer i).0, (f ∷ (outer i).1.0, (outer i).1.1))
+  choose f fs outer i (relay j p) =
+      (coe 0 1 (x. p x) (outer j).0, (f ∷ (outer j).1.0, (outer j).1.1))
+
+  mod _ (base : (i : I) → H i) where
+    abbrev pub search : Stack → (i : I) → Result i
+    search [] i = (base i, ([], 1))
+    search (f ∷ fs) i = choose f fs (search fs) i (f i)
+
+    pub shadow : (f : Frame) (fs : Stack) (i : I) (h : H i)
+        → f i ≡ serve h → search (f ∷ fs) i ≡ (h, (f ∷ fs, 1))
+    shadow f fs i h p = ap (choose f fs (search fs) i) p
+
+    pub outside : (f : Frame) (fs : Stack) (i j : I) (p : H j ≡ H i)
+        → f i ≡ relay j p → (search (f ∷ fs) i).0 ≡ coe 0 1 (x. p x) (search fs j).0
+    outside f fs i j p q = ap (λ c. (choose f fs (search fs) i c).0) q
+
+    pub fallback : (f : Frame) (fs : Stack) (i : I)
+        → f i ≡ skip → (search (f ∷ fs) i).0 ≡ (search fs i).0
+    fallback f fs i p = ap (λ c. (choose f fs (search fs) i c).0) p
+
+    restore : (f : Frame) (fs : Stack) (i : I) (c : Clause i)
+        → ((j : I) → (search fs j).1 ≡ (fs, 1))
+        → (choose f fs (search fs) i c).1 ≡ (f ∷ fs, 1)
+    restore f fs i (serve h) ih = refl
+    restore f fs i skip ih = ap (λ r. (f ∷ r.0, r.1)) (ih i)
+    restore f fs i (relay j p) ih = ap (λ r. (f ∷ r.0, r.1)) (ih j)
+
+    pub reinstated : (fs : Stack) (i : I) → (search fs i).1 ≡ (fs, 1)
+    reinstated [] i = refl
+    reinstated (f ∷ fs) i = restore f fs i (f i) (reinstated fs)
+
+    pub single_publication : (fs : Stack) (i : I) → (search fs i).1.1 ≡ 1
+    single_publication fs i = ap (λ r. r.1) (reinstated fs i)
+
+    abbrev pub dictionary : Stack → (i : I) → H i
+    dictionary fs i = (search fs i).0
+
+    -- The next request may have a different instance and reply type.
+    pub resume_lookup : (fs : Stack) (i j : I)
+        → dictionary (search fs i).1.0 j ≡ dictionary fs j
+    resume_lookup fs i j = ap (λ r. dictionary r.0 j) (reinstated fs i)
+
+-- Both instances expose the same operation with the same reply type.
+-- debit forwards to credit outside the entire inner delimiter. Looking
+-- up a sibling clause instead would produce 7 rather than 42.
+pub data Account : Type 0 where
+  debit : Account
+  credit : Account
+
+abbrev entry : Account → Type 0
+entry _ = ℕ
+
+abbrev bank : Account → ℕ
+bank _ = 0
+
+abbrev outer : Frame entry
+outer debit = serve 11
+outer credit = serve 42
+
+abbrev inner : Frame entry
+inner debit = relay credit refl
+inner credit = serve 7
+
+abbrev local : Frame entry
+local debit = skip
+local credit = serve 6
+
+pub bypass_sibling : (search entry bank (inner ∷ outer ∷ []) debit).0 ≡ 42
+bypass_sibling = refl
+
+pub distinct_instances : (search entry bank (local ∷ outer ∷ []) debit).0 ≡ 11
+distinct_instances = refl
+
+pub resumed_shadow : (search entry bank (search entry bank (inner ∷ outer ∷ []) debit).1.0 credit).0 ≡ 7
+resumed_shadow = refl
+
+-- Connect typed lookup to the observable execution of a fresh request.
+-- The resource list is carried across the request. An immediate answer
+-- invokes no destructor. The restored stack determines all later lookups.
+mod _ {I G S A : Type 0} (R : I → Type 0) (base : (i : I) → R i)
+    (drop : G → S → S) where
+  pub served : (fs : Stack R) (i : I) (gs : List G) (k : R i → Program R G S A) (s : S)
+      → let found = search R base fs i in
+        let out = run R G S (dictionary R base fs) drop (perform R G S i gs k) s in
+        let rest = run R G S (dictionary R base found.1.0) drop (k found.0) s in
+        out ≡ prepend R G S (publish i) (prepend R G S (reply i found.0) rest) ×
+        charge R G S out.1.1 ≡ found.1.1 + charge R G S rest.1.1
+  served fs i gs k s = rw (reinstated R base fs i) (refl, omega)

@@ -1,7 +1,7 @@
 -- SPDX-License-Identifier: Apache-2.0
 from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌≤◌
 from std.List use List, [], ◌∷◌
-from std.Path use ◌≡◌, refl, subst, ap
+from std.Path use ◌≡◌, refl, subst, ap, sym
 from std.Logic use ◌⊎◌, inl, inr, ⊎_elim
 from effects.Direct use Outline, requires, checked, charge, label
 from effects.Source use Code as Plan, lower as plan
@@ -297,3 +297,50 @@ mod _ {I J G S A : Type 0} (R D : I → Type 0) (U V : J → Type 0)
         let final = (trace law (next cancellation tail) live.1.1 live.1.0).1 in
         let events = (ordered tail tt).1 in
         (events.0, (events.1.0, (events.1.1, final))))
+
+  -- Before the first poll, only constructor arguments are live. The
+  -- destructor must be justified even when the program never publishes a
+  -- request. Do not recover this obligation from the first parked state.
+  abbrev pub disposal : {p : Point} {s : S} {n b : ℕ} {q : Point} {t : S} {m c : ℕ}
+      → Action p s n b q t m c → Type 0
+  disposal (dispose _ _ _ _ _) = Unit
+  disposal _ = ⊥
+
+  abbrev pub cleanup_only : {p : Point} {s : S} {n b : ℕ} {q : Point} {t : S} {m c : ℕ}
+      → Path p s n b q t m c → Type 0
+  cleanup_only (here _ _ _ _) = Unit
+  cleanup_only (next a tail) = disposal a × cleanup_only tail
+
+  pub cleanup_step : {p : Point} {s : S} {n b : ℕ} {q : Point} {t : S} {m c : ℕ}
+      → (a : Action p s n b q t m c) → draining p → disposal a × draining q
+  cleanup_step (publish _ _ _ _ _ _) h = absurd h
+  cleanup_step (poll _ _ _ _ _ _) h = absurd h
+  cleanup_step (abort _ _ _ _ _ _) h = absurd h
+  cleanup_step (dispose _ _ _ _ _) h = (tt, tt)
+  cleanup_step (dispatch _ _ _ _ _ _ _ _ _ _ _ _) h = absurd h
+
+  pub only_drops : {p : Point} {s : S} {n b : ℕ} {q : Point} {t : S} {m c : ℕ}
+      → (path : Path p s n b q t m c) → draining p → cleanup_only path
+  only_drops (here _ _ _ _) h = tt
+  only_drops (next a tail) h =
+      let step = cleanup_step a h in (step.0, only_drops tail step.1)
+
+  -- The drop contract is the source obligation on the initial arguments.
+  -- No reserve or handler law is required. Both balances start at zero.
+  pub unpolled : (gs : List G) (s : S)
+      → safe U V G reserve drop before after owns released cap result canceled (dropping gs) s 0
+      → Path (dropping gs) s 0 0 (dropping []) (finish gs s 0).0 (finish gs s 0).1 (finish gs s 0).1 ×
+        ((t : S) (m c : ℕ) (path : Path (dropping gs) s 0 0 (dropping []) t m c) →
+           cleanup_only path × (log path [] ≡ gs ×
+             ((t, m) ≡ finish gs s 0 × ((t, c) ≡ finish gs s 0 × (m ≤ cap × canceled t m)))))
+  unpolled gs s ready =
+      (drain gs s 0 0, λ t m c path.
+        let events = (ordered path tt).1 in
+        (only_drops path tt, (events.0, (events.1.0, (events.1.1,
+          subst (λ pair. pair.1 ≤ cap × canceled pair.0 pair.1) (sym events.1.0) (drained gs s 0 ready))))))
+    where
+      drained : (args : List G) (state : S) (n : ℕ)
+          → safe U V G reserve drop before after owns released cap result canceled (dropping args) state n
+          → (finish args state n).1 ≤ cap × canceled (finish args state n).0 (finish args state n).1
+      drained [] state n h = h
+      drained (g ∷ args) state n h = drained args (drop g state).0 (n + (drop g state).1) h.1.1

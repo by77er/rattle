@@ -41,12 +41,38 @@ check() {
         tee "$out/$name.summary"
 }
 
-check abstract 9 --allow-native-ext nat --show effects.Lower.correct \
+check abstract 36 --allow-native-ext nat --show effects.Lower.correct \
     --show effects.Suspension.exact --show effects.Suspension.verified \
     --show effects.Suspension.cancel_all \
     --show effects.Direct.checked --show effects.Mixed.resume_checked \
     --show effects.Mixed.verified --show effects.Mixed.no_spin \
-    --show effects.Mixed.cancel_trace "$out/model"
+    --show effects.Mixed.cancel_trace --show effects.Mixed.unpolled \
+    --show effects.Continuations.fresh \
+    --show effects.Continuations.delimiter \
+    --show effects.Continuations.transformed \
+    --show effects.Continuations.shadowed \
+    --show effects.Continuations.interrupted_clause \
+    --show effects.Continuations.reversed_guards \
+    --show effects.Continuations.silent \
+    --show effects.Continuations.silent_cost \
+    --show effects.Continuations.relayed \
+    --show effects.Continuations.refusal \
+    --show effects.Delimiters.shadow \
+    --show effects.Delimiters.fallback \
+    --show effects.Delimiters.outside \
+    --show effects.Delimiters.reinstated \
+    --show effects.Delimiters.single_publication \
+    --show effects.Delimiters.resume_lookup \
+    --show effects.Delimiters.bypass_sibling \
+    --show effects.Delimiters.distinct_instances \
+    --show effects.Delimiters.resumed_shadow \
+    --show effects.Delimiters.served \
+    --show effects.Observations.cleanup_log \
+    --show effects.Observations.polls \
+    --show effects.Observations.silent \
+    --show effects.Observations.order \
+    --show effects.Observations.project \
+    --show effects.Observations.direct_releases "$out/model"
 
 if [[ ${2:-} == --native || ${2:-} == --all ]]; then
     # The same input and proof module paths as correspondence/check.sh.

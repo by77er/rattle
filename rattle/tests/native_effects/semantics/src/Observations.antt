@@ -1,0 +1,159 @@
+-- SPDX-License-Identifier: Apache-2.0
+from Prim.Native.Nat use ℕ, suc, ◌+◌
+from std.List use List, [], ◌∷◌
+from std.Path use ◌≡◌, refl, ap
+from std.Logic use ◌⊎◌, inl, inr, ◌≢◌
+from std.Option use Option, some, none
+from effects.Trees use Tree, ask, done, stateful
+from effects.Lower use Op, Answer, lower
+from effects.Suspension use Op as Request, Reply, Code, parked, dropping
+from effects.Continuations use Event, publish, reply, mutation, canceled as refused, cleanup, charge, wake
+from effects.Mixed use Action, Path, Point, here, next, publish as issue, poll, abort, dispose, dispatch, log, record_drop
+
+mod _ {I J G S : Type 0} (R D : I → Type 0) (U V : J → Type 0) where
+  -- Keep the operation and the selected dictionary in both families.
+  abbrev pub response : (Op R D ⊎ Request U V G) → Type 0
+  response (inl op) = Answer R D op
+  response (inr q) = Reply U V G q
+
+  abbrev pub Events : Type 0
+  Events = List (Event response G S)
+
+  abbrev pub releases : Events → List G → List G
+  releases [] gs = gs
+  releases (cleanup g _ _ ∷ tail) gs = g ∷ releases tail gs
+  releases (_ ∷ tail) gs = releases tail gs
+
+  mod _ (step : (q : Op R D) → S → Answer R D q × S) where
+    -- A handler can itself make requests. Preserve every such transaction
+    -- even when its state and return value are indistinguishable from a no-op.
+    abbrev pub direct : {B : Type 0} → Tree (Op R D) (Answer R D) B → S → Events → Events
+    direct (done _) _ events = events
+    direct (ask op k) s events =
+        let r = step op s in
+        publish (inl op) ∷ mutation s r.1 ∷ reply (inl op) r.0 ∷ direct (k r.0) r.1 events
+
+    pub direct_releases : {B : Type 0} (tree : Tree (Op R D) (Answer R D) B)
+        (s : S) (events : Events) (gs : List G) →
+        releases (direct tree s events) gs ≡ releases events gs
+    direct_releases (done _) _ _ _ = refl
+    direct_releases (ask op k) s events gs =
+        direct_releases (k (step op s).0) (step op s).1 events gs
+
+    -- A state-preserving request with an ignored reply still increments
+    -- the observable request count in front of any trace suffix.
+    pub silent : {B : Type 0} (op : Op R D) (x : B) (s : S) (rest : Events)
+        → (step op s).1 ≡ s →
+          let extra : Tree (Op R D) (Answer R D) B = ask op (λ _. done x) in
+          stateful step extra s ≡ stateful step (done x) s ×
+            charge response G S (direct extra s rest) ≡
+              suc (charge response G S (direct (done x) s rest))
+    silent op x s rest fixed = (ap (λ t. (x, t)) fixed, refl)
+
+    mod _ {A : Type 0} (fee : I → ℕ)
+        (pre : Op R D → S → Type 0)
+        (post : (q : Op R D) → S → Answer R D q → S → Type 0)
+        (reserve : Request U V G → ℕ) (drop : G → S → S × ℕ)
+        (before : Request U V G → S → Type 0)
+        (after : (q : Request U V G) → S → Reply U V G q → S → Type 0)
+        (owns : G → S → Type 0) (released : G → S → S → Type 0)
+        (cap : ℕ) (result : A → S → ℕ → Type 0) (canceled : S → ℕ → Type 0) where
+      abbrev pub State : Type 0
+      State = Point R D U V step fee pre post reserve drop before after owns released cap result canceled
+
+      abbrev pub Tick : State → S → ℕ → ℕ → State → S → ℕ → ℕ → Type 1
+      Tick = Action R D U V step fee pre post reserve drop before after owns released cap result canceled
+
+      abbrev pub Run : State → S → ℕ → ℕ → State → S → ℕ → ℕ → Type 1
+      Run = Path R D U V step fee pre post reserve drop before after owns released cap result canceled
+
+      -- Mixed has a single poll constructor. A scheduler witness can attach
+      -- an external wake token to that poll, never to a non-poll action.
+      abbrev pub Cause : {p : State} {s : S} {n b : ℕ} {q : State} {t : S} {m c : ℕ}
+          → Tick p s n b q t m c → Type 0
+      Cause (poll _ _ _ _ _ _) = Option ℕ
+      Cause _ = Unit
+
+      abbrev pub Schedule : {p : State} {s : S} {n b : ℕ} {q : State} {t : S} {m c : ℕ}
+          → Run p s n b q t m c → Type 0
+      Schedule (here _ _ _ _) = Unit
+      Schedule (next a tail) = Cause a × Schedule tail
+
+      abbrev pub emit : {p : State} {s : S} {n b : ℕ} {q : State} {t : S} {m c : ℕ}
+          → (a : Tick p s n b q t m c) → Cause a → Events → Events
+      emit (issue q _ _ _ _ _) _ rest = publish (inr q) ∷ rest
+      emit (poll _ _ _ _ _ _) none rest = rest
+      emit (poll _ _ _ _ _ _) (some w) rest = wake w ∷ rest
+      emit (abort q _ _ _ _ _) _ rest = refused (inr q) ∷ rest
+      emit (dispose g _ s _ _) _ rest = cleanup g s (drop g s).0 ∷ rest
+      emit (dispatch q _ _ s _ _ body env _ _ _ _) _ rest =
+          let tree = lower R D body env in
+          direct tree s (reply (inr q) (stateful step tree s).0 ∷ rest)
+
+      abbrev pub observe : {p : State} {s : S} {n b : ℕ} {q : State} {t : S} {m c : ℕ}
+          → (path : Run p s n b q t m c) → Schedule path → Events
+      observe (here _ _ _ _) _ = []
+      observe (next a tail) sched = emit a sched.0 (observe tail sched.1)
+
+      pub project : {p : State} {s : S} {n b : ℕ} {q : State} {t : S} {m c : ℕ}
+          → (a : Tick p s n b q t m c) (why : Cause a) (rest : Events) (gs : List G)
+          → releases (emit a why rest) gs ≡
+            record_drop R D U V step fee pre post reserve drop before after owns released
+              cap result canceled a (releases rest gs)
+      project (issue _ _ _ _ _ _) _ _ _ = refl
+      project (poll _ _ _ _ _ _) none _ _ = refl
+      project (poll _ _ _ _ _ _) (some _) _ _ = refl
+      project (abort _ _ _ _ _ _) _ _ _ = refl
+      project (dispose _ _ _ _ _) _ _ _ = refl
+      project (dispatch q _ _ s _ _ body env _ _ _ _) _ rest gs =
+          let tree = lower R D body env in
+          direct_releases tree s (reply (inr q) (stateful step tree s).0 ∷ rest) gs
+
+      -- Applies to every prefix, every recorded wake schedule, and every
+      -- suffix of resources still live. Mixed.ordered and cancel_trace can
+      -- therefore use the event stream in place of their destructor log.
+      pub cleanup_log : {p : State} {s : S} {n b : ℕ} {q : State} {t : S} {m c : ℕ}
+          → (path : Run p s n b q t m c) (sched : Schedule path) (gs : List G)
+          → releases (observe path sched) gs ≡
+            log R D U V step fee pre post reserve drop before after owns released
+              cap result canceled path gs
+      cleanup_log (here _ _ _ _) _ _ = refl
+      cleanup_log (next a tail) sched gs =
+          rw (project a sched.0 (observe tail sched.1) gs, cleanup_log tail sched.1 gs)
+
+      pub polls : (q : Request U V G) (gs : List G) (k : Reply U V G q → Code U V G A)
+          (s : S) (n b token : ℕ) (tail : Events)
+          → let wait : Tick (parked q gs k) s n b (parked q gs k) s n b = poll q gs k s n b in
+            emit wait none tail ≡ tail × (emit wait (some token) tail ≡ wake token ∷ tail ×
+            charge response G S (emit wait (some token) tail) ≡ charge response G S tail)
+      polls _ _ _ _ _ _ _ _ = (refl, (refl, refl))
+
+      -- A canceled computation that releases two entries has the same
+      -- terminal control point for either ordering. Even if both
+      -- destructors are free and leave the same state, their order matters.
+      abbrev pub finish_two : G → G → S → S × ℕ
+      finish_two g h s =
+          let one = drop g s in
+          let both = drop h one.0 in
+          (both.0, (0 + one.1) + both.1)
+
+      abbrev pub drain_two : (g h : G) (s : S) →
+          let end = finish_two g h s in
+          Run (dropping (g ∷ h ∷ [])) s 0 0 (dropping []) end.0 end.1 end.1
+      drain_two g h s =
+          next (dispose g (h ∷ []) s 0 0)
+            (next (dispose h [] (drop g s).0 _ _) (here _ _ _ _))
+
+      abbrev pub two : G → G → S → Events
+      two g h s = observe (drain_two g h s) (tt, (tt, tt))
+
+      abbrev pub first : G → List G → G
+      first fallback [] = fallback
+      first _ (g ∷ _) = g
+
+      pub order : (g h : G) (s : S) → g ≢ h →
+          drop g s ≡ (s, 0) → drop h s ≡ (s, 0) →
+          (finish_two g h s ≡ finish_two h g s × two g h s ≢ two h g s)
+      order g h s distinct left right =
+          (rw (left, right, left),
+           λ same. distinct (ap (λ events. first g (releases events [])) same))

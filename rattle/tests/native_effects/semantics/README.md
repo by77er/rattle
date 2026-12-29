@@ -542,3 +542,36 @@ This counts entries in the modeled stack. Proving that a linked frame
 contains each live resource exactly once requires a separate argument.
 A future dropped before its first poll has no parked request in this
 model and lies outside the theorem.
+
+## What a suspended call exposes
+
+In [Continuations](src/Continuations.antt), a call publishes its instance
+and arguments once. The innermost matching handler sees the request. A
+handler that forwards it leaves the charge at one. A clause that makes a
+fresh call publishes again, starting outside its own handler. A reply has
+type `R i` for this specific request. It reinstalls the handler before
+running the rest of the computation. Normal return applies the handler's
+return clause, which can change the answer type. Refusal skips both the
+saved computation and that return clause.
+
+For example, `interrupted_clause` suspends with guards 3 and 1. Its clause
+acquires guard 7 and calls out. When the outer handler refuses, cleanup runs
+7, 3, 1. Swapping the saved guards gives the same answer and final state
+but a different trace. Similarly, discarding a reply and returning false
+costs one request more than returning false immediately.
+
+[Delimiters](src/Delimiters.antt) checks typed lookup through a stack,
+including distinct instances with the same reply type. [Observations](src/Observations.antt)
+projects mixed machine paths onto traces. An internal poll can be silent.
+An externally triggered poll records its wake token. The scheduler supplies
+these annotations. The model assumes no eventual wake. The source trees
+are well founded and the functions interpreting requests and cleanup are
+total. The one-shot choice here returns a decision to the machine. It
+doesn't expose a callable continuation to a clause.
+
+The model takes resolved instances, installed handlers, live guard order,
+drop behavior and cancellation preconditions as inputs. In particular,
+`Mixed.unpolled` starts with a safe list of constructor arguments to drop.
+It doesn't derive that list from the constructor. Showing that compiled
+frames supply those inputs and that executable polls have the recorded
+causes remains a separate obligation.

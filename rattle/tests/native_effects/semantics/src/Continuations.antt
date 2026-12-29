@@ -1,0 +1,230 @@
+-- SPDX-License-Identifier: Apache-2.0
+from Prim.Native.Nat use ℕ, suc, ◌+◌
+from std.Bool use Bool, true, false
+from std.List use List, [], ◌∷◌, ◌++◌
+from std.Path use ◌≡◌, refl
+
+-- I packages instance, operation and payload. The reply family sees all
+-- three, so a clause cannot resume a request with another operation's type.
+mod _ {I : Type 0} (R : I → Type 0) (G S : Type 0) where
+  pub data Event : Type 0 where
+    publish : I → Event
+    wake : ℕ → Event
+    reply : (i : I) → R i → Event
+    relay : I → Event
+    mutation : S → S → Event
+    canceled : I → Event
+    cleanup : G → S → S → Event
+
+  abbrev pub charge : List Event → ℕ
+  charge [] = 0
+  charge (publish _ ∷ tail) = suc (charge tail)
+  charge (wake _ ∷ tail) = charge tail
+  charge (reply _ _ ∷ tail) = charge tail
+  charge (relay _ ∷ tail) = charge tail
+  charge (mutation _ _ ∷ tail) = charge tail
+  charge (canceled _ ∷ tail) = charge tail
+  charge (cleanup _ _ _ ∷ tail) = charge tail
+
+  -- Free target of the delimiter fold. A fresh source operation is
+  -- constructed with perform. A request alone is already published.
+  pub data Program (A : Type 0) : Type 0 where
+    done : A → Program A
+    notice : Event → Program A → Program A
+    change : (S → S) → (S → Program A) → Program A
+    dispose : G → Program A → Program A
+    request : (i : I) → List G → (R i → Program A) → Program A
+
+  abbrev pub perform : {A : Type 0} → (i : I) → List G → (R i → Program A) → Program A
+  perform i gs k = notice (publish i) (request i gs k)
+
+  -- While an operation clause executes outside the delimiter it still
+  -- owns the interrupted stack. An intervening refusal must drain both.
+  abbrev pub bind : {A B : Type 0} → Program A → List G → (A → Program B) → Program B
+  bind (done a) gs k = k a
+  bind (notice e next) gs k = notice e (bind next gs k)
+  bind (change f next) gs k = change f λ s. bind (next s) gs k
+  bind (dispose g next) gs k = dispose g (bind next gs k)
+  bind (request i inner next) gs k = request i (inner ++ gs) λ r. bind (next r) gs k
+
+  abbrev pub drain : {B : Type 0} → List G → B → Program B
+  drain [] b = done b
+  drain (g ∷ gs) b = dispose g (drain gs b)
+
+-- A clause returns one decision. The saved continuation is never an
+-- argument to user code. Refusal bypasses both it and the return clause.
+mod _ {I : Type 0} (R : I → Type 0) (B : Type 0) (i : I) where
+  pub data Choice : Type 0 where
+    resume : R i → Choice
+    refuse : B → Choice
+
+mod _ {I : Type 0} (R : I → Type 0) (G S : Type 0) where
+  pub data Route (B : Type 0) (i : I) : Type 0 where
+    forward : Route B i
+    catch : Program R G S (Choice R B i) → Route B i
+
+  abbrev pub decide : {B : Type 0} → (i : I) → List G → (R i → Program R G S B)
+      → Choice R B i → Program R G S B
+  decide i gs k (resume r) = notice (reply i r) (k r)
+  decide i gs k (refuse b) = notice (canceled i) (drain R G S gs b)
+
+  abbrev pub select : {B : Type 0} → (i : I) → List G → (R i → Program R G S B)
+      → Route B i → Program R G S B
+  select i gs k forward = notice (relay i) (request i gs k)
+  select i gs k (catch clause) = bind R G S clause gs (decide i gs k)
+
+  mod _ {A B : Type 0} (ret : A → Program R G S B) (op : (i : I) → Route B i) where
+    abbrev pub handle : Program R G S A → Program R G S B
+    handle (done a) = ret a
+    handle (notice e next) = notice e (handle next)
+    handle (change f next) = change f λ s. handle (next s)
+    handle (dispose g next) = dispose g (handle next)
+    handle (request i gs k) = select i gs (λ r. handle (k r)) (op i)
+
+    pub delimiter : (i : I) (gs : List G) (k : R i → Program R G S A)
+        → handle (perform R G S i gs k) ≡
+          notice (publish i) (select i gs (λ r. handle (k r)) (op i))
+    delimiter i gs k = refl
+
+  abbrev pub prepend : {A : Type 0} → Event R G S → A × (S × List (Event R G S))
+      → A × (S × List (Event R G S))
+  prepend e out = (out.0, (out.1.0, e ∷ out.1.1))
+
+  mod _ (ambient : (i : I) → R i) (drop : G → S → S) where
+    abbrev pub run : {A : Type 0} → Program R G S A → S → A × (S × List (Event R G S))
+    run (done a) s = (a, (s, []))
+    run (notice e next) s = prepend e (run next s)
+    run (change f next) s = prepend (mutation s (f s)) (run (next (f s)) (f s))
+    run (dispose g next) s = prepend (cleanup g s (drop g s)) (run next (drop g s))
+    run (request i gs k) s = prepend (reply i (ambient i)) (run (k (ambient i)) s)
+
+    pub relayed : {B : Type 0} → (i : I) (gs : List G) (k : R i → Program R G S B) (s : S)
+        → charge R G S (run (notice (publish i) (select i gs k forward)) s).1.1
+          ≡ suc (charge R G S (run (k (ambient i)) s).1.1)
+    relayed i gs k s = refl
+
+    abbrev pub unwind : List G → S → S × List (Event R G S)
+    unwind [] s = (s, [])
+    unwind (g ∷ gs) s =
+        let rest = unwind gs (drop g s) in
+        (rest.0, cleanup g s (drop g s) ∷ rest.1)
+
+    pub drained : {B : Type 0} → (gs : List G) (b : B) (s : S)
+        → run (drain R G S gs b) s ≡ (b, unwind gs s)
+    drained [] b s = refl
+    drained (g ∷ gs) b s = rw (drained gs b (drop g s)) refl
+
+    -- The client supplies a cancellation predicate, including any
+    -- ownership requirements. Prove it on the independent unwind fold.
+    pub refusal : {B : Type 0} → (i : I) (gs : List G) (k : R i → Program R G S B)
+        (b : B) (s : S) (post : B → S → Type 0)
+        → post b (unwind gs s).0
+        → let out = run (decide i gs k (refuse b)) s in
+          out ≡ (b, ((unwind gs s).0, canceled i ∷ (unwind gs s).1)) × post out.0 out.1.0
+    refusal i gs k b s post ok = rw (drained gs b s) (refl, ok)
+
+-- A source caller cannot inject an event, discharge a guard by writing
+-- a trace entry, or issue a previously published request. Only the
+-- translation chooses between fresh publication and forwarding.
+mod _ {I : Type 0} (R : I → Type 0) (G S : Type 0) where
+  pub data Source : Type 0 → Type 1 where
+    pure : {A : Type 0} → A → Source A
+    update : {A : Type 0} → (S → S) → (S → Source A) → Source A
+    call : {A : Type 0} → (i : I) → List G → (R i → Source A) → Source A
+    sequence : {A B : Type 0} → Source A → List G → (A → Source B) → Source B
+    delimit : {A B : Type 0} → Source A → (A → Source B)
+        → (accept : I → Bool) → ((i : I) → accept i ≡ true → Source (Choice R B i))
+        → Source B
+
+  abbrev pub route : {B : Type 0} → (i : I) (accept : Bool)
+      → (accept ≡ true → Program R G S (Choice R B i)) → Route R G S B i
+  route i true clause = catch (clause refl)
+  route i false clause = forward
+
+  abbrev pub lower : {A : Type 0} → Source A → Program R G S A
+  lower (pure a) = done a
+  lower (update f k) = change f λ s. lower (k s)
+  lower (call i gs k) = perform R G S i gs λ r. lower (k r)
+  lower (sequence body gs k) = bind R G S (lower body) gs λ a. lower (k a)
+  lower (delimit body ret accept clauses) = handle R G S
+      (λ a. lower (ret a)) (λ i. route i (accept i) (λ yes. lower (clauses i yes))) (lower body)
+
+  pub fresh : {A : Type 0} → (i : I) (gs : List G) (k : R i → Source A)
+      → lower (call i gs k) ≡ notice (publish i) (request i gs (λ r. lower (k r)))
+  fresh i gs k = refl
+
+-- Two instances of a numeric lookup, and an operation with a different
+-- response type. The ambient dictionary answers every lookup with zero.
+pub data Demo : Type 0 where
+  lookup : Bool → ℕ → Demo
+  enabled : Demo
+
+abbrev pub Response : Demo → Type 0
+Response (lookup _ _) = ℕ
+Response enabled = Bool
+
+abbrev pub outer : (i : Demo) → Response i
+outer (lookup _ _) = 0
+outer enabled = true
+
+abbrev pub observe : {A : Type 0} → Program Response ℕ ℕ A → A × (ℕ × List (Event Response ℕ ℕ))
+observe p = run Response ℕ ℕ outer (λ _ s. suc s) p 0
+
+abbrev pub accepts : Demo → Bool
+accepts (lookup b _) = b
+accepts enabled = true
+
+abbrev pub answer : (i : Demo) → accepts i ≡ true → Source Response ℕ ℕ (Choice Response Bool i)
+answer (lookup _ n) _ = pure (resume n)
+answer enabled _ = pure (resume false)
+
+-- The second lookup forwards. Resuming it restores the inner handler.
+-- The return clause asks enabled in the outer environment.
+abbrev pub lookups : Source Response ℕ ℕ ℕ
+lookups = call (lookup true 2) [] λ x.
+    call (lookup false x) [] λ y.
+    call (lookup true 3) [] λ z.
+    update (λ _. x + y + z) pure
+
+abbrev pub evaluate : {A : Type 0} → Source Response ℕ ℕ A → A × (ℕ × List (Event Response ℕ ℕ))
+evaluate src = observe (lower Response ℕ ℕ src)
+
+pub transformed : evaluate (delimit lookups
+    (λ _. call enabled [] pure) accepts answer) ≡
+    (true, (5, publish (lookup true 2) ∷ reply (lookup true 2) 2 ∷
+              publish (lookup false 2) ∷ relay (lookup false 2) ∷ reply (lookup false 2) 0 ∷
+              publish (lookup true 3) ∷ reply (lookup true 3) 3 ∷ mutation 0 5 ∷
+              publish enabled ∷ reply enabled true ∷ []))
+transformed = refl
+
+-- A fresh request in the clause uses the outer environment. Refusal by
+-- that outer handler abandons the clause before its decision is made.
+abbrev pub interrupted : List ℕ → Source Response ℕ ℕ Bool
+interrupted gs = delimit (call enabled gs pure) pure (λ _. true)
+    (λ i _. call enabled (7 ∷ []) λ _. pure (resume (outer i)))
+
+abbrev pub cancel : Source Response ℕ ℕ Bool → Source Response ℕ ℕ Bool
+cancel body = delimit body pure (λ _. true) (λ _ _. pure (refuse false))
+
+pub shadowed : evaluate (cancel (delimit (call enabled [] pure) pure accepts answer)) ≡
+    (false, (0, publish enabled ∷ reply enabled false ∷ []))
+shadowed = refl
+
+pub interrupted_clause : evaluate (cancel (interrupted (3 ∷ 1 ∷ []))) ≡
+    (false, (3, publish enabled ∷ publish enabled ∷ canceled enabled ∷
+        cleanup 7 0 1 ∷ cleanup 3 1 2 ∷ cleanup 1 2 3 ∷ []))
+interrupted_clause = refl
+
+pub reversed_guards : evaluate (cancel (interrupted (1 ∷ 3 ∷ []))) ≡
+    (false, (3, publish enabled ∷ publish enabled ∷ canceled enabled ∷
+        cleanup 7 0 1 ∷ cleanup 1 1 2 ∷ cleanup 3 2 3 ∷ []))
+reversed_guards = refl
+
+pub silent : evaluate (call enabled [] (λ _. pure false)) ≡
+    (false, (0, publish enabled ∷ reply enabled true ∷ []))
+silent = refl
+
+pub silent_cost : charge Response ℕ ℕ
+    (evaluate (call enabled [] (λ _. pure false))).1.1 ≡ 1 ×
+    charge Response ℕ ℕ (evaluate (pure false)).1.1 ≡ 0
+silent_cost = (refl, refl)

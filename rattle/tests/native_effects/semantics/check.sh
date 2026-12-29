@@ -80,21 +80,29 @@ echo "PASS rejected a two-request cap on the three-request branch"
 mkdir "$tmp/mixed"
 cp "$tmp/antt-project.json" "$tmp/mixed/"
 cp -r src "$tmp/mixed/"
-reject_mixed() {
-    local pattern=$1 error=$2 theorem=${3:-resume_checked}
-    sed "$pattern" src/Mixed.antt >"$tmp/mixed/src/Mixed.antt"
+reject_model() {
+    local pattern=$1 error=$2 theorem=${3:-resume_checked} module=${4:-Mixed}
+    sed "$pattern" "src/$module.antt" >"$tmp/mixed/src/$module.antt"
     if "$antt" check -j 2 --no-cache "$tmp/mixed/src" >"$tmp/mixed.log" 2>&1 ||
         ! grep -Fq "$error: in \`$theorem\`" "$tmp/mixed.log"; then
         tail -c 1600 "$tmp/mixed.log" >&2
         exit 1
     fi
+    cp "src/$module.antt" "$tmp/mixed/src/"
 }
-reject_mixed 's/≤ reserve q$/≤ reserve q + 1/;s/x (reserve q)$/x (reserve q + 1)/' TacticRefused
-reject_mixed 's/(running (k out.0)) out.1/(running (k out.0)) s/g' TypeMismatch
-reject_mixed 's/s n b (parked q gs k) s n b$/s n b (parked q gs k) s n (b + 1)/' TypeMismatch simulate
-reject_mixed 's/(n + (drop g s).1) (b + (drop g s).1)/n (b + (drop g s).1)/' TacticRefused simulate
-reject_mixed 's/^  active (poll _ _ _ _ _ _) = ⊥$/  active (poll _ _ _ _ _ _) = Unit/' TypeMismatch decreases
-reject_mixed 's/^  record_drop (dispose g _ _ _ _) rest = g ∷ rest$/  record_drop (dispose g _ _ _ _) rest = rest/' TypeMismatch prepend
+reject_model 's/≤ reserve q$/≤ reserve q + 1/;s/x (reserve q)$/x (reserve q + 1)/' TacticRefused
+reject_model 's/(running (k out.0)) out.1/(running (k out.0)) s/g' TypeMismatch
+reject_model 's/s n b (parked q gs k) s n b$/s n b (parked q gs k) s n (b + 1)/' TypeMismatch simulate
+reject_model 's/(n + (drop g s).1) (b + (drop g s).1)/n (b + (drop g s).1)/' TacticRefused simulate
+reject_model 's/^  active (poll _ _ _ _ _ _) = ⊥$/  active (poll _ _ _ _ _ _) = Unit/' TypeMismatch decreases
+reject_model 's/^  record_drop (dispose g _ _ _ _) rest = g ∷ rest$/  record_drop (dispose g _ _ _ _) rest = rest/' TypeMismatch prepend
+reject_model 's/(drain gs s 0 0, λ t m c path./(drain [] s 0 0, λ t m c path./' TypeMismatch unpolled
+reject_model 's/charge (relay _ ∷ tail) = charge tail/charge (relay _ ∷ tail) = suc (charge tail)/' TypeMismatch relayed Continuations
+reject_model 's/inner ++ gs/gs ++ inner/' TypeMismatch interrupted_clause Continuations
+reject_model 's/inner debit = relay credit refl/inner debit = serve 7/' TypeMismatch bypass_sibling Delimiters
+reject_model 's/= wake w ∷ rest$/= rest/' TypeMismatch polls Observations
+echo "PASS rejected double charges, reversed cleanup, wrong routing and hidden wakes"
+echo "PASS rejected discarding unpolled constructor arguments"
 echo "PASS rejected an omitted disposal event"
 echo "PASS rejected counting a parked poll as progress"
 echo "PASS rejected charging on a wait and omitting the cleanup charge"
