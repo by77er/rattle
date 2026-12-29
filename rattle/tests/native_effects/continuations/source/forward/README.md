@@ -73,3 +73,8 @@ and uses the general translation theorem to recover the source result.
 Changing the first answer to 41 while retaining the final cancellation
 and every request cost also failed. This brings the linked negative
 suite to eight cases.
+
+[Both kernels](action-kernels.txt) replayed the weighted ledger and action
+result at `d70e2196c` on 803,489 items. All 43 selected statements reported
+no axiom dependencies. For `source_output`, 16,815 of 33,079 supporting
+items used native answers. This is the same recorded execution as above.

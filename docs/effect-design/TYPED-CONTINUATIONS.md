@@ -730,6 +730,9 @@ changing a resume target without changing the final output.
   allocator choices to the C1 source result. Both kernels checked both
   forms. Ignoring the actual recorded history failed the focused check.
   At `d70e2196c`, the cache verdict instantiates the recorded form.
+  [Both kernels](../../rattle/tests/native_effects/continuations/source/forward/action-kernels.txt)
+  checked 803,489 items and 43 axiom-free statements for that execution.
+  The freight replay at `134747258` checked 802,340 items and 24 axiom-free statements.
   At `1561d924b`, both kernels checked the typed reader prediction
   against one-shot dispatch on five clients, 7,274 items and 20 selected
   statements. The six-scope linked check has 67 claims.
