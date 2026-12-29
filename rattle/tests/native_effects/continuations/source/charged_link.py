@@ -32,6 +32,7 @@ use TreeBudget.Auto as A
 use TreeBudget.Closure as Close
 use TreeBudget.AutoWorld as Memory
 use TreeBudget.Counter as Counter
+use TreeBudget.Protocol as Protocol
 use TreeBudget.ChargedWorld as Physical
 use TreeBudget.Rebase as Rebase
 use TreeBudget.ChargedTape as Tape
@@ -79,7 +80,7 @@ from RattleMachine.Machine use MayEnd, returned
                               [folder / 'input.rt', folder / 'handled.rt'], libraries, groups).split('pub dispatch :')[0]
     need('pub routes :' in proof, 'missing source proof')
     with (src / 'Lib.antt').open('a') as lib:
-        for name in ('Replay', 'CallTree', 'Auto', 'Closure', 'AutoWorld', 'Counter', 'Slots', 'NestedWorld', 'ChargedWorld', 'Rebase', 'Space', 'ChargedTape'):
+        for name in ('Replay', 'CallTree', 'Auto', 'Closure', 'AutoWorld', 'Counter', 'Protocol', 'Slots', 'NestedWorld', 'ChargedWorld', 'Rebase', 'Space', 'ChargedTape'):
             file = name + '.antt'
             (src / file).write_text((HERE / file).read_text().replace('Rattle.', 'TreeBudget.'))
             lib.write('pub mod ' + name + '\n')
@@ -113,21 +114,31 @@ pub no_dispatch : Counter.timeline 0 script ≡ expected (X.source checked).quan
 unfolding TreeBudget.base.specs.Item.child_id
 no_dispatch = refl
 ''')
+    reply = "answer (Q.answer (B.result B.byte) 0 (Q.byte 41))"
+    for name, letters in [
+            ("late_request", f"{reply}, request"),
+            ("repeated_entry", f"request, request, {reply}"),
+            ("unanswered", "request"),
+            ("wrong_response", "request, answer (Q.answer (B.result B.byte) 0 (Q.byte 42))")]:
+        controls.append(f'''pub {name} : observe script ≡ [ {letters} ]
+unfolding TreeBudget.base.specs.Item.child_id
+{name} = refl
+''')
     try:
         proof.write_text(original + '\n' + '\n'.join(controls))
         result = link.placement.verdict(work, src, 'wrong', [folder / 'input.theorem', folder / 'handled.theorem'])
-        need(result.returncode and not (work / 'wrong').exists() and result.stdout.count('error:') == 5,
-             'expected five failed counter equalities\n' + result.stdout)
+        need(result.returncode and not (work / 'wrong').exists() and result.stdout.count('error:') == 9,
+             'expected five counter and four protocol failures\n' + result.stdout)
     finally:
         proof.write_text(original)
-    print('PASS rejected delayed, repeated and omitted writes, wrong charge and missing dispatch')
+    print('PASS rejected five counter and four request/reply mutations')
 
 
 def kernels(work, folder):
     proof = (work / 'src/Coverage.antt').read_text()
     goals = re.findall(r'^ *pub (\w+) :', proof, re.M)
     need({'routes', 'found', 'calls', 'thread', 'memory', 'machine', 'accounting', 'responses',
-          'physical', 'replay', 'scheduled', 'detailed', 'every_update', 'updates_prefix', 'matched', 'certify', 'limit', 'budget', 'safety',
+          'physical', 'replay', 'scheduled', 'detailed', 'every_update', 'updates_prefix', 'trace_prefix', 'trace_complete', 'matched', 'certify', 'limit', 'budget', 'safety',
           'every_return', 'released', 'unique_start'} <= set(goals),
          'missing charged proof goals')
     caches = [folder / name for name in ('input.contracts.cache', 'input.theorem.cache', 'handled.theorem.cache')]

@@ -1,0 +1,57 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- A selected call is observable at entry, even if it never returns.
+-- Use a stack of invocation identities to label replies across nested calls.
+from Prim.Native.Nat use ℕ
+from std.Option use Option, some, none
+from RattleDenotation.Operations use Invocation
+from RattleLanguage.Value use Value
+from RattleDenotation.Program use Program
+from RattleDenotation.Platform use Event
+from RattleMachine.Machine use State, Steps, halted, returned
+from std.List use List, [], ◌∷◌, ◌++◌
+from std.Path use ◌≡◌, refl, sym, ap, ◌∙◌
+use Rattle.Steps as T
+use Rattle.Forced as F
+
+mod _ (A : Type 0) (enter : Invocation → List A) (leave : Option Invocation → Value → List A) where
+  abbrev pub scan : List Invocation → List T.Event → List A
+  scan _ [] = []
+  scan stack (T.invoke c ∷ xs) = enter c ++ scan (c ∷ stack) xs
+  scan (c ∷ stack) (T.reply v ∷ xs) = leave (some c) v ++ scan stack xs
+  scan [] (T.reply v ∷ xs) = leave none v ++ scan [] xs
+  scan stack (_ ∷ xs) = scan stack xs
+
+  join : (a b c : List A) → (a ++ b) ++ c ≡ a ++ (b ++ c)
+  join [] _ _ = refl
+  join (x ∷ xs) b c = rw (join xs b c) refl
+
+  pub split : (stack : List Invocation) (xs ys : List T.Event) →
+      (rest : List A) × scan stack xs ++ rest ≡ scan stack (xs ++ ys)
+  split stack [] ys = (scan stack ys, refl)
+  split stack (T.invoke c ∷ xs) ys =
+      let h = split (c ∷ stack) xs ys in
+      (h.0, join (enter c) (scan (c ∷ stack) xs) h.0 ∙ ap (λ t. enter c ++ t) h.1)
+  split (c ∷ stack) (T.reply v ∷ xs) ys =
+      let h = split stack xs ys in
+      (h.0, join (leave (some c) v) (scan stack xs) h.0 ∙ ap (λ t. leave (some c) v ++ t) h.1)
+  split [] (T.reply v ∷ xs) ys =
+      let h = split [] xs ys in
+      (h.0, join (leave none v) (scan [] xs) h.0 ∙ ap (λ t. leave none v ++ t) h.1)
+  split stack (_ ∷ xs) ys = split stack xs ys
+
+  pub prefix : (p : Program) (v : Value) {a b : State} (run : Steps p a b)
+      (xs : List T.Event) (n : ℕ) (source : List A) →
+      F.full p v n xs (F.choices p v run) a → scan [] xs ≡ source →
+      (rest : List A) × scan [] (F.history p v run []) ++ rest ≡ source
+  prefix p v run xs n source ok same =
+      let fin = F.exact p v n run xs ok in
+      let h = split [] (F.history p v run []) fin.2 in
+      (h.0, h.1 ∙ ap (scan []) (F.extends p v run fin.2 ∙ fin.3) ∙ same)
+
+  pub complete : (p : Program) (v : Value) {a : State} (u : Value) (tr : List Event)
+      (run : Steps p a (halted (returned u) tr)) (xs : List T.Event) (n : ℕ) (source : List A) →
+      F.full p v n xs (F.choices p v run) a → scan [] xs ≡ source →
+      scan [] (F.history p v run []) ≡ source
+  complete p v u tr run xs n source ok same =
+      let fin = F.exact p v n run xs ok in
+      ap (scan []) (ap (F.history p v run) (sym fin.4.2) ∙ fin.3) ∙ same

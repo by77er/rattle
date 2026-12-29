@@ -24,7 +24,7 @@ def prepare(root):
                HERE / 'Callback.antt', HERE / 'Install.antt', HERE / 'World.antt',
                HERE.parent / 'local/Execution.antt', HERE.parent / 'local/Forced.antt', HERE / 'Legal.antt', HERE / 'Choices.antt',
                HERE / 'Limit.antt', HERE.parent / 'local/Meter.antt', HERE / 'AutoWorld.antt',
-               HERE / 'Counter.antt']
+               HERE / 'Counter.antt', HERE / 'Protocol.antt']
     for path in modules:
         (src / path.name).write_text(path.read_text().replace('TreeBudget.', 'Rattle.'))
     (src / 'Lib.antt').write_text(''.join(f'pub mod {p.stem}\n' for p in modules))
@@ -105,6 +105,7 @@ if __name__ == '__main__':
             kernels(root, ['Rattle.World.run', 'Rattle.World.retired', 'Rattle.World.addresses',
                            'Rattle.World.verified', 'Rattle.World.released',
                            'Rattle.Execution.visible', 'Rattle.Execution.execution',
+                           'Rattle.Protocol.split', 'Rattle.Protocol.prefix', 'Rattle.Protocol.complete',
                            'Rattle.Forced.extends', 'Rattle.Counter.split',
                            'Rattle.Forced.exact', 'Rattle.Forced.certify', 'Rattle.Forced.projected',
                            'Rattle.Forced.released', 'Rattle.Forced.advance', 'Rattle.Forced.bounded',

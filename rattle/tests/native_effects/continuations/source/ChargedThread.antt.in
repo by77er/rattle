@@ -150,22 +150,49 @@ start = running [ new_thread (T.main linked) ] W.initial
 abbrev fee : Invocation → ℕ
 fee (call k _ _) = cond (eqb k.id adapter) 1 0
 
+-- Observe entry even when the adapter has not returned. Correlate a reply
+-- with its invocation, skipping nested implementation calls.
+pub data Letter : Type 0 where
+  request : Letter
+  answer : Value → Letter
+  invalid : Letter
+
+abbrev entering : Invocation → List Letter
+entering (call k _ _) = cond (eqb k.id adapter) [ request ] []
+
+abbrev leaving : Option Invocation → Value → List Letter
+leaving none _ = [ invalid ]
+leaving (some (call k _ _)) v = cond (eqb k.id adapter) [ answer v ] []
+
+abbrev describe : X.Events → List Letter
+describe [] = []
+describe (L.publish X.read ∷ rest) = request ∷ describe rest
+describe (L.reply X.read n ∷ rest) =
+    answer (Q.answer (B.result B.byte) 0 (Q.byte n)) ∷ describe rest
+describe (_ ∷ _) = [ invalid ]
+
+abbrev contract : List Letter
+contract = describe (X.source checked).trace
+
+abbrev observe : List Step.Event → List Letter
+observe = Protocol.scan Letter entering leaving []
+
 pub detailed : (xs : Slots.Cells) →
     (n : ℕ) × (log : List Step.Event) × agrees (Step.completed [] log) ×
     Meter.charge fee (F.visible log) ≡ (X.source checked).quantity ×
     ((q : Pointer) × Counter.timeline adapter log ≡ expected_at q (X.source checked).quantity) ×
     ((tape : F.Tape) → Tape.maps linked R.status tape xs →
-       F.full linked R.status n log tape start)
+       F.full linked R.status n log tape start) × observe log ≡ contract
 unfolding TreeBudget.base.specs.Item.child_id
 detailed xs =
     let h = Tape.choose linked.declarations.target refl xs in
     let proof = scheduled h.0 h.1 in
     (F.span linked R.status proof, events h.0 h.1, matched h.0 h.1, refl, (Slots.address h.0 0, refl),
-      λ tape maps.
+      (λ tape maps.
         F.certify linked R.status proof W.initial (Physical.finish h.0) refl refl tape
           (subst⁻¹ (λ ops. F.script linked R.status ops W.initial (Physical.finish h.0) tape)
               (physical h.0 h.1) (Tape.replay linked R.status refl xs h.0 h.1 h.2 tape maps))
-          (Tape.clean h.0))
+          (Tape.clean h.0)), refl)
 
 pub certify : (xs : Slots.Cells) →
     (n : ℕ) × (log : List Step.Event) × agrees (Step.completed [] log) ×
@@ -175,6 +202,22 @@ pub certify : (xs : Slots.Cells) →
 certify xs =
     let h = detailed xs in
     (h.0, h.1, h.2, h.3, λ tape maps. (h.1, refl, h.5 tape maps))
+
+pub trace_prefix : (b : State) (run : Steps linked start b) →
+    (rest : List Letter) × observe (F.history linked R.status run []) ++ rest ≡ contract
+trace_prefix b run =
+    let tape = F.choices linked R.status run in
+    let c = detailed (Tape.raw tape) in
+    Protocol.prefix Letter entering leaving linked R.status run c.1 c.0 contract
+      (c.5 tape (Tape.same linked R.status tape)) c.6
+
+pub trace_complete : (v : Value) (tr : List Platform) (run : Steps linked start (halted (returned v) tr)) →
+    observe (F.history linked R.status run []) ≡ contract
+trace_complete v tr run =
+    let tape = F.choices linked R.status run in
+    let c = detailed (Tape.raw tape) in
+    Protocol.complete Letter entering leaving linked R.status v tr run c.1 c.0 contract
+      (c.5 tape (Tape.same linked R.status tape)) c.6
 
 pub updates_prefix : (b : State) (run : Steps linked start b) →
     (q : Pointer) × (rest : List Counter.Action) ×
