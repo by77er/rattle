@@ -93,6 +93,16 @@ use TreeBudget.Callback as C
 use TreeBudget.Shadow as N
 use TreeBudget.SourceRun as X
 use TreeBudget.Order as A
+from RattleDenotation.Operations use call, Invocation
+from RattleDenotation.Program use enter
+from RattleDenotation.Expressions use offset_by
+from RattleLanguage.Layout.Scalars use pointer_layout
+from RattleLanguage.MemoryOp use load
+from TreeBudget.Steps use Runs, Log, access, finish, push, memory
+from TreeBudget.Spans use parser, reader
+use TreeBudget.Requests as J
+use TreeBudget.Trace as T
+use TreeBudget.Walk as W
 use TreeBudget.Boundary as D
 use TreeBudget.Inner as Inner
 use TreeBudget.Middle as Middle
@@ -111,17 +121,17 @@ def stage(work, stem, groups, original, replies):
                               [stem.with_suffix('.rt'), work / 'app.rt'], libraries, groups).split('pub dispatch :')[0]
     need('pub routes :' in proof, 'missing source proof')
     template = (HERE / 'Receipt.antt.in').read_text()
-    for file in ('Shadow.antt', 'Order.antt'):
+    for file in ('Shadow.antt', 'Order.antt', 'Requests.antt'):
         (src / file).write_text((HERE / file).read_text())
     with (src / 'Lib.antt').open('a') as lib:
-        lib.write('pub mod Shadow\npub mod Order\n')
+        lib.write('pub mod Shadow\npub mod Order\npub mod Requests\n')
         for (name, edge), answer in zip(EDGES.items(), replies, strict=True):
             (src / f'{name}.antt').write_text(callback(*edge[-2:], answer))
             lib.write('pub mod ' + name + '\n')
             receipt = template.replace('TAG', name)
             for key, value in zip('DEPTH CALLER ACTION ARM WITNESS ADAPTER SHARED CLAUSE'.split(), edge, strict=True):
                 receipt = receipt.replace(key, str(value))
-            proof += receipt
+            proof += receipt + (HERE / 'ThreadReceipt.antt.in').read_text().replace('TAG', name).replace('BYTE', str(answer))
     proof += '''
 pub responses : N.responses checked ≡
     [ (edge_Inner.depth, Inner.value), (edge_Middle.depth, Middle.value), (edge_Outer.depth, Outer.value) ]

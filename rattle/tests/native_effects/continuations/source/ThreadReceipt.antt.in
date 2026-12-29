@@ -1,0 +1,92 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- A request starts at the actual specialized parser, enters the reader
+-- and dispatches through the adapter to the shared method and its arm.
+pub provider_TAG :
+    D.prepared linked.declarations (linked.functions parser) (J.parse edge_TAG linked.declarations)
+        (J.parse_id edge_TAG) (B.result B.word) ×
+    D.prepared linked.declarations (linked.functions reader) (J.read edge_TAG linked.declarations)
+        (J.read_id edge_TAG) (B.result B.byte)
+unfolding TreeBudget.base.specs.Item.child_id
+provider_TAG = ((refl, refl, refl), (refl, refl, refl))
+
+abbrev method_TAG : Pointer → Invocation
+method_TAG p = call (C.callee edge_TAG.shared) [ ptr p, W.request ] (B.result B.byte)
+
+abbrev arm_TAG : Pointer → Invocation
+arm_TAG p = call (C.callee edge_TAG.clause)
+    [ ptr p, C.tuple (instance_of 17940755541278097690 (to_args [ B.cancel ])) ]
+    (instance_of 17723169604853152851 (to_args [ B.byte ]))
+
+abbrev loaded_TAG : N.Capture linked → Log
+loaded_TAG slot tail =
+    let s = state_TAG slot.base slot.target in
+    let h = valid_TAG slot.base slot.target slot.action_ok slot.arm_ok in
+    let pointer = pointer_layout linked.declarations.target 1 in
+    let m = load (offset_by slot.base h.memory.field.offset) pointer.size pointer.align in
+    access m h.memory.bytes ∷ T.one (arm_TAG slot.target) (TAG.some_byte s.option_ty) T.empty tail
+
+abbrev callback_TAG : N.Capture linked → Log
+callback_TAG slot = T.one (method_TAG slot.base) (J.response BYTE) (loaded_TAG slot)
+
+pub dispatch_TAG : (slot : N.Capture linked) →
+    Runs linked (enter linked (J.adapter edge_TAG slot.base)) (J.response BYTE) (callback_TAG slot)
+dispatch_TAG slot =
+    let s = state_TAG slot.base slot.target in
+    let h = valid_TAG slot.base slot.target slot.action_ok slot.arm_ok in
+    let ran = receipt_TAG slot.base slot.target slot.action_ok slot.arm_ok in
+    let d = linked.declarations in
+    let args = [ ptr slot.base, W.request ] in
+    let arm_args = [ ptr slot.target, C.tuple s.tuple_ty ] in
+    let a = run_function s.a (get adapter_TAG tt) args in
+    let b = run_function s.b (get shared_TAG tt) args in
+    let c = run_function s.c (get clause_TAG tt) arm_args in
+    let offered = TAG.some_byte s.option_ty in
+    let out = J.response BYTE in
+    let pointer = pointer_layout d.target 1 in
+    let m = load (offset_by slot.base h.memory.field.offset) pointer.size pointer.align in
+    let child = T.opens linked (arm_TAG slot.target) (get clause_TAG tt) c
+          (D.begin d clause_TAG s.c (C.callee edge_TAG.clause) arm_args s.option_ty prepared_TAG.2)
+          offered T.empty (finish linked c offered ran.arm_result) in
+    let inside = push linked (ran.on_load h.memory.bytes) (arm_TAG slot.target) ran.on_arm
+          offered out T.empty T.empty ran.enter_arm child
+          (finish linked (ran.on_arm offered) out ran.shared_result) in
+    let shared = T.opens linked (method_TAG slot.base) (get shared_TAG tt) b
+          (D.begin d shared_TAG s.b (C.callee edge_TAG.shared) args s.result_ty prepared_TAG.1)
+          out (loaded_TAG slot)
+          (memory linked b m h.memory.bytes ran.on_load out (T.one (arm_TAG slot.target) offered T.empty)
+            ran.read_capture inside) in
+    T.opens linked (J.adapter edge_TAG slot.base) (get adapter_TAG tt) a
+       (D.begin d adapter_TAG s.a (C.callee edge_TAG.adapter) args s.result_ty prepared_TAG.0)
+       out (callback_TAG slot)
+       (push linked a (method_TAG slot.base) ran.on_shared out out (loaded_TAG slot) T.empty
+         ran.enter_shared shared (finish linked (ran.on_shared out) out ran.adapter_result))
+
+abbrev parse_log_TAG : N.Capture linked → Log
+parse_log_TAG slot = J.log edge_TAG slot.base BYTE (callback_TAG slot)
+
+pub parse_TAG : (slot : N.Capture linked) →
+    Runs linked (enter linked (J.parser edge_TAG slot.base)) (J.answer BYTE) (parse_log_TAG slot)
+unfolding TreeBudget.base.specs.Item.child_id
+parse_TAG slot =
+    let d = linked.declarations in
+    let pc = J.parse edge_TAG d in
+    let rc = J.read edge_TAG d in
+    let args = [ ptr slot.base ] in
+    let q = get (linked.functions parser) tt in
+    let r = get (linked.functions reader) tt in
+    let parse_pointer = I.address_valid pc slot.base slot.action_ok in
+    let read_pointer = I.address_valid rc slot.base slot.action_ok in
+    let pair = J.run edge_TAG d slot.base BYTE q r (refl, refl, refl) (refl, refl, refl) record {
+        method = refl; limit = omega; parse_pointer = parse_pointer; read_pointer = read_pointer;
+        tag = refl; tuple = refl; from_handler = refl; from_reader = refl; final = refl
+      } in
+    let first = D.inside pc q args in
+    let second = D.inside rc r args in
+    J.through edge_TAG linked slot.base BYTE first second pair
+      (T.opens linked (J.parser edge_TAG slot.base) q first
+        (D.body d (linked.functions parser) pc (J.parse_id edge_TAG) args (B.result B.word)
+          provider_TAG.0 (rw (parse_pointer) refl)))
+      (T.opens linked (J.reader edge_TAG slot.base) r second
+        (D.body d (linked.functions reader) rc (J.read_id edge_TAG) args (B.result B.byte)
+          provider_TAG.1 (rw (read_pointer) refl)))
+      (callback_TAG slot) (dispatch_TAG slot)

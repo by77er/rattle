@@ -1,0 +1,132 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Follow the two provider functions under an arbitrary installed witness.
+from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌
+from RattleDenotation.Program use Program, enter
+from RattleDenotation.Context use Context, has_type
+from RattleDenotation.Denotation use Flow, run_body, or_fault, returned_value, returning
+from RattleDenotation.Operations use Invocation, call
+from RattleDenotation.Expressions use Locals, update, method_of
+from RattleLanguage.Types use Concrete, witness_of, no_args, to_args, Declarations
+from RattleLanguage.Value use Callee, Pointer, Value, aggregate, to_values, ptr
+from RattleMachine.Thread use Computation
+from RattleTrees.Proofs.Tree use pure-bind, root-bind
+from RattleTrees.Tree use ◌>>=◌, op, root, pure
+from native.List use get_elem?
+from std.Bool use true
+from std.List use map, [], ◌∷◌, ◌++◌
+from std.Option use some
+from std.Path use refl, ◌≡◌
+from std.Logic use inr
+use RattleLanguage.Syntax as M
+use TreeBudget.Bindings as B
+use TreeBudget.Callback as C
+use TreeBudget.Publication as P
+use TreeBudget.Reply as R
+use TreeBudget.Parse as Q
+use TreeBudget.Shadow as N
+from TreeBudget.Call use reply
+from TreeBudget.Trace use Opens, one, empty
+from TreeBudget.Boundary use inside
+from TreeBudget.Walk use shape, types, request
+from TreeBudget.Steps use Runs, Log, push, finish
+
+abbrev end : Context → Flow → Computation
+end ctx flow = or_fault (returned_value ctx (M.generic 5) flow)
+
+abbrev pub response : ℕ → Value
+response n = Q.answer (B.result B.byte) 0 (Q.byte n)
+
+abbrev pub answer : ℕ → Value
+answer n = Q.answer (B.result B.word) 0 (Q.word (n + 1))
+
+mod _ (e : N.Edge) where
+  abbrev dictionary : Concrete
+  dictionary = witness_of e.witness no_args
+  abbrev drop : Concrete
+  drop = witness_of 3713296701635248778 (to_args [ N.action e ])
+  abbrev pub parse_id : Callee
+  parse_id = record { id = 8108154784680491596; generic_args = N.actuals e }
+  abbrev pub read_id : Callee
+  read_id = Q.callee B.cancel (N.action e) dictionary drop
+  abbrev pub parser : Pointer → Invocation
+  parser base = call parse_id [ ptr base ] (B.result B.word)
+  abbrev pub reader : Pointer → Invocation
+  reader base = call read_id [ ptr base ] (B.result B.byte)
+  abbrev pub adapter : Pointer → Invocation
+  adapter base = call (C.callee e.adapter) [ ptr base, request ] (B.result B.byte)
+  abbrev pub log : Pointer → ℕ → Log → Log
+  log base n callback = one (reader base) (response n) (one (adapter base) (response n) callback)
+
+  mod _ (d : Declarations) where
+    abbrev pub parse : Context
+    parse = B.ctx d (map some (N.actuals e ++ [ B.word, B.result B.word, B.byte, B.result B.byte ]))
+    abbrev pub read : Context
+    read = B.ctx d (map some (N.actuals e ++ [ B.byte, B.result B.byte, B.operation, B.cancel, B.pair ]))
+
+    mod _ (base : Pointer) (n : ℕ) where
+      abbrev env : Locals
+      env = get_elem? [ ptr base ]
+      abbrev saved : Locals
+      saved = P.prepared read types env base B.operation B.pair
+      abbrev after_read : Value → Computation
+      after_read v = reply parse Q.types (update env 6 (ptr base)) 5 Q.rest v >>= end parse
+      abbrev after_handler : Value → Computation
+      after_handler v = reply read types saved 3 R.rest v >>= end read
+
+      pub record Valid : Type 0 where
+        pub method : method_of d dictionary 3468323727838873945 0 [] ≡ some (C.callee e.adapter)
+        pub limit : n ≤ 255
+        pub parse_pointer : has_type parse (ptr base) M.non_null ≡ true
+        pub read_pointer : has_type read (ptr base) M.non_null ≡ true
+        pub tag : has_type read (aggregate B.operation 0 (to_values [])) (M.generic 6) ≡ true
+        pub tuple : has_type read request (M.generic 8) ≡ true
+        pub from_handler : has_type read (response n) (M.generic 5) ≡ true
+        pub from_reader : has_type parse (response n) (M.generic 7) ≡ true
+        pub final : has_type parse (answer n) (M.generic 5) ≡ true
+
+      pub record Pair (first second : Computation) : Type 0 where
+        pub enter_reader : root first ≡ op (inr (reader base)) after_read
+        pub publish : root second ≡ op (inr (adapter base)) after_handler
+        pub return_reader : after_handler (response n) ≡ pure (response n)
+        pub return_parser : after_read (response n) ≡ pure (answer n)
+
+      pub run : (p r : M.Function) → Q.shaped (some p) → shape r → Valid →
+          Pair (inside parse p [ ptr base ]) (inside read r [ ptr base ])
+      run p r ps rs valid =
+          let proceed = Q.calls_read parse env base B.cancel (N.action e) dictionary drop
+              (B.result B.byte) refl valid.parse_pointer refl refl refl refl refl in
+          let event = P.publication read types env base B.operation B.pair R.rest (N.action e)
+              (C.callee e.adapter) (B.result B.byte) refl refl refl refl refl (M.unit, (refl, refl))
+              (M.non_null, (refl, valid.read_pointer)) (M.generic 6, (refl, valid.tag))
+              (M.generic 8, (refl, valid.tuple)) (rw (valid.method) refl) (rw (valid.method) refl) refl in
+          let byte_ok : has_type read (Q.byte n) (M.int M.u8) ≡ true = rw (Q.small n valid.limit) refl in
+          let received = R.success read types saved (B.result B.byte) (Q.byte n) refl
+              (M.generic 5, (refl, valid.from_handler)) (M.int M.u32, (refl, refl))
+              (M.int M.u8, (refl, byte_ok)) (M.int M.u8, (refl, byte_ok))
+              (M.generic 5, (refl, valid.from_handler)) in
+          let parsed = Q.success parse (update env 6 (ptr base)) (B.result B.byte)
+              (B.result B.word) n valid.limit refl valid.from_reader valid.final in
+          record {
+            enter_reader = rw (ps.0, ps.1, ps.2, root-bind (run_body parse Q.types Q.parser env)
+                               (end parse), proceed) refl;
+            publish = rw (rs.0, rs.1, rs.2, root-bind (run_body read types (P.reader R.rest) env)
+                          (end read), event) refl;
+            return_reader = rw (received, pure-bind (returning (response n)) (end read), valid.from_handler) refl;
+            return_parser = rw (parsed, pure-bind (returning (answer n)) (end parse), valid.final) refl
+          }
+
+  mod _ (p : Program) (base : Pointer) (n : ℕ) where
+    pub through : (q r : Computation) → Pair p.declarations base n q r →
+        Opens p (parser base) q → Opens p (reader base) r → (callback : Log) →
+        Runs p (enter p (adapter base)) (response n) callback →
+        Runs p (enter p (parser base)) (answer n) (log base n callback)
+    through q r pair parse_call read_call callback handle =
+        let handler = after_handler p.declarations base n in
+        let resume = after_read p.declarations base n in
+        let result = response n in
+        let read = read_call result (one (adapter base) result callback)
+            (push p r (adapter base) handler result result callback empty pair.publish handle
+             (finish p (handler result) result pair.return_reader)) in
+        parse_call (answer n) (log base n callback)
+          (push p q (reader base) resume result (answer n) (one (adapter base) result callback) empty
+             pair.enter_reader read (finish p (resume result) (answer n) pair.return_parser))
