@@ -1,0 +1,150 @@
+{
+  "revision": "a934cdb198e18d8fe60ca2ba7c577ee6b89b9386",
+  "clean_sources": true,
+  "prebuilt_inputs": true,
+  "tool_sha256": {
+    "effects": "075cc329fddeaee8e6bbedea10c1c554e7f5b079f67e86aa1a8a40e4936befc7",
+    "antt": "d0c5009a2caf3a12c0257a93821281ee17e197efe77560d6b2658cbfbcccb6fe",
+    "requests": "d9dae9d238437665d92ef4f9df24eff02fabba5cefa8dd1573138cbeb1fb0461",
+    "correspondence": "b08c1f6f037d2621a8e0d81634945f76449756b15d88e5fb5cc6aea92f45be91"
+  },
+  "passed": [
+    "tracker",
+    "semantics",
+    "allowances",
+    "enforcement",
+    "inference",
+    "resolution",
+    "frames",
+    "nesting",
+    "scoped",
+    "substitution",
+    "resumable",
+    "correspondence",
+    "disposal",
+    "answers",
+    "storage",
+    "multishot",
+    "checkout",
+    "protocol",
+    "ledger",
+    "threaded",
+    "admissions",
+    "rewrites",
+    "economy",
+    "permissions",
+    "workload",
+    "steady"
+  ],
+  "checks": {
+    "tracker": {
+      "command": "python3 -B tests/native_effects/progress.py",
+      "log_sha256": "bc86bd804f741c72d4edf7e067968d01f953780a961e4f6481f009621f00483d"
+    },
+    "semantics": {
+      "command": "bash tests/native_effects/semantics/check.sh --native",
+      "log_sha256": "cd28896ced86a9b0896e639532da21b9248df1b5fe25250e72911bd9a4c4261e"
+    },
+    "allowances": {
+      "command": "python3 -B compiler/cli/scoped/test_allowances.py",
+      "log_sha256": "2d014bb427120fb1a5014d7499096989061fd0fdf40acb471c2e2667de60e71e"
+    },
+    "enforcement": {
+      "command": "bash compiler/cli/requests/tests/enforce.sh",
+      "log_sha256": "c173fed9afbeba12100b9b8af75fc65a829d0d37a99442d1ad582c7bfbae61c0"
+    },
+    "inference": {
+      "command": "bash tests/native_effects/inference/check.sh",
+      "log_sha256": "df9f0c7f8761e6ff545c0a5a822ef30b86107f49026540f1ed7dce008d1ecc7a"
+    },
+    "resolution": {
+      "command": "python3 -B tests/native_effects/scoped/mir.py",
+      "log_sha256": "ffce6219e24005e3ede11ae414f1b765d76fa91f7bdb551dd154c208a12ba474"
+    },
+    "frames": {
+      "command": "python3 -B tests/native_effects/scoped/frame_mir.py",
+      "log_sha256": "fd6b5482f53e694c4f8f77bfb2065789f1b52ebbd34e0df22dd375c35adcb7d4"
+    },
+    "nesting": {
+      "command": "bash tests/native_effects/nesting/check.sh --native",
+      "log_sha256": "51bd9efdc5fb79f7352ff16490d3ed736099dc99a3e86c591ed56604b8080893"
+    },
+    "scoped": {
+      "command": "bash tests/native_effects/scoped/check.sh --native",
+      "log_sha256": "3a8bd5b0ba153ef587b2dee7576ad54cb073c9d3a1a599f14e2b100bfab22167"
+    },
+    "substitution": {
+      "command": "bash tests/native_effects/substitution/check.sh --native",
+      "log_sha256": "6ca0c3d059d3d76d50f19a45f9566d013bc2da0d9f8c97efc11848ed28115eb5"
+    },
+    "resumable": {
+      "command": "bash tests/native_effects/resumable/check.sh",
+      "log_sha256": "03b0c5e25fe668c49f68a9073fab0768ecce5f931f44b866c83e587decb6028a"
+    },
+    "correspondence": {
+      "command": "bash tests/native_effects/correspondence/check.sh",
+      "log_sha256": "9cfcffc364a30d493ebeadf080520078f814ca4d8758303478d2ccfbf53e86e0"
+    },
+    "disposal": {
+      "command": "bash tests/native_effects/disposal/check.sh",
+      "log_sha256": "82e0c484912b36d7b4cacb371aa99f3e865ed68610f90a5f37b4908963ab21f6"
+    },
+    "answers": {
+      "command": "bash tests/native_effects/answers/check.sh --native",
+      "log_sha256": "2ac6ab9247a4b82aff0b782260a680c63e7019affa8576f9b0217bcefb31cfe0"
+    },
+    "storage": {
+      "command": "bash tests/native_effects/resumable/storage.sh",
+      "log_sha256": "733366fe95be2f4a18a5aa7a0aa056056ae8ece3cd4c26838fa42528fba56533"
+    },
+    "multishot": {
+      "command": "bash tests/native_effects/multishot/check.sh --native",
+      "log_sha256": "5175d6bbb8d6d8e2dce34ce152d8d5a71042644c9d55d698b806dc1aba5d0e10"
+    },
+    "checkout": {
+      "command": "bash tests/native_effects/checkout/check.sh --native",
+      "log_sha256": "df3be96eba6de54e2adbfa78509ca9cd4d0b1e37166395d49a12344bc8e77a7c"
+    },
+    "protocol": {
+      "command": "bash tests/native_effects/protocol/check.sh",
+      "log_sha256": "9ac9ae4950fd30f71f7497f27cf0322453fb8aed233d9037bd50e7cebd00edcf"
+    },
+    "ledger": {
+      "command": "bash tests/native_effects/protocol/ledger.sh",
+      "log_sha256": "8f74e6477159b222d1e93b17daec7b03cfd41f2122b554f650468b5cf60d3e02"
+    },
+    "threaded": {
+      "command": "bash tests/native_effects/resumable/threaded.sh --extended",
+      "log_sha256": "94acd3c3ecdeaff7f118dc0d7a9d979110131097aba4150f9a57798206b038ec"
+    },
+    "admissions": {
+      "command": "python3 -B ../docs/effect-design/evidence/composable/measure.py /home/runner/work/_temp/effects-libraries --output /home/runner/work/_temp/effects-report/results/admissions.json --timing",
+      "log_sha256": "cf9b233c87c609f3935c7c2d803f5795196b33eadc31c534b578c577a2317188",
+      "report_sha256": "fbd378a9917bc2a76a1118f028bdabc89595f7cb255dd4c92ac4fd8a6f093f9c"
+    },
+    "rewrites": {
+      "command": "python3 -B ../docs/effect-design/evidence/composable/rewrites.py /home/runner/work/_temp/effects-libraries --output /home/runner/work/_temp/effects-report/results/rewrites.json",
+      "log_sha256": "7c3057a465ddf77dc8fad0434316f3a103dc01f525c52d19be2cd9979379123a",
+      "report_sha256": "9296cb740c4cb8006ab14d3a165accd0b67738dedabe464378db3e11b06ab579"
+    },
+    "economy": {
+      "command": "python3 -B ../docs/effect-design/evidence/composable/economy.py /home/runner/work/_temp/effects-libraries --reference /home/runner/work/_temp/effects-report/results/rewrites.json --output /home/runner/work/_temp/effects-report/results/economy.json",
+      "log_sha256": "3ec767edb026cc7ef50883ee913d55e426a3643ccf8482b36c74f32c65b4191c",
+      "report_sha256": "41a880704cc63012f58d940df4c980f2aa5712a51e373f25873c8b12fb7f8acf"
+    },
+    "permissions": {
+      "command": "python3 -B ../docs/effect-design/evidence/composable/permissions.py /home/runner/work/_temp/effects-libraries --output /home/runner/work/_temp/effects-report/results/permissions.json",
+      "log_sha256": "964d46c77a46d4e5a52fb56ffea572ffe57cbd59c779d896aa9d0fb0e688055a",
+      "report_sha256": "29ffa43c0ddbb0b7254ae24f46fed08b5570e8294e31b5190aaf3726e215e319"
+    },
+    "workload": {
+      "command": "python3 -B tests/native_effects/workload/check.py /home/runner/work/_temp/effects-libraries --native",
+      "log_sha256": "06540cce3fb17c925c3ec0cf360e82d7a32cacacdd4e3dd0164f4fd4dd242284"
+    },
+    "steady": {
+      "command": "python3 -B ../docs/effect-design/evidence/composable/steady.py /home/runner/work/_temp/effects-libraries --baseline /home/runner/work/_temp/effects-report/results/admissions.json --output /home/runner/work/_temp/effects-report/results/steady.json",
+      "log_sha256": "1620857acab8ca016816f530c663c2527964c2b1a4ccac16aa9d5be08218d3d2",
+      "report_sha256": "a3a900f8aa8644add8ca8bb8bc718d315acb5e05eb9f092f0c9f8e46209c811d"
+    }
+  }
+}

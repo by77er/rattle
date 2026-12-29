@@ -597,6 +597,30 @@ handler must directly call a closure and use its result. The direct
 `handle` form supplies receivers. The suspended form delegates control
 to a polling driver. Neither is a mechanical rename of `handle!`.
 
+## Syntax reference
+
+The examples use the following forms. Here `E` is an effect, `op` an
+operation and `body` a Rattle expression. A direct installation supplies
+an implementation for an instance. A suspended handler supplies decisions
+for individual operations.
+
+| Form | Meaning |
+|---|---|
+| `effect E { fn op() -> u8; }` | Declare a direct operation. An omitted receiver means shared access. |
+| `handler E for T { fn op() -> u8 { 42 } }` | Implement the operation for a Rattle type. The implementation must meet the declared contract. |
+| `instance I: E;` | Name another instance with the same operation signatures. |
+| `perform I.op()` | Request the operation of that instance. A call to a function that needs it carries the same requirement. |
+| `handle { body } with { I => &value }` | Install a shared receiver for the duration of the body. Use `&mut value` for exclusive access. |
+| `handle { body } with { I => forward J }` | Use the interpretation of `J` in the enclosing scope. |
+| `suspend effect E { fn op(x: u8) -> u8; }` | Declare a request that may park its caller. |
+| `handle { body } with { E.op(x) => Some(x) }` | Reply with the payload. A decision of `None` cancels this scope. |
+| `E.op(x) once k => k.resume(x)` | Require the clause to use the reply right on normal return. |
+| `forward E.op(x) => Route::Forward(x)` | Pass this request to the next enclosing handler. |
+
+The same `perform` syntax works for both kinds of operation. The
+declaration determines whether the call can suspend. Use `--suspend`
+when either the current crate or a scoped dependency needs that support.
+
 ## Troubleshooting
 
 | Diagnostic or symptom | What to check |
@@ -631,7 +655,11 @@ external wakeups. `--infer-allowances` cannot be combined with
 The emitted Rattle is what the compiler verifies. The direct checker
 compares resolved calls against a projection of compiler IR. For
 suspended calls, `frames.json` records static checks on generated
-constructors, polls and finishes. These checks can catch missing calls.
+constructors, polls and finishes. A scoped native verdict also checks
+call targets and argument locals against the linked program. For a generated
+poll method it rebuilds the resume switch from the initial body. The
+checker records the proof in `checked/Lib.antt`. These checks can catch
+missing calls and incorrect resume targets.
 They cannot establish the equivalence of every source program and its
 translation, the order of every runtime operation or progress of an
 external scheduler. Review the emitted source and the assumptions of
