@@ -1,0 +1,38 @@
+kernel: new
+kernel: proved
+checked: 10381 items
+-- content hash of the statement of "Rattle.Poll.shape": 5584659c0382fb682e066151b000694f9ebd7f5aae1210abe5dbcd066e5f505f; 0 level parameters
+-- it rests on 335 other items; items that took an answer from native code: 112; axioms: none
+-- content hash of the statement of "Rattle.Poll.landing": 6ccb3c011be56a276130d8a04491283c7fb7506a742533993fefcea8b351ded3; 0 level parameters
+-- it rests on 375 other items; items that took an answer from native code: 118; axioms: none
+-- content hash of the statement of "Rattle.Poll.first": 09d9d5fc99fa4d8c12aa4386389426ff853e50c83beb8756a4cbec8d7030f802; 0 level parameters
+-- it rests on 1098 other items; items that took an answer from native code: 481; axioms: none
+-- content hash of the statement of "Rattle.Poll.resumed": b73309fc1f888d7b2c90398364ceda93405b76e4c45422eae611d524d3cbb757; 0 level parameters
+-- it rests on 1231 other items; items that took an answer from native code: 542; axioms: none
+-- content hash of the statement of "Rattle.Poll.accept": 8256180c044d66ac2a5fc12d5a0b6724a0daddcc4bea7297dbac326624cb12e0; 0 level parameters
+-- it rests on 973 other items; items that took an answer from native code: 405; axioms: none
+-- content hash of the statement of "Rattle.Poll.invoke": e5b5b20335506b3c7da509e4e795676db64e45bf13a4b7ad11bb5fcdff56f4a0; 0 level parameters
+-- it rests on 978 other items; items that took an answer from native code: 404; axioms: none
+-- content hash of the statement of "Rattle.Poll.pending_arm": 6abc13b37d1714bfae9bc5781c71e54527dfa024b8fcd266bc8e3d260bd3a718; 0 level parameters
+-- it rests on 987 other items; items that took an answer from native code: 413; axioms: none
+-- content hash of the statement of "Rattle.Poll.ready_arm": f27d3e81e93ccdcaac3b6616ce0c3d5fe93e5c0ea343f322dbcceffdd8527661; 0 level parameters
+-- it rests on 987 other items; items that took an answer from native code: 413; axioms: none
+-- content hash of the statement of "Rattle.Poll.early_method": f3c265bb061888802785b4e4fb248975bef10f60ec71237c92f48ca55c769686; 0 level parameters
+-- it rests on 301 other items; items that took an answer from native code: 95; axioms: none
+-- content hash of the statement of "Rattle.Poll.returned": 72770d76b3ef7e1c9160b2d54832f26d3d6aa2370ca3d8d0ed389f71dcacfe7b; 0 level parameters
+-- it rests on 1041 other items; items that took an answer from native code: 446; axioms: none
+-- content hash of the statement of "Rattle.Poll.request": 28a8bce2c414d8ae1fd7811175610f3af803a2faafed33d4c799e4565ee92548; 0 level parameters
+-- it rests on 1119 other items; items that took an answer from native code: 512; axioms: none
+-- content hash of the statement of "Rattle.Poll.pending": a9924a4b51b967cfed06498ba812edbbc1bcf5c44f3b5d130786aa9236963a38; 0 level parameters
+-- it rests on 1273 other items; items that took an answer from native code: 589; axioms: none
+-- content hash of the statement of "Rattle.Poll.ready": df7fe165ed4f801944efb651308617cb6ebe30d32c47225739471c13296fe8fd; 0 level parameters
+-- it rests on 1132 other items; items that took an answer from native code: 521; axioms: none
+-- content hash of the statement of "Rattle.Poll.poll": d865e00df4c9e1bf95d5b56b59f3290f0a6ae631cf85168b4cbdd941e6071e58; 0 level parameters
+-- it rests on 2530 other items; items that took an answer from native code: 737; axioms: none
+passed
+PASS rejected mutation in landing
+PASS rejected mutation in request
+PASS rejected mutation in pending
+PASS rejected mutation in returned
+PASS rejected mutation in ready
+PASS rejected mutation in poll

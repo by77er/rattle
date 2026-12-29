@@ -1,0 +1,403 @@
+-- SPDX-License-Identifier: Apache-2.0
+use Rattle.Dispatch as D
+from Rattle.body.specs.Types use term_at, Term, impl
+from Rattle.Cleanup use invert
+from RattleLanguage.MemoryOp use store
+from RattleLanguage.Options use bind, traverse
+from RattleDenotation.Tables use if_late
+from std.Logic use inl, inr
+from Prim.Native.Nat use ℕ, suc, zero
+from Rattle.body.specs.Erasure use LangItems
+from Rattle.body.specs.Syntax use Coroutine
+use Rattle.body.specs.Coroutines as C
+use Rattle.body.specs.Lowering as L
+from Rattle.body.specs.Lowering use ◌+++◌
+from Rattle.FrameTypes use method
+use Rattle.Entry as E
+use Rattle.Restore as R
+use Rattle.Save as S
+use Rattle.Tag as T
+from Rattle.Restore use Snapshot, fits
+from RattleDenotation.Context use Context, concrete, gives
+from RattleDenotation.Expressions use read, read_callee, callee_too_deep, Locals, update, evaluate
+from RattleDenotation.Operations use Op, Call, on_world, plain, call
+from RattleDenotation.Denotation use Flow, normally, returning, run_arms, run_body, run_statement, and_then, finish_with
+from RattleDenotation.Coroutine use append, from_label, inside, first_of
+use RattleLanguage.Syntax as M
+from RattleLanguage.Syntax use ◌⨾◌
+from RattleLanguage.Types use Concrete
+from RattleLanguage.Value use Callee, Pointer, Value, ptr, aggregate, to_values
+from RattleTrees.Proofs.Tree use trigger-bind, node-bind, root-bind, root-node, pure-bind
+from RattleTrees.Tree use Tree, Node, op, graft, node, trigger, root, pure, ◌>>=◌, ◌⊕◌
+from native.Bool use eqb, ltb
+from native.List use length, get_elem?
+from std.Bool use true, false, cond
+from std.List use List, ◌∷◌, []
+from std.Option use Option, some, none, some-injective, none-ne-some
+from std.Path use refl, ◌≡◌, ap, sym, ◌∙◌
+
+abbrev Trace : Type 0
+Trace = Tree (Op ⊕ Call) Flow
+
+tail : (a b : M.Body) → append (a +++ M.skip) b ≡ a +++ b
+tail M.skip b = refl
+tail (s ⨾ a) b = ap (λ t. s ⨾ t) (tail a b)
+
+mod _ (lang : LangItems) (c : Coroutine) (dest future polled w state : ℕ)
+    (kept : List ℕ) (loads : M.Body) (branch : E.branches lang c kept loads) where
+  abbrev d : ℕ
+  d = C.local_of lang c polled
+  abbrev f : M.Operand
+  f = M.copy (C.local_of lang c future)
+  abbrev pub suspending : M.Body
+  suspending = branch.0.0 +++ (C.set_state lang c state +++ (C.return_poll lang c 0 [] +++ M.skip))
+
+  abbrev pub child : M.Body → M.Body
+  child rest =
+      M.call d (method lang c w 0) [ f, M.copy 1 ]
+      ⨾ M.assign (C.tag lang c) (M.variant_of (M.copy d))
+      ⨾ M.switch (M.copy (C.tag lang c)) (M.arm [ 0 ] suspending (M.otherwise M.skip))
+      ⨾ M.assign (C.local_of lang c dest) (M.extract (M.copy d) 1 0)
+      ⨾ M.call (L.unit_local lang c.function (C.shifted lang c)) (method lang c w 1) [ f ]
+      ⨾ rest
+
+  abbrev pub emitted : M.Body
+  emitted = M.Statement.cond (M.constant M.bool 0) (M.label state ⨾ (loads +++ M.skip)) M.skip
+      ⨾ child M.skip
+
+  pub shape : C.lower_await lang c dest future polled w state kept ≡ some emitted
+  shape = rw ((branch.1 state).0, (branch.1 state).1) refl
+
+  pub landing : (body rest : M.Body)
+      → C.lower_await lang c dest future polled w state kept ≡ some body
+      → from_label state (body +++ rest) ≡ some (loads +++ child rest)
+  landing body rest lowered =
+      let same : eqb state state ≡ true = grind in
+      rw (some-injective _ _ (sym lowered ∙ shape), same) (ap some (tail loads (child rest)))
+
+  mod _ (ctx : Context) (types : List M.Ty) (env : Locals) (body rest : M.Body)
+      (lowered : C.lower_await lang c dest future polled w state kept ≡ some body) where
+    pub first : run_body ctx types (body +++ rest) env ≡ run_body ctx types (child rest) env
+    first =
+        let inside = M.label state ⨾ (loads +++ M.skip) in
+        let step : run_statement ctx types (M.Statement.cond (M.constant M.bool 0) inside M.skip) env ≡ pure (normally env) =
+            pure-bind false (λ b. cond b (run_body ctx types inside env) (pure (normally env))) in
+        rw (some-injective _ _ (sym lowered ∙ shape), step)
+          (pure-bind (normally env) (and_then (run_body ctx types (child rest))))
+
+    pub resumed : (mem : Snapshot) (base : Pointer) (expected : ℕ → Value)
+        → R.ready lang c ctx types mem base expected (C.with_flags lang c kept)
+        → env 0 ≡ some (ptr base)
+        → (entry : M.Body) × (from_label state (body +++ rest) ≡ some entry ×
+          R.enters lang c ctx types mem base expected kept (run_body ctx types entry env) (child rest))
+    resumed mem base expected ready frame =
+        (loads +++ child rest, (landing body rest lowered,
+         R.resume lang c ctx types mem base expected kept loads (child rest) branch.0 ready env frame))
+
+
+-- The continuation of the switch is installed on the entire Pending
+-- branch, including the save prefix. Writes leave this continuation intact.
+forward : (put : S.Writer) (mem : Snapshot) (r : Node (Op ⊕ Call) Flow Trace)
+    (k : Flow → Trace) (pair : Snapshot × Trace)
+    → S.drain_one put mem r ≡ some pair
+    → S.drain_one put mem (graft (λ f. root (k f)) (λ t. t >>= k) r)
+        ≡ some (pair.0, pair.1 >>= k)
+forward put mem (op (inl (on_world (plain (store p size align bytes)))) next) k pair h =
+    let got = invert (put mem p size align bytes) _ pair h in
+    rw (got.1.0) (ap (λ q. some (q.0, q.1 >>= k)) (some-injective _ _ got.1.1))
+forward put mem _ k pair h = absurd (none-ne-some pair h)
+
+carry : (put : S.Writer) (n : ℕ) (before after : Snapshot) (tree rest : Trace) (k : Flow → Trace)
+    → S.drain put n before tree ≡ some (after, rest)
+    → S.drain put n before (tree >>= k) ≡ some (after, rest >>= k)
+carry put zero before after tree rest k h =
+    ap (λ q. some (q.0, q.1 >>= k)) (some-injective _ _ h)
+carry put (suc n) before after tree rest k h =
+    let step = invert (S.drain_one put before (root tree)) _ (after, rest) h in
+    let eq = forward put before (root tree) k step.0 step.1.0 in
+    rw (root-bind tree k, eq) (carry put n step.0.0 after step.0.1 rest k step.1.1)
+
+mod _ (ctx : Context) (types : List M.Ty) where
+  abbrev pub reply : Locals → ℕ → M.Body → Value → Trace
+  reply env target rest v = finish_with ctx types env target v >>= and_then (run_body ctx types rest)
+
+  pub accept : (env : Locals) (target : ℕ) (rest : M.Body) (v : Value)
+      → fits ctx types target v
+      → reply env target rest v ≡ run_body ctx types rest (update env target v)
+  accept env target rest v ok =
+      let step : finish_with ctx types env target v ≡ pure (normally (update env target v)) =
+          rw (ok.1.0, ok.1.1) refl in
+      rw (step) (pure-bind (normally (update env target v)) (and_then (run_body ctx types rest)))
+
+  pub invoke : (env : Locals) (target : ℕ) (name : M.FunctionRef) (args : List M.Operand) (rest : M.Body)
+      (callee : Callee) (values : List Value) (result : Concrete)
+      → if_late name ≡ none → callee_too_deep ctx env name ≡ false
+      → read_callee ctx env name ≡ some callee → traverse (read ctx env) args ≡ some values
+      → bind (get_elem? types target) (concrete ctx) ≡ some result
+      → root (run_body ctx types (M.call target name args ⨾ rest) env)
+          ≡ op (inr (call callee values result)) (reply env target rest)
+  invoke env target name args rest callee values result early shallow found operands known =
+      let send = λ (c : Callee) (vs : List Value) (ty : Concrete).
+          trigger {E = Op ⊕ Call} (inr (call c vs ty)) >>= finish_with ctx types env target in
+      let typed = λ (c : Callee) (vs : List Value). pure result >>= send c vs in
+      let supplied = λ (c : Callee). pure values >>= typed c in
+      let request : (Op ⊕ Call).Operation = inr (call callee values result) in
+      let first : Node (Op ⊕ Call) Flow Trace = op request (finish_with ctx types env target) in
+      let step : run_statement ctx types (M.call target name args) env ≡ node first =
+          rw (shallow, found, operands, known)
+            (pure-bind callee supplied ∙ pure-bind values (typed callee)
+             ∙ pure-bind result (send callee values)
+             ∙ trigger-bind request (finish_with ctx types env target)) in
+      rw (early, step)
+        (ap root (node-bind first (and_then (run_body ctx types rest)))
+         ∙ root-node (op request (reply env target rest)))
+
+  abbrev pub after : ℕ → ℕ → M.Body → M.Body → M.Body
+  after d tag pending rest =
+      M.assign tag (M.variant_of (M.copy d))
+      ⨾ M.switch (M.copy tag) (M.arm [ 0 ] pending (M.otherwise M.skip)) ⨾ rest
+
+  abbrev pub tagged : Locals → ℕ → ℕ → Value → ℕ → Locals
+  tagged env d tag v n = update (update env d v) tag (T.value n)
+
+  inspect : (env : Locals) (d tag : ℕ) (v : Value) (n : ℕ) (body : M.Body)
+      → fits ctx types d v → fits ctx types tag (T.value n)
+      → evaluate ctx (update env d v) (M.variant_of (M.copy d)) ≡ gives (T.value n)
+      → reply env d (M.assign tag (M.variant_of (M.copy d)) ⨾ body) v
+          ≡ run_body ctx types body (tagged env d tag v n)
+  inspect env d tag v n body ok fits_tag eval =
+      let changed = update env d v in
+      let first = M.assign tag (M.variant_of (M.copy d)) in
+      let step : run_statement ctx types first changed ≡ finish_with ctx types changed tag (T.value n) =
+          rw (eval) (pure-bind (T.value n) (finish_with ctx types changed tag)) in
+      accept env d (first ⨾ body) v ok ∙ rw (step) (accept changed tag body (T.value n) fits_tag)
+
+  pub pending_arm : (env : Locals) (d tag : ℕ) (own : Concrete) (pending rest : M.Body)
+      → let v = aggregate own 0 (to_values []) in
+        fits ctx types d v → fits ctx types tag (T.value 0)
+        → reply env d (after d tag pending rest) v ≡
+            (run_body ctx types pending (tagged env d tag v 0) >>= and_then (run_body ctx types rest))
+  pending_arm env d tag own pending rest ok fits_tag =
+      let v = aggregate own 0 (to_values []) in
+      let next = tagged env d tag v 0 in
+      let arms = M.arm [ 0 ] pending (M.otherwise M.skip) in
+      let sw = M.switch (M.copy tag) arms in
+      let d_eq : eqb d d ≡ true = grind in
+      let tag_eq : eqb tag tag ≡ true = grind in
+      let step : run_statement ctx types sw next ≡ run_body ctx types pending next =
+          rw (tag_eq) (pure-bind 0 (λ bits. run_arms ctx types arms bits next)) in
+      inspect env d tag v 0 (sw ⨾ rest) ok fits_tag (rw (d_eq) refl)
+          ∙ rw (step) refl
+
+  pub ready_arm : (env : Locals) (d tag dest : ℕ) (own : Concrete) (value : Value)
+      (pending rest : M.Body)
+      → let v = aggregate own 1 (to_values [ value ]) in
+        eqb d tag ≡ false → fits ctx types d v → fits ctx types tag (T.value 1)
+        → fits ctx types dest value
+        → reply env d (after d tag pending (M.assign dest (M.extract (M.copy d) 1 0) ⨾ rest)) v
+          ≡ run_body ctx types rest (update (tagged env d tag v 1) dest value)
+  ready_arm env d tag dest own value pending rest distinct ok fits_tag fits_dest =
+      let v = aggregate own 1 (to_values [ value ]) in
+      let next = tagged env d tag v 1 in
+      let arms = M.arm [ 0 ] pending (M.otherwise M.skip) in
+      let sw = M.switch (M.copy tag) arms in
+      let extract = M.assign dest (M.extract (M.copy d) 1 0) in
+      let d_eq : eqb d d ≡ true = grind in
+      let tag_eq : eqb tag tag ≡ true = grind in
+      let step : run_statement ctx types sw next ≡ pure (normally next) =
+          rw (tag_eq) (pure-bind 1 (λ bits. run_arms ctx types arms bits next)) in
+      let pick : run_statement ctx types extract next ≡ finish_with ctx types next dest value =
+          rw (distinct, d_eq) (pure-bind value (finish_with ctx types next dest)) in
+      inspect env d tag v 1 (sw ⨾ extract ⨾ rest) ok fits_tag (rw (d_eq) refl)
+        ∙ rw (step) (pure-bind (normally next) (and_then (run_body ctx types (extract ⨾ rest)))
+            ∙ rw (pick) (accept next dest rest value fits_dest))
+
+-- The lowering selects a direct function or a method with a known
+-- witness. Neither consults a late table at this statement.
+pub early_method : (lang : LangItems) (c : Coroutine) (w i : ℕ)
+    → if_late (method lang c w i) ≡ none
+early_method lang c w i = inspect (term_at c.function.table w) refl
+  where
+    inspect : (term : Option Term) → term_at c.function.table w ≡ term
+        → if_late (method lang c w i) ≡ none
+    inspect (some (impl id args)) h = pick (lang.own_method id i) refl
+      where
+        pick : (found : Option ℕ) → lang.own_method id i ≡ found
+            → if_late (method lang c w i) ≡ none
+        pick (some it) same = rw (h, same) refl
+        pick none same = rw (h, same) refl
+    inspect _ h = rw (h) refl
+
+mod _ (lang : LangItems) (c : Coroutine) (ctx : Context) (types : List M.Ty) where
+  abbrev result : ℕ
+  result = C.local_of lang c (length (C.locals lang c))
+
+  pub returned : (env : Locals) (own : Concrete)
+      → concrete ctx (C.mir_ty lang c c.poll) ≡ some own
+      → fits ctx types result (aggregate own 0 (to_values []))
+      → run_body ctx types (C.return_poll lang c 0 [] +++ M.skip) env
+          ≡ pure (returning (aggregate own 0 (to_values [])))
+  returned env own known ok =
+      let v = aggregate own 0 (to_values []) in
+      let make = M.assign result (M.construct (C.mir_ty lang c c.poll) 0 []) in
+      let ret_poll = M.return (M.copy result) ⨾ M.skip in
+      let step : run_statement ctx types make env ≡ finish_with ctx types env result v =
+          rw (known) (pure-bind v (finish_with ctx types env result)) in
+      let same : eqb result result ≡ true = grind in
+      rw (step) (accept ctx types env result ret_poll v ok ∙
+        rw (same) (pure-bind (returning v) (and_then (run_body ctx types M.skip))))
+
+  mod _ (dest future polled w state : ℕ) (kept : List ℕ) (loads : M.Body)
+      (branch : E.branches lang c kept loads) (env : Locals) (rest : M.Body) where
+    abbrev target : ℕ
+    target = C.local_of lang c polled
+    abbrev tag : ℕ
+    tag = C.tag lang c
+    abbrev unit : ℕ
+    unit = L.unit_local lang c.function (C.shifted lang c)
+    abbrev source : ℕ
+    source = C.local_of lang c future
+    abbrev dst : ℕ
+    dst = C.local_of lang c dest
+    abbrev onward : M.Body
+    onward = M.assign dst (M.extract (M.copy target) 1 0)
+          ⨾ M.call unit (method lang c w 1) [ M.copy source ] ⨾ rest
+    abbrev pub respond : Value → Trace
+    respond = reply ctx types env target (after ctx types target tag
+        (suspending lang c dest future polled w state kept loads branch) onward)
+
+    pub request : (callee : Callee) (child_value cx : Value) (ty : Concrete)
+        → callee_too_deep ctx env (method lang c w 0) ≡ false
+        → read_callee ctx env (method lang c w 0) ≡ some callee
+        → env source ≡ some child_value → env 1 ≡ some cx
+        → bind (get_elem? types target) (concrete ctx) ≡ some ty
+        → root (run_body ctx types (child lang c dest future polled w state kept loads branch rest) env)
+          ≡ op (inr (call callee [ child_value, cx ] ty)) respond
+    request callee child_value cx ty shallow found child_arg context_arg typed =
+        invoke ctx types env target (method lang c w 0) [ M.copy source, M.copy 1 ]
+          (after ctx types target tag (suspending lang c dest future polled w state kept loads branch)
+             onward) callee [ child_value, cx ] ty (early_method lang c w 0) shallow found
+          (rw (child_arg, context_arg) refl) typed
+
+    pub pending : (child_type own : Concrete) (base p : Pointer) (put : S.Writer)
+        (before mid written final : Snapshot) (expected : ℕ → Value)
+        → let v = aggregate child_type 0 (to_values []) in
+          let xs = C.with_flags lang c kept in
+          fits ctx types target v → fits ctx types tag (T.value 0)
+          → T.TagAt lang c ctx base p → T.valid state → env 0 ≡ some (ptr base)
+          → S.plan lang c ctx types put mid final base expected xs before
+          → S.available lang c ctx types put mid final base expected xs
+               (tagged ctx types env target tag v 0)
+          → put mid p 4 (T.layout ctx).align (T.bytes ctx state) ≡ some written
+          → concrete ctx (C.mir_ty lang c c.poll) ≡ some own
+          → fits ctx types result (aggregate own 0 (to_values []))
+          → S.drain put (suc (R.reads lang c ctx types final base expected xs)) before (respond v)
+              ≡ some (written, pure (returning (aggregate own 0 (to_values []))))
+    pending child_type own base p put before mid written final expected ok fits_tag h small frame
+        plan avail stored known fits_result =
+        let v = aggregate child_type 0 (to_values []) in
+        let next = tagged ctx types env target tag v 0 in
+        let tag_ne : eqb 0 tag ≡ false = grind in
+        let target_ne : eqb 0 target ≡ false = grind in
+        let here : next 0 ≡ some (ptr base) = rw (tag_ne, target_ne, frame) refl in
+        let suspend = suspending lang c dest future polled w state kept loads branch in
+        let proof = T.pending lang c ctx base p types put before mid written final expected
+             kept loads branch next state h small here plan avail stored in
+        let count = suc (R.reads lang c ctx types final base expected (C.with_flags lang c kept)) in
+        let done = run_body ctx types (C.return_poll lang c 0 [] +++ M.skip) proof.1 in
+        let same : suspend ≡ proof.0 = some-injective _ _ (sym (branch.1 state).0 ∙ proof.2.0) in
+        let k = and_then (run_body ctx types onward) in
+        let drains = carry put count before written (run_body ctx types proof.0 next) done k proof.2.1 in
+        let returns : (done >>= k) ≡ pure (returning (aggregate own 0 (to_values []))) =
+            rw (returned proof.1 own known fits_result)
+              (pure-bind (returning (aggregate own 0 (to_values []))) k) in
+        rw (pending_arm ctx types env target tag child_type suspend onward ok fits_tag, same)
+          (drains ∙ ap (λ t. some (written, t)) returns)
+
+    -- Ready must consume the same child it polled. In particular an
+    -- overlapping destination would invalidate this conclusion.
+    abbrev pub installed : Concrete → Value → Locals
+    installed own value =
+        update (tagged ctx types env target tag (aggregate own 1 (to_values [ value ])) 1) dst value
+
+    pub ready : (own : Concrete) (value : Value) (callee : Callee) (child_value : Value) (ty : Concrete)
+        → eqb target tag ≡ false → eqb source target ≡ false
+        → eqb source tag ≡ false → eqb source dst ≡ false
+        → fits ctx types target (aggregate own 1 (to_values [ value ]))
+        → fits ctx types tag (T.value 1) → fits ctx types dst value
+        → callee_too_deep ctx (installed own value) (method lang c w 1) ≡ false
+        → read_callee ctx (installed own value) (method lang c w 1) ≡ some callee
+        → env source ≡ some child_value
+        → bind (get_elem? types unit) (concrete ctx) ≡ some ty
+        → root (respond (aggregate own 1 (to_values [ value ])))
+          ≡ op (inr (call callee [ child_value ] ty)) (reply ctx types (installed own value) unit rest)
+    ready own value callee child_value ty distinct source_target source_tag source_dst ok
+        fits_tag fits_dest shallow found arg typed =
+        let finish = M.call unit (method lang c w 1) [ M.copy source ] ⨾ rest in
+        let suspend = suspending lang c dest future polled w state kept loads branch in
+        let step = ready_arm ctx types env target tag dst own value suspend finish distinct ok fits_tag fits_dest in
+        ap root step ∙ invoke ctx types (installed own value) unit (method lang c w 1)
+          [ M.copy source ] rest callee [ child_value ] ty (early_method lang c w 1) shallow found
+          (rw (source_dst, source_tag, source_target, arg) refl) typed
+
+-- Any straight-line prefix may contain other labels, including prior
+-- awaits. A duplicate that shadows this label is deliberately excluded.
+unshadowed : (state : ℕ) (prefix code : M.Body) → from_label state prefix ≡ none
+    → from_label state (prefix +++ code) ≡ from_label state code
+unshadowed state M.skip code h = refl
+unshadowed state (s ⨾ prefix) code h =
+    step (inside state s) refl (unshadowed state prefix code)
+  where
+    step : (part : Option M.Body) → inside state s ≡ part
+        → (from_label state prefix ≡ none → from_label state (prefix +++ code) ≡ from_label state code)
+        → from_label state ((s ⨾ prefix) +++ code) ≡ from_label state code
+    step (some found) same recurse =
+        absurd (none-ne-some (append found prefix)
+          (sym (ap (λ t. first_of (bind t (λ p. some (append p prefix))) (from_label state prefix))
+              (sym same) ∙ h)))
+    step none same recurse =
+        let lost : from_label state prefix ≡ none =
+            ap (λ t. first_of (bind t (λ p. some (append p prefix))) (from_label state prefix))
+              (sym same) ∙ h in
+        rw (same) (recurse lost)
+
+mod _ (lang : LangItems) (c : Coroutine) (dest future polled w state : ℕ)
+    (kept : List ℕ) (loads : M.Body) (branch : E.branches lang c kept loads)
+    (ctx : Context) (types : List M.Ty) (env : Locals) (body rest : M.Body)
+    (lowered : C.lower_await lang c dest future polled w state kept ≡ some body) where
+  abbrev pub program : (m : C.StateMachine) → E.layout lang c m → M.Body
+  program m plan = M.label 0 ⨾ (plan.1.1.1.0 +++ (plan.2.3.0 +++ M.skip))
+
+  pub poll : (m : C.StateMachine) (plan : E.layout lang c m) (prefix : M.Body)
+      (mem : Snapshot) (base p : Pointer) (expected : ℕ → Value)
+      → program m plan ≡ prefix +++ (body +++ rest) → from_label state prefix ≡ none
+      → ltb state (C.finished lang c) ≡ true
+      → T.TagAt lang c ctx base p → T.valid state → env 0 ≡ some (ptr base)
+      → fits ctx types (C.tag lang c) (T.value state)
+      → mem p 4 (T.layout ctx).align ≡ some (T.bytes ctx state)
+      → let xs = C.with_flags lang c kept in
+        R.ready lang c ctx types mem base expected xs
+        → (next : Locals) ×
+          (R.advance mem (suc (R.reads lang c ctx types mem base expected xs))
+             (run_body ctx types m.poll.body env)
+              ≡ some (run_body ctx types (child lang c dest future polled w state kept loads branch rest) next)
+           × next 0 ≡ some (ptr base)
+           × ((y : ℕ) → R.member y xs → R.has lang c ctx types mem base expected next y))
+  poll m plan prefix mem base p expected at fresh range slot small frame fit visible ready =
+      let tag = C.tag lang c in
+      let changed = update env tag (T.value state) in
+      let tag_ne : eqb 0 tag ≡ false = grind in
+      let here : changed 0 ≡ some (ptr base) = rw (tag_ne, frame) refl in
+      let resumed_body = resumed lang c dest future polled w state kept loads branch
+            ctx types changed body rest lowered mem base expected ready here in
+      let found : from_label state (program m plan) ≡ some resumed_body.0 =
+            ap (from_label state) at ∙ unshadowed state prefix (body +++ rest) fresh ∙ resumed_body.1.0 in
+      let read_tag = T.route lang c ctx base p types env state m plan mem slot small frame fit visible in
+      let cases = D.dispatch lang c m plan ctx types changed in
+      let selected : R.advance mem 1 (run_body ctx types m.poll.body env)
+            ≡ some (run_body ctx types resumed_body.0 changed) =
+          read_tag.0 ∙ ap some (cases.1 state ∙ rw (range, found) refl) in
+      let n = R.reads lang c ctx types mem base expected (C.with_flags lang c kept) in
+      let run = resumed_body.1.1 in
+      (run.0, (R.after_read mem (run_body ctx types m.poll.body env)
+                (run_body ctx types resumed_body.0 changed) n selected ∙ run.1.0, run.1.1, run.1.2))
