@@ -43,9 +43,10 @@ The sample makes four quotes. The clock and price replies are
 `(1, 0)`, `(0, 0)`, `(0, 1)` and `(0, 0)`. The result is zero.
 The checker rejects an omitted clock read, a price override leaking
 into the last quote, a change in request order and an extra price read.
-All four claims retain the same result. This comparison interprets the
-inferred row as a set of named arguments. Executing the corresponding
-linked MIR still requires a separate proof.
+All four claims retain the same result. [Servicing a suspended
+request](Service.md) uses the inferred row to show when these reads
+can safely resume a caller and how much the caller must reserve for
+cancellation.
 
 The input fragment is ASCII with the whitespace shown in the sample.
 Effect names use `E` followed by lowercase letters in strictly increasing
@@ -79,8 +80,10 @@ checks. With a bundle the driver also compares its generated file, effect
 summary and routes to freshly computed frontend output. The independent
 kernels check the AnTT definitions and concrete witness. Reading files,
 quoting the inputs and comparing the bundle remain driver responsibilities.
-The native verdict runs separately. Connecting the certified lowered
-text to execution of the linked MIR remains open.
+For this sample, a [separate linked check](Service.md#following-the-reads-into-the-machine)
+follows all eight reads through the machine, including initialization
+and receiver loads. It proves a terminating execution for one static
+placement. The suspended caller remains a model.
 
 ## Synchronous cross-crate transfers
 
@@ -444,10 +447,11 @@ original program and 8, 30 and 42 after the swap.
 [Replay.antt](Replay.antt) constructs a proof through the denotation of
 each wrapper and the client. It takes proposed allocation addresses,
 bytes read and return values. All inputs must be consumed, and the actual
-operations and result must match. [Nesting.antt](Nesting.antt) then
-requires a thread execution of each requested call with precisely those
-arguments and return value. [Requests.antt](Requests.antt) supplies the
-parser and reader steps at each specialized method dictionary.
+operations and result must match. [Nesting.antt](Nesting.antt) describes
+the expected calls. [CallTree.antt](CallTree.antt) requires a thread
+execution of each call with precisely those arguments and return value.
+[Requests.antt](Requests.antt) supplies the parser and reader steps at
+each specialized method dictionary.
 
 Two projections of that same thread log cross-check these answers.
 
