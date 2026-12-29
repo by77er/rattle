@@ -186,12 +186,18 @@ def allocation(stage, targets):
 
 
 def audit(stage, programs, projections, policy=None):
+    import await_spans
+    import frame_binding
     targets = runtime(read_mir(projections[0])[0])
     if any(program.suspended.boxed for program in programs):
         allocation(stage, targets)
     known = {}
     for program, file in zip(programs, projections[1:], strict=True):
         report = check_frames(program, file, targets, known)
+        records = frame_binding.frames(file.with_suffix('.frames').read_text())
+        names = {int(key): name for name, key in read_mir(file)[0].items()}
+        frame_binding.checked_frames(records, names)
+        report['awaits'] = await_spans.bind(program, records, names)
         path = stage/program.direct.crate/'frames.json'
         path.write_text(json.dumps(report, indent=2, sort_keys=True)+'\n')
     check_policy(policy, known)

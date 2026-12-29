@@ -30,10 +30,12 @@ def clauses(group):
         i = end + 1
 
 
-def answers(scope, exits, child, env, walk):
+def answers(scope, exits, child, env, walk, annotate):
     # Partial handlers suspend their parent. Closed handlers run synchronously.
     if scope.inside.row - (scope.arms.keys() - scope.forwarded):
         result = (child, '.', 'await')
+        if annotate:
+            result = (('scope', scope.start.start, scope.end.end, None), *result, ())
     else:
         result = tuple(tokens(f'::resumable::run({child})'))
     if not exits and len(scope.arms) == 1:
@@ -249,7 +251,9 @@ def validate_plan(program):
         require(rows[key] == body.row, 'residual row')
 
 
-def expected(program):
+def expected(program, *, annotate=False):
+    # The optional non-token records delimit generated awaits, including
+    # inner expressions and return/cancel arms. They never enter emitted code.
     channels = count(1)
 
     def boundary(scope, contracts, env):
@@ -306,7 +310,7 @@ def expected(program):
                 yield from ('}', ')', ')')
             yield from ('}', ')', ';')
             child = future
-        yield from answers(scope, exits, child, env, walk)
+        yield from answers(scope, exits, child, env, walk, annotate)
         yield '}'
 
     def walk(nodes, plan, env, elided=False):
@@ -326,6 +330,11 @@ def expected(program):
                     i = j + 3
                     continue
                 boxed = node.text == 'boxed' and i+1 < len(items) and items[i+1].start in calls
+                origin = items[i+1] if boxed else node
+                if annotate and not elided and origin.start in calls:
+                    args, key = calls[origin.start]
+                    kind = 'request' if key in program.effects else 'call'
+                    yield kind, origin.start, args.end, key
                 if boxed:
                     yield from ('::', 'alloc', '::', 'boxed', '::', 'Box', '::', 'pin', '(')
                     i += 1
@@ -361,6 +370,8 @@ def expected(program):
                         yield ')'
                     if not elided:
                         yield from ('.', 'await')
+                        if annotate:
+                            yield ()
                     i = j + 1
                     continue
                 yield node.text
