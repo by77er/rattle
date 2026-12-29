@@ -1,9 +1,10 @@
 -- SPDX-License-Identifier: Apache-2.0
+from Rattle.Call use reply, accept, invoke
 use Rattle.Dispatch as D
 from Rattle.body.specs.Types use term_at, Term, impl
 from Rattle.Cleanup use invert
 from RattleLanguage.MemoryOp use store
-from RattleLanguage.Options use bind, traverse
+from RattleLanguage.Options use bind
 from RattleDenotation.Tables use if_late
 from std.Logic use inl, inr
 from Prim.Native.Nat use ℕ, suc, zero
@@ -19,7 +20,7 @@ use Rattle.Save as S
 use Rattle.Tag as T
 from Rattle.Restore use Snapshot, fits
 from RattleDenotation.Context use Context, concrete, gives
-from RattleDenotation.Expressions use read, read_callee, callee_too_deep, Locals, update, evaluate
+from RattleDenotation.Expressions use read_callee, callee_too_deep, Locals, update, evaluate
 from RattleDenotation.Operations use Op, Call, on_world, plain, call
 from RattleDenotation.Denotation use Flow, normally, returning, run_arms, run_body, run_statement, and_then, finish_with
 from RattleDenotation.Coroutine use append, from_label, inside, first_of
@@ -27,8 +28,8 @@ use RattleLanguage.Syntax as M
 from RattleLanguage.Syntax use ◌⨾◌
 from RattleLanguage.Types use Concrete
 from RattleLanguage.Value use Callee, Pointer, Value, ptr, aggregate, to_values
-from RattleTrees.Proofs.Tree use trigger-bind, node-bind, root-bind, root-node, pure-bind
-from RattleTrees.Tree use Tree, Node, op, graft, node, trigger, root, pure, ◌>>=◌, ◌⊕◌
+from RattleTrees.Proofs.Tree use root-bind, pure-bind
+from RattleTrees.Tree use Tree, Node, op, graft, root, pure, ◌>>=◌, ◌⊕◌
 from native.Bool use eqb, ltb
 from native.List use length, get_elem?
 from std.Bool use true, false, cond
@@ -107,7 +108,7 @@ forward put mem (op (inl (on_world (plain (store p size align bytes)))) next) k 
     rw (got.1.0) (ap (λ q. some (q.0, q.1 >>= k)) (some-injective _ _ got.1.1))
 forward put mem _ k pair h = absurd (none-ne-some pair h)
 
-carry : (put : S.Writer) (n : ℕ) (before after : Snapshot) (tree rest : Trace) (k : Flow → Trace)
+pub carry : (put : S.Writer) (n : ℕ) (before after : Snapshot) (tree rest : Trace) (k : Flow → Trace)
     → S.drain put n before tree ≡ some (after, rest)
     → S.drain put n before (tree >>= k) ≡ some (after, rest >>= k)
 carry put zero before after tree rest k h =
@@ -118,40 +119,6 @@ carry put (suc n) before after tree rest k h =
     rw (root-bind tree k, eq) (carry put n step.0.0 after step.0.1 rest k step.1.1)
 
 mod _ (ctx : Context) (types : List M.Ty) where
-  abbrev pub reply : Locals → ℕ → M.Body → Value → Trace
-  reply env target rest v = finish_with ctx types env target v >>= and_then (run_body ctx types rest)
-
-  pub accept : (env : Locals) (target : ℕ) (rest : M.Body) (v : Value)
-      → fits ctx types target v
-      → reply env target rest v ≡ run_body ctx types rest (update env target v)
-  accept env target rest v ok =
-      let step : finish_with ctx types env target v ≡ pure (normally (update env target v)) =
-          rw (ok.1.0, ok.1.1) refl in
-      rw (step) (pure-bind (normally (update env target v)) (and_then (run_body ctx types rest)))
-
-  pub invoke : (env : Locals) (target : ℕ) (name : M.FunctionRef) (args : List M.Operand) (rest : M.Body)
-      (callee : Callee) (values : List Value) (result : Concrete)
-      → if_late name ≡ none → callee_too_deep ctx env name ≡ false
-      → read_callee ctx env name ≡ some callee → traverse (read ctx env) args ≡ some values
-      → bind (get_elem? types target) (concrete ctx) ≡ some result
-      → root (run_body ctx types (M.call target name args ⨾ rest) env)
-          ≡ op (inr (call callee values result)) (reply env target rest)
-  invoke env target name args rest callee values result early shallow found operands known =
-      let send = λ (c : Callee) (vs : List Value) (ty : Concrete).
-          trigger {E = Op ⊕ Call} (inr (call c vs ty)) >>= finish_with ctx types env target in
-      let typed = λ (c : Callee) (vs : List Value). pure result >>= send c vs in
-      let supplied = λ (c : Callee). pure values >>= typed c in
-      let request : (Op ⊕ Call).Operation = inr (call callee values result) in
-      let first : Node (Op ⊕ Call) Flow Trace = op request (finish_with ctx types env target) in
-      let step : run_statement ctx types (M.call target name args) env ≡ node first =
-          rw (shallow, found, operands, known)
-            (pure-bind callee supplied ∙ pure-bind values (typed callee)
-             ∙ pure-bind result (send callee values)
-             ∙ trigger-bind request (finish_with ctx types env target)) in
-      rw (early, step)
-        (ap root (node-bind first (and_then (run_body ctx types rest)))
-         ∙ root-node (op request (reply env target rest)))
-
   abbrev pub after : ℕ → ℕ → M.Body → M.Body → M.Body
   after d tag pending rest =
       M.assign tag (M.variant_of (M.copy d))
@@ -163,19 +130,19 @@ mod _ (ctx : Context) (types : List M.Ty) where
   inspect : (env : Locals) (d tag : ℕ) (v : Value) (n : ℕ) (body : M.Body)
       → fits ctx types d v → fits ctx types tag (T.value n)
       → evaluate ctx (update env d v) (M.variant_of (M.copy d)) ≡ gives (T.value n)
-      → reply env d (M.assign tag (M.variant_of (M.copy d)) ⨾ body) v
+      → reply ctx types env d (M.assign tag (M.variant_of (M.copy d)) ⨾ body) v
           ≡ run_body ctx types body (tagged env d tag v n)
   inspect env d tag v n body ok fits_tag eval =
       let changed = update env d v in
       let first = M.assign tag (M.variant_of (M.copy d)) in
       let step : run_statement ctx types first changed ≡ finish_with ctx types changed tag (T.value n) =
           rw (eval) (pure-bind (T.value n) (finish_with ctx types changed tag)) in
-      accept env d (first ⨾ body) v ok ∙ rw (step) (accept changed tag body (T.value n) fits_tag)
+      accept ctx types env d (first ⨾ body) v ok ∙ rw (step) (accept ctx types changed tag body (T.value n) fits_tag)
 
   pub pending_arm : (env : Locals) (d tag : ℕ) (own : Concrete) (pending rest : M.Body)
       → let v = aggregate own 0 (to_values []) in
         fits ctx types d v → fits ctx types tag (T.value 0)
-        → reply env d (after d tag pending rest) v ≡
+        → reply ctx types env d (after d tag pending rest) v ≡
             (run_body ctx types pending (tagged env d tag v 0) >>= and_then (run_body ctx types rest))
   pending_arm env d tag own pending rest ok fits_tag =
       let v = aggregate own 0 (to_values []) in
@@ -194,7 +161,7 @@ mod _ (ctx : Context) (types : List M.Ty) where
       → let v = aggregate own 1 (to_values [ value ]) in
         eqb d tag ≡ false → fits ctx types d v → fits ctx types tag (T.value 1)
         → fits ctx types dest value
-        → reply env d (after d tag pending (M.assign dest (M.extract (M.copy d) 1 0) ⨾ rest)) v
+        → reply ctx types env d (after d tag pending (M.assign dest (M.extract (M.copy d) 1 0) ⨾ rest)) v
           ≡ run_body ctx types rest (update (tagged env d tag v 1) dest value)
   ready_arm env d tag dest own value pending rest distinct ok fits_tag fits_dest =
       let v = aggregate own 1 (to_values [ value ]) in
@@ -210,7 +177,7 @@ mod _ (ctx : Context) (types : List M.Ty) where
           rw (distinct, d_eq) (pure-bind value (finish_with ctx types next dest)) in
       inspect env d tag v 1 (sw ⨾ extract ⨾ rest) ok fits_tag (rw (d_eq) refl)
         ∙ rw (step) (pure-bind (normally next) (and_then (run_body ctx types (extract ⨾ rest)))
-            ∙ rw (pick) (accept next dest rest value fits_dest))
+            ∙ rw (pick) (accept ctx types next dest rest value fits_dest))
 
 -- The lowering selects a direct function or a method with a known
 -- witness. Neither consults a late table at this statement.

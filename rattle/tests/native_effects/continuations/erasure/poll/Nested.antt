@@ -1,0 +1,338 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleLanguage.Types use Concrete
+from std.Logic use inr
+from RattleLanguage.Options use bind, only_if
+from Prim.Native.Nat use ℕ, suc, zero, ◌+◌
+from Rattle.body.specs.Checking use is_well_formed_coroutine
+from Rattle.body.specs.Erasure use LangItems
+from Rattle.body.specs.Syntax use Coroutine
+use Rattle.body.specs.Coroutines as C
+from Rattle.body.specs.Lowering use ◌+++◌
+from Rattle.FrameTypes use read
+from Rattle.Labels use lowered as emitted, numbered, ordinal, position, tags
+from Rattle.Numbering use ordered
+use Rattle.Entry as E
+use Rattle.Dispatch as D
+use Rattle.Restore as R
+use Rattle.Save as S
+use Rattle.Tag as T
+use Rattle.Poll as P
+from Rattle.Restore use Snapshot, fits
+from RattleDenotation.Context use Context
+from RattleDenotation.Expressions use Locals, update
+from RattleDenotation.Operations use Op, Call, call
+from RattleDenotation.Denotation use Flow, returning, run_body, and_then, after_block
+from RattleDenotation.Coroutine use append, from_label, inside, inside_arms, first_of
+use RattleLanguage.Syntax as M
+from RattleLanguage.Syntax use ◌⨾◌
+from RattleLanguage.Value use Callee, Pointer, Value, ptr
+from RattleTrees.Proofs.Tree use root-bind, pure-bind, bind_assoc, bind-pure
+from RattleTrees.Tree use root, op, Tree, pure, ◌>>=◌, ◌⊕◌
+from native.Bool use eqb, ltb
+from std.Bool use Bool, true, false, false≢true, ◌&&◌, cond
+from std.List use List, map, ◌∷◌, []
+from std.Option use Option, some, none, some-injective, none-ne-some
+from std.Path use refl, ◌≡◌, ap, sym, ◌∙◌
+
+-- Enumerate every reachable label, retaining duplicates. Attach the
+-- residual code at the declaration, before any lookup by number.
+abbrev Table : Type 0
+Table = List (ℕ × M.Body)
+
+abbrev Wrap : Type 0
+Wrap = M.Body → M.Body
+
+abbrev mutual
+  pub scan : M.Body → Wrap → Table → Table
+  scan M.skip wrap rest = rest
+  scan (s ⨾ b) wrap rest = visit s (λ x. wrap (append x b)) (scan b wrap rest)
+
+  visit : M.Statement → Wrap → Table → Table
+  visit (M.label n) wrap rest = (n, wrap M.skip) ∷ rest
+  visit (M.block b) wrap rest = scan b (λ x. wrap (M.block x ⨾ M.skip)) rest
+  visit (M.loop b) wrap rest = scan b (λ x. wrap (M.block x ⨾ M.loop b ⨾ M.skip)) rest
+  visit (M.Statement.cond _ a b) wrap rest = scan a wrap (scan b wrap rest)
+  visit (M.switch _ arms) wrap rest = cases arms wrap rest
+  visit _ wrap rest = rest
+
+  cases : M.Arms → Wrap → Table → Table
+  cases (M.arm _ b arms) wrap rest = scan b wrap (cases arms wrap rest)
+  cases (M.otherwise b) wrap rest = scan b wrap rest
+
+abbrev seek : ℕ → Table → Option M.Body
+seek n [] = none
+seek n ((k, code) ∷ rest) = cond (eqb k n) (some code) (seek n rest)
+
+abbrev resume : Option M.Body → Wrap → Option M.Body → Option M.Body
+resume none wrap fallback = fallback
+resume (some b) wrap fallback = some (wrap b)
+
+combine : (a b : Option M.Body) (wrap : Wrap) (fallback : Option M.Body)
+    → resume a wrap (resume b wrap fallback) ≡ resume (first_of a b) wrap fallback
+combine none b wrap fallback = refl
+combine (some x) b wrap fallback = refl
+
+apply : (o : Option M.Body) (inner outer : Wrap) (fallback : Option M.Body)
+    → resume o (λ x. outer (inner x)) fallback
+      ≡ resume (bind o (λ b. some (inner b))) outer fallback
+apply none inner outer fallback = refl
+apply (some b) inner outer fallback = refl
+
+mod _ (n : ℕ) where
+  mutual
+    pub equivalent : (b : M.Body) (wrap : Wrap) (rest : Table)
+        → seek n (scan b wrap rest) ≡ resume (from_label n b) wrap (seek n rest)
+    equivalent M.skip wrap rest = refl
+    equivalent (s ⨾ b) wrap rest =
+        let k = λ (x : M.Body). wrap (append x b) in
+        statement s k (scan b wrap rest)
+         ∙ ap (resume (inside n s) k) (equivalent b wrap rest)
+         ∙ apply (inside n s) (λ x. append x b) wrap (resume (from_label n b) wrap (seek n rest))
+         ∙ combine _ (from_label n b) wrap (seek n rest)
+
+    statement : (s : M.Statement) (wrap : Wrap) (rest : Table)
+        → seek n (visit s wrap rest) ≡ resume (inside n s) wrap (seek n rest)
+    statement (M.label k) wrap rest = test (eqb k n)
+      where
+        test : (b : Bool) → cond b (some (wrap M.skip)) (seek n rest)
+            ≡ resume (only_if b M.skip) wrap (seek n rest)
+        test true = refl
+        test false = refl
+    statement (M.block b) wrap rest =
+        let inner = λ (x : M.Body). M.block x ⨾ M.skip in
+        equivalent b (λ x. wrap (inner x)) rest ∙ apply (from_label n b) inner wrap (seek n rest)
+    statement (M.loop b) wrap rest =
+        let inner = λ (x : M.Body). M.block x ⨾ M.loop b ⨾ M.skip in
+        equivalent b (λ x. wrap (inner x)) rest ∙ apply (from_label n b) inner wrap (seek n rest)
+    statement (M.Statement.cond _ a b) wrap rest =
+        equivalent a wrap (scan b wrap rest)
+         ∙ ap (resume (from_label n a) wrap) (equivalent b wrap rest)
+         ∙ combine (from_label n a) (from_label n b) wrap (seek n rest)
+    statement (M.switch _ arms) wrap rest = arms_eq arms wrap rest
+    statement _ wrap rest = refl
+
+    arms_eq : (arms : M.Arms) (wrap : Wrap) (rest : Table)
+        → seek n (cases arms wrap rest) ≡ resume (inside_arms n arms) wrap (seek n rest)
+    arms_eq (M.arm _ b arms) wrap rest =
+        equivalent b wrap (cases arms wrap rest)
+         ∙ ap (resume (from_label n b) wrap) (arms_eq arms wrap rest)
+         ∙ combine (from_label n b) (inside_arms n arms) wrap (seek n rest)
+    arms_eq (M.otherwise b) wrap rest = equivalent b wrap rest
+
+abbrev pub rows : M.Body → Table
+rows b = scan b (λ x. x) []
+
+abbrev pub labels : Table → List ℕ
+labels = map (λ pair. pair.0)
+
+both : (a b : Bool) → a && b ≡ true → a ≡ true × b ≡ true
+both true b h = (refl, h)
+both false b h = absurd (false≢true h)
+
+at_label : (xs : Table) (index n : ℕ) (code : M.Body)
+    → read xs index ≡ some (n, code) → read (labels xs) index ≡ some n
+at_label [] index n code h = absurd (none-ne-some _ h)
+at_label ((tag, b) ∷ xs) zero n code h =
+    ap (λ pair. some pair.0) (some-injective _ _ h)
+at_label (_ ∷ xs) (suc index) n code h = at_label xs index n code h
+
+selected : (xs : Table) (start index n : ℕ) (code : M.Body)
+    → numbered start (labels xs) ≡ true → read xs index ≡ some (n, code)
+    → seek n xs ≡ some code
+selected [] start index n code numbered h = absurd (none-ne-some _ h)
+selected ((tag, b) ∷ xs) start zero n code order h =
+    let same = some-injective _ _ h in
+    let label : tag ≡ n = ap (λ pair. pair.0) same in
+    let found : eqb tag n ≡ true = grind only label in
+    rw (found) (ap (λ pair. some pair.1) same)
+selected ((tag, b) ∷ xs) start (suc index) n code order h =
+    let first = both (eqb tag start) (numbered (start + 1) (labels xs)) order in
+    let later = ordinal (start + 1) (labels xs) index n first.1 (at_label xs index n code h) in
+    let distinct : eqb tag n ≡ false = grind only (first.0, later.0) in
+    rw (distinct) (selected xs (start + 1) index n code first.1 h)
+
+identity : (o : Option M.Body) → resume o (λ x. x) none ≡ o
+identity none = refl
+identity (some b) = refl
+
+-- Matching declarations to source ordinals excludes hidden or duplicate
+-- labels. No premise asks which destination the machine actually picks.
+pub unique : (lang : LangItems) (c : Coroutine) (b : M.Body) (index n : ℕ) (code : M.Body)
+    → is_well_formed_coroutine lang c ≡ true
+    → labels (rows b) ≡ tags lang c
+    → read (rows b) index ≡ some (n, code)
+    → n ≡ index × ltb n (C.finished lang c) ≡ true × from_label n b ≡ some code
+unique lang c b index n code ok matched h =
+    let order = ordered lang c ok in
+    let number = position lang c order index n (ap (λ xs. read xs index) (sym matched)
+                  ∙ at_label (rows b) index n code h) in
+    let sorted = ap (numbered 0) matched ∙ order in
+    (number.0, number.1, sym (equivalent n b (λ x. x) [] ∙ identity (from_label n b))
+        ∙ selected (rows b) 0 index n code sorted h)
+
+-- The lookup algorithm removes conditionals and switches. A block
+-- leaves a block, and a loop leaves a block followed by the original
+-- loop. The list stores those suffixes outermost first.
+abbrev pub nest : List M.Body → M.Body → M.Body
+nest [] b = b
+nest (suffix ∷ outer) b = M.block (nest outer b) ⨾ suffix
+
+abbrev Trace : Type 0
+Trace = Tree (Op ⊕ Call) Flow
+
+mod _ (ctx : Context) (types : List M.Ty) where
+  abbrev pub leave : M.Body → Flow → Trace
+  leave suffix flow = and_then (run_body ctx types suffix) (after_block flow)
+
+  abbrev pub continue : List M.Body → Flow → Trace
+  continue [] f = pure f
+  continue (suffix ∷ inner) f = continue inner f >>= leave suffix
+
+  pub enclosed : (frames : List M.Body) (body : M.Body) (env : Locals)
+      → run_body ctx types (nest frames body) env
+        ≡ (run_body ctx types body env >>= continue frames)
+  enclosed [] body env = sym (bind-pure (run_body ctx types body env))
+  enclosed (suffix ∷ inner) body env =
+      let t = run_body ctx types (nest inner body) env in
+      let exit = λ (f : Flow). pure {E = Op ⊕ Call} (after_block f) in
+      let next = and_then (run_body ctx types suffix) in
+      bind_assoc t exit next
+       ∙ ap (λ k. t >>= k) (λ i f. pure-bind (after_block f) next i)
+       ∙ ap (λ u. u >>= leave suffix) (enclosed inner body env)
+       ∙ bind_assoc (run_body ctx types body env) (continue inner) (leave suffix)
+
+  pub returns : (frames : List M.Body) (v : Value)
+      → continue frames (returning v) ≡ pure (returning v)
+  returns [] v = refl
+  returns (suffix ∷ inner) v =
+      rw (returns inner v) (pure-bind (returning v) (leave suffix))
+
+  pub restore : (mem : Snapshot) (frames : List M.Body) (loads body : M.Body) (env next : Locals) (n : ℕ)
+      → R.replay mem n (run_body ctx types loads env) ≡ some next
+      → R.advance mem n (run_body ctx types (nest frames (loads +++ body)) env)
+        ≡ some (run_body ctx types body next >>= continue frames)
+  restore mem frames loads body env next n ok =
+      let k = and_then (run_body ctx types body) in
+      let t = run_body ctx types loads env in
+      let start = enclosed frames (loads +++ body) env
+            ∙ ap (λ u. u >>= continue frames) (sym (R.sequence ctx types body loads env))
+            ∙ bind_assoc t k (continue frames) in
+      ap (R.advance mem n) start
+       ∙ R.continue mem n t next (λ f. k f >>= continue frames) ok
+
+  pub propagate : (frames : List M.Body) (t : Trace) (callee : Callee)
+      (args : List Value) (ty : Concrete) (reply : Value → Trace)
+      → root t ≡ op (inr (call callee args ty)) reply
+      → root (t >>= continue frames)
+          ≡ op (inr (call callee args ty)) (λ v. reply v >>= continue frames)
+  propagate frames t callee args ty reply h =
+      root-bind t (continue frames) ∙ rw (h) refl
+
+  pub suspend : (frames : List M.Body) (put : S.Writer) (n : ℕ) (before final : Snapshot)
+      (t : Trace) (v : Value)
+      → S.drain put n before t ≡ some (final, pure (returning v))
+      → S.drain put n before (t >>= continue frames) ≡ some (final, pure (returning v))
+  suspend frames put n before final t v h =
+      P.carry put n before final t (pure (returning v)) (continue frames) h
+       ∙ ap (λ u. some (final, u)) (pure-bind (returning v) (continue frames) ∙ returns frames v)
+
+abbrev pub inventory : LangItems → Coroutine → Option (List ℕ)
+inventory lang c = bind (emitted lang c) (λ b. some (labels (rows b)))
+
+-- Compare a row structurally against the continuation of the isolated
+-- lowered await. This does not invoke the dispatcher's label lookup.
+abbrev pub row : LangItems → Coroutine → ℕ → Option (ℕ × M.Body)
+row lang c index = bind (emitted lang c) (λ b. read (rows b) index)
+
+abbrev pub fragment : LangItems → Coroutine → ℕ → ℕ → ℕ → ℕ → ℕ → List ℕ
+    → M.Body → List M.Body → Option (ℕ × M.Body)
+fragment lang c dest future polled w state kept rest frames =
+    bind (C.lower_await lang c dest future polled w state kept) λ fragment.
+      bind (from_label state (fragment +++ rest)) λ entry. some (state, nest frames entry)
+
+mod _ (lang : LangItems) (c : Coroutine) (m : C.StateMachine)
+    (lowered : C.lower_coroutine lang c ≡ some m) where
+  abbrev pub assembled : M.Body
+  assembled =
+      let plan = E.storage lang c m lowered in
+      M.label 0 ⨾ (plan.1.1.1.0 +++ (plan.2.3.0 +++ M.skip))
+
+  pub link : inventory lang c ≡ some (tags lang c) → labels (rows assembled) ≡ tags lang c
+  link matched =
+      let plan = E.storage lang c m lowered in
+      let agrees : emitted lang c ≡ some assembled = rw (plan.2.2.1.1, plan.2.3.1.0) refl in
+      some-injective _ _ (ap (λ o. bind o (λ b. some (labels (rows b)))) (sym agrees) ∙ matched)
+
+  pub locate : (dest future polled w state index : ℕ) (kept : List ℕ) (loads : M.Body)
+      (branch : E.branches lang c kept loads) (rest : M.Body) (frames : List M.Body)
+      → row lang c index ≡ fragment lang c dest future polled w state kept rest frames
+      → read (rows assembled) index ≡ some (state, nest frames
+        (loads +++ P.child lang c dest future polled w state kept loads branch rest))
+  locate dest future polled w state index kept loads branch rest frames h =
+      let plan = E.storage lang c m lowered in
+      let agrees : emitted lang c ≡ some assembled = rw (plan.2.2.1.1, plan.2.3.1.0) refl in
+      let placed = P.shape lang c dest future polled w state kept loads branch in
+      let local = P.landing lang c dest future polled w state kept loads branch
+          (P.emitted lang c dest future polled w state kept loads branch) rest placed in
+      ap (λ o. bind o (λ b. read (rows b) index)) (sym agrees)
+       ∙ h ∙ rw (placed, local) refl
+
+  pub poll : (ctx : Context) (types : List M.Ty) (env : Locals)
+      (dest future polled w state index : ℕ) (kept : List ℕ)
+      (loads : M.Body) (branch : E.branches lang c kept loads) (rest : M.Body) (frames : List M.Body)
+      (mem : Snapshot) (base p : Pointer) (expected : ℕ → Value)
+      → is_well_formed_coroutine lang c ≡ true
+      → inventory lang c ≡ some (tags lang c)
+      → let code = P.child lang c dest future polled w state kept loads branch rest in
+        let xs = C.with_flags lang c kept in
+        row lang c index ≡ fragment lang c dest future polled w state kept rest frames
+        → T.TagAt lang c ctx base p → T.valid state → env 0 ≡ some (ptr base)
+        → fits ctx types (C.tag lang c) (T.value state)
+        → mem p 4 (T.layout ctx).align ≡ some (T.bytes ctx state)
+        → R.ready lang c ctx types mem base expected xs
+        → state ≡ index ×
+          ((next : Locals) ×
+            (R.advance mem (suc (R.reads lang c ctx types mem base expected xs))
+                (run_body ctx types m.poll.body env)
+              ≡ some (run_body ctx types code next >>= continue ctx types frames)
+             × next 0 ≡ some (ptr base)
+             × ((y : ℕ) → R.member y xs → R.has lang c ctx types mem base expected next y)))
+  poll ctx types env dest future polled w state index kept loads branch rest frames mem base p expected
+       checked match equal slot small frame fit visible ready =
+      let plan = E.storage lang c m lowered in
+      let code = P.child lang c dest future polled w state kept loads branch rest in
+      let entry = nest frames (loads +++ code) in
+      let selected = unique lang c assembled index state entry checked (link match)
+            (locate dest future polled w state index kept loads branch rest frames equal) in
+      let tag = C.tag lang c in
+      let changed = update env tag (T.value state) in
+      let tag_ne : eqb 0 tag ≡ false = grind in
+      let here : changed 0 ≡ some (ptr base) = rw (tag_ne, frame) refl in
+      let read_tag = T.route lang c ctx base p types env state m plan mem slot small frame fit visible in
+      let arms = D.dispatch lang c m plan ctx types changed in
+      let landed : R.advance mem 1 (run_body ctx types m.poll.body env)
+            ≡ some (run_body ctx types entry changed) =
+          read_tag.0 ∙ ap some (arms.1 state ∙ rw (selected.1, selected.2) refl) in
+      let n = R.reads lang c ctx types mem base expected (C.with_flags lang c kept) in
+      let run = R.restore lang c ctx types mem base expected kept loads branch.0 ready changed here in
+      (selected.0,
+       (run.0, (R.after_read mem (run_body ctx types m.poll.body env)
+                  (run_body ctx types entry changed) n landed
+                ∙ restore ctx types mem frames loads code changed run.0 n run.1.0, run.1.1, run.1.2)))
+
+-- Concrete traversal control. The chosen case is in a loop nested inside
+-- a block. The first case must not shadow it and the loop must be rearmed.
+abbrev inner : ℕ → M.Body → M.Body
+inner tag body = M.switch (M.copy 0)
+    (M.arm [ 0 ] (M.label tag ⨾ M.skip) (M.otherwise (M.label 2 ⨾ body))) ⨾ M.skip
+
+abbrev sample : ℕ → M.Body → M.Body
+sample tag body = M.label 0 ⨾ M.block (M.loop (inner tag body) ⨾ M.skip) ⨾ M.skip
+
+pub rearm : (body : M.Body)
+    → read (rows (sample 1 body)) 2
+       ≡ some (2, nest [ M.skip, M.loop (inner 1 body) ⨾ M.skip ] (body +++ M.skip))
+rearm body = refl
+
+pub duplicate : numbered 0 (labels (rows (sample 2 M.skip))) ≡ false
+duplicate = refl

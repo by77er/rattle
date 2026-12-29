@@ -1,0 +1,40 @@
+-- SPDX-License-Identifier: Apache-2.0
+from Prim.Native.Nat use ℕ, suc, zero
+from Rattle.Nested use row, fragment, inventory
+from Rattle.Labels use tags
+from Rattle.body.specs.Checking use is_well_formed_coroutine
+from Rattle.Quoted use lang_3209923744406662769 as lang, typed_3209923744406662769 as walk
+use RattleLanguage.Syntax as M
+from RattleLanguage.Syntax use ◌⨾◌
+from std.List use [], ◌∷◌
+from std.Bool use true
+from std.Option use some, none
+from std.Path use ◌≡◌, refl
+
+pub checked : is_well_formed_coroutine lang walk ≡ true
+checked = refl
+
+pub matched : inventory lang walk ≡ some (tags lang walk)
+matched = refl
+
+pub ordinals : inventory lang walk ≡ some [ 0, 1, 2, 3 ]
+ordinals = refl
+
+-- Supply the unconstrained suffix by cutting off the restore and five
+-- instructions of the await. The equality checks the complete prefix.
+abbrev take_tail : ℕ → M.Body → M.Body
+take_tail zero b = b
+take_tail (suc n) (s ⨾ b) = take_tail n b
+take_tail _ _ = M.skip
+
+abbrev suffix : ℕ → M.Body
+suffix i = elim (row lang walk i) [ none ↦ M.skip | some pair ↦ take_tail 6 pair.1 ]
+
+pub site1 : row lang walk 1 ≡ fragment lang walk 2 4 5 3 1 [ 4 ] (suffix 1) []
+site1 = refl
+
+pub site2 : row lang walk 2 ≡ fragment lang walk 6 8 9 3 2 [ 8 ] (suffix 2) []
+site2 = refl
+
+pub site3 : row lang walk 3 ≡ fragment lang walk 10 12 13 3 3 [ 12 ] (suffix 3) []
+site3 = refl

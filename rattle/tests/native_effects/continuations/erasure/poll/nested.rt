@@ -1,0 +1,16 @@
+// SPDX-License-Identifier: Apache-2.0
+
+async fn tick() {}
+
+async fn walk(early: bool, again: bool) {
+    if early {
+        tick().await;
+    } else {
+        if again {
+            tick().await;
+            tick().await;
+        }
+    }
+}
+
+fn main() {}

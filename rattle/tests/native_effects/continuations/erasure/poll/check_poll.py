@@ -6,14 +6,14 @@ import json
 import os
 from pathlib import Path
 import subprocess
-import tempfile
 import sys
+import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from check import HERE, ROOT, project
 
 
-def check_poll(work, kernels):
+def check_poll(work, kernels, fixture):
     src = project(work)
     config = work/'antt-project.json'
     mounts = json.loads(config.read_text())
@@ -24,18 +24,32 @@ def check_poll(work, kernels):
             lib.write(f'pub mod {module}\n')
             file = f'{module}.antt'
             (src/file).write_text((HERE/file).read_text())
-        lib.write('pub mod Poll\n')
+        for module in ('Call', 'Poll', 'Nested'):
+            lib.write(f'pub mod {module}\n')
+            file = f'{module}.antt'
+            (src/file).write_text((HERE/'poll'/file).read_text())
+        if fixture:
+            from quote.render import extract
+            lib.write('pub mod Quoted\npub mod Sites\n')
+            (src/'Quoted.antt').write_text(extract(HERE/'poll/nested.rt'))
+            (src/'Sites.antt').write_text((HERE/'poll/Sites.antt').read_text())
     proof = src/'Poll.antt'
-    proof.write_text((HERE/'poll/Poll.antt').read_text())
     cache = work/'cache'
     env = dict(os.environ, ANTT_CACHE_DIR=str(cache))
     cmd = [os.environ.get('ANTT', ROOT/'build/antt'), 'check', '-j', '1', src]
     subprocess.run(cmd, env=env, check=True)
     if kernels:
         checker = os.environ.get('ANTT_CORE', ROOT/'build/cargo/release/antt-core')
-        goals = ['Rattle.Poll.' + name for name in
-                 ('shape', 'landing', 'first', 'resumed', 'accept', 'invoke', 'pending_arm',
+        goals = ['Rattle.Call.accept', 'Rattle.Call.invoke']
+        goals += ['Rattle.Poll.' + name for name in
+                 ('shape', 'landing', 'first', 'resumed', 'pending_arm',
                   'ready_arm', 'early_method', 'returned', 'request', 'pending', 'ready', 'poll', 'cycle')]
+        goals += ['Rattle.Nested.' + name for name in
+                  ('equivalent', 'unique', 'enclosed', 'returns', 'restore', 'propagate', 'suspend',
+                   'link', 'locate', 'poll', 'rearm', 'duplicate')]
+        if fixture:
+            goals += ['Rattle.Sites.' + name for name in
+                      ('checked', 'matched', 'ordinals', 'site1', 'site2', 'site3')]
         output = subprocess.check_output(
             [checker, '--kernel', 'both', '--hashes', '--allow-native-ext', 'nat,char,string',
              *(arg for goal in goals for arg in ('--show', goal)), cache], text=True)
@@ -61,7 +75,18 @@ def check_poll(work, kernels):
         ('R.advance mem (suc (R.reads lang c ctx types mem base expected xs))',
          'R.advance mem (R.reads lang c ctx types mem base expected xs)', 'poll'),
     ]
-    for original, mutation, goal in mutations:
+    mutations = [(proof, *change) for change in mutations]
+    nested = src/'Nested.antt'
+    mutations.extend([
+        (nested, 'n ≡ index × ltb n', 'n ≡ 0 × ltb n', 'unique'),
+        (nested, 'M.skip, M.loop (inner 1 body) ⨾ M.skip', 'M.skip, M.skip', 'rearm'),
+        (nested, 'sample 2 M.skip))) ≡ false', 'sample 2 M.skip))) ≡ true', 'duplicate'),
+        (nested, 'code next >>= continue ctx types frames',
+         'code next >>= continue ctx types []', 'poll'),
+    ])
+    if fixture:
+        mutations.append((src/'Sites.antt', '6 8 9 3 2 [ 8 ]', '6 4 9 3 2 [ 8 ]', 'site2'))
+    for proof, original, mutation, goal in mutations:
         text = proof.read_text()
         if text.count(original) != 1:
             raise ValueError('stale poll mutation')
@@ -79,6 +104,7 @@ def check_poll(work, kernels):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--kernels', action='store_true')
+    parser.add_argument('--fixture', action='store_true', help='quote and check nested.rt')
     options = parser.parse_args()
     with tempfile.TemporaryDirectory() as directory:
-        check_poll(Path(directory), options.kernels)
+        check_poll(Path(directory), options.kernels, options.fixture)
