@@ -1,0 +1,316 @@
+{
+  "complete": true,
+  "library_revisions": {
+    "rattle-service": "789d9fb93e6ef798697026e61920ef11f444fd8e",
+    "rattle-async": "9760a3cc0c571c3e7591f9cf216fabe855634e33"
+  },
+  "compiler_sha256": "7dc6c5ac38c66ef2ab1375c87dc6c7b1833734944ae881728f1d9ea022078783",
+  "original": {
+    "library": {
+      "service": {
+        "seconds": {
+          "interface": 0.04,
+          "contracts": 6.693,
+          "theorem": 18.631,
+          "typing": 3.471
+        },
+        "counts": {
+          "source_lines": 1432,
+          "proof_lines": 762,
+          "spec_lines": 263,
+          "unconfined": 0,
+          "never_panics": 0,
+          "total": 8,
+          "partial": 0,
+          "effects": 0,
+          "total_if": 0,
+          "panics_only_if": 0,
+          "requires": 8,
+          "ensures": 48,
+          "canceled": 0
+        }
+      },
+      "core": {
+        "seconds": {
+          "interface": 0.072,
+          "contracts": 6.866,
+          "theorem": 41.798,
+          "typing": 2.445
+        },
+        "counts": {
+          "source_lines": 2831,
+          "proof_lines": 2881,
+          "spec_lines": 1265,
+          "unconfined": 2,
+          "never_panics": 2,
+          "total": 1,
+          "partial": 3,
+          "effects": 0,
+          "total_if": 0,
+          "panics_only_if": 1,
+          "requires": 25,
+          "ensures": 222,
+          "canceled": 0
+        }
+      },
+      "runtime": {
+        "seconds": {
+          "interface": 0.042,
+          "contracts": 8.325,
+          "theorem": 54.86,
+          "typing": 3.237
+        },
+        "counts": {
+          "source_lines": 3153,
+          "proof_lines": 135,
+          "spec_lines": 27,
+          "unconfined": 141,
+          "never_panics": 38,
+          "total": 0,
+          "partial": 184,
+          "effects": 0,
+          "total_if": 51,
+          "panics_only_if": 51,
+          "requires": 15,
+          "ensures": 54,
+          "canceled": 0
+        }
+      },
+      "kit": {
+        "seconds": {
+          "interface": 0.031,
+          "contracts": 6.193,
+          "theorem": 26.831,
+          "typing": 2.841
+        },
+        "counts": {
+          "source_lines": 1388,
+          "proof_lines": 185,
+          "spec_lines": 45,
+          "unconfined": 68,
+          "never_panics": 0,
+          "total": 0,
+          "partial": 80,
+          "effects": 0,
+          "total_if": 35,
+          "panics_only_if": 35,
+          "requires": 0,
+          "ensures": 5,
+          "canceled": 0
+        }
+      }
+    },
+    "clients": {
+      "service": {
+        "seconds": {
+          "theorem": 3.842,
+          "typing": 1.148
+        },
+        "rejected_reuse": true
+      },
+      "async": {
+        "seconds": {
+          "theorem": 5.111,
+          "typing": 1.19
+        },
+        "rejected_reuse": true
+      }
+    },
+    "upstream_smoke": {
+      "layers": {
+        "elf_bytes": 567552,
+        "ok_lines": 64
+      },
+      "context": {
+        "elf_bytes": 990840,
+        "ok_lines": 2
+      }
+    }
+  },
+  "rewritten": {
+    "library": {
+      "service": {
+        "seconds": {
+          "interface": 0.039,
+          "contracts": 5.915,
+          "theorem": 17.887,
+          "typing": 2.04
+        },
+        "counts": {
+          "source_lines": 1465,
+          "proof_lines": 762,
+          "spec_lines": 263,
+          "unconfined": 0,
+          "never_panics": 0,
+          "total": 11,
+          "partial": 0,
+          "effects": 0,
+          "total_if": 0,
+          "panics_only_if": 0,
+          "requires": 8,
+          "ensures": 54,
+          "canceled": 0
+        }
+      },
+      "core": {
+        "seconds": {
+          "interface": 0.037,
+          "contracts": 6.208,
+          "theorem": 39.57,
+          "typing": 4.207
+        },
+        "counts": {
+          "source_lines": 2858,
+          "proof_lines": 2881,
+          "spec_lines": 1265,
+          "unconfined": 2,
+          "never_panics": 2,
+          "total": 1,
+          "partial": 3,
+          "effects": 0,
+          "total_if": 0,
+          "panics_only_if": 1,
+          "requires": 25,
+          "ensures": 225,
+          "canceled": 0
+        }
+      },
+      "runtime": {
+        "seconds": {
+          "interface": 0.075,
+          "contracts": 9.529,
+          "theorem": 53.817,
+          "typing": 3.481
+        },
+        "counts": {
+          "source_lines": 3171,
+          "proof_lines": 135,
+          "spec_lines": 27,
+          "unconfined": 141,
+          "never_panics": 38,
+          "total": 0,
+          "partial": 186,
+          "effects": 0,
+          "total_if": 51,
+          "panics_only_if": 51,
+          "requires": 15,
+          "ensures": 54,
+          "canceled": 0
+        }
+      },
+      "kit": {
+        "seconds": {
+          "interface": 0.034,
+          "contracts": 5.389,
+          "theorem": 25.501,
+          "typing": 2.999
+        },
+        "counts": {
+          "source_lines": 1412,
+          "proof_lines": 185,
+          "spec_lines": 45,
+          "unconfined": 69,
+          "never_panics": 0,
+          "total": 0,
+          "partial": 83,
+          "effects": 0,
+          "total_if": 35,
+          "panics_only_if": 35,
+          "requires": 0,
+          "ensures": 5,
+          "canceled": 0
+        }
+      }
+    },
+    "clients": {
+      "service": {
+        "seconds": {
+          "theorem": 3.79,
+          "typing": 1.496
+        },
+        "rejected_reuse": true,
+        "native": {
+          "verdict_seconds": 10.583,
+          "elf_bytes": 84328,
+          "elf_sha256": "6c82bdf21eac338e2e66ad695e6a84b7434bbcf1564f9cfed554ba83d453515c",
+          "exit": 0
+        }
+      },
+      "async": {
+        "seconds": {
+          "theorem": 6.539,
+          "typing": 1.671
+        },
+        "rejected_reuse": true,
+        "native": {
+          "verdict_seconds": 22.966,
+          "elf_bytes": 315960,
+          "elf_sha256": "e20d6c1d62a8e13176d9d764081602b35ab26f4d1417e53bf8e4f7dd81c73392",
+          "exit": 0
+        }
+      }
+    },
+    "upstream_smoke": {
+      "layers": {
+        "elf_bytes": 571904,
+        "ok_lines": 64
+      },
+      "context": {
+        "elf_bytes": 991472,
+        "ok_lines": 2
+      }
+    }
+  },
+  "modified_modules": {
+    "service": {
+      "source": "slots.rt",
+      "authored_lines": 164,
+      "request_sites": 1,
+      "installation_sites": 1,
+      "generated_handler_parameters": 1
+    },
+    "core": {
+      "source": "budget.rt",
+      "authored_lines": 63,
+      "request_sites": 1,
+      "installation_sites": 1,
+      "generated_handler_parameters": 1
+    },
+    "runtime": {
+      "source": "turns.rt",
+      "authored_lines": 119,
+      "request_sites": 1,
+      "installation_sites": 1,
+      "generated_handler_parameters": 1
+    },
+    "kit": {
+      "source": "wakes.rt",
+      "authored_lines": 45,
+      "request_sites": 2,
+      "installation_sites": 2,
+      "generated_handler_parameters": 2
+    }
+  },
+  "identical_interfaces": {
+    "service": {
+      "rti": "0e32ce03c1b158c69280ee8362c5ba4ebb0e077a2ba52d7a78fb566c9e5fef2c",
+      "rtc": "da3caee501cc8e0f4414eb3450189fef3c9fdabcac747d6b9b74ede434e62d05"
+    },
+    "core": {
+      "rti": "c1d704dc7cb4a298bd95afd26c1baadae7d54413e0ad8062dc7f5947fecc85ab",
+      "rtc": "8da7fff3b479804a71b58a72a9fb4bc5dde6be237512512de2c25eb4a3d2601b"
+    },
+    "runtime": {
+      "rti": "dad54ec4a4a61a1d9ef55b3f65eb48d7a2e792a8858409b6d6642c8d5223ed4d",
+      "rtc": "c513cee868f744c03d97d8ac0460fc1bfcb2ce05e33c048efa3de497032bb71c"
+    },
+    "kit": {
+      "rti": "f7fb2e22e84f96836050f0e0a3732c2235472e75b51605f6f8a8e73671433cb5",
+      "rtc": "4b60d03f42d2af115675cfcc15466d55e8f0c788de2a8ca39cbc580a5d4be1e1"
+    }
+  },
+  "rejected_ownership": [
+    "runtime",
+    "kit"
+  ]
+}

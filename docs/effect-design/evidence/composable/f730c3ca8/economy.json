@@ -1,0 +1,212 @@
+{
+  "complete": true,
+  "library_revisions": {
+    "rattle-service": "789d9fb93e6ef798697026e61920ef11f444fd8e",
+    "rattle-async": "9760a3cc0c571c3e7591f9cf216fabe855634e33"
+  },
+  "compiler_sha256": "7dc6c5ac38c66ef2ab1375c87dc6c7b1833734944ae881728f1d9ea022078783",
+  "reference_sha256": "e25c21587cdd3f38e74f0ab06e685e313d22e6d14428bab9c3f28614974193d9",
+  "library": {
+    "service": {
+      "upstream_lines": 131,
+      "forwarding": {
+        "module_lines": 164,
+        "private_lines": 32,
+        "free_helpers": 2,
+        "total": 3,
+        "partial": 0,
+        "unconfined": 0,
+        "ensures": 6,
+        "generated_handler_parameters": 1,
+        "requests": 1,
+        "installations": 1
+      },
+      "compact": {
+        "module_lines": 156,
+        "private_lines": 24,
+        "free_helpers": 1,
+        "total": 2,
+        "partial": 0,
+        "unconfined": 0,
+        "ensures": 4,
+        "generated_handler_parameters": 0,
+        "requests": 1,
+        "installations": 1
+      },
+      "checked_module_sha256": "63430f7124c42426befe198cf1c1f3f745858a3b5ce9a60b765b5abbc333588e",
+      "seconds": {
+        "interface": 0.041,
+        "contracts": 8.916,
+        "theorem": 18.882,
+        "typing": 2.555
+      },
+      "matching_interfaces": {
+        "rti": "0e32ce03c1b158c69280ee8362c5ba4ebb0e077a2ba52d7a78fb566c9e5fef2c",
+        "rtc": "da3caee501cc8e0f4414eb3450189fef3c9fdabcac747d6b9b74ede434e62d05"
+      }
+    },
+    "core": {
+      "upstream_lines": 36,
+      "forwarding": {
+        "module_lines": 63,
+        "private_lines": 26,
+        "free_helpers": 2,
+        "total": 0,
+        "partial": 0,
+        "unconfined": 0,
+        "ensures": 3,
+        "generated_handler_parameters": 1,
+        "requests": 1,
+        "installations": 1
+      },
+      "compact": {
+        "module_lines": 57,
+        "private_lines": 20,
+        "free_helpers": 1,
+        "total": 0,
+        "partial": 0,
+        "unconfined": 0,
+        "ensures": 2,
+        "generated_handler_parameters": 0,
+        "requests": 1,
+        "installations": 1
+      },
+      "checked_module_sha256": "d653cb145d09fb72e29a7474742ace0ddc8bdd507c7e862dbe2c33d9c7ec30d4",
+      "seconds": {
+        "interface": 0.039,
+        "contracts": 6.775,
+        "theorem": 36.584,
+        "typing": 2.017
+      },
+      "matching_interfaces": {
+        "rti": "c1d704dc7cb4a298bd95afd26c1baadae7d54413e0ad8062dc7f5947fecc85ab",
+        "rtc": "8da7fff3b479804a71b58a72a9fb4bc5dde6be237512512de2c25eb4a3d2601b"
+      }
+    },
+    "runtime": {
+      "upstream_lines": 101,
+      "forwarding": {
+        "module_lines": 119,
+        "private_lines": 23,
+        "free_helpers": 1,
+        "total": 0,
+        "partial": 2,
+        "unconfined": 0,
+        "ensures": 0,
+        "generated_handler_parameters": 1,
+        "requests": 1,
+        "installations": 1
+      },
+      "compact": {
+        "module_lines": 117,
+        "private_lines": 21,
+        "free_helpers": 1,
+        "total": 0,
+        "partial": 0,
+        "unconfined": 0,
+        "ensures": 0,
+        "generated_handler_parameters": 1,
+        "requests": 1,
+        "installations": 1
+      },
+      "checked_module_sha256": "84f0edf9e3359274cfac51893b254cfed8f5d223ddb406c3603ef95d89f59f95",
+      "seconds": {
+        "interface": 0.051,
+        "contracts": 7.395,
+        "theorem": 50.604,
+        "typing": 3.467
+      },
+      "matching_interfaces": {
+        "rti": "dad54ec4a4a61a1d9ef55b3f65eb48d7a2e792a8858409b6d6642c8d5223ed4d",
+        "rtc": "c513cee868f744c03d97d8ac0460fc1bfcb2ce05e33c048efa3de497032bb71c"
+      }
+    },
+    "kit": {
+      "upstream_lines": 21,
+      "forwarding": {
+        "module_lines": 45,
+        "private_lines": 28,
+        "free_helpers": 2,
+        "total": 0,
+        "partial": 3,
+        "unconfined": 1,
+        "ensures": 0,
+        "generated_handler_parameters": 2,
+        "requests": 2,
+        "installations": 2
+      },
+      "compact": {
+        "module_lines": 41,
+        "private_lines": 24,
+        "free_helpers": 2,
+        "total": 0,
+        "partial": 0,
+        "unconfined": 0,
+        "ensures": 0,
+        "generated_handler_parameters": 2,
+        "requests": 2,
+        "installations": 2
+      },
+      "checked_module_sha256": "aff580945c8ca0da6978760a178d7c18528df23ad2a94ce4a178f26926a5398c",
+      "seconds": {
+        "interface": 0.05,
+        "contracts": 5.964,
+        "theorem": 25.279,
+        "typing": 2.909
+      },
+      "matching_interfaces": {
+        "rti": "f7fb2e22e84f96836050f0e0a3732c2235472e75b51605f6f8a8e73671433cb5",
+        "rtc": "4b60d03f42d2af115675cfcc15466d55e8f0c788de2a8ca39cbc580a5d4be1e1"
+      }
+    }
+  },
+  "clients": {
+    "service": {
+      "seconds": {
+        "theorem": 4.244,
+        "typing": 1.497
+      },
+      "rejected_reuse": true,
+      "native": {
+        "verdict_seconds": 10.327,
+        "elf_bytes": 84328,
+        "elf_sha256": "6c82bdf21eac338e2e66ad695e6a84b7434bbcf1564f9cfed554ba83d453515c",
+        "exit": 0
+      },
+      "source_sha256": "2775c72cca44c532b41757a1c197ea19b707eb0e680410ca7071b34542aa4bf7",
+      "matching_binary": true
+    },
+    "async": {
+      "seconds": {
+        "theorem": 6.025,
+        "typing": 1.624
+      },
+      "rejected_reuse": true,
+      "native": {
+        "verdict_seconds": 20.518,
+        "elf_bytes": 315960,
+        "elf_sha256": "e20d6c1d62a8e13176d9d764081602b35ab26f4d1417e53bf8e4f7dd81c73392",
+        "exit": 0
+      },
+      "source_sha256": "dc6ec251ae1ab12981096d93e067e1c18931e7df5721a50e547f5fab74ffd1a4",
+      "matching_binary": true
+    }
+  },
+  "laws": {
+    "checked_source_sha256": "05880d2b1016b34de5936f5997d3fd825eb4c9fd93745faf6ccd4da881b56bd0",
+    "wrong_limit_rejected": true,
+    "wrong_turn_rejected": true
+  },
+  "rejected_ownership": [
+    "runtime",
+    "kit"
+  ],
+  "rejected_omissions": {
+    "service": "goal admits-ends",
+    "core": "goal returns"
+  },
+  "rejected_empty_ceilings": [
+    "goal ask-allowed",
+    "goal new-allowed"
+  ]
+}
