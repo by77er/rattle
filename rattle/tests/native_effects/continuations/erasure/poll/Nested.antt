@@ -1,6 +1,7 @@
 -- SPDX-License-Identifier: Apache-2.0
 from Rattle.Eligible use retained
 from RattleLanguage.Types use Concrete
+from RattleLanguage.Bytes use Bytes
 from std.Logic use inr
 from RattleLanguage.Options use bind, only_if
 from Prim.Native.Nat use ℕ, suc, zero, ◌+◌
@@ -279,6 +280,50 @@ mod _ (lang : LangItems) (c : Coroutine) (m : C.StateMachine)
       ap (λ o. bind o (λ b. read (rows b) index)) (sym agrees)
        ∙ h ∙ rw (placed, local) refl
 
+  pub poll_as : (observed : Bytes) → (ctx : Context) (types : List M.Ty) (env : Locals)
+      (dest future polled w state index : ℕ) (kept : List ℕ)
+      (loads : M.Body) (branch : E.branches lang c kept loads) (rest : M.Body) (frames : List M.Body)
+      (mem : Snapshot) (base p : Pointer) (expected : ℕ → Value)
+      → is_well_formed_coroutine lang c ≡ true
+      → inventory lang c ≡ some (tags lang c)
+      → let code = P.child lang c dest future polled w state kept loads branch rest in
+        let xs = C.with_flags lang c kept in
+        row lang c index ≡ fragment lang c dest future polled w state kept rest frames
+        → T.TagAt lang c ctx base p → T.valid state → env 0 ≡ some (ptr base)
+        → fits ctx types (C.tag lang c) (T.value state)
+        → mem p 4 (T.layout ctx).align ≡ some observed
+        → (T.layout ctx).decode observed ≡ some (T.value state)
+        → R.ready lang c ctx types mem base expected xs
+        → state ≡ index ×
+          ((next : Locals) ×
+            (R.advance mem (suc (R.reads lang c ctx types mem base expected xs))
+                (run_body ctx types m.poll.body env)
+              ≡ some (run_body ctx types code next >>= continue ctx types frames)
+             × next 0 ≡ some (ptr base)
+             × ((y : ℕ) → R.member y xs → R.has lang c ctx types mem base expected next y)))
+  poll_as observed ctx types env dest future polled w state index kept loads branch rest frames mem base p expected
+       checked match equal slot small frame fit visible decoded ready =
+      let plan = E.storage lang c m lowered in
+      let code = P.child lang c dest future polled w state kept loads branch rest in
+      let entry = nest frames (loads +++ code) in
+      let selected = unique lang c assembled index state entry checked (link match)
+            (locate dest future polled w state index kept loads branch rest frames equal) in
+      let tag = C.tag lang c in
+      let changed = update env tag (T.value state) in
+      let tag_ne : eqb 0 tag ≡ false = grind in
+      let here : changed 0 ≡ some (ptr base) = rw (tag_ne, frame) refl in
+      let read_tag = T.route_as lang c ctx base p types env state m plan observed mem slot small frame fit visible decoded in
+      let arms = D.dispatch lang c m plan ctx types changed in
+      let landed : R.advance mem 1 (run_body ctx types m.poll.body env)
+            ≡ some (run_body ctx types entry changed) =
+          read_tag.0 ∙ ap some (arms.1 state ∙ rw (selected.1, selected.2) refl) in
+      let n = R.reads lang c ctx types mem base expected (C.with_flags lang c kept) in
+      let run = R.restore lang c ctx types mem base expected kept loads branch.0 ready changed here in
+      (selected.0,
+       (run.0, (R.after_read mem (run_body ctx types m.poll.body env)
+                  (run_body ctx types entry changed) n landed
+                ∙ restore ctx types mem frames loads code changed run.0 n run.1.0, run.1.1, run.1.2)))
+
   pub poll : (ctx : Context) (types : List M.Ty) (env : Locals)
       (dest future polled w state index : ℕ) (kept : List ℕ)
       (loads : M.Body) (branch : E.branches lang c kept loads) (rest : M.Body) (frames : List M.Body)
@@ -301,26 +346,8 @@ mod _ (lang : LangItems) (c : Coroutine) (m : C.StateMachine)
              × ((y : ℕ) → R.member y xs → R.has lang c ctx types mem base expected next y)))
   poll ctx types env dest future polled w state index kept loads branch rest frames mem base p expected
        checked match equal slot small frame fit visible ready =
-      let plan = E.storage lang c m lowered in
-      let code = P.child lang c dest future polled w state kept loads branch rest in
-      let entry = nest frames (loads +++ code) in
-      let selected = unique lang c assembled index state entry checked (link match)
-            (locate dest future polled w state index kept loads branch rest frames equal) in
-      let tag = C.tag lang c in
-      let changed = update env tag (T.value state) in
-      let tag_ne : eqb 0 tag ≡ false = grind in
-      let here : changed 0 ≡ some (ptr base) = rw (tag_ne, frame) refl in
-      let read_tag = T.route lang c ctx base p types env state m plan mem slot small frame fit visible in
-      let arms = D.dispatch lang c m plan ctx types changed in
-      let landed : R.advance mem 1 (run_body ctx types m.poll.body env)
-            ≡ some (run_body ctx types entry changed) =
-          read_tag.0 ∙ ap some (arms.1 state ∙ rw (selected.1, selected.2) refl) in
-      let n = R.reads lang c ctx types mem base expected (C.with_flags lang c kept) in
-      let run = R.restore lang c ctx types mem base expected kept loads branch.0 ready changed here in
-      (selected.0,
-       (run.0, (R.after_read mem (run_body ctx types m.poll.body env)
-                  (run_body ctx types entry changed) n landed
-                ∙ restore ctx types mem frames loads code changed run.0 n run.1.0, run.1.1, run.1.2)))
+      poll_as (T.bytes ctx state) ctx types env dest future polled w state index kept loads branch rest
+        frames mem base p expected checked match equal slot small frame fit visible (T.decode ctx state small) ready
 
   -- Link the last store of one poll to the first read of the next.
   -- The value map and the post-publication snapshot are shared, even

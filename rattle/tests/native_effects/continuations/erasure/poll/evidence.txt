@@ -1,6 +1,6 @@
 kernel: new
 kernel: proved
-checked: 10901 items
+checked: 12178 items
 -- content hash of the statement of "Rattle.Call.accept": 1806118b3289b60ae88aa62332f1d3bdb5e202e3c479877e1a4d2c7936050f42; 0 level parameters
 -- it rests on 973 other items; items that took an answer from native code: 405; axioms: none
 -- content hash of the statement of "Rattle.Call.invoke": 8ee3671186466328bba4d071944dab858f3a1c8ae9b512b00db7d6a73d2b3db8; 0 level parameters
@@ -30,9 +30,9 @@ checked: 10901 items
 -- content hash of the statement of "Rattle.Poll.ready": f0fcab56a2870097b5d2d14c36efbdc09b29120ce1cd1afec58cd5cd6faca0ad; 0 level parameters
 -- it rests on 1134 other items; items that took an answer from native code: 522; axioms: none
 -- content hash of the statement of "Rattle.Poll.poll": d865e00df4c9e1bf95d5b56b59f3290f0a6ae631cf85168b4cbdd941e6071e58; 0 level parameters
--- it rests on 2530 other items; items that took an answer from native code: 737; axioms: none
+-- it rests on 2533 other items; items that took an answer from native code: 739; axioms: none
 -- content hash of the statement of "Rattle.Poll.cycle": 3ec262ea68fcf30de795e45e4334c5b919ec7afa9c1564ace6a15e98345545c5; 0 level parameters
--- it rests on 2657 other items; items that took an answer from native code: 831; axioms: none
+-- it rests on 2660 other items; items that took an answer from native code: 833; axioms: none
 -- content hash of the statement of "Rattle.Nested.equivalent": b9b64d70121173bbfe67a87c14eff6bda9255c4401b8462f10d0f4a5194f639f; 0 level parameters
 -- it rests on 110 other items; items that took an answer from native code: 41; axioms: none
 -- content hash of the statement of "Rattle.Nested.unique": 01484424885560dab50914586ef6e4d297b2b3448f97cc387b9eedab68eb43e2; 0 level parameters
@@ -52,9 +52,9 @@ checked: 10901 items
 -- content hash of the statement of "Rattle.Nested.locate": c5576d481e5415a2e7912720d9c80bc2396aac641e1d3e34b1bf8ef4207e19fe; 0 level parameters
 -- it rests on 580 other items; items that took an answer from native code: 219; axioms: none
 -- content hash of the statement of "Rattle.Nested.poll": a7a2fd7534fe76a2614318a2c90476237e1ba22a118702044f0a321c03fe16cd; 0 level parameters
--- it rests on 2704 other items; items that took an answer from native code: 830; axioms: none
+-- it rests on 2707 other items; items that took an answer from native code: 832; axioms: none
 -- content hash of the statement of "Rattle.Nested.cycle": 92809fed4200e6255bd1881ab9d5d347a895c6c7ac4ec9614c4dffa8eca3e511; 0 level parameters
--- it rests on 2867 other items; items that took an answer from native code: 944; axioms: none
+-- it rests on 2870 other items; items that took an answer from native code: 946; axioms: none
 -- content hash of the statement of "Rattle.Nested.rearm": 07499d5271b65ff0e1c8113cfcd464352cf208b3b4b898b01ce2f6a303f1404f; 0 level parameters
 -- it rests on 71 other items; items that took an answer from native code: 27; axioms: none
 -- content hash of the statement of "Rattle.Nested.duplicate": fd9697c8862eb6058073dc650e2258f14740b4427058e0fa18afc4d5c747c17c; 0 level parameters
@@ -86,7 +86,53 @@ checked: 10901 items
 -- content hash of the statement of "Rattle.Coverage.lowered": c9a14ff313ea60cdb470ac59038b676441f2ae86b74802987c23692994335430; 0 level parameters
 -- it rests on 978 other items; items that took an answer from native code: 411; axioms: none
 -- content hash of the statement of "Rattle.Coverage.poll": e8e49de22028026861519278cf2c6458ca63e81cc15a30693fa27bdf203ab8e7; 0 level parameters
--- it rests on 3055 other items; items that took an answer from native code: 1005; axioms: none
+-- it rests on 3058 other items; items that took an answer from native code: 1007; axioms: none
+-- content hash of the statement of "Rattle.FrameWorld.logged": 5b8b46437d3b57c2c71e979ef03c9c127a53e1bb52303de6aa3293883f38ebbf; 0 level parameters
+-- it rests on 236 other items; items that took an answer from native code: 29; axioms: none
+-- content hash of the statement of "Rattle.FrameWorld.padding": 30e6a82025e08f08bb965724fee99275075fd80c3f5382eb7237d80d7ff071bd; 0 level parameters
+-- it rests on 193 other items; items that took an answer from native code: 22; axioms: none
+-- content hash of the statement of "Rattle.FrameWorld.written": 86298b523c7f7615f2e7c275b783bc0db508a5ef9526a491ac3f7d42c99e979e; 0 level parameters
+-- it rests on 239 other items; items that took an answer from native code: 36; axioms: none
+-- content hash of the statement of "Rattle.FrameWorld.start": f0f7744fe8b87bbe23a5210c0c9f25edc09c815a00de6d42819e5d885c665365; 0 level parameters
+-- it rests on 112 other items; items that took an answer from native code: 42; axioms: none
+-- content hash of the statement of "Rattle.FrameWorld.locate": cd5759c7449460ee9f14601f162d7e5c4f1b21d1efb07a78894e2e78153e31b7; 0 level parameters
+-- it rests on 244 other items; items that took an answer from native code: 46; axioms: none
+-- content hash of the statement of "Rattle.FrameWorld.read": ed726cb660525504df87e357b92916e6f639add0d4220c7add58783e0b98f28f; 0 level parameters
+-- it rests on 358 other items; items that took an answer from native code: 99; axioms: none
+-- content hash of the statement of "Rattle.FrameWorld.write": 88cdf3fbf4fc95e9196bc328108310c6e25f694833f95c061cc5da3050d4bc23; 0 level parameters
+-- it rests on 374 other items; items that took an answer from native code: 98; axioms: none
+-- content hash of the statement of "Rattle.FrameWorld.parked": 7a19de024bd39b560beac1ef374b51628e8fc1f5bc2759ae8890aff41f0c259d; 0 level parameters
+-- it rests on 92 other items; items that took an answer from native code: 42; axioms: none
+-- content hash of the statement of "Rattle.Tag.route_as": 053fb87469f837b665b1496050b024eb11a20df95df595fc4d1f031bb1a762e1; 0 level parameters
+-- it rests on 1331 other items; items that took an answer from native code: 570; axioms: none
+-- content hash of the statement of "Rattle.Nested.poll_as": 0207ad567394bdd7d53566d063eb1db06d69d947b1da4250e0f139b5351e161c; 0 level parameters
+-- it rests on 1632 other items; items that took an answer from native code: 754; axioms: none
+-- content hash of the statement of "Rattle.Cells.intact": 218dc29ec401fbef5e703b0c2e0c8fe6cff2d817cd5b58e770931a86c389c87d; 0 level parameters
+-- it rests on 65 other items; items that took an answer from native code: 32; axioms: none
+-- content hash of the statement of "Rattle.Cells.plan": 168f73869c8242925d799a97c27ff4e35912f6a82cd1131e0362359c956f5d31; 0 level parameters
+-- it rests on 2883 other items; items that took an answer from native code: 1109; axioms: none
+-- content hash of the statement of "Rattle.Cells.ready": 310c5ec8b2317af22b9e9d433d60aab51dc7651f2481fb317c617b9f397f7c9a; 0 level parameters
+-- it rests on 2865 other items; items that took an answer from native code: 1095; axioms: none
+-- content hash of the statement of "Rattle.Replay.stores": 7afdef59aca90b340d8248bae670160afe446f96e91f306af27dfa15cb615042; 0 level parameters
+-- it rests on 476 other items; items that took an answer from native code: 129; axioms: none
+-- content hash of the statement of "Rattle.Replay.loads": 4d618d1d7e41021edd7df1d7342087582558b756fe13954b87ad68157f50fc23; 0 level parameters
+-- it rests on 475 other items; items that took an answer from native code: 128; axioms: none
+-- content hash of the statement of "Rattle.Physical.decode": 72ffa5e6036dd7d7a86d6020b3d7df38252322fa5ec2a54c5c23bb5f6aa9d890; 0 level parameters
+-- it rests on 1358 other items; items that took an answer from native code: 136; axioms: none
+-- content hash of the statement of "Rattle.Physical.cycle": f6f5bcea9eb79bf763b833bb8afbfb2f42c4f09842680a0535f622ab9021215b; 0 level parameters
+-- it rests on 4557 other items; items that took an answer from native code: 1990; axioms: none
+-- content hash of the statement of "Rattle.WorldTest.owned": cca1b18b70f175dd72ac100e84240587ec63e2ace21c607999a8d2ff7af34566; 0 level parameters
+-- it rests on 119 other items; items that took an answer from native code: 47; axioms: none
+-- content hash of the statement of "Rattle.WorldTest.preserved": 92b9efb46f37d4ae919a2bf77c245b2aef316d5076ec735d3952fc234e93ab1e; 0 level parameters
+-- it rests on 416 other items; items that took an answer from native code: 127; axioms: none
+-- content hash of the statement of "Rattle.WorldTest.overlap": 056bf11fc69bbda13b5a76d273d882a52aa353de8ba2b08945da87ebd61b3b6a; 0 level parameters
+-- it rests on 55 other items; items that took an answer from native code: 27; axioms: none
+-- content hash of the statement of "Rattle.WorldTest.wrong_block": e00a1d2bb8f9576f190083eb04d3bb70db87698c4672764f129d88e780c68a69; 0 level parameters
+-- it rests on 44 other items; items that took an answer from native code: 19; axioms: none
+-- content hash of the statement of "Rattle.WorldTest.misaligned": 167ded001ebfe3a6b26740cc18b6978f4580643da39f6f3fb63a0fe4e141311a; 0 level parameters
+-- it rests on 44 other items; items that took an answer from native code: 19; axioms: none
+-- content hash of the statement of "Rattle.WorldTest.past_end": 7fee83c16624824074530e5c2c9262ba4154e7c8be7d966cb8e48e0be553cc1d; 0 level parameters
+-- it rests on 44 other items; items that took an answer from native code: 19; axioms: none
 -- content hash of the statement of "Rattle.Sites.checked": 4b439351971b2126cd06d7509ed79e46af786cab1f7e63a6b821c87451e504f8; 0 level parameters
 -- it rests on 146 other items; items that took an answer from native code: 57; axioms: none
 -- content hash of the statement of "Rattle.Sites.matched": 27a0f61236f9b42942c7a672a2af3e562bfc4ae5681e11d0911e043192ee1846; 0 level parameters
@@ -120,5 +166,11 @@ PASS rejected mutation in Nested.cycle
 PASS rejected mutation in Nested.unique
 PASS rejected mutation in Nested.rearm
 PASS rejected mutation in Nested.duplicate
-PASS rejected mutation in Nested.poll
+PASS rejected mutation in Nested.poll_as
+PASS rejected mutation in Physical.cycle
+PASS rejected mutation in Physical.cycle
+PASS rejected mutation in FrameWorld.write
+PASS rejected mutation in FrameWorld.read
+PASS rejected mutation in WorldTest.wrong_block
+PASS rejected mutation in WorldTest.overlap
 PASS rejected mutation in Sites.site2

@@ -1,0 +1,191 @@
+-- SPDX-License-Identifier: Apache-2.0
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌
+from Rattle.body.specs.Erasure use LangItems
+from Rattle.body.specs.Syntax use Coroutine, Home, home_of, in_frame
+use Rattle.body.specs.Coroutines as C
+use Rattle.Restore as R
+use Rattle.Save as S
+use Rattle.Tag as T
+use Rattle.FrameWorld as W
+from Rattle.Restore use Snapshot, fits
+from RattleDenotation.Context use Context, concrete
+from RattleLanguage.Bytes use Bytes, Range
+from RattleLanguage.Layout use Layout, layout_of
+from RattleLanguage.Proofs.Layout use layout_sound
+use RattleLanguage.Syntax as M
+from RattleLanguage.Types use Concrete
+from RattleLanguage.Value use Pointer, Value, ptr, has_nan
+from native.List use get_elem?, length
+from std.Bool use true, false
+from std.List use List, [], ◌∷◌
+from std.Option use Option, some, none
+from std.Path use refl, ◌≡◌, ◌∙◌
+
+-- A None payload denotes storage already resident in the pinned frame.
+pub record Cell : Type 0 where
+  pub p : Pointer
+  pub size : ℕ
+  pub align : ℕ
+  pub payload : Option Bytes
+
+abbrev pub tag : Context → Pointer → ℕ → Cell
+tag ctx p state = record {
+  p = p; size = 4; align = (T.layout ctx).align; payload = some (T.bytes ctx state)
+}
+
+abbrev pub apart : Cell → Cell → Type 0
+apart a b =
+    W.separated b.p b.size a.p a.size ≡ true × W.equal b.p b.size b.align a.p a.size a.align ≡ false
+
+abbrev disjoint : Cell → List Cell → Cell → Type 0
+disjoint a [] last = apart a last
+disjoint a (b ∷ rest) last = apart a b × disjoint a rest last
+
+mod _ (id : ℕ) (region : Range) where
+  abbrev pub valid : Cell → Type 0
+  valid a = W.valid id region a.p a.size a.align ≡ true
+
+  abbrev pub legal : List Cell → Cell → Type 0
+  legal [] last = valid last
+  legal (a ∷ rest) last = valid a × disjoint a rest last × legal rest last
+
+  abbrev pub write : Cell → Snapshot → Snapshot
+  write a m = elim a.payload [
+     none ↦ m | some bytes ↦ W.update id region m a.p a.size a.align bytes ]
+
+  abbrev pub fold : List Cell → Snapshot → Snapshot
+  fold [] m = m
+  fold (a ∷ rest) m = fold rest (write a m)
+
+  pub last_valid : (xs : List Cell) (last : Cell) → legal xs last → valid last
+  last_valid [] last ok = ok
+  last_valid (_ ∷ rest) last ok = last_valid rest last ok.2
+
+  other : (a b : Cell) (m : Snapshot) → valid a → apart a b
+      → write b m a.p a.size a.align ≡ m a.p a.size a.align
+  other a b m ok disjoint = inspect b.payload refl
+    where
+      inspect : (payload : Option Bytes) → b.payload ≡ payload
+          → write b m a.p a.size a.align ≡ m a.p a.size a.align
+      inspect none same = rw (same) refl
+      inspect (some bytes) same = rw (same)
+        (W.preserved id region m b.p b.size b.align bytes a.p a.size a.align ok disjoint.1 disjoint.0)
+
+  pub intact : (a : Cell) (rest : List Cell) (last : Cell) (m : Snapshot)
+      → valid a → disjoint a rest last
+      → write last (fold rest m) a.p a.size a.align ≡ m a.p a.size a.align
+  intact a [] last m ok free = other a last m ok free
+  intact a (b ∷ rest) last m ok free =
+      intact a rest last (write b m) ok free.1 ∙ other a b m ok free.0
+
+mod _ (lang : LangItems) (c : Coroutine) (ctx : Context) (types : List M.Ty)
+    (base : Pointer) (expected : ℕ → Value) where
+  pub record Spill (x : ℕ) (ty : M.Ty) (cell : Cell) : Type 0 where
+    pub scratch : fits ctx types (C.cursor lang c) (ptr cell.p)
+    pub stable : has_nan (expected x) ≡ false
+    pub own : Concrete
+    pub known : concrete ctx ty ≡ some own
+    pub layout : Layout
+    pub sized : layout_of ctx.declarations own ≡ some layout
+    pub bytes : Bytes
+    pub encoded : layout.encode 0 (expected x) ≡ some bytes
+    pub packed : cell.payload ≡ some bytes
+    pub size : cell.size ≡ layout.size
+    pub alignment : cell.align ≡ layout.align
+
+  abbrev pub mode : Option Home → ℕ → M.Ty → Cell → Layout → Type 0
+  mode (some in_frame) x ty cell field =
+      expected x ≡ ptr cell.p × cell.payload ≡ none × cell.size ≡ field.size × cell.align ≡ field.align
+  mode _ x ty cell field = Spill x ty cell
+
+  pub record Field (x : ℕ) (a : Cell) : Type 0 where
+    pub index : ℕ
+    pub field : C.field_for lang c x ≡ some (C.frame_field lang c index)
+    pub location : R.FieldAt ctx base (C.mir_ty lang c c.frame) index a.p
+    pub ty : M.Ty
+    pub local_type : get_elem? (C.locals lang c) x ≡ some ty
+    pub within : x < length c.function.variables + length c.function.flagged
+    pub accepts : fits ctx types (C.local_of lang c x) (expected x)
+    pub stored : mode (home_of c.function x) x ty a location.field.layout
+
+  abbrev pub fields : List ℕ → List Cell → Type 0
+  fields [] [] = Unit
+  fields (x ∷ xs) (a ∷ rest) = Field x a × fields xs rest
+  fields _ _ = ⊥
+
+  mod _ (id : ℕ) (region : Range) where
+    transfer : (home : Option Home) (x : ℕ) (ty : M.Ty) (a : Cell) (field : Layout)
+        (before mid final : Snapshot)
+        → mode home x ty a field → valid id region a
+        → final a.p a.size a.align ≡ write id region a before a.p a.size a.align
+        → S.transfer lang c ctx types (W.put id region) mid final base expected
+            home x ty a.p before (write id region a before)
+    transfer (some in_frame) x ty a field before mid final h ok same = (h.0, rw (h.1) refl)
+    transfer _ x ty a field before mid final h ok same =
+        let sound = layout_sound ctx.declarations h.own h.layout h.sized in
+        let read = sound.round_trip (expected x) 0 h.bytes h.bytes h.encoded (λ _ _. refl) in
+        (h.scratch, record {
+          stable = h.stable; own = h.own; known = h.known; layout = h.layout; sized = h.sized;
+          bytes = h.bytes; encoded = h.encoded; decoded = read.0;
+          written = rw (← h.size, ← h.alignment, h.packed, ok) refl;
+          visible = rw (← h.size, ← h.alignment, h.packed)
+              (W.visible id region before a.p a.size a.align h.bytes ok);
+          preserved = rw (← h.size, ← h.alignment) same
+        })
+
+    pub plan : (xs : List ℕ) (cells : List Cell) (last : Cell) (before : Snapshot)
+        → fields xs cells → legal id region cells last
+        → let mid = fold id region cells before in
+          S.plan lang c ctx types (W.put id region) mid (write id region last mid)
+                 base expected xs before
+    plan [] [] last before cert ok = refl
+    plan [] (_ ∷ _) last before cert ok = absurd cert
+    plan (_ ∷ _) [] last before cert ok = absurd cert
+    plan (x ∷ xs) (a ∷ rest) last before cert ok =
+        let after = write id region a before in
+        let mid = fold id region rest after in
+        let final = write id region last mid in
+        let s = cert.0 in
+        let preserved = intact id region a rest last after ok.0 ok.1 in
+        (after, (record {
+          index = s.index; field = s.field; p = a.p; location = s.location;
+          ty = s.ty; local_type = s.local_type; within = s.within; accepts = s.accepts;
+          write = transfer (home_of c.function x) x s.ty a s.location.field.layout
+              before mid final s.stored ok.0 preserved
+        }, plan xs rest last after cert.1 ok.2))
+
+    -- Physical loads return uninit beyond the requested size. The
+    -- language's layout theorem requires equality only within that size.
+    access : (home : Option Home) (x : ℕ) (ty : M.Ty) (p : Pointer)
+        (before after mid final : Snapshot)
+        → S.transfer lang c ctx types (W.put id region) mid final base expected
+            home x ty p before after
+        → R.access lang c ctx types (W.physical final) base expected home x ty p
+    access (some in_frame) x ty p before after mid final h = h.0
+    access _ x ty p before after mid final h =
+        let w = h.1 in
+        let read = W.padded w.layout.size w.bytes in
+        let sound = layout_sound ctx.declarations w.own w.layout w.sized in
+        let decode = sound.round_trip (expected x) 0 w.bytes read w.encoded
+            (W.padding w.layout.size w.bytes) in
+        (h.0, record {
+          own = w.own; known = w.known; layout = w.layout; sized = w.sized;
+          bytes = read; valid = rw (w.preserved, w.visible) refl; decoded = decode.0
+        })
+
+    pub ready : (xs : List ℕ) (before mid final : Snapshot)
+        → S.plan lang c ctx types (W.put id region) mid final base expected xs before
+        → R.ready lang c ctx types (W.physical final) base expected xs
+    ready [] before mid final h = tt
+    ready (x ∷ xs) before mid final h =
+        let s = h.1.0 in
+        (record {
+          index = s.index; field = s.field; p = s.p; location = s.location;
+          ty = s.ty; local_type = s.local_type; within = s.within; accepts = s.accepts;
+          source = access (home_of c.function x) x s.ty s.p before h.0 mid final s.write
+        }, ready xs h.0 mid final h.1.1)
+
+  pub count : (xs : List ℕ) (a b : Snapshot)
+      → R.reads lang c ctx types a base expected xs ≡ R.reads lang c ctx types b base expected xs
+  count [] a b = refl
+  count (x ∷ xs) a b = rw (count xs a b) refl

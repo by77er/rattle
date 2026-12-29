@@ -1,0 +1,161 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleDenotation.Operations use Op, Call
+from RattleLanguage.Target use Target
+from Prim.Native.Nat use ℕ, suc
+from Rattle.body.specs.Erasure use LangItems
+from Rattle.body.specs.Checking use is_statement, is_well_formed_coroutine
+from Rattle.body.specs.Syntax use Coroutine, await
+use Rattle.body.specs.Coroutines as C
+use Rattle.Coverage as V
+use Rattle.Nested as N
+use Rattle.Poll as P
+use Rattle.Restore as R
+use Rattle.Tag as T
+use Rattle.FrameWorld as W
+use Rattle.Replay as Run
+use Rattle.Cells as F
+from Rattle.FrameTypes use read
+from Rattle.Scope use Site
+from Rattle.Eligible use retained
+from RattleDenotation.Context use Context, concrete
+from RattleDenotation.Denotation use run_body, returning, Flow
+from RattleDenotation.Expressions use Locals
+from RattleLanguage.Bytes use Range
+from RattleLanguage.Proofs.Bytes use read_written_number
+use RattleLanguage.Syntax as M
+from RattleLanguage.Types use Concrete
+from RattleLanguage.Value use Value, Pointer, ptr, aggregate, to_values, no_provenance
+from RattleMachine.World use World
+from RattleTrees.Tree use Tree, pure, ◌>>=◌, ◌⊕◌
+from native.Bool use eqb
+from native.List use length, get_elem?
+from std.Bool use true, false
+from std.List use List, []
+from std.Option use some
+from std.Path use refl, ◌≡◌, sym, ◌∙◌
+
+abbrev Trace : Type 0
+Trace = Tree (Op ⊕ Call) Flow
+
+pub decode : (ctx : Context) (state : ℕ) → T.valid state
+    → (T.layout ctx).decode (W.padded 4 (T.bytes ctx state)) ≡ some (T.value state)
+decode ctx state small =
+    let raw = T.bytes ctx state in
+    let back = read_written_number ctx.declarations.target.endianness 4 state no_provenance
+        (W.padded 4 raw) small (W.padding 4 raw) in
+    rw (back) refl
+
+mod _ (lang : LangItems) (c : Coroutine) (m : C.StateMachine)
+    (lowered : C.lower_coroutine lang c ≡ some m)
+    (checked : is_well_formed_coroutine lang c ≡ true)
+    (ctx : Context) (types : List M.Ty) (i : ℕ) (x : Site)
+    (at : read (V.sites lang c) i ≡ some x) where
+  abbrev located : V.matches lang c i x
+  located = (V.lowered lang c m lowered checked).1 i x at
+
+  abbrev code : M.Body
+  code = P.child lang c x.dest x.future x.polled x.witness x.state x.kept
+           located.2 located.3.0 located.0
+
+  abbrev pub child : Locals → Trace
+  child env = run_body ctx types code env >>= N.continue ctx types located.1
+
+  abbrev pub resume : Locals → Value → Trace
+  resume env value =
+      P.respond lang c ctx types x.dest x.future x.polled x.witness x.state x.kept
+          located.2 located.3.0 env located.0 value >>= N.continue ctx types located.1
+
+  abbrev xs : List ℕ
+  xs = C.with_flags lang c x.kept
+
+  abbrev source : ℕ
+  source = C.local_of lang c x.future
+
+  abbrev saved : Locals → Concrete → Locals
+  saved env own = P.tagged ctx types env (C.local_of lang c x.polled) (C.tag lang c)
+                    (aggregate own 0 (to_values [])) 0
+
+  mod _ (base p : Pointer) (expected : ℕ → Value) (me id : ℕ) (region : Range)
+      (cells : List F.Cell) where
+    abbrev mid : R.Snapshot
+    mid = F.fold id region cells W.empty
+
+    abbrev final : R.Snapshot
+    final = F.write id region (F.tag ctx p x.state) mid
+
+    abbrev target : Target
+    target = ctx.declarations.target
+
+    abbrev pub steps : ℕ
+    steps = suc (R.reads lang c ctx types final base expected xs)
+
+    pub cycle : (env : Locals) (child_type own : Concrete) (scope : List ℕ) (depth : ℕ) (before : World)
+        → W.Owns me id region before W.empty
+        → is_statement lang c.function true scope depth
+             (await x.dest x.future x.polled x.witness x.state x.kept x.cleanup) ≡ true
+        → T.TagAt lang c ctx base p → T.valid x.state → env 0 ≡ some (ptr base)
+        → R.fits ctx types (C.local_of lang c x.polled) (aggregate child_type 0 (to_values []))
+        → R.fits ctx types (C.tag lang c) (T.value 0)
+        → R.fits ctx types (C.tag lang c) (T.value x.state)
+        → concrete ctx (C.mir_ty lang c c.poll) ≡ some own
+        → R.fits ctx types (C.local_of lang c (length (C.locals lang c))) (aggregate own 0 (to_values []))
+        → F.fields lang c ctx types base expected xs cells
+        → F.legal id region cells (F.tag ctx p x.state)
+        → ((y : ℕ) → R.member y xs → saved env child_type (C.local_of lang c y) ≡ some (expected y))
+        → (published : World) × (park : W.Owns me id region published final) ×
+           (Run.run target me steps before (resume env (aggregate child_type 0 (to_values [])))
+                ≡ some (published, pure (returning (aggregate own 0 (to_values []))))
+            × published.trace ≡ before.trace
+            × ((later : World) (fresh : Locals) → fresh 0 ≡ some (ptr base)
+                → get_elem? later.memory id ≡ some park.block → W.safe me id region later.history
+                → (after : World) × (next : Locals) ×
+                   (Run.run target me steps later (run_body ctx types m.poll.body fresh)
+                       ≡ some (after, child next)
+                    × after.trace ≡ later.trace × W.Owns me id region after final
+                    × next 0 ≡ some (ptr base) × next source ≡ env source
+                    × ((y : ℕ) → R.member y xs →
+                         next (C.local_of lang c y) ≡ saved env child_type (C.local_of lang c y)))))
+    cycle env child_type own scope depth before owner eligible slot small frame child_fit zero_fit state_fit
+        known result_fit fields legal available =
+        let keeper = retained lang c scope x.future x.dest x.polled x.witness x.state x.kept x.cleanup
+                         depth eligible in
+        let tag = F.tag ctx p x.state in
+        let write = W.put id region in
+        let plan = F.plan lang c ctx types base expected id region xs cells tag W.empty fields legal in
+        let allowed = F.last_valid id region cells tag legal in
+        let tag_bytes = T.bytes ctx x.state in
+        let stored : write mid p 4 (T.layout ctx).align tag_bytes ≡ some final = rw (allowed) refl in
+        let visible = W.visible id region mid p 4 (T.layout ctx).align tag_bytes allowed in
+        let pending = P.pending lang c ctx types x.dest x.future x.polled x.witness x.state x.kept
+            located.2 located.3.0 env located.0 child_type own base p write W.empty mid final final
+            expected child_fit zero_fit slot small frame plan available stored known result_fit in
+        let v = aggregate child_type 0 (to_values []) in
+        let bare = P.respond lang c ctx types x.dest x.future x.polled x.witness x.state x.kept
+            located.2 located.3.0 env located.0 v in
+        let saved_once = N.suspend ctx types located.1 write steps W.empty final bare
+            (aggregate own 0 (to_values [])) pending in
+        let ran = Run.stores target me id region steps before W.empty final
+            (resume env v) (pure (returning (aggregate own 0 (to_values [])))) owner saved_once in
+        let ready = F.ready lang c ctx types base expected id region xs W.empty mid final plan in
+        (ran.0, ran.1.1, (ran.1.0, ran.1.2, λ later fresh restarted unchanged safe.
+          let continued = W.parked me id region ran.0 later final ran.1.1 unchanged safe in
+          let got = N.poll_as lang c m lowered (W.padded 4 tag_bytes) ctx types fresh
+              x.dest x.future x.polled x.witness x.state (suc i) x.kept located.2 located.3.0
+              located.0 located.1 (W.physical final) base p expected checked
+              (V.lowered lang c m lowered checked).0 located.3.1 slot small restarted state_fit
+              (rw (visible) refl) (decode ctx x.state small) ready in
+          let next = got.1.0 in
+          let tree = run_body ctx types m.poll.body fresh in
+          let count = F.count lang c ctx types base expected xs final (W.physical final) in
+          let observed : R.advance (W.physical final) steps tree ≡ some (child next) =
+              rw (count) got.1.1.0 in
+          let read_back = Run.loads target me id region steps later final tree (child next)
+                          continued observed in
+          let values : (y : ℕ) → R.member y xs →
+               next (C.local_of lang c y) ≡ saved env child_type (C.local_of lang c y) =
+              λ y member. (got.1.1.2 y member).1 ∙ sym (available y member) in
+          let within = (got.1.1.2 x.future keeper.0).0 in
+          let other : eqb source (C.tag lang c) ≡ false = grind only within in
+          let same : next source ≡ env source = values x.future keeper.0 ∙ rw (other, keeper.1) refl in
+          (read_back.0, next,
+           (read_back.1.0, read_back.1.2, read_back.1.1, got.1.1.1, same, values))))

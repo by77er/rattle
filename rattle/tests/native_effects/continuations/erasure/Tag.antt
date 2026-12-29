@@ -106,25 +106,34 @@ mod _ (lang : LangItems) (c : Coroutine) (ctx : Context) (base p : Pointer) wher
         let run = run_arms ctx types arms state changed in
         rw (step) (ap (λ k. run >>= k) (λ i f. finished f i) ∙ bind-pure run)
 
+    inspect_as : (observed : Bytes) → (mem : Snapshot) (arms : M.Arms)
+        → TagAt → valid state → env 0 ≡ some (ptr base)
+        → fits ctx types tag (value state) → mem p 4 (layout ctx).align ≡ some observed
+        → (layout ctx).decode observed ≡ some (value state)
+        → R.advance mem 1 (run_body ctx types (dispatching arms) env)
+          ≡ some (run_arms ctx types arms state changed)
+    inspect_as observed mem arms h small frame fit visible decoded =
+        let f = h.slot in
+        let load = single (M.assign tag (M.load field)) in
+        let rest = single (M.switch (M.copy tag) arms) in
+        let run = run_body ctx types load env in
+        let got : R.replay mem 1 run ≡ some changed =
+            R.fetch ctx types mem env tag field p (layout ctx) observed (value state) M.skip 0
+              (rw (frame, f.concrete_frame, f.sized, f.shaped, f.found, f.defined, f.typed,
+                   f.at, some-injective _ _ (sym h.typed)) refl)
+              visible decoded fit
+              ∙ rw (root-node (ret (normally changed))) refl in
+        ap (R.advance mem 1) (sym (R.sequence ctx types rest load env))
+          ∙ R.continue mem 1 run changed (and_then (run_body ctx types rest)) got
+          ∙ ap some (choose arms small)
+
     pub inspect : (mem : Snapshot) (arms : M.Arms)
         → TagAt → valid state → env 0 ≡ some (ptr base)
         → fits ctx types tag (value state) → mem p 4 (layout ctx).align ≡ some (bytes ctx state)
         → R.advance mem 1 (run_body ctx types (dispatching arms) env)
           ≡ some (run_arms ctx types arms state changed)
     inspect mem arms h small frame fit visible =
-        let f = h.slot in
-        let load = single (M.assign tag (M.load field)) in
-        let rest = single (M.switch (M.copy tag) arms) in
-        let run = run_body ctx types load env in
-        let got : R.replay mem 1 run ≡ some changed =
-            R.fetch ctx types mem env tag field p (layout ctx) (bytes ctx state) (value state) M.skip 0
-              (rw (frame, f.concrete_frame, f.sized, f.shaped, f.found, f.defined, f.typed,
-                   f.at, some-injective _ _ (sym h.typed)) refl)
-              visible (decode ctx state small) fit
-              ∙ rw (root-node (ret (normally changed))) refl in
-        ap (R.advance mem 1) (sym (R.sequence ctx types rest load env))
-          ∙ R.continue mem 1 run changed (and_then (run_body ctx types rest)) got
-          ∙ ap some (choose arms small)
+        inspect_as (bytes ctx state) mem arms h small frame fit visible (decode ctx state small)
 
     mod _ (m : C.StateMachine) (plan : E.layout lang c m) where
       abbrev pub follows : Snapshot → M.Body → Type 0
@@ -132,14 +141,21 @@ mod _ (lang : LangItems) (c : Coroutine) (ctx : Context) (base p : Pointer) wher
           R.advance mem 1 (run_body ctx types body env)
             ≡ some (run_arms ctx types (D.switch_of body) state changed)
 
+      pub route_as : (observed : Bytes) → (mem : Snapshot) → TagAt → valid state → env 0 ≡ some (ptr base)
+          → fits ctx types tag (value state) → mem p 4 (layout ctx).align ≡ some observed
+          → (layout ctx).decode observed ≡ some (value state)
+          → follows mem m.poll.body × follows mem plan.0.body
+      route_as observed mem h small frame fit visible decoded =
+          let step = λ (arms : M.Arms). inspect_as observed mem arms h small frame fit visible decoded in
+          (rw (plan.2.3.1.1) (step (entries (single (M.label 0) +++
+              (plan.1.1.1.0 +++ (plan.2.3.0 +++ M.skip))) (C.finished lang c))),
+           rw (plan.1.1.0) (step plan.1.0))
+
       pub route : (mem : Snapshot) → TagAt → valid state → env 0 ≡ some (ptr base)
           → fits ctx types tag (value state) → mem p 4 (layout ctx).align ≡ some (bytes ctx state)
           → follows mem m.poll.body × follows mem plan.0.body
       route mem h small frame fit visible =
-          let step = λ (arms : M.Arms). inspect mem arms h small frame fit visible in
-          (rw (plan.2.3.1.1) (step (entries (single (M.label 0) +++
-              (plan.1.1.1.0 +++ (plan.2.3.0 +++ M.skip))) (C.finished lang c))),
-           rw (plan.1.1.0) (step plan.1.0))
+          route_as (bytes ctx state) mem h small frame fit visible (decode ctx state small)
 
   abbrev finished : ℕ
   finished = C.finished lang c

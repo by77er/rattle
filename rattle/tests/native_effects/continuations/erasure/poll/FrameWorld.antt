@@ -1,0 +1,266 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleLanguage.Proofs.Bytes use Agree, overwrite_inside, overwrite_outside
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌%◌
+from RattleLanguage.Bytes use Bytes, Range, range, in_range, is_inside, overwrite, from_offset
+from RattleLanguage.Value use Pointer, uninit
+from RattleLanguage.Target use Target
+from RattleLanguage.MemoryOp use store, load
+from RattleMemory.Memory use Memory, Block, block_id, load_bytes, store_bytes, access
+from RattleMemory.Result use done, require, ◌>>◌
+from RattleMachine.History use Access, History, View, conflict, join, learn, record_access,
+    sees_conflicts, collide
+from RattleMachine.World use World, perform_plain
+from Rattle.Restore use Snapshot
+from Rattle.Save use Writer
+from Rattle.Eligible use both
+from RattleLanguage.Options use bind
+from native.Bool use eqb, ltb, leb
+from native.List use length, get_elem?, set
+from std.Bool use Bool, true, false, false≢true, cond, not, ◌&&◌, ◌||◌
+from std.List use List, [], ◌∷◌, ◌++◌
+from std.Option use Option, some, none, some-injective, none-ne-some
+from std.Path use refl, ◌≡◌, ap, sym, ◌∙◌
+
+-- A frame can share a block with other storage. Only accesses that
+-- conflict with a future use of this frame must have been seen.
+abbrev pub event : ℕ → Range → Bool → Access
+event id r write = record {
+  location = record { block = id; addresses = r }; writes = write; is_atomic = false
+}
+
+abbrev pub safe : ℕ → ℕ → Range → History → Type 0
+safe me id region h = (r : Range) (write : Bool) → is_inside r region ≡ true →
+    sees_conflicts (h.views me) (event id r write) 0 h.accesses ≡ true
+
+monotone : (a b c : Bool) → a || b ≡ true → a || (c || b) ≡ true
+monotone true b c h = refl
+monotone false true true h = refl
+monotone false true false h = refl
+monotone false false c h = absurd (false≢true h)
+
+include : (a : Bool) → a || true ≡ true
+include true = refl
+include false = refl
+
+sees : (xs : List Access) (view : View) (old new : Access) (start number : ℕ)
+    → start + length xs ≡ number
+    → sees_conflicts view new start xs ≡ true
+    → sees_conflicts (join (eqb number) view) new start (xs ++ [ old ]) ≡ true
+sees [] view old new start number size h =
+    let same : eqb number start ≡ true = grind only size in
+    rw (same) (ap (λ b. b && true) (include (not (conflict old new))))
+sees (x ∷ xs) view old new start number size h =
+    let more = sees xs view old new (start + 1) number (grind only size) (both _ _ h).1 in
+    let first = monotone (not (conflict x new)) (view start) (eqb number start) (both _ _ h).0 in
+    rw (first, more) refl
+
+pub logged : (me id : ℕ) (region : Range) (h : History) (r : Range) (write : Bool)
+    → safe me id region h → is_inside r region ≡ true
+    → (next : History) × (record_access me (event id r write) h ≡ done next × safe me id region next)
+logged me id region h r write ok valid =
+    let new = event id r write in
+    let n = length h.accesses in
+    let next = learn me (eqb n) (record h {
+        accesses = h.accesses ++ [ new ];
+        messages = λ other. cond (new.writes && collide other new.location) [] (h.messages other)
+      }) in
+    let same : eqb me me ≡ true = grind in
+    (next, (rw (ok r write valid) refl,
+        λ p w sub. rw (same) (sees h.accesses (h.views me) new (event id p w) 0 n
+                            (grind) (ok p w sub))))
+
+-- Store only the known frame cells. An overlapping store invalidates
+-- older entries. Keys include alignment, length and block provenance.
+abbrev pub empty : Snapshot
+empty _ _ _ = none
+
+abbrev pub padded : ℕ → Bytes → Bytes
+padded n bytes = overwrite (range 0 n) bytes (λ _. uninit)
+
+abbrev pub physical : Snapshot → Snapshot
+physical m p n a = bind (m p n a) λ bytes. some (padded n bytes)
+
+pub padding : (n : ℕ) (bytes : Bytes) → Agree n (padded n bytes) bytes
+padding n bytes i lt =
+    let zero : 0 + i ≡ i = grind in
+    ap (padded n bytes) (sym zero) ∙ overwrite_inside (range 0 n) bytes (λ _. uninit) i lt
+
+pub zero_bytes : (bytes : Bytes) → padded 0 bytes ≡ (λ _. uninit)
+zero_bytes bytes = λ j i. overwrite_outside (range 0 0) bytes (λ _. uninit) i (grind) j
+
+abbrev pub separated : Pointer → ℕ → Pointer → ℕ → Bool
+separated p n q k = leb (p.address + n) q.address || leb (q.address + k) p.address
+
+abbrev pub equal : Pointer → ℕ → ℕ → Pointer → ℕ → ℕ → Bool
+equal p n a q k b = eqb p.address q.address && eqb n k && eqb a b
+
+abbrev pub valid : ℕ → Range → Pointer → ℕ → ℕ → Bool
+valid id region p n a =
+    (elim (block_id p) [ some actual ↦ eqb actual id | none ↦ false ])
+     && is_inside (range p.address n) region && eqb (p.address % a) 0
+
+abbrev pub update : ℕ → Range → Snapshot → Pointer → ℕ → ℕ → Bytes → Snapshot
+update id region old p n a bytes q k b =
+    cond (valid id region q k b)
+      (cond (equal p n a q k b) (some bytes) (cond (separated p n q k) (old q k b) none)) none
+
+abbrev pub put : ℕ → Range → Writer
+put id region old p n a bytes =
+    cond (valid id region p n a) (some (update id region old p n a bytes)) none
+
+pub visible : (id : ℕ) (region : Range) (old : Snapshot) (p : Pointer) (n a : ℕ) (bytes : Bytes)
+    → valid id region p n a ≡ true → update id region old p n a bytes p n a ≡ some bytes
+visible id region old p n a bytes ok =
+    let same : equal p n a p n a ≡ true = grind in
+    rw (ok, same) refl
+
+pub preserved : (id : ℕ) (region : Range) (old : Snapshot) (p : Pointer) (n a : ℕ) (bytes : Bytes)
+    (q : Pointer) (k b : ℕ)
+    → valid id region q k b ≡ true → equal p n a q k b ≡ false → separated p n q k ≡ true
+    → update id region old p n a bytes q k b ≡ old q k b
+preserved id region old p n a bytes q k b ok ne apart = rw (ok, ne, apart) refl
+
+abbrev pub accurate : ℕ → Range → Snapshot → Bytes → Type 0
+accurate id region m contents = (p : Pointer) (n a : ℕ) (bytes : Bytes)
+    → m p n a ≡ some bytes
+    → valid id region p n a ≡ true × Agree n (from_offset p.address contents) bytes
+
+pub written : (id : ℕ) (region : Range) (m : Snapshot) (contents : Bytes)
+    (p : Pointer) (n a : ℕ) (bytes : Bytes)
+    → accurate id region m contents
+    → accurate id region (update id region m p n a bytes) (overwrite (range p.address n) bytes contents)
+written id region m contents p n a bytes h q k b bs found =
+    check (valid id region q k b) (equal p n a q k b) (separated p n q k) refl refl refl found
+  where
+    check : (ok same apart : Bool) → valid id region q k b ≡ ok
+        → equal p n a q k b ≡ same → separated p n q k ≡ apart
+        → cond ok (cond same (some bytes) (cond apart (m q k b) none)) none ≡ some bs
+        → valid id region q k b ≡ true ×
+          Agree k (from_offset q.address (overwrite (range p.address n) bytes contents)) bs
+    check false same apart v e s hit = absurd (none-ne-some _ hit)
+    check true true apart v e s hit =
+        let addr : q.address ≡ p.address = grind only e in
+        let size : k ≡ n = grind only e in
+        (v, rw (addr, size, ← some-injective _ _ hit)
+           (overwrite_inside (range p.address n) bytes contents))
+    check true false false v e s hit = absurd (none-ne-some _ hit)
+    check true false true v e s hit =
+        (v, λ i lt. overwrite_outside (range p.address n) bytes contents (q.address + i)
+           (grind only (s, lt)) ∙ (h q k b bs hit).1 i lt)
+
+pub same_bytes : (n : ℕ) (xs ys : Bytes) → Agree n xs ys → padded n xs ≡ padded n ys
+same_bytes n xs ys agree = λ j i. at i (ltb i n) refl j
+  where
+    at : (i : ℕ) (b : Bool) → ltb i n ≡ b → padded n xs i ≡ padded n ys i
+    at i true small = padding n xs i (grind) ∙ agree i (grind) ∙ sym (padding n ys i (grind))
+    at i false large =
+        let out : in_range (range 0 n) i ≡ false = grind in
+        overwrite_outside (range 0 n) xs (λ _. uninit) i out
+          ∙ sym (overwrite_outside (range 0 n) ys (λ _. uninit) i out)
+
+provenance : (id : ℕ) (o : Option ℕ)
+    → (elim o [ some actual ↦ eqb actual id | none ↦ false ]) ≡ true → o ≡ some id
+provenance id none h = absurd (false≢true h)
+provenance id (some actual) h = ap some (grind only h)
+
+installed : (memory : Memory) (id : ℕ) (old new : Block)
+    → get_elem? memory id ≡ some old → get_elem? (set memory id new) id ≡ some new
+installed [] id old new h = absurd (none-ne-some _ h)
+installed (_ ∷ rest) zero old new h = refl
+installed (_ ∷ rest) (suc id) old new h = installed rest id old new h
+
+mod _ (me id : ℕ) (region : Range) where
+  pub record Owns (world : World) (m : Snapshot) : Type 0 where
+    pub block : Block
+    pub found : get_elem? world.memory id ≡ some block
+    pub live : block.live ≡ true
+    pub writable : block.writable ≡ true
+    pub contains : is_inside region block.addresses ≡ true
+    pub intact : block.holes ≡ []
+    pub ordered : safe me id region world.history
+    pub exact : accurate id region m block.contents
+
+  pub start : (world : World) (b : Block)
+      → get_elem? world.memory id ≡ some b → b.live ≡ true → b.writable ≡ true
+      → is_inside region b.addresses ≡ true → b.holes ≡ [] → safe me id region world.history
+      → Owns world empty
+  start world b found live can contains intact safe = record {
+    block = b; found = found; live = live; writable = can; contains = contains;
+    intact = intact; ordered = safe; exact = λ _ _ _ _ eq. absurd (none-ne-some _ eq)
+  }
+
+  pub locate : (world : World) (m : Snapshot) (h : Owns world m)
+      (p : Pointer) (n a : ℕ) → valid id region p n a ≡ true
+      → block_id p ≡ some id × is_inside (range p.address n) region ≡ true ×
+        eqb (p.address % a) 0 ≡ true × access world.memory p n ≡ done (id, h.block)
+  locate world m h p n a ok =
+      let pre = (both _ _ ok).0 in
+      let owner = provenance id (block_id p) (both _ _ pre).0 in
+      let inside = (both _ _ pre).1 in
+      let fits : is_inside (range p.address n) h.block.addresses ≡ true =
+          grind only (inside, h.contains) in
+      (owner, inside, (both _ _ ok).1, rw (owner, h.found, h.live, fits, h.intact) refl)
+
+  pub read : (target : Target) (world : World) (m : Snapshot) (p : Pointer)
+      (n a : ℕ) (bytes : Bytes)
+      → Owns world m → m p n a ≡ some bytes
+      → (after : World) × (perform_plain target me (load p n a) tt world ≡ done (padded n bytes, after)
+          × Owns after m × after.trace ≡ world.trace)
+  read target world m p n a bytes h visible =
+      let ok = h.exact p n a bytes visible in
+      let located = locate world m h p n a ok.0 in
+      let update = logged me id region world.history (range p.address n) false h.ordered located.1 in
+      let after = record world { history = update.0 } in
+      let got : load_bytes world.memory p n a ≡ done (padded n bytes) =
+          rw (located.2, located.3) (empty_case n (from_offset p.address h.block.contents) bytes ok.1) in
+      (after, (rw (got, located.0, update.1.0) refl,
+        record { block = h.block; found = h.found; live = h.live; writable = h.writable;
+                 contains = h.contains; intact = h.intact; ordered = update.1.1; exact = h.exact }, refl))
+    where
+      empty_case : (size : ℕ) (physical stored : Bytes) → Agree size physical stored
+          → cond (eqb size 0) (done (λ _. uninit)) (done (padded size physical)) ≡ done (padded size stored)
+      empty_case zero physical stored agree = ap (λ bytes. done bytes) (sym (zero_bytes stored))
+      empty_case (suc size) physical stored agree =
+          let nz : eqb (suc size) 0 ≡ false = grind in
+          rw (nz) (ap (λ bytes. done bytes) (same_bytes (suc size) physical stored agree))
+
+  pub write : (target : Target) (world : World) (m : Snapshot) (p : Pointer)
+      (n a : ℕ) (bytes : Bytes)
+      → Owns world m → valid id region p n a ≡ true
+      → (after : World) × (perform_plain target me (store p n a bytes) tt world ≡ done (tt, after)
+          × Owns after (update id region m p n a bytes) × after.trace ≡ world.trace)
+  write target world m p n a bytes h ok =
+      let located = locate world m h p n a ok in
+      let history = logged me id region world.history (range p.address n) true h.ordered located.1 in
+      let content = overwrite (range p.address n) bytes h.block.contents in
+      let block = record h.block { contents = content } in
+      let changed = cond (eqb n 0) world.memory (set world.memory id block) in
+      let after = record world { memory = changed; history = history.0 } in
+      let saved : store_bytes world.memory p n a bytes ≡ done changed =
+          rw (located.2, located.3) (merged (eqb n 0) h.block.writable world.memory (set world.memory id block) h.writable) in
+      (after, (rw (saved, located.0, history.1.0) refl,
+        record { block = block; found = inserted n (eqb n 0) refl; live = h.live; writable = h.writable;
+                 contains = h.contains; intact = h.intact; ordered = history.1.1;
+                 exact = written id region m h.block.contents p n a bytes h.exact }, refl))
+    where
+      merged : (b w : Bool) (a c : Memory) → w ≡ true → cond b (done a) (require w >> done c) ≡ done (cond b a c)
+      merged true w a c h = refl
+      merged false w a c h = rw (h) refl
+
+      inserted : (size : ℕ) (b : Bool) → eqb size 0 ≡ b
+          → let block = record h.block { contents = overwrite (range p.address size) bytes h.block.contents } in
+            get_elem? (cond b world.memory (set world.memory id block)) id ≡ some block
+      inserted size false large = installed world.memory id h.block _ h.found
+      inserted size true small =
+          let unchanged : overwrite (range p.address size) bytes h.block.contents ≡ h.block.contents =
+              λ i j. overwrite_outside (range p.address size) bytes h.block.contents j (grind only small) i in
+          rw (unchanged) h.found
+
+  -- Other threads and unrelated blocks may change while the frame is
+  -- parked. Here we require its containing allocation to remain intact.
+  pub parked : (a b : World) (m : Snapshot) (h : Owns a m)
+      → get_elem? b.memory id ≡ some h.block → safe me id region b.history → Owns b m
+  parked a b m h found ordered = record {
+    block = h.block; found = found; live = h.live; writable = h.writable; contains = h.contains;
+    intact = h.intact; ordered = ordered; exact = h.exact
+  }

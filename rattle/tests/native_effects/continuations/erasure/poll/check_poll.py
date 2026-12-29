@@ -17,14 +17,16 @@ def check_poll(work, kernels, fixture):
     src = project(work)
     config = work/'antt-project.json'
     mounts = json.loads(config.read_text())
-    mounts['mounts']['RattleTrees'] = str(ROOT/'logic/semantics/trees')
+    for name in ('Trees', 'Machine', 'Memory', 'Integers', 'Ieee'):
+        mounts['mounts']['Rattle' + name] = str(ROOT/'logic/semantics'/name.lower())
     config.write_text(json.dumps(mounts))
     with (src/'Lib.antt').open('a') as lib:
         for module in ('Restore', 'Save', 'Tag'):
             lib.write(f'pub mod {module}\n')
             file = f'{module}.antt'
             (src/file).write_text((HERE/file).read_text())
-        for module in ('Call', 'Poll', 'Eligible', 'Nested', 'Clear', 'Scope', 'Align', 'Coverage'):
+        for module in ('Call', 'Poll', 'Eligible', 'Nested', 'Clear', 'Scope', 'Align', 'Coverage',
+                       'FrameWorld', 'Cells', 'Replay', 'Physical', 'WorldTest'):
             lib.write(f'pub mod {module}\n')
             file = f'{module}.antt'
             (src/file).write_text((HERE/'poll'/file).read_text())
@@ -52,6 +54,13 @@ def check_poll(work, kernels, fixture):
                   'Rattle.Align.loop', 'Rattle.Align.paired', 'Rattle.Align.await',
                   'Rattle.Coverage.body', 'Rattle.Coverage.compilation', 'Rattle.Coverage.checked',
                   'Rattle.Coverage.lowered', 'Rattle.Coverage.poll']
+        goals += ['Rattle.FrameWorld.' + name for name in
+                  ('logged', 'padding', 'written', 'start', 'locate', 'read', 'write', 'parked')]
+        goals += ['Rattle.Tag.route_as', 'Rattle.Nested.poll_as', 'Rattle.Cells.intact',
+                  'Rattle.Cells.plan', 'Rattle.Cells.ready', 'Rattle.Replay.stores', 'Rattle.Replay.loads',
+                  'Rattle.Physical.decode', 'Rattle.Physical.cycle']
+        goals += ['Rattle.WorldTest.' + name for name in
+                  ('owned', 'preserved', 'overlap', 'wrong_block', 'misaligned', 'past_end')]
         if fixture:
             goals += ['Rattle.Sites.' + name for name in
                       ('checked', 'matched', 'ordinals', 'site1', 'site2', 'site3', 'eligible', 'covered')]
@@ -93,8 +102,15 @@ def check_poll(work, kernels, fixture):
         (nested, 'n ≡ index × ltb n', 'n ≡ 0 × ltb n', 'unique'),
         (nested, 'M.skip, M.loop (inner 1 body) ⨾ M.skip', 'M.skip, M.skip', 'rearm'),
         (nested, 'sample 2 M.skip))) ≡ false', 'sample 2 M.skip))) ≡ true', 'duplicate'),
-        (nested, 'code next >>= continue ctx types frames',
-         'code next >>= continue ctx types []', 'poll'),
+        (nested, 'restore ctx types mem frames loads code changed',
+         'restore ctx types mem [] loads code changed', 'poll_as'),
+        (src/'Physical.antt', '× next source ≡ env source', '× next source ≡ fresh source', 'cycle'),
+        (src/'Physical.antt', 'steps later (run_body', '0 later (run_body', 'cycle'),
+        (src/'FrameWorld.antt', 'perform_plain target me (store p n a bytes)',
+         'perform_plain target me (store p n 1 bytes)', 'write'),
+        (src/'FrameWorld.antt', 'done (padded n bytes, after)', 'done (bytes, after)', 'read'),
+        (src/'WorldTest.antt', 'pointer_into 1 64', 'pointer_into 0 64', 'wrong_block'),
+        (src/'WorldTest.antt', 'value 4 4 new tag 8 4', '(pointer_into 0 72) 4 4 new tag 8 4', 'overlap'),
     ])
     if fixture:
         mutations.append((src/'Sites.antt', 'fragment lang walk 6 8 9 3 2', 'fragment lang walk 6 4 9 3 2', 'site2'))

@@ -1,0 +1,103 @@
+-- SPDX-License-Identifier: Apache-2.0
+from Prim.Native.Nat use ℕ, zero, suc
+from RattleLanguage.Bytes use Range
+from RattleLanguage.Target use Target
+from RattleLanguage.MemoryOp use store, load
+from RattleMemory.Result use done, Result
+from RattleMachine.World use World, perform_plain
+from Rattle.Restore use Snapshot, respond, advance
+from Rattle.Save use drain, drain_one
+from Rattle.FrameWorld use Owns, physical, padded, put, valid, update, read, write
+from Rattle.Cleanup use invert
+from RattleDenotation.Denotation use Flow
+from RattleDenotation.Operations use Op, Call, on_world, plain
+from RattleTrees.Tree use Node, Tree, root, op, ◌⊕◌
+from RattleLanguage.Options use bind
+from std.Bool use Bool, true, false, cond
+from std.Logic use inl
+from std.Option use Option, some, none, some-injective, none-ne-some
+from std.Path use refl, ◌≡◌, ap, sym, ◌∙◌
+
+abbrev Trace : Type 0
+Trace = Tree (Op ⊕ Call) Flow
+
+abbrev Head : Type 0
+Head = Node (Op ⊕ Call) Flow Trace
+
+abbrev finish : {X : Type 0} → Result (X × World) → (X → Trace) → Option (World × Trace)
+finish (done pair) k = some (pair.1, k pair.0)
+finish _ k = none
+
+mod _ (target : Target) (me : ℕ) where
+  -- Interpret exactly n plain world requests from the actual tree.
+  -- A race, fault or unexpected operation makes the run fail.
+  abbrev pub step : World → Head → Option (World × Trace)
+  step w (op (inl (on_world (plain (load p n a)))) k) =
+      finish (perform_plain target me (load p n a) tt w) k
+  step w (op (inl (on_world (plain (store p n a bytes)))) k) =
+      finish (perform_plain target me (store p n a bytes) tt w) k
+  step w _ = none
+
+  abbrev pub run : ℕ → World → Trace → Option (World × Trace)
+  run zero w t = some (w, t)
+  run (suc n) w t = bind (step w (root t)) λ after. run n after.0 after.1
+
+  mod _ (id : ℕ) (region : Range) where
+    abbrev pub sim : World → Snapshot → Trace → Option (World × Trace) → Type 0
+    sim before final rest result =
+        (after : World) × (result ≡ some (after, rest) × Owns me id region after final
+                          × after.trace ≡ before.trace)
+
+    store_step : (w : World) (m : Snapshot) (r : Head) (pair : Snapshot × Trace)
+        → Owns me id region w m → drain_one (put id region) m r ≡ some pair
+        → sim w pair.0 pair.1 (step w r)
+    store_step w m (op (inl (on_world (plain (store p n a bytes)))) k) pair h stored =
+        success (valid id region p n a) refl stored
+      where
+        success : (b : Bool) → valid id region p n a ≡ b
+            → bind (cond b (some (update id region m p n a bytes)) none)
+                   (λ after. some (after, k tt)) ≡ some pair
+            → sim w pair.0 pair.1 (finish (perform_plain target me (store p n a bytes) tt w) k)
+        success false _ eq = absurd (none-ne-some _ eq)
+        success true allowed eq =
+            let next = write me id region target w m p n a bytes h allowed in
+            rw (← some-injective _ _ eq)
+               (next.0, (rw (next.1.0) refl, next.1.1, next.1.2))
+    store_step w m _ pair h stored = absurd (none-ne-some _ stored)
+
+    pub stores : (n : ℕ) (w : World) (m final : Snapshot) (t rest : Trace)
+        → Owns me id region w m → drain (put id region) n m t ≡ some (final, rest)
+        → sim w final rest (run n w t)
+    stores zero w m final t rest h ok =
+        let same = some-injective _ _ ok in
+        let s : final ≡ m = sym (ap (λ pair. pair.0) same) in
+        let u : rest ≡ t = sym (ap (λ pair. pair.1) same) in
+        rw (s, u) (w, (refl, h, refl))
+    stores (suc n) w m final t rest h ok =
+        let first = invert (drain_one (put id region) m (root t)) _ (final, rest) ok in
+        let next = store_step w m (root t) first.0 h first.1.0 in
+        let last = stores n next.0 first.0.0 final first.0.1 rest next.1.1 first.1.1 in
+        (last.0, (rw (next.1.0) last.1.0, last.1.1, last.1.2 ∙ next.1.2))
+
+    load_step : (w : World) (m : Snapshot) (r : Head) (sub : Trace)
+        → Owns me id region w m → respond (physical m) r ≡ some sub
+        → sim w m sub (step w r)
+    load_step w m (op (inl (on_world (plain (load p n a)))) k) sub h ok =
+        let got = invert (physical m p n a) _ sub ok in
+        let entry = invert (m p n a) _ got.0 got.1.0 in
+        let next = read me id region target w m p n a entry.0 h entry.1.0 in
+        let same : k (padded n entry.0) ≡ sub =
+            ap k (some-injective _ _ entry.1.1) ∙ some-injective _ _ got.1.1 in
+        (next.0, (rw (next.1.0, same) refl, next.1.1, next.1.2))
+    load_step w m _ sub h ok = absurd (none-ne-some _ ok)
+
+    pub loads : (n : ℕ) (w : World) (m : Snapshot) (t rest : Trace)
+        → Owns me id region w m → advance (physical m) n t ≡ some rest
+        → sim w m rest (run n w t)
+    loads zero w m t rest h ok =
+        (w, (ap (λ x. some (w, x)) (some-injective _ _ ok), h, refl))
+    loads (suc n) w m t rest h ok =
+        let first = invert (respond (physical m) (root t)) _ rest ok in
+        let next = load_step w m (root t) first.0 h first.1.0 in
+        let last = loads n next.0 m first.0 rest next.1.1 first.1.1 in
+        (last.0, (rw (next.1.0) last.1.0, last.1.1, last.1.2 ∙ next.1.2))

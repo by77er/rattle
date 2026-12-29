@@ -85,20 +85,59 @@ The proof follows the lowering rules.
 * `Coverage.body` combines statements, scopes, both branches and all
   switch arms. Cleanup bodies cannot add spurious source awaits.
 
+## A full save and reload in the machine's memory
+
+`Physical.cycle` starts when a child replies Pending. It evaluates the
+stores in the enclosing poll, including publication of the state tag.
+The parent returns Pending. A fresh poll reads the tag and restores the
+saved locals and flags. It reaches the same child with the enclosing
+continuations installed. Both prefixes execute exactly one tag access
+plus one access per spilled local. Neither changes the world's event
+trace. Both update its memory-access history.
+
+* `FrameWorld` maps a frame region to one live, writable block with no
+  unmapped holes. Every key checks block provenance, bounds and
+  alignment. A store invalidates earlier overlapping keys. The thread
+  must have seen previous accesses conflicting with the frame.
+  `logged` proves this remains true after each access.
+* `Cells.plan` constructs the symbolic writes from the supplied frame
+  layout, typed values and disjoint slots. `Cells.ready` derives
+  readability using the language's `layout_sound` theorem.
+* `Replay.stores` and `Replay.loads` execute the tree's actual requests
+  via `RattleMachine.World.perform_plain`. An invalid access, a race,
+  or an unexpected operation cannot produce a successful replay.
+* `WorldTest.preserved` executes two stores and two loads in a concrete
+  stack allocation, including distinct tag and value cells. The other
+  tests cover overlap, wrong provenance, misalignment and bounds.
+
+The symbolic and physical bytes differ in one important respect.
+`Bytes` is a function on every natural index. For example,
+`number_bytes` may produce further digits after byte four of a tag.
+A physical four-byte load returns `uninit` at those indices.
+`Physical.decode` proves that the padded tag still selects the same
+state. The physical theorem never assumes equality outside the
+requested byte range.
+
 ## Proof boundary
 
-The structural result starts with the compiler's declarative
-well-formedness and lowering predicates. The dynamic poll proof
-additionally requires a readable snapshot, a visible tag representable
-as a 32-bit integer, the physical frame layout and local type checks.
-The nested two-poll result derives readability for the saved slots from
-a write plan, available values and the await statement check. Its
-inventory and fragment premises follow from `Coverage.lowered`.
-Ready requires distinct child, result and scratch locations where a
-write might overwrite a needed value. Method lookup, depth and the
-child's response are supplied at the call boundary. These lemmas neither
-verify the child nor prove that every reachable machine state satisfies
-the memory and ownership hypotheses.
+The structural proof starts at a well-formed typed coroutine and
+successful lowering. The physical proof still needs an allocated frame,
+the compiler's field locations and types, a tag representable in 32
+bits, an eligible await, and available well-typed locals. Spill values
+must encode successfully without a NaN choice. The schedule requires
+pairwise disjoint cells with distinct keys, including the tag. Resident
+slots retain addresses. The theorem does not inspect their payloads.
+
+While parked, the **entire containing allocation** must remain identical.
+Other blocks and event history may change. The polling thread must
+again have seen all earlier conflicting accesses to this frame region.
+This permits unrelated activity but excludes unsynchronized handoff,
+reuse of the allocation and unrelated writes within the same block.
+
+The theorem stops at the next child call. Method lookup, depth and
+the child's response are supplied at call boundaries. Ready requires
+distinct locals where an overwrite would destroy a needed value.
+A proof that all reachable states satisfy these hypotheses remains open.
 
 ## Recheck
 
@@ -108,9 +147,9 @@ The fixture uses the typed body quotation tool and the core interfaces.
 Omit `--fixture` to check just the general proofs and MIR controls.
 
 The script uses the parent erasure project's compiler specification
-slice, an empty temporary cache and both independent kernels. Eighteen
+slice, an empty temporary cache and both independent kernels. Twenty-four
 negative controls include dropping reloads, passing the frame as
 context, losing an enclosing continuation, omitting loop reinstatement,
 forgetting the initial label, hiding a stack local, accepting a duplicate
-label and substituting a different child at the
-second await. Each must fail in the named theorem.
+label, substituting a different child, dropping a physical reload and
+returning unpadded bytes. Each must fail in the named theorem.

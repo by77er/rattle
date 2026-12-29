@@ -1,0 +1,65 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleLanguage.Bytes use Range, Bytes, range, number_bytes
+from RattleLanguage.Target use Target
+from RattleLanguage.Value use Pointer, uninit, no_provenance
+from RattleLanguage.MemoryOp use store, load
+from RattleMemory.Memory use pointer_into, new_block, stack
+from RattleMemory.Result use done
+from RattleMachine.History use empty_history
+from RattleMachine.World use World, perform_plain
+use Rattle.FrameWorld as W
+from std.Bool use false
+from std.List use [], ◌∷◌
+from std.Option use none
+from std.Path use refl, ◌≡◌
+
+abbrev region : Range
+region = range 64 16
+
+abbrev tag : Pointer
+tag = pointer_into 0 64
+
+abbrev value : Pointer
+value = pointer_into 0 68
+
+abbrev world : World
+world = record {
+  memory = [ new_block stack region (λ _. uninit) ];
+  history = empty_history; sleepers = []; trace = []
+}
+
+pub owned : W.Owns 0 0 region world W.empty
+owned = W.start 0 0 region world (new_block stack region (λ _. uninit))
+           refl refl refl refl refl (λ _ _ _. refl)
+
+pub preserved : (target : Target)
+    → let first = number_bytes target.endianness 4 17 no_provenance in
+      let last = number_bytes target.endianness 4 1 no_provenance in
+      (a : World) × (b : World) × (c : World) × (d : World) ×
+        (perform_plain target 0 (store value 4 4 first) tt world ≡ done (tt, a)
+         × perform_plain target 0 (store tag 4 4 last) tt a ≡ done (tt, b)
+         × perform_plain target 0 (load tag 4 4) tt b ≡ done (W.padded 4 last, c)
+         × perform_plain target 0 (load value 4 4) tt c ≡ done (W.padded 4 first, d))
+preserved target =
+    let first = number_bytes target.endianness 4 17 no_provenance in
+    let last = number_bytes target.endianness 4 1 no_provenance in
+    let before = W.update 0 region W.empty value 4 4 first in
+    let final = W.update 0 region before tag 4 4 last in
+    let a = W.write 0 0 region target world W.empty value 4 4 first owned refl in
+    let b = W.write 0 0 region target a.0 before tag 4 4 last a.1.1 refl in
+    let c = W.read 0 0 region target b.0 final tag 4 4 last b.1.1 refl in
+    let d = W.read 0 0 region target c.0 final value 4 4 first c.1.1 refl in
+    (a.0, b.0, c.0, d.0, (a.1.0, b.1.0, c.1.0, d.1.0))
+
+pub overlap : (old new : Bytes)
+    → W.update 0 region (W.update 0 region W.empty tag 8 4 old) value 4 4 new tag 8 4 ≡ none
+overlap old new = refl
+
+pub wrong_block : W.valid 0 region (pointer_into 1 64) 4 4 ≡ false
+wrong_block = refl
+
+pub misaligned : W.valid 0 region (pointer_into 0 65) 4 4 ≡ false
+misaligned = refl
+
+pub past_end : W.valid 0 region (pointer_into 0 80) 4 4 ≡ false
+past_end = refl

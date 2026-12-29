@@ -45,7 +45,7 @@ Trace = Tree (Op ⊕ Call) Flow
 abbrev Readout : Type 0
 Readout = Node (Op ⊕ Call) Flow Trace
 
-abbrev respond : Snapshot → Readout → Option Trace
+abbrev pub respond : Snapshot → Readout → Option Trace
 respond mem (op (inl (on_world (plain (load p size align)))) next) =
     bind (mem p size align) λ bytes. some (next bytes)
 respond mem _ = none
