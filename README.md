@@ -1,4 +1,4 @@
-# Algebraic effects in this Rattle fork
+# Algebraic Effects in Rattle
 
 This fork adds algebraic effects to Rattle. Functions request typed operations with `perform`. An enclosing `handle` decides what those operations mean, even across function calls.
 
