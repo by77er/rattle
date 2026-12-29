@@ -373,8 +373,9 @@ valid addresses, resolved callees within the depth limit, and normal
 unit replies. The generic setter and helper proofs require a fresh
 pointer, a valid scratch write and preservation of the log across
 cleanup. The linked machine proof discharges these premises for one
-concrete mark invocation. Connecting its starting world to each
-reachable frame and cancellation path remains open.
+concrete mark invocation. The separate application replay below
+executes the destructor on all eight fixture paths. Deriving the
+generic setter premises for arbitrary reachable frames remains open.
 The child replay requires the publication, address and argument
 premises above. It does not derive them by running `release` to Pending.
 The guard-slot result leaves duplicate unguarded calls, general
@@ -383,7 +384,52 @@ exclusive consumption of the frame and exactly-once destruction
 across callers as separate obligations. A proof that all reachable
 states satisfy the premises remains open.
 
+## Where the release requests go
+
+The linked program in [partial.rt](../ownership/partial.rt) exercises
+the same two awaits with and without an optional guard. It starts
+with two marks, 1 and 2. The first release takes mark 1. If it finishes,
+the parent installs mark 4 and asks for a second release. Every drop
+appends its digit to a shared decimal log.
+
+[C1Release](C1Release.antt) models each release as a typed C1 operation
+with a unit reply. Resumption increments the caller's scratch byte.
+The handler writes the child's mark before replying. On refusal C1
+drains the child and then the enclosing guards. Before any poll, only
+the original pair exists and no operation has been published.
+
+| Parent polls | Result | Release entries | Replies | Log without mark 3 | Log with mark 3 |
+| --- | --- | --- | --- | --- | --- |
+| 0 | Cancel before polling | 0 | 0 | 12 | 12 |
+| 1 | Cancel during first release | 1 | 0 | 12 | 132 |
+| 2 | Cancel during second release | 2 | 1 | 142 | 1432 |
+| 3 | Return 2 | 2 | 2 | 142 | 1432 |
+
+The last two rows leave identical logs. [Agreement](Agreement.antt)
+checks which child replied, when the driver read the log and whether
+the scratch byte returned. It compares the actual arguments and results
+of all eight calls to `run` in one linked execution. Its charge counts
+the ten releases entered, including the four that never returned.
+`Agreement.preserves` checks the publication count for every C1 prefix
+under this projection.
+
+This is a handwritten model of two awaits. The mapping from the linked
+constructor and poll identities to C1 operations is fixture-specific.
+Each child yields once. The driver immediately polls again when its
+budget permits. A refusal corresponds to an outstanding operation
+followed by unwinding without a reply. There is no separate cancellation
+instruction. The projection rejects external wakes and relays, which
+do not occur here. The machine proof covers one legal placement, finite
+schedules through completion or cancellation, and these initialized
+guards. It leaves other schedulers, divergent paths and arbitrary
+source transformations open.
+
 ## Recheck
+
+From the Rattle project root, run the application comparison with
+`python3 -B tests/native_effects/continuations/erasure/ownership/linked.py --agreement`.
+Add `--kernels` for independent replay. The command requires the same
+compiler and standard library artifacts as the linked driver test.
 
 From this directory run `python3 -B check_poll.py --kernels --fixture`.
 Set `ANTT`, `ANTT_CORE` and `TYPED_QUOTE` to override the local binaries.

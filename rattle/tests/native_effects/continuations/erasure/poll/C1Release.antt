@@ -1,0 +1,109 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Source model of partial.rt. One abstract operation is one release
+-- future, not one invocation of Future::poll. The clause performs the
+-- child's normal drop before replying. Refusal instead unwinds the
+-- interrupted child and the enclosing guards in sequence order.
+use TreeBudget.Continuations as C
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌*◌
+from std.Bool use Bool, true, false
+from std.List use List, [], ◌∷◌, ◌++◌
+from std.Option use Option, some, none
+from std.Path use ◌≡◌, refl
+
+pub data Site : Type 0 where
+  left : Site
+  last : Site
+
+abbrev pub Response : Site → Type 0
+Response _ = Unit
+
+abbrev digit : Site → ℕ
+digit left = 1
+digit last = 4
+
+abbrev write : ℕ → ℕ → ℕ
+write d s = s * 10 + d
+
+abbrev guards : Bool → List ℕ
+guards false = [ 2 ]
+guards true = [ 3, 2 ]
+
+abbrev release : Site → ℕ → C.Source Response ℕ ℕ ℕ
+release i scratch = C.call i [ digit i ] λ _. C.pure (suc scratch)
+
+abbrev requests : C.Source Response ℕ ℕ ℕ
+requests = C.sequence (release left 0) [] (release last)
+
+abbrev finish : List ℕ → ℕ → C.Source Response ℕ ℕ (Option ℕ)
+finish [] scratch = C.pure (some scratch)
+finish (d ∷ gs) scratch = C.update (write d) λ _. finish gs scratch
+
+-- Every child yields once. The same poll that resumes the first one
+-- starts the second one, if any. The budget is counted in parent polls.
+abbrev allowed : ℕ → Site → Bool
+allowed zero _ = false
+allowed (suc zero) _ = false
+allowed (suc (suc zero)) left = true
+allowed (suc (suc zero)) last = false
+allowed _ _ = true
+
+abbrev decide : (i : Site) → Bool → C.Source Response ℕ ℕ (C.Choice Response (Option ℕ) i)
+decide i false = C.pure (C.refuse none)
+decide i true = C.update (write (digit i)) λ _. C.pure (C.resume tt)
+
+abbrev pub source : Bool → ℕ → C.Source Response ℕ ℕ (Option ℕ)
+source bit n = C.delimit
+    (C.sequence requests (guards bit) C.pure)
+    (finish (guards bit)) (λ _. true) (λ i _. decide i (allowed n i))
+
+abbrev pub Event : Type 0
+Event = C.Event Response ℕ ℕ
+
+-- Before the first poll only the original pair exists. There is no
+-- suspended operation or reply and the optional mark is uninitialized.
+abbrev program : Bool → ℕ → C.Program Response ℕ ℕ (Option ℕ)
+program _ zero = C.drain Response ℕ ℕ [ 1, 2 ] none
+program bit (suc n) = C.lower Response ℕ ℕ (source bit (suc n))
+
+abbrev pub result : Bool → ℕ → Option ℕ × (ℕ × List Event)
+result bit n = C.run Response ℕ ℕ (λ _. tt) write (program bit n) 0
+
+abbrev pub trace : Bool → ℕ → List Event
+trace bit n = (result bit n).1.1
+
+-- drive reads the log before cancellation. At completion the normal
+-- updates have already run. Cleanup events occur after this snapshot.
+abbrev sample : ℕ → List Event → ℕ
+sample s [] = s
+sample _ (C.mutation _ s ∷ xs) = sample s xs
+sample s (_ ∷ xs) = sample s xs
+
+abbrev pub before : Bool → ℕ → ℕ
+before bit n = sample 0 (trace bit n)
+
+abbrev pub charge : List Event → ℕ
+charge = C.charge Response ℕ ℕ
+
+abbrev pub full : List Event
+full = trace false 0 ++ trace true 0 ++ trace false 1 ++ trace true 1 ++
+       trace false 2 ++ trace true 2 ++ trace false 3 ++ trace true 3
+
+pub fees : (bit : Bool) →
+    charge (trace bit 0) ≡ 0 × charge (trace bit 1) ≡ 1 ×
+    charge (trace bit 2) ≡ 2 × charge (trace bit 3) ≡ 2
+fees false = (refl, refl, refl, refl)
+fees true = (refl, refl, refl, refl)
+
+pub cancel_first : trace true 1 ≡
+    [ C.publish left, C.canceled left, C.cleanup 1 0 1, C.cleanup 3 1 13, C.cleanup 2 13 132 ]
+cancel_first = refl
+
+pub cancel_second : trace true 2 ≡
+    [ C.publish left, C.mutation 0 1, C.reply left tt, C.publish last, C.canceled last,
+      C.cleanup 4 1 14, C.cleanup 3 14 143, C.cleanup 2 143 1432 ]
+cancel_second = refl
+
+pub completed : result true 3 ≡
+    (some 2, (1432, [ C.publish left, C.mutation 0 1, C.reply left tt, C.publish last,
+                       C.mutation 1 14, C.reply last tt, C.mutation 14 143, C.mutation 143 1432 ]))
+completed = refl

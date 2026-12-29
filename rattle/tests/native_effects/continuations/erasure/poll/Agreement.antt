@@ -1,0 +1,178 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Compare C1 to the same call plan checked by EntryThread and
+-- EntryMemory. Scheduler expansion is specific to the YieldOnce body.
+use TreeBudget.Continuations as C
+use TreeBudget.C1Release as R
+use TreeBudget.MainWrites as W
+use TreeBudget.Cases as K
+use TreeBudget.EntryThread as Thread
+use TreeBudget.EntryMemory as Memory
+use TreeBudget.TurnsLinked as TL
+use TreeBudget.Return as Ret
+use TreeBudget.CheckedWorld as Checked
+use TreeBudget.World as World
+from RattleMachine.Machine use MayEnd, returned as status
+use TreeBudget.Auto as A
+use TreeBudget.Coverage as B
+from RattleDenotation.Operations use Invocation, call
+from RattleLanguage.Value use bool
+from native.Bool use eqb
+from std.Bool use cond
+use TreeBudget.PhysicalCases as P
+use TreeBudget.DriverMachine as D
+from TreeBudget.Coverage use log, ty, inner
+from TreeBudget.Methods use linked
+from RattleMachine.Machine use Steps, running
+from RattleMachine.Thread use Caller, at_node
+from RattleTrees.Tree use root, ret
+from RattleDenotation.Program use enter
+from RattleMemory.Memory use load_bytes
+from RattleMemory.Result use done
+from RattleLanguage.Bytes use read_number
+from RattleLanguage.Target use little_endian
+from RattleLanguage.Value use Value, int, aggregate, to_values
+from RattleIntegers.Integer use pos
+use RattleLanguage.Syntax as M
+from Prim.Native.Nat use ℕ, suc
+from std.Bool use Bool, true, false
+from std.List use List, [], ◌∷◌, ◌++◌
+from std.Option use Option, some, none
+from std.Path use ◌≡◌, ◌∙◌, refl, ap
+
+abbrev store : ℕ → W.Seen
+store value = W.write 4 (some value)
+
+-- A fresh child yields once. A reply requires a new parent poll and
+-- finishes the child's drop before the ready reply. Refusal allows
+-- only the queued cleanups. No child reply is invented on that path.
+abbrev resumed : List R.Event → List W.Seen → List W.Seen
+resumed (C.reply _ _ ∷ _) rest = W.poll ∷ W.release ∷ rest
+resumed _ rest = rest
+
+abbrev pub project : List R.Event → List W.Seen
+project [] = []
+project (C.publish R.left ∷ rest) =
+    W.poll ∷ W.request ∷ W.release ∷ W.child_wait ∷ W.waiting ∷ project rest
+project (C.publish R.last ∷ rest) =
+    W.request ∷ W.release ∷ W.child_wait ∷ W.waiting ∷ project rest
+project (C.mutation _ v ∷ rest) = resumed rest (W.mark ∷ store v ∷ project rest)
+project (C.reply _ _ ∷ rest) = W.child_ready ∷ project rest
+project (C.canceled _ ∷ rest) = project rest
+project (C.cleanup _ _ v ∷ rest) = W.mark ∷ store v ∷ project rest
+-- No external wake or relay occurs in this closed schedule.
+project (_ ∷ rest) = W.invalid ∷ project rest
+
+abbrev starts : List W.Seen → ℕ
+starts xs = (W.counts xs).children_started
+
+poll_free : (rest : List R.Event) (xs : List W.Seen) → starts (resumed rest xs) ≡ starts xs
+poll_free (C.reply _ _ ∷ _) _ = refl
+poll_free [] _ = refl
+poll_free (C.publish _ ∷ _) _ = refl
+poll_free (C.wake _ ∷ _) _ = refl
+poll_free (C.relay _ ∷ _) _ = refl
+poll_free (C.mutation _ _ ∷ _) _ = refl
+poll_free (C.canceled _ ∷ _) _ = refl
+poll_free (C.cleanup _ _ _ ∷ _) _ = refl
+
+-- Resuming, refusing, and disposing never introduce a second charge.
+-- The count also agrees for a prefix ending immediately at publication.
+pub preserves : (xs : List R.Event) → starts (project xs) ≡ R.charge xs
+preserves [] = refl
+preserves (C.publish R.left ∷ xs) = ap suc (preserves xs)
+preserves (C.publish R.last ∷ xs) = ap suc (preserves xs)
+preserves (C.reply _ _ ∷ xs) = preserves xs
+preserves (C.mutation _ v ∷ xs) =
+    poll_free xs (W.mark ∷ store v ∷ project xs) ∙ preserves xs
+preserves (C.canceled _ ∷ xs) = preserves xs
+preserves (C.cleanup _ _ _ ∷ xs) = preserves xs
+preserves (C.wake _ ∷ xs) = preserves xs
+preserves (C.relay _ ∷ xs) = preserves xs
+
+abbrev returned : Option ℕ → List W.Seen
+returned none = []
+returned (some _) = [ W.ready ]
+
+abbrev episode : Bool → ℕ → List W.Seen
+episode bit n = W.run bit n ∷ W.drive n ∷
+    (project (R.trace bit n) ++ returned (R.result bit n).0)
+
+abbrev machine : List W.Seen
+machine = W.observe none (K.plan K.entry K.image)
+
+abbrev episodes : List W.Seen
+episodes =
+    episode false 0 ++ episode true 0 ++ episode false 1 ++ episode true 1 ++
+    episode false 2 ++ episode true 2 ++ episode false 3 ++ episode true 3
+pub order : machine ≡ episodes
+order = W.exact
+
+pub charged : (W.counts machine).children_started ≡ R.charge R.full ×
+    R.charge R.full ≡ 10 × (W.counts machine).children_finished ≡ 6
+charged = (ap (λ c. c.children_started) W.totals, refl, ap (λ c. c.children_finished) W.totals)
+
+abbrev option : Option ℕ → Value
+option none = aggregate (ty inner 4) 0 (to_values [])
+option (some n) = aggregate (ty inner 4) 1 (to_values [ int M.u8 (pos n) ])
+
+abbrev returned_value : Bool → ℕ → Value
+returned_value bit n = aggregate (ty inner 6) 0
+    (to_values [ option (R.result bit n).0, int M.u32 (pos (R.before bit n)) ])
+
+-- The caller sees the C1 scratch result and pre-drop log. The cell
+-- itself must separately contain the C1 state *after* cleanup.
+abbrev pub agrees : Bool → ℕ → Type 0
+agrees bit n =
+    let i = K.driving bit n in
+    let w = K.final i K.state in
+    ((stack : List Caller) → Steps linked
+        (running [ at_node (root (enter linked i)) stack ] K.state.world)
+        (running [ at_node (ret (returned_value bit n)) stack ] w)) ×
+    (elim (load_bytes w.memory log 4 4) [
+        done bytes ↦ read_number little_endian 4 bytes ≡ some (R.result bit n).1.0 | _ ↦ ⊥ ])
+
+pub termination : (bit : Bool) → agrees bit 0 × agrees bit 1 × agrees bit 2 × agrees bit 3
+termination false =
+    let run = D.cases false in
+    ((run.0, P.ordinary.0), (run.1, P.ordinary.1), (run.2, P.ordinary.2), (run.3, P.ordinary.3))
+termination true =
+    let run = D.cases true in
+    ((run.0, P.installed.0), (run.1, P.installed.1), (run.2, P.installed.2), (run.3, P.installed.3))
+
+-- Inspect the actual call/answer pairs in main, where the eight runs
+-- share one history and each caller is allocated at a different address.
+abbrev runs : A.Plan → List (Invocation × Value)
+runs A.end = []
+runs (A.access _ _ rest) = runs rest
+runs (A.invoke (call k args t) v body rest) =
+    let nested = runs body ++ runs rest in
+    cond (eqb k.id 17206952677255285355) ((call k args t, v) ∷ nested) nested
+
+abbrev outcome : Bool → ℕ → Invocation × Value
+outcome bit n =
+    let t = ty B.outer 3 in
+    let r = R.result bit n in
+    (call (B.key 17206952677255285355 []) [ bool bit, int M.u8 (pos n) ] t,
+     aggregate t 0 (to_values
+       [ option r.0, int M.u32 (pos (R.before bit n)), int M.u32 (pos r.1.0) ]))
+
+abbrev outcomes : List (Invocation × Value)
+outcomes =
+    [ outcome false 0, outcome true 0, outcome false 1, outcome true 1,
+      outcome false 2, outcome true 2, outcome false 3, outcome true 3 ]
+pub results : runs (K.plan K.entry K.image) ≡ outcomes
+results = refl
+
+
+-- The observations, answers and memory replay all use the same plan.
+-- Other placements or external schedules are not quantified here.
+pub correspondence :
+    TL.valid linked 4 K.entry Ret.status (K.plan K.entry K.image) ×
+    World.replay linked.declarations.target (Checked.script (K.run K.entry K.image))
+        K.image.world (K.final K.entry K.image) ×
+    MayEnd linked K.entry (status Ret.status) [] ×
+    machine ≡ episodes × runs (K.plan K.entry K.image) ≡ outcomes ×
+    (W.counts machine).children_started ≡ R.charge R.full ×
+    R.charge R.full ≡ 10 × (W.counts machine).children_finished ≡ 6
+correspondence = (Thread.valid, Memory.physical, Thread.execution, order, results,
+                  charged.0, charged.1, charged.2)
