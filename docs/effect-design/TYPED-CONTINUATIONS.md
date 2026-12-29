@@ -576,6 +576,17 @@ changing a resume target without changing the final output.
 - [x] `2bfc6bab7` and `41b27bd7b` derive the three nested responses
   in linked call order and compare them with the C1 trace and charge.
   Seven negative checks failed. Physical nested execution remains open.
+- [x] [DirectRun](../../rattle/tests/native_effects/continuations/source/DirectRun.antt)
+  proves that inferred receiver rows preserve results and ordered replies
+  across acyclic helper calls for the direct grammar, including shadowing
+  and discarded requests. Both kernels checked 6,038 items, 14 statements
+  without axioms and 15 rejected mutations. The native verdict passed
+  separately. Linked execution for this grammar remains open.
+- [x] `9dc3ed0b7` checks physical cancellation from the parked poll
+  world. `040592f66` checks the constructor handoff into the driver's
+  frame allocation and store. The latter passed 13,245 items and
+  40 mutations with 142 axiom-free statements. Linked entry and
+  intervening driver steps remain open.
 - [ ] Discharge the C3 input assumptions for each reachable arm. Relate
   the compiler's move analysis to dynamic initialization, prove untouched
   flags survive intervening instructions, and derive the storage premises

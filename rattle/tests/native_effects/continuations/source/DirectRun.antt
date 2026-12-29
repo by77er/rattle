@@ -1,0 +1,266 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Interpret the same acyclic definitions with dynamic lookup and with
+-- calls passing exactly the inferred receiver arguments.
+from Prim.Native.Nat use Ordering
+from Prim.Native.String use String, compare
+from native.Compare use is_eq
+from text.TextEquality use path_by_compare
+from text.TextPositions use compare_refl
+from std.Bool use Bool, true, false, false≢true, cond, ◌&&◌, ◌||◌
+from std.Option use Option, some, none
+from std.List use List, [], ◌∷◌, ◌++◌
+from std.Path use refl, ◌≡◌, ap, ◌∙◌, sym
+from direct.Projection use Complete, derived, Route, Site
+from direct.Grammar use Expr, literal, ask, invoke, seq, install, Keys, Helpers, Table,
+    helper, same, has, inputs, needs, row, declared, valid, closed, ordered, accepted
+
+abbrev pub Env : Type 0
+Env = String → Option Bool
+abbrev pub Result : Type 0
+Result = Option Bool × List (String × Option Bool)
+abbrev Functions : Type 0
+Functions = String → Env → Result
+
+abbrev pub pass : Keys → Env → Env
+pass [] env k = none
+pass (q ∷ ks) env k = cond (same k q) (env q) (pass ks env k)
+
+abbrev override : Env → String → Bool → Env
+override env k b q = cond (same q k) (some b) (env q)
+
+abbrev join : Result → Result → Result
+join x y = (y.0, x.1 ++ y.1)
+
+abbrev pub eval : Functions → Expr → Env → Result
+eval fs (literal b) env = (some b, [])
+eval fs (ask k) env = (env k, [ (k, env k) ])
+eval fs (invoke f) env = fs (helper f) env
+eval fs (install k b e) env = eval fs e (override env k b)
+eval fs (seq x y) env = join (eval fs x env) (eval fs y env)
+
+abbrev extend : Functions → String → (Env → Result) → Functions
+extend fs f body g = cond (same g f) body (fs g)
+
+abbrev pub execute : Bool → Keys → Table → Functions → Helpers → Expr → Env → Result
+execute projected keys rows fs [] e = eval fs e
+execute projected keys rows fs ((h, x) ∷ rest) e =
+    let f = helper h in
+    let args = row rows x keys in
+    let body : Env → Result = λ env. eval fs x (cond projected (pass args env) env) in
+    execute projected keys ((f, args) ∷ rows) (extend fs f body) rest e
+
+both : (a b : Bool) → (a && b) ≡ true → a ≡ true × b ≡ true
+both true b ok = (refl, ok)
+both false b ok = absurd (false≢true ok)
+
+equal : (a b : String) → same a b ≡ true → a ≡ b
+equal a b h = path_by_compare a b (yes (compare a b) h)
+  where
+    yes : (c : Ordering) → is_eq c ≡ true → c ≡ Ordering.eq
+    yes Ordering.lt x = absurd (false≢true x)
+    yes Ordering.eq x = refl
+    yes Ordering.gt x = absurd (false≢true x)
+
+pub forwarded : (ks : Keys) (env : Env) (k : String) → has k ks ≡ true → pass ks env k ≡ env k
+forwarded [] env k h = absurd (false≢true h)
+forwarded (q ∷ ks) env k h = go (same k q) refl h (forwarded ks env k)
+  where
+    go : (b : Bool) → same k q ≡ b → (b || has k ks) ≡ true →
+        (has k ks ≡ true → pass ks env k ≡ env k) →
+        cond b (env q) (pass ks env k) ≡ env k
+    go true eq _ _ = ap env (sym (equal k q eq))
+    go false _ more ih = ih more
+
+mod _ (rows : Table) (e : Expr) (k : String) where
+  pub kept : (ks : Keys) → has k ks ≡ true → needs rows k e ≡ true →
+      has k (row rows e ks) ≡ true
+  kept [] bad _ = absurd (false≢true bad)
+  kept (q ∷ ks) seen used = go (same k q) refl seen (kept ks)
+    where
+      go : (b : Bool) → same k q ≡ b → (b || has k ks) ≡ true →
+          (has k ks ≡ true → needs rows k e ≡ true → has k (row rows e ks) ≡ true) →
+          has k (row rows e (q ∷ ks)) ≡ true
+      go true hit _ _ =
+          let needed = sym (ap (λ s. needs rows s e) (equal k q hit)) ∙ used in
+          rw (needed, hit) refl
+      go false diff later ih =
+          let tail = ih later used in
+          take (needs rows q e) tail
+        where
+          take : (b : Bool) → has k (row rows e ks) ≡ true →
+              has k (cond b (q ∷ row rows e ks) (row rows e ks)) ≡ true
+          take true ok = rw (diff) ok
+          take false ok = ok
+
+abbrev Agree : Keys → (String → Bool) → Env → Env → Type 0
+Agree keys required a b =
+    (k : String) → has k keys ≡ true → required k ≡ true → a k ≡ b k
+
+abbrev Related : Keys → Table → Functions → Functions → Type 0
+Related keys rows fs gs =
+    (f : String) (a b : Env) → Agree keys (λ k. has k (inputs f rows)) a b →
+    fs f a ≡ gs f b
+
+left : (a b : Bool) → a ≡ true → (a || b) ≡ true
+left a b eq = rw (eq) refl
+right : (a b : Bool) → b ≡ true → (a || b) ≡ true
+right true b eq = refl
+right false b eq = eq
+
+mod _ (keys : Keys) (rows : Table) (fs gs : Functions) (rel : Related keys rows fs gs) where
+  pub body : (e : Expr) (a b : Env) → valid keys rows e ≡ true →
+      Agree keys (λ k. needs rows k e) a b → eval fs e a ≡ eval gs e b
+  body (literal _) a b ok agree = refl
+  body (ask k) a b ok agree =
+      let same_key : same k k ≡ true = rw (compare_refl k) refl in
+      rw (agree k ok same_key) refl
+  body (invoke f) a b ok agree = rel (helper f) a b agree
+  body (install q v x) a b ok agree =
+      body x (override a q v) (override b q v)
+        (both (has q keys) (valid keys rows x) ok).1
+        (λ k seen used. get k seen used (same k q) refl)
+    where
+      get : (k : String) → has k keys ≡ true → needs rows k x ≡ true →
+          (match : Bool) → same k q ≡ match →
+          cond match (some v) (a k) ≡ cond match (some v) (b k)
+      get k seen used true _ = refl
+      get k seen used false eq = agree k seen (rw (eq) used)
+  body (seq x y) a b ok agree =
+      let good = both (valid keys rows x) (valid keys rows y) ok in
+      let first = body x a b good.0 (λ k seen h.
+              agree k seen (left (needs rows k x) (needs rows k y) h)) in
+      let last = body y a b good.1 (λ k seen h.
+              agree k seen (right (needs rows k x) (needs rows k y) h)) in
+      rw (first, last) refl
+
+  pub bind_helper : (f : String) (e : Expr) → valid keys rows e ≡ true →
+      let args = row rows e keys in
+      Related keys ((f, args) ∷ rows)
+          (extend fs f (eval fs e))
+          (extend gs f (λ env. eval gs e (pass args env)))
+  bind_helper f e ok g a b agree = go (same g f) agree
+    where
+      go : (hit : Bool) →
+          Agree keys (λ k. has k (cond hit (row rows e keys) (inputs g rows))) a b →
+          cond hit (eval fs e) (fs g) a ≡
+          cond hit (λ env. eval gs e (pass (row rows e keys) env)) (gs g) b
+      go false h = rel g a b h
+      go true h = body e a (pass (row rows e keys) b) ok λ k seen used.
+          let member = kept rows e k keys seen used in
+          h k seen member ∙ sym (forwarded (row rows e keys) b k member)
+
+absent : (ks : Keys) (k : String) → closed ks ≡ true → has k ks ≡ true → ⊥
+absent [] k _ bad = false≢true bad
+absent (_ ∷ _) k bad _ = false≢true bad
+
+pub program : (keys : Keys) (rows : Table) (fs gs : Functions) (rest : Helpers) (e : Expr)
+    (a b : Env) → Related keys rows fs gs → ordered keys rows rest e ≡ true →
+    execute false keys rows fs rest e a ≡ execute true keys rows gs rest e b
+program keys rows fs gs [] e a b rel ok =
+    let args = row rows e keys in
+    let well = both (valid keys rows e) (closed args) ok in
+    body keys rows fs gs rel e a b well.0 λ k seen used.
+       absurd (absent args k well.1 (kept rows e k keys seen used))
+program keys rows fs gs ((h, x) ∷ rest) e a b rel ok =
+    let f = helper h in
+    let args = row rows x keys in
+    let more = (f, args) ∷ rows in
+    let next = both _ (ordered keys more rest e) ok in
+    let good = (both _ (valid keys rows x) next.0).1 in
+    program keys more (extend fs f (eval fs x)) (extend gs f (λ env. eval gs x (pass args env)))
+        rest e a b (bind_helper keys rows fs gs rel f x good) next.1
+
+abbrev pub run : Bool → Keys → Helpers → Expr → Env → Result
+run projected keys fs e = execute projected keys [] (λ _ _. (none, [])) fs e
+
+pub independent : (keys : Keys) (fs : Helpers) (e : Expr) → accepted keys fs e ≡ true →
+    (a b : Env) → run false keys fs e a ≡ run true keys fs e b
+independent keys fs e ok a b =
+    program keys [] (λ _ _. (none, [])) (λ _ _. (none, [])) fs e a b
+        (λ _ _ _ _. refl) (both _ (ordered keys [] fs e) ok).1
+
+abbrev pub interpret : {s t : String} {rows : Table} {sites : List Site} {routes : List Route} →
+    Complete s t rows sites routes → Bool → Result
+interpret (derived keys fs e _ _) mode = run mode keys fs e (λ _. none)
+
+pub preserved : {s t : String} {rows : Table} {sites : List Site} {routes : List Route}
+    (w : Complete s t rows sites routes) →
+    interpret w false ≡ interpret w true
+preserved (derived keys fs e ok _) =
+    independent keys fs e ok (λ _. none) (λ _. none)
+
+-- A missing receiver is observable, even if its reply is discarded.
+abbrev present : Option Bool → Bool
+present none = false
+present (some _) = true
+
+abbrev replies : List (String × Option Bool) → Bool
+replies [] = true
+replies ((_, v) ∷ rest) = present v && replies rest
+
+abbrev pub safe : Result → Bool
+safe r = present r.0 && replies r.1
+
+append : (xs ys : List (String × Option Bool)) →
+    replies xs ≡ true → replies ys ≡ true → replies (xs ++ ys) ≡ true
+append [] ys _ b = b
+append ((_, v) ∷ xs) ys a b =
+    let parts = both (present v) (replies xs) a in
+    rw (parts.0) (append xs ys parts.1 b)
+
+abbrev Total : Env → Type 0
+Total env = (k : String) → present (env k) ≡ true
+
+abbrev Safe : Table → Functions → Type 0
+Safe rows fs =
+    (f : String) → declared f rows ≡ true → (a : Env) → Total a → safe (fs f a) ≡ true
+
+mod _ (keys : Keys) (rows : Table) (fs : Functions) (ready : Safe rows fs) where
+  defined : (e : Expr) (a : Env) → valid keys rows e ≡ true → Total a → safe (eval fs e a) ≡ true
+  defined (literal _) a ok total = refl
+  defined (ask k) a ok total = rw (total k) refl
+  defined (invoke f) a ok total = ready (helper f) (both _ (declared (helper f) rows) ok).1 a total
+  defined (install k b e) a ok total =
+      defined e (override a k b) (both _ (valid keys rows e) ok).1
+         (λ q. cover (same q k) (a q) (total q))
+    where
+      cover : (hit : Bool) (v : Option Bool) → present v ≡ true →
+          present (cond hit (some b) v) ≡ true
+      cover true _ _ = refl
+      cover false _ h = h
+  defined (seq x y) a ok total =
+      let parts = both (valid keys rows x) (valid keys rows y) ok in
+      let l = eval fs x a in let r = eval fs y a in
+      let before = both (present l.0) (replies l.1) (defined x a parts.0 total) in
+      let after = both (present r.0) (replies r.1) (defined y a parts.1 total) in
+      rw (after.0) (append l.1 r.1 before.1 after.1)
+
+  add : (f : String) (e : Expr) → valid keys rows e ≡ true →
+      Safe ((f, row rows e keys) ∷ rows) (extend fs f (eval fs e))
+  add f e ok g known a total = go (same g f) known
+    where
+      go : (b : Bool) → (b || declared g rows) ≡ true →
+          safe (cond b (eval fs e) (fs g) a) ≡ true
+      go true _ = defined e a ok total
+      go false h = ready g h a total
+
+all_defined : (keys : Keys) (rows : Table) (fs : Functions) (rest : Helpers) (e : Expr)
+    (a : Env) → Total a → Safe rows fs → ordered keys rows rest e ≡ true →
+    safe (execute false keys rows fs rest e a) ≡ true
+all_defined keys rows fs [] e a total ready ok =
+    defined keys rows fs ready e a (both (valid keys rows e) _ ok).0 total
+all_defined keys rows fs ((h, x) ∷ rest) e a total ready ok =
+    let f = helper h in
+    let more = (f, row rows x keys) ∷ rows in
+    let next = both _ (ordered keys more rest e) ok in
+    let good = (both _ (valid keys rows x) next.0).1 in
+    all_defined keys more (extend fs f (eval fs x)) rest e a total
+        (add keys rows fs ready f x good) next.1
+
+pub answered : {s t : String} {rows : Table} {sites : List Site} {routes : List Route}
+    (w : Complete s t rows sites routes) → safe (interpret w true) ≡ true
+answered (derived keys fs e ok _) =
+    let total : Env = λ _. some false in
+    let earlier = all_defined keys [] (λ _ _. (none, [])) fs e total (λ _. refl)
+        (λ _ bad. absurd (false≢true bad)) (both _ (ordered keys [] fs e) ok).1 in
+    sym (ap safe (independent keys fs e ok total (λ _. none))) ∙ earlier

@@ -76,6 +76,34 @@ def exercise(root):
         check.need(result.returncode and 'TypeMismatch: in `checked`' in log,
                    f'expected a certificate mismatch for {name}\n{log[:1200]}')
         print('rejected', name)
+    # The discarded clock replies and the shadowed price are observable
+    # even though main returns zero in every altered claim.
+    expected = [('clock', True), ('price', False), ('clock', False), ('price', False),
+                ('clock', False), ('price', True), ('clock', False), ('price', False)]
+    for label, events in [
+            ('baseline', expected),
+            ('missing clock', expected[1:]),
+            ('escaped shadow', expected[:-1] + [('price', True)]),
+            ('reordered operations', [expected[1], expected[0], *expected[2:]]),
+            ('duplicate price', expected + [expected[-1]])]:
+        values = check.seq(f'("{k}", some {str(v).lower()})' for k, v in events)
+        claim = f"""
+pub trace : Run.interpret checked true ≡ (some false, {values})
+trace = refl
+"""
+        (src / 'Witness.antt').write_text('from std.Option use some\n' +
+                                           check.witness(ast, observed) + claim)
+        result = subprocess.run([os.environ.get('ANTT', check.ROOT / 'build/antt'), 'check',
+                                 '-j', '1', src], capture_output=True, text=True,
+                                env=dict(os.environ, ANTT_CACHE_DIR=str(root / 'cache')))
+        log = result.stdout + result.stderr
+        if label == 'baseline':
+            check.need(result.returncode == 0, f'expected eight replies\n{log[:1200]}')
+            print('accepted eight replies and result zero')
+        else:
+            check.need(result.returncode and 'TypeMismatch: in `trace`' in log,
+                       f'expected a trace mismatch for {label}\n{log[:1200]}')
+            print('rejected', label)
 
 
 if __name__ == '__main__':

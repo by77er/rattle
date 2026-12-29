@@ -104,7 +104,7 @@ row rows e [] = []
 row rows e (k ∷ ks) =
     let rest = row rows e ks in cond (needs rows k e) (k ∷ rest) rest
 
-abbrev valid : Keys → Table → Expr → Bool
+abbrev pub valid : Keys → Table → Expr → Bool
 valid keys rows (literal _) = true
 valid keys rows (ask k) = has k keys
 valid keys rows (invoke f) = word f && declared (helper f) rows
@@ -115,11 +115,11 @@ abbrev ascending : String → Keys → Bool
 ascending prev [] = true
 ascending prev (k ∷ ks) = word k && is_lt (compare prev k) && ascending k ks
 
-abbrev closed : Keys → Bool
+abbrev pub closed : Keys → Bool
 closed [] = true
 closed (_ ∷ _) = false
 
-abbrev ordered : Keys → Table → Helpers → Expr → Bool
+abbrev pub ordered : Keys → Table → Helpers → Expr → Bool
 ordered ks rows [] e = valid ks rows e && closed (row rows e ks)
 ordered ks rows ((f, b) ∷ fs) e =
     word f && not (declared (helper f) rows) && valid ks rows b &&

@@ -137,28 +137,37 @@ def witness(ast, observed):
     return f'''from std.Bool use true, false
 from std.List use [], ◌∷◌
 from std.Path use refl
+use direct.DirectRun as Run
+from std.Path use ◌≡◌
 from direct.Grammar use literal, ask, install, invoke, seq
 from direct.Projection use Complete, derived, site, bind, route
 
-pub checked : Complete
+abbrev pub checked : Complete
   {Q(observed['text'])}
   {Q(observed['code'])}
   {rows}
   {sites}
   {routes}
 checked = derived {ks} {fs} {e} refl refl
+
+pub calls : Run.interpret checked false ≡ Run.interpret checked true
+calls = Run.preserved checked
+
+pub answered : Run.safe (Run.interpret checked true) ≡ true
+answered = Run.answered checked
 '''
 
 
 def project(root):
-    mounts = dict(std=str(ROOT / 'antt/lib'), native=str(ROOT / 'antt/lib/native'))
+    mounts = dict(std=str(ROOT / 'antt/lib'), native=str(ROOT / 'antt/lib/native'),
+                  text=str(ROOT / 'antt/lib/native-text'))
     (root / 'antt-project.json').write_text(json.dumps({
         'name': 'direct', 'mounts': mounts, 'native-extensions': ['nat', 'char', 'string']}))
     src = root / 'src'
     src.mkdir(exist_ok=True)
-    for name in ('Grammar.antt', 'Projection.antt', 'Rows.antt'):
+    for name in ('Grammar.antt', 'Projection.antt', 'Rows.antt', 'DirectRun.antt'):
         shutil.copyfile(HERE / name, src / name)
-    (src / 'Lib.antt').write_text('pub mod Grammar\npub mod Rows\npub mod Projection\npub mod Witness\n')
+    (src / 'Lib.antt').write_text('pub mod Grammar\npub mod Rows\npub mod Projection\npub mod DirectRun\npub mod Witness\n')
     return src / 'Witness.antt'
 
 
@@ -188,7 +197,11 @@ def run(root, source, kernels=False, bundle=None):
     subprocess.run(cmd, check=True, env=env)
     if kernels:
         checker = os.environ.get('ANTT_CORE', ROOT / 'build/cargo/release/antt-core')
-        names = ['direct.Rows.precise', 'direct.Projection.nearest', 'direct.Projection.every', 'direct.Projection.complete', 'direct.Witness.checked']
+        names = ['direct.Rows.precise', 'direct.Projection.nearest', 'direct.Projection.every', 'direct.Projection.complete',
+                 'direct.DirectRun.forwarded', 'direct.DirectRun.kept', 'direct.DirectRun.body',
+                 'direct.DirectRun.bind_helper', 'direct.DirectRun.independent',
+                 'direct.DirectRun.preserved', 'direct.DirectRun.answered',
+                 'direct.Witness.checked', 'direct.Witness.calls', 'direct.Witness.answered']
         selected = [word for name in names for word in ('--show', name)]
         result = subprocess.run([checker, '--kernel', 'both', '--hashes', '--allow-native-ext',
                                  'nat,char,string', *selected, cache], check=True,

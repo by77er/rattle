@@ -30,6 +30,23 @@ the end of the argument list.
   output. The [recorded run](evidence.txt) covers nine sites and thirteen
   operands, including a helper taking two receivers.
 
+[DirectRun](DirectRun.antt) compares two ways to call a helper.
+In the source, its body can look up any handler in the caller's
+environment. In the projection, it can look up only the receivers in
+its inferred row. For every program in the grammar, the two interpretations
+return the same value and issue the same requests with the same replies
+in the same order. The proof allows unrelated initial environments.
+A closed main cannot depend on either of them. A separate theorem
+rules out missing receivers, including requests whose results are discarded.
+
+The sample makes four quotes. The clock and price replies are
+`(1, 0)`, `(0, 0)`, `(0, 1)` and `(0, 0)`. The result is zero.
+The checker rejects an omitted clock read, a price override leaking
+into the last quote, a change in request order and an extra price read.
+All four claims retain the same result. This comparison interprets the
+inferred row as a set of named arguments. Executing the corresponding
+linked MIR still requires a separate proof.
+
 The input fragment is ASCII with the whitespace shown in the sample.
 Effect names use `E` followed by lowercase letters in strictly increasing
 declaration order. Each effect provides one shared `read() -> u8` and
