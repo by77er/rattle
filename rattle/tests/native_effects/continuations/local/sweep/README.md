@@ -68,3 +68,54 @@ Choose an available CPU. Use a fresh directory for new builds.
 backend and with `--backend local`. The separate `.counts` executables add a
 fixed event buffer, runtime probes and the calibrated allocator. The timing
 executables omit these probes.
+
+## Timing
+
+The [paired trials](results/raw) ran on CPU 4 of a shared Xeon Platinum
+8573C host under Linux 6.18.64. Each process ran an identical mixture for
+both builds. A group runs 1,000 singletons, 100 ten-request bursts and
+one 1,000-request burst, in three blocks. Each burst length contributes
+a third of all requests. The refusal row therefore includes 1,101 refusals
+per 3,000 requests. The external row includes 1,101 wakes per 3,000 requests.
+Protocol logs distinguish burst lengths. The timings only compare the mix.
+
+Each row pools three runs of ten pairs. Each run starts with a warmup pair,
+then alternates execution order. If any sample takes less than 50 ms the
+entire trial repeats at twice the size. Raw files retain all attempts,
+numbered from zero. The table uses the first trial that meets the duration
+rule. Requests are per process. Times are median elapsed nanoseconds per
+request including process startup, and the ratio is the median of paired
+local/channel times. The upper bound of the two-sided median interval must
+be at most 0.90 for the synchronous paths or 1.05 for the external path.
+
+These are end-to-end costs under a development compiler. Both variants share
+one CPU even when the external path starts a thread. The interval assumes
+independent pairs with a stable distribution. Concurrent jobs and scheduling
+noise can violate that assumption, especially for the external case. The raw
+results include per-run medians. Use `python3 -B "$s/report.py"` without a
+directory to check the saved observations and recompute the table.
+`python3 -B "$s/test_sweep.py"` exercises the checker against altered data.
+
+| Path | Depth | Requests | Channel ns | Local ns | Paired ratio | 95% interval | Gate |
+|---|---:|---:|---:|---:|---:|---:|---|
+| reply | 1 | 1,200,000 | 1,163.8 | 136.4 | 0.109 | 0.097–0.139 | pass |
+| reply | 4 | 360,000 | 2,607.4 | 336.8 | 0.138 | 0.126–0.147 | pass |
+| reply | 16 | 45,000 | 18,149.4 | 2,867.5 | 0.151 | 0.140–0.159 | pass |
+| refusal | 1 | 660,000 | 1,417.4 | 145.0 | 0.111 | 0.098–0.118 | pass |
+| refusal | 4 | 225,000 | 2,755.0 | 487.5 | 0.177 | 0.151–0.202 | pass |
+| refusal | 16 | 60,000 | 9,857.1 | 1,883.1 | 0.179 | 0.164–0.211 | pass |
+| forward | 1 | 1,200,000 | 1,027.5 | 117.2 | 0.107 | 0.092–0.117 | pass |
+| forward | 4 | 240,000 | 7,291.6 | 1,318.6 | 0.188 | 0.175–0.257 | pass |
+| forward | 16 | 24,000 | 32,900.4 | 7,267.9 | 0.224 | 0.211–0.232 | pass |
+| external | 1 | 30,000 | 9,479.5 | 8,109.3 | 0.736 | 0.712–0.785 | pass |
+| external | 4 | 24,000 | 12,556.2 | 7,315.5 | 0.591 | 0.571–0.625 | pass |
+| external | 16 | 12,000 | 31,888.5 | 12,653.8 | 0.379 | 0.342–0.404 | pass |
+
+All twelve mixtures met their respective thresholds. The immediate reply
+took 11–15% of the channel time. The external rows also benefited from a
+cheaper synchronous burst after the wake. Nothing here shows a reduction
+in the cost of delivering the wake itself. Four initial trials (reply
+and forward at depths 1 and 4) required doubling the batch size. The
+depth-4 forwarding pair in particular ran under variable load. Compare
+paired results within each row. Absolute times across rows mix dispatch
+costs with changes in machine load.
