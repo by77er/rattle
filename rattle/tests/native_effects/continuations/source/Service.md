@@ -151,7 +151,7 @@ The caller can resume with the observed result and that counter.
 `action_prefix` also checks a path that stops inside a method.
 
 [Focused evidence](direct-action-evidence.txt) includes both kernels on
-7,232 items and 54 statements without axiom dependencies. All 37 source
+7,251 items and 54 statements without axiom dependencies. All 40 source
 and action mutations and seven linked controls failed. The native
 verdict preserved the executable. [Both kernels](direct-action-kernels.txt)
 checked the linked action result at `a003ae2ae` on 800,198 items. All

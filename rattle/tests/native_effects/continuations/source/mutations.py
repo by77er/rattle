@@ -139,7 +139,7 @@ def exercise(root):
     wide_data = check.inventory(check.lower.Program(wide))
     valid = check.witness(check.Parse(wide).program(), wide_data)
     for label, before, after, claim in [
-            ('out of range byte', 'octet 255 refl', 'octet 256 refl', 'checked'),
+            ('out of range byte', 'numeral 255 refl', 'numeral 256 refl', 'checked'),
             ('truncate ignored reply', 'value: 128', 'value: 127', 'checked'),
             ('alter discarded literal', 'u8 { 2 }', 'u8 { 3 }', 'checked')]:
         check.need(before in valid, f'stale edit {label}')
@@ -148,6 +148,18 @@ def exercise(root):
         check.need(result.returncode and f'in `{claim}`' in log,
                    f'expected a byte witness failure for {label}\n{log[-1500:]}')
         print('rejected', label)
+
+    # Both source and emitted text agree on the invalid arithmetic.
+    # The result of the last expression is zero, but its operand overflows.
+    for expr in ['255u8 + 1u8', '128u8 * 2u8', '(255u8 + 1u8) * 0u8']:
+        overflow = wide.replace('u8 { 2 }', 'u8 { ' + expr + ' }')
+        candidate = check.witness(check.Parse(overflow).program(),
+                                  check.inventory(check.lower.Program(overflow)))
+        (src / 'Witness.antt').write_text(candidate)
+        result, log = elaborate()
+        check.need(result.returncode and 'in `checked`' in log and 'expected type `leb (' in log,
+                   f'expected a range failure for {expr}\n{log[-1500:]}')
+        print('rejected overflow', expr)
 
     for name, data in variants(observed):
         check.need(data != observed, f'stale edit {name}')

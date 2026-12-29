@@ -54,11 +54,26 @@ class Parse:
         self.pos = match.end()
         return match[0]
 
-    def byte(self):
+    def atom(self):
+        if self.eat('('):
+            inner = self.form()
+            self.take(')')
+            return f'(grouped {inner})'
         match = re.compile(r'(?:0|[1-9][0-9]{0,2})(?![0-9])').match(self.text, self.pos)
         need(match and int(match[0]) <= 255, f'expected a u8 literal at byte {self.pos}')
         self.pos = match.end()
-        return f'(octet {match[0]} refl)'
+        typed = 'true' if self.eat('u8') else 'false'
+        return f'(numeral {match[0]} refl {typed})'
+
+    def form(self):
+        left = self.atom()
+        for symbol, constructor in [(' + ', 'plus'), (' * ', 'times')]:
+            if self.eat(symbol):
+                return f'({constructor} {left} {self.atom()} refl)'
+        return left
+
+    def byte(self):
+        return f'(numeric {self.form()} refl)'
 
     def expr(self):
         if self.eat('perform E'):
@@ -140,7 +155,7 @@ from std.List use [], ◌∷◌
 from std.Path use refl
 use direct.DirectRun as Run
 from std.Path use ◌≡◌
-from direct.Grammar use octet, literal, ask, install, invoke, seq
+from direct.Grammar use octet, numeric, numeral, grouped, plus, times, literal, ask, install, invoke, seq
 from direct.Projection use Complete, derived, site, bind, route
 
 abbrev pub checked : Complete
@@ -199,7 +214,7 @@ def run(root, source, kernels=False, bundle=None):
         check_bundle(bundle, program, observed)
     target = project(root)
     target.write_text(witness(ast, observed))
-    values = source == (HERE / 'values.rt').read_bytes().decode('ascii')
+    values = any(source == (HERE / name).read_text() for name in ('values.rt', 'arithmetic.rt'))
     if values:
         with target.open('a') as proof:
             proof.write("""

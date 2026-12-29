@@ -1,7 +1,7 @@
 -- SPDX-License-Identifier: Apache-2.0
 -- Interpret the same acyclic definitions with dynamic lookup and with
 -- calls passing exactly the inferred receiver arguments.
-from direct.Grammar use Octet, octet
+from direct.Grammar use Octet, Number, evaluate, octet
 from Prim.Native.Nat use Ordering
 from Prim.Native.String use String, compare
 from native.Compare use is_eq
@@ -24,8 +24,8 @@ abbrev pub pass : Keys → Env → Env
 pass [] env k = none
 pass (q ∷ ks) env k = cond (same k q) (env q) (pass ks env k)
 
-abbrev override : Env → String → Octet → Env
-override env k b q = cond (same q k) (some b) (env q)
+abbrev override : Env → String → Number → Env
+override env k b q = cond (same q k) (some (evaluate b)) (env q)
 
 both : (a b : Bool) → (a && b) ≡ true → a ≡ true × b ≡ true
 both true b ok = (refl, ok)
@@ -92,7 +92,7 @@ mod _ (A : Type 0) (m : Algebra A) where
   Functions = String → Env → A
 
   abbrev pub eval : Functions → Expr → Env → A
-  eval fs (literal b) env = m.literal_value b
+  eval fs (literal b) env = m.literal_value (evaluate b)
   eval fs (ask k) env = m.request k (env k)
   eval fs (invoke f) env = fs (helper f) env
   eval fs (install k b e) env = eval fs e (override env k b)
@@ -129,7 +129,7 @@ mod _ (A : Type 0) (m : Algebra A) where
       where
         get : (k : String) → has k keys ≡ true → needs rows k x ≡ true →
             (match : Bool) → same k q ≡ match →
-            cond match (some v) (a k) ≡ cond match (some v) (b k)
+            cond match (some (evaluate v)) (a k) ≡ cond match (some (evaluate v)) (b k)
         get k seen used true _ = refl
         get k seen used false eq = agree k seen (rw (eq) used)
     body (seq x y) a b ok agree =
@@ -251,7 +251,7 @@ mod _ (keys : Keys) (rows : Table) (fs : Functions Result recorded) (ready : Saf
          (λ q. cover (same q k) (a q) (total q))
     where
       cover : (hit : Bool) (v : Option Octet) → present v ≡ true →
-          present (cond hit (some b) v) ≡ true
+          present (cond hit (some (evaluate b)) v) ≡ true
       cover true _ _ = refl
       cover false _ h = h
   defined (seq x y) a ok total =

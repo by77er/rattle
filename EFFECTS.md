@@ -121,6 +121,9 @@ ordered replies, including the temporary values 255 and 128.
 The executable returned 41. The [coverage inventory](rattle/tests/native_effects/continuations/source/coverage/README.md)
 records accepted constructs outside the proofs. [Charged replay](rattle/tests/native_effects/continuations/source/charged-action-kernels.txt)
 checked all legal starts of the reply-41 client on both kernels.
+The [arithmetic reader](rattle/tests/native_effects/continuations/source/arithmetic.rt)
+checks intermediate byte bounds even for discarded results. Both native
+clients returned 41. Three overflow mutations failed.
 
 ## Next acceptance work
 

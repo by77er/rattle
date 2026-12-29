@@ -117,7 +117,7 @@ at_site f g m p e text v n routes =
 abbrev binding : ℕ → String
 binding v = "rattle_scope_" ++ display (digits (suc v))
 
-abbrev opening : ℕ → Text.Octet → String
+abbrev opening : ℕ → Text.Number → String
 opening v b = "{ let " ++ binding v ++ " = &(" ++ handler b ++ "); { "
 
 -- Positions p and t refer to the original and emitted bytes respectively.

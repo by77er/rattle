@@ -788,6 +788,11 @@ changing a resume target without changing the final output.
   cover 0 through 255 in helper results and installations. Both kernels
   checked all eight replies. An attempted 256 and two altered, discarded
   values failed the witness check.
+- [x] [Checked sums and products](../../rattle/tests/native_effects/continuations/source/arithmetic-kernels.txt)
+  preserve the eight replies of the byte client. Both kernels passed
+  7,183 items and 42 axiom-free statements. Both executables returned
+  41. Three overflowing expressions failed, including one multiplied
+  by zero. Method calls in a constant expression remain outside scope.
 - [ ] Discharge the C3 input assumptions for each reachable arm. Relate
   the compiler's move analysis to dynamic initialization, prove untouched
   flags survive intervening instructions, and derive the storage premises

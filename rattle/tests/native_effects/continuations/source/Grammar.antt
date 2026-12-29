@@ -5,7 +5,7 @@ from Prim.Native.Char use code
 from Prim.Native.String use String, compare, [] as nil, ◌∷◌ as cons, ◌++◌
 from native.Compare use is_eq, is_lt
 from native.Bool use leb, eqb
-from Prim.Native.Nat use ℕ, zero, suc
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌*◌
 from std.Path use ◌≡◌
 from std.Bool use Bool, true, false, cond, ◌&&◌, ◌||◌, not
 from std.List use List, [], ◌∷◌
@@ -39,10 +39,31 @@ display (d ∷ ds) = display ds ++
     (cond (eqb d 4) "4" (cond (eqb d 5) "5" (cond (eqb d 6) "6" (cond (eqb d 7) "7"
     (cond (eqb d 8) "8" "9"))))))))
 
+-- The index records the exact value. Binary operands must be atomic
+-- or explicitly grouped, so printing cannot change precedence. Require
+-- a bound at every node, even when a product later multiplies by zero.
+pub data Form : Bool → ℕ → Type 0 where
+  numeral : (n : ℕ) → leb n 255 ≡ true → Bool → Form true n
+  grouped : {atom : Bool} {n : ℕ} → Form atom n → Form true n
+  plus : {a b : ℕ} → Form true a → Form true b → leb (a + b) 255 ≡ true → Form false (a + b)
+  times : {a b : ℕ} → Form true a → Form true b → leb (a * b) 255 ≡ true → Form false (a * b)
+
+abbrev render : {atom : Bool} {n : ℕ} → Form atom n → String
+render (numeral n _ typed) = display (digits n) ++ cond typed "u8" ""
+render (grouped e) = "(" ++ render e ++ ")"
+render (plus a b _) = render a ++ " + " ++ render b
+render (times a b _) = render a ++ " * " ++ render b
+
+pub data Number : Type 0 where
+  numeric : {atom : Bool} {n : ℕ} → Form atom n → leb n 255 ≡ true → Number
+
+abbrev pub evaluate : Number → Octet
+evaluate (numeric {n = n} _ h) = octet n h
+
 pub data Expr : Type 0 where
-  literal : Octet → Expr
+  literal : Number → Expr
   ask invoke : String → Expr
-  install : String → Octet → Expr → Expr
+  install : String → Number → Expr → Expr
   seq : Expr → Expr → Expr
 
 abbrev pub Keys : Type 0
@@ -60,10 +81,10 @@ key k = "E" ++ k
 abbrev pub helper : String → String
 helper f = "get_" ++ f
 
-abbrev pub digit : Octet → String
-digit (octet n _) = display (digits n)
+abbrev pub digit : Number → String
+digit (numeric expr _) = render expr
 
-abbrev pub handler : Octet → String
+abbrev pub handler : Number → String
 handler v = "Fixed { value: " ++ digit v ++ " }"
 
 abbrev pub expr : Expr → String

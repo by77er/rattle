@@ -53,7 +53,7 @@ Effect names use `E` followed by lowercase letters in strictly increasing
 declaration order. Each effect provides one shared `read() -> u8` and
 uses the fixed record implementation. Zero-argument helpers named
 `get_` followed by lowercase letters may call earlier helpers. The last
-function is a closed `main`. Expressions are decimal `u8` literals, requests, calls,
+function is a closed `main`. Expressions include byte constants, requests, calls,
 semicolon sequences and nested single installations. There is no fixed
 handler depth or helper count in the grammar. The certificate does not
 cover arbitrary Rattle syntax, imports, recursive rows, explicit
@@ -64,7 +64,17 @@ two handlers with 255 and 128. The final reply is 41. The checked
 syntax carries a bound on every literal and reconstructs its decimal
 spelling in both files. [Both kernels](values-kernels.txt) checked
 7,164 items with 42 axiom-free claims, including all eight replies.
-This grammar does not yet evaluate arithmetic expressions.
+[The arithmetic example](arithmetic.rt) computes the same bytes from
+sums and products. The proof stores each expression's value in its type.
+Each node must fit in a byte. A later multiplication by zero cannot hide
+overflow. Parentheses are required around nested operations. The checker
+accepts optional `u8` suffixes. It does not model arbitrary method calls.
+
+[Both kernels](arithmetic-kernels.txt) checked 7,183 items including
+42 axiom-free claims. Both native verdicts passed, their emitted sources,
+summaries and receiver routes matched the reader, and both executables
+returned 41. The executables differed. These are separate source proofs
+and native tests. The linked machine-path proof still uses `nested.rt`.
 
 ## Reproduction
 
@@ -78,7 +88,13 @@ out=$(mktemp -d)/nested
 python3 -B compiler/cli/scoped/check.py --core --native -o "$out" "app=$dir/nested.rt"
 "$out/checked/app"
 python3 -B "$dir/check.py" --bundle "$out" --kernels
-python3 -B "$dir/check.py" "$dir/values.rt" --kernels
+for case in values arithmetic; do
+  python3 -B compiler/cli/scoped/check.py --core --native -o "$out-$case" "app=$dir/$case.rt" || exit 1
+  python3 -B "$dir/check.py" "$dir/$case.rt" --bundle "$out-$case" --kernels || exit 1
+  status=0
+  "$out-$case/checked/app" || status=$?
+  test "$status" = 41 || exit 1
+done
 python3 -B "$dir/mutations.py"
 ```
 
