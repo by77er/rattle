@@ -157,6 +157,18 @@ order and compares the emitted text with the staged file. The inventory
 doesn't describe ordinary awaits or prove where the compiler stores a
 local in the linked frame.
 
+In each crate’s `frames.json`, `delimiters` connects a handler’s source
+offset to its async block constructor and the function that calls it.
+For example, in `resumable/nested.rt`, `test` constructs the outer block.
+Its poll function constructs the inner block, where `combine` runs.
+Swapping the two await spans would preserve their enclosing function
+and still put them in the wrong blocks. The driver checks the constructor
+chain against the active handlers at each site. A partial handler’s
+own await belongs to the parent block. At an ordinary closure, the
+driver records `closure_boundary` and checks the enclosing function.
+It cannot identify every caller of that closure or distinguish sibling
+blocks from ancestry alone.
+
 In `routes.json`, `suspension: true` marks a port use. Its source offset
 refers to the input of the suspension pass. Before checking routes, the
 driver reads the suspended declarations again, including the payload,

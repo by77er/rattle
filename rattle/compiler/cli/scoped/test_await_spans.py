@@ -4,6 +4,7 @@ import sys
 import unittest
 
 import await_spans
+from frames import check_delimiters
 from combined import Program
 from lower import Diagnostic
 
@@ -43,6 +44,42 @@ class AwaitSpans(unittest.TestCase):
                          [6217449732159924507, 17842349951063952973])
         self.assertEqual(sites[0]['byte_start'], 340)
         self.assertEqual(sites[0]['offset'], 336)
+
+    def test_nested_constructor_ancestry(self):
+        # app::test constructs the outer block. Its poll constructs the
+        # inner block, whose own poll is where combine() must run.
+        root = '11753102404703045402'
+        outer, inner = '17842349951063952973', '6217449732159924507'
+        poll = '5880347901502308398'
+        calls = [(root, 'call', outer), (poll, 'call', inner)]
+        sites = await_spans.bind(self.p, self.rows, NAMES)
+        blocks = check_delimiters(sites, self.rows, calls, NAMES)
+        self.assertEqual([(d['constructor'], d['caller']) for d in blocks],
+                         [(int(outer), int(root)), (int(inner), int(poll))])
+
+        for edges in [calls[:1], calls + [calls[0]], [calls[0], (root, 'call', inner)]]:
+            with self.subTest(edges=edges), self.assertRaisesRegex(ValueError, 'handler frame|ancestry'):
+                check_delimiters(sites, self.rows, edges, NAMES)
+
+        # Both sites still match a legal span within the same root. The
+        # typed frames retain all their original labels and transfer data.
+        a, = self.rows[int(outer)]['await']
+        b, = self.rows[int(inner)]['await']
+        a[2:4], b[2:4] = b[2:4], a[2:4]
+        swapped = await_spans.bind(self.p, self.rows, NAMES)
+        with self.assertRaisesRegex(ValueError, 'handler frame|ancestry'):
+            check_delimiters(swapped, self.rows, calls, NAMES)
+
+    def test_ordinary_closure_boundary(self):
+        sites = await_spans.bind(self.p, self.rows, NAMES)
+        calls = [('42', 'call', '17842349951063952973'),
+                 ('5880347901502308398', 'call', '6217449732159924507')]
+        names = {**NAMES, 42: 'app::test::closure-5::Fn::call'}
+        blocks = check_delimiters(sites, self.rows, calls, names)
+        self.assertEqual([d['closure_boundary'] for d in blocks], [True, False])
+        names[42] = 'app::other::closure-5::Fn::call'
+        with self.assertRaisesRegex(ValueError, 'ancestry'):
+            check_delimiters(sites, self.rows, calls, names)
 
     def test_active_handlers_and_exits(self):
         program = Program((CASES/'answers.rt').read_text())

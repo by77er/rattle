@@ -4,6 +4,7 @@
 from collections import Counter, defaultdict
 from dataclasses import asdict
 import json
+import re
 from pathlib import Path
 
 from resolution import check_policy, extract, qualified
@@ -166,6 +167,56 @@ def check_frames(program, file, targets, known):
                 edges=[dict(caller=f, target=t, sites=n) for (f,t),n in sorted(expected.items())])
 
 
+def check_delimiters(sites, records, calls, names):
+    """Each handle body is one async block constructed in its parent.
+
+    A partial handler's own .await is in the parent, even though the
+    installed handler is active while it polls the child. Use actual
+    constructor edges, not closure ordinals or source traversal order.
+    """
+    constructors = {str(creator) for creator in records}
+    polls = {str(rows['frame'][0][1]): str(creator) for creator, rows in records.items()}
+    parents = defaultdict(list)
+    for caller, kind, target in calls:
+        if kind == 'call' and target in constructors:
+            parents[target].append(caller)
+
+    blocks, scopes, closures = {}, {}, {}
+    for site in sites:
+        root = str(site['root'])
+        ctor = str(site['constructor'])
+        active = site['handlers'][1:] if site['kind'] == 'scope' else site['handlers']
+        for handler in active:
+            offset = handler['offset']
+            if (ctor == root or len(parents[ctor]) != 1
+                    or blocks.setdefault(offset, ctor) != ctor
+                    or scopes.setdefault(ctor, offset) != offset):
+                raise ValueError(f'wrong handler frame for {site["function"]} at {offset}')
+            caller, = parents[ctor]
+            # A closed handle can run inside a synchronous closure. Its
+            # lexical root is known, but the caller of that closure need not
+            # be. Record this boundary instead of assuming a parent poll.
+            path = names.get(int(caller), '')
+            match = re.fullmatch(r'(.+)::closure-\d+::Fn(?:Mut|Once)?::call(?:_mut|_once)?', path)
+            if match and match[1] == names[int(root)]:
+                closures[offset] = int(caller)
+                break
+            ctor = polls.get(caller, caller)
+        else:
+            if ctor != root:
+                raise ValueError(f'wrong delimiter ancestry at {site["function"]}:{site["offset"]}')
+
+    for site in sites:
+        if site['kind'] == 'scope':
+            child = blocks.get(site['offset'])
+            if child is None or parents[child] != [str(site['poll'])]:
+                raise ValueError(f'wrong partial handler parent at {site["offset"]}')
+
+    return [dict(offset=offset, constructor=int(ctor), caller=int(parents[ctor][0]),
+                 closure_boundary=offset in closures)
+            for offset, ctor in sorted(blocks.items())]
+
+
 def allocation(stage, targets):
     """Resolve the exact allocation shim and its Future impl from alloc MIR."""
     root = Path(__file__).resolve().parents[3]
@@ -196,9 +247,11 @@ def audit(stage, programs, projections, policy=None):
     for program, file in zip(programs, projections[1:], strict=True):
         report = check_frames(program, file, targets, known)
         records = frame_binding.frames(file.with_suffix('.frames').read_text())
-        names = {int(key): name for name, key in read_mir(file)[0].items()}
+        functions, _, _, _, calls = read_mir(file)
+        names = {int(key): name for name, key in functions.items()}
         plans = frame_binding.checked_frames(records, names)
         report['awaits'] = await_spans.bind(program, records, names)
+        report['delimiters'] = check_delimiters(report['awaits'], records, calls, names)
         report['plans'] = {str(poll): dict(asdict(frame), completed=frame.completed)
                            for poll, frame in plans.items()}
         path = stage/program.direct.crate/'frames.json'
